@@ -1,3 +1,5 @@
+import { T } from "@/i18n"
+import { discordPause } from "../../desktop/discordPause"
 import { discordBlocked, discordHealth } from "./discord-health"
 import {
   bridge,
@@ -195,12 +197,11 @@ function formatLocalStatusDetail(
   }
   if (
     service === "discord" &&
-    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network|Discord requests paused/i.test(
       rawDetail
     )
   ) {
-    if (/retry after/i.test(rawDetail)) return rawDetail
-    return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    return discordPause(rawDetail)
   }
   if (
     service === "discord" &&
@@ -4622,6 +4623,22 @@ function LocalChatSurfaceInner(props: {
             <Show
               when={
                 service() === "discord" &&
+                (!state()?.status?.connected ||
+                  canAddDiscordAccount() ||
+                  addingAccount())
+              }
+            >
+              <p role="note" class="ditto-local-add-account-hint">
+                <T>
+                  Discord prohibits personal account automation and may ban your
+                  account. Use a bot for automation. Avoid repeated searches and
+                  bulk sends. Stop if you see a warning.
+                </T>
+              </p>
+            </Show>
+            <Show
+              when={
+                service() === "discord" &&
                 Boolean(
                   qrRateLimitWarning() || state()?.status?.rateLimitWarning
                 )
@@ -4634,7 +4651,11 @@ function LocalChatSurfaceInner(props: {
               >
                 <strong>Network rate-limited by Discord</strong>
                 <p>
-                  {qrRateLimitWarning() || state()?.status?.rateLimitWarning}
+                  {discordPause(
+                    qrRateLimitWarning() ||
+                      state()?.status?.rateLimitWarning ||
+                      ""
+                  )}
                 </p>
               </div>
             </Show>

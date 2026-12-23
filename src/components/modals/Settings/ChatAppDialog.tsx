@@ -1398,8 +1398,9 @@ export const ConnectForm: Component<{
             fallback={props.connector.setupSummary}
           >
             <T>
-              This is an unofficial WhatsApp connection. WhatsApp may disconnect
-              or restrict it. If it disconnects, reconnect it here.
+              This is an unofficial WhatsApp connection. WhatsApp may restrict
+              or ban your account. Avoid bulk or unsolicited messages. Stop if
+              you see a warning.
             </T>
           </Show>
         </p>

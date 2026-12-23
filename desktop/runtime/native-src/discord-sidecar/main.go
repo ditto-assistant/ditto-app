@@ -865,17 +865,6 @@ func (s *sidecar) restore() statusResult {
 	return s.restoreWithEvent(true)
 }
 
-func (s *sidecar) recordRateLimit(err *discordRateLimitError) {
-	if err == nil {
-		return
-	}
-	s.rateLimits.record(err)
-}
-
-func (s *sidecar) clearRateLimit() {
-	s.rateLimits.clear()
-}
-
 func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	s.restoreMu.Lock()
 	defer s.restoreMu.Unlock()
@@ -1048,9 +1037,9 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
-	rlWarning := ""
 	if rl := s.rateLimits.active(); rl != nil {
-		rlWarning = rl.Error()
+		s.mu.Unlock()
+		return nil, rl
 	}
 	// QR expiry is enforced by Discord's frame.TimeoutMS via expireAfter, and
 	// each interactive CAPTCHA round enforces its own 3-minute deadline. A
@@ -1125,9 +1114,6 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			"qrUrl":            qrURL,
 			"expiresInSeconds": 180,
 			"addAccount":       addAccount,
-		}
-		if rlWarning != "" {
-			resp["rateLimitWarning"] = rlWarning
 		}
 		return resp, nil
 	case <-time.After(15 * time.Second):

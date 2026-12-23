@@ -366,7 +366,7 @@ func TestExchangeRemoteAuthTicketSurfacesCaptchaError(t *testing.T) {
 	}
 }
 
-func TestLongRateLimitGuardAllowsShortJSON429AndBlocksLongRetryAfter(t *testing.T) {
+func TestRateLimitGuardBlocksShortAndLong429(t *testing.T) {
 	shortSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Server", "cloudflare")
@@ -377,13 +377,10 @@ func TestLongRateLimitGuardAllowsShortJSON429AndBlocksLongRetryAfter(t *testing.
 	defer shortSrv.Close()
 
 	client := guardLongRateLimits(shortSrv.Client())
-	resp, err := client.Get(shortSrv.URL)
-	if err != nil {
-		t.Fatalf("expected short JSON 429 to pass through, got err=%v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, want 429", resp.StatusCode)
+	_, err := client.Get(shortSrv.URL)
+	var short *discordRateLimitError
+	if !errors.As(err, &short) || short.RetryAfter != time.Minute {
+		t.Fatalf("expected a pause for short 429, got %v", err)
 	}
 
 	longSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
