@@ -82,6 +82,7 @@ export const SovereignStatusSchema = z.object({
   activeDevices: count,
   rootVersion: z.number().int().positive().optional(),
   enrolled: z.boolean(),
+  privateRecall: z.boolean().optional(),
   /** False for every enrolled user; the relay re-reads it on every call. */
   legacyServerWrapPresent: z.boolean(),
   mpcAvailable: z.boolean(),
