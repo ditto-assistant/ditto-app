@@ -81497,6 +81497,86 @@
     "Return focus after leaving a workflow": {
       "hash": "85de585d99099f7b",
       "source": "Return focus after leaving a workflow"
+    },
+    "{0} preset (optional)": {
+      "source": "{0} preset (optional)",
+      "hash": "fa2343d1f4e08c2a"
+    },
+    "{0} preset applied": {
+      "source": "{0} preset applied",
+      "hash": "5fa118d9c9c10a33"
+    },
+    "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed.": {
+      "source": "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed.",
+      "hash": "bde5fe41fe304d24"
+    },
+    "Balanced performance, speed, and cost": {
+      "source": "Balanced performance, speed, and cost",
+      "hash": "f2e369ee964161f0"
+    },
+    "China": {
+      "source": "China",
+      "hash": "10436829032f361a"
+    },
+    "Complex reasoning and coding": {
+      "source": "Complex reasoning and coding",
+      "hash": "aaf22fe5d3dee95f"
+    },
+    "Connect QwenCloud with your own key": {
+      "source": "Connect QwenCloud with your own key",
+      "hash": "6b7186ccdc3fe7dc"
+    },
+    "Fast and cost-effective": {
+      "source": "Fast and cost-effective",
+      "hash": "12e312a705155bf4"
+    },
+    "Get API key": {
+      "source": "Get API key",
+      "hash": "90f754bf8d332be5"
+    },
+    "International": {
+      "source": "International",
+      "hash": "93202df2ec7081b2"
+    },
+    "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first.": {
+      "source": "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first.",
+      "hash": "00f1d65436ddac42"
+    },
+    "Platform:": {
+      "source": "Platform:",
+      "hash": "dcff04119612cad2"
+    },
+    "Singapore": {
+      "source": "Singapore",
+      "hash": "c96dd81db196cca5"
+    },
+    "Suggested Qwen models": {
+      "source": "Suggested Qwen models",
+      "hash": "7e1b84e8f042eb3f"
+    },
+    "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint.": {
+      "source": "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint.",
+      "hash": "5f74e5ef207ad1c7"
+    },
+    "Use {0} preset": {
+      "source": "Use {0} preset",
+      "hash": "2150eeb7adc73517"
+    },
+    "Use the QwenCloud provider preset": {
+      "source": "Use the QwenCloud provider preset",
+      "hash": "6f3df47e6dea4df5"
+    },
+    "Choose a Space for each subnet connection": {
+      "hash": "79a7bd5966144ed2",
+      "source": "Choose a Space for each subnet connection"
+    },
+    "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space.": {
+      "hash": "23af9a4a259354f9",
+      "source": "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space."
+    },
+    "Connect Bittensor Discord to a Space": {
+      "hash": "165b97189e3536ea",
+      "source": "Connect Bittensor Discord to a Space"
     }
   }
 }
