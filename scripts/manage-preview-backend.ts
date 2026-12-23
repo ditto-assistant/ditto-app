@@ -101,6 +101,13 @@ interface Manifest {
   [key: string]: unknown
 }
 
+function previewGeneration(manifest: Manifest): string {
+  const generation = manifest.generation
+  if (typeof generation !== "string" || !/^[a-f0-9]{8}$/.test(generation))
+    throw new Error("Missing isolated database generation")
+  return generation
+}
+
 function reportedDatabaseMode(
   manifest: Manifest,
   _requested: DatabaseMode
@@ -472,6 +479,7 @@ if (selection.kind === "preview") {
   }
   if (action === "deploy") {
     emitSelection({
+      preview_generation: previewGeneration(manifest),
       backend_alias: api,
       kind: "preview",
       api_url: api,
@@ -591,6 +599,7 @@ if (action === "deploy") {
   }
   const reportedMode = reportedDatabaseMode(manifest, databaseMode)
   emitSelection({
+    preview_generation: previewGeneration(manifest),
     backend_alias: expected,
     kind: "branch",
     backend_branch: selection.value,
