@@ -6311,20 +6311,8 @@ export default function SendMessage(props: SendMessageProps) {
         hasComposerAttachments(),
         isDesktopViewport(),
       ] as const,
-    ([textarea, draft, blocked, expanded, attachments, desktop]) => {
-      if (!textarea || blocked || desktop) return
-      // The first character cannot make the compact pill taller, and reading
-      // its height here would force layout in the middle of that keypress.
-      if (
-        draft.length === 1 &&
-        !expanded &&
-        !attachments &&
-        textarea
-          .closest<HTMLElement>(".chat-feed-container")
-          ?.style.getPropertyValue("--composer-growth") === "0px"
-      )
-        return
-      publishComposerGrowth(textarea)
+    ([textarea, , blocked, , , desktop]) => {
+      if (textarea && !blocked && !desktop) publishComposerGrowth(textarea)
     }
   )
 
