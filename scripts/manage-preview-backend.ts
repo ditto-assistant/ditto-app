@@ -145,9 +145,12 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
   if (request.action === "deploy" && request.pr) {
     // Check before provisioning: unknown/older controllers must never see deploy.
     const capabilities = previewHostTransport({ action: "capabilities" })
-    if (capabilities.database_policy !== REQUIRED_DATABASE_POLICY)
+    if (
+      capabilities.database_policy !== REQUIRED_DATABASE_POLICY ||
+      capabilities.synthetic_preview_database !== true
+    )
       throw new Error(
-        "Preview coordinator lacks trimmed-only enforcement; reinstall it before deploying"
+        "Preview coordinator lacks synthetic database support; reinstall it before deploying"
       )
     const manifest = previewHostTransport({
       ...request,
@@ -176,7 +179,7 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
           "); the preview may still be running with full production data"
       }
       throw new Error(
-        "Preview coordinator did not affirm trimmed scope; " + cleanupStatus
+        "Preview coordinator did not affirm synthetic scope; " + cleanupStatus
       )
     }
     return manifest
@@ -252,7 +255,7 @@ function runBackendPreview() {
   const expected = backendPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH ?? ""
   const sha = process.env.BACKEND_SHA ?? ""
-  const databaseMode: DatabaseMode = "trimmed"
+  const databaseMode: DatabaseMode = "synthetic"
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
       throw new Error(
@@ -334,7 +337,7 @@ function runBackroomPreview() {
   const expected = backroomPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH || "main"
   const sha = process.env.BACKEND_SHA ?? ""
-  const databaseMode: DatabaseMode = "trimmed"
+  const databaseMode: DatabaseMode = "synthetic"
   let artifact: ServiceArtifact | undefined
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
@@ -438,7 +441,7 @@ if (previewKind === "backroom") {
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-const databaseMode: DatabaseMode = "trimmed"
+const databaseMode: DatabaseMode = "synthetic"
 const ignoredMarker = ignoredDatabaseMarkerNote(process.env.PR_TITLE ?? "")
 if (ignoredMarker) summarize(ignoredMarker)
 

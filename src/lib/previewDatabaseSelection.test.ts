@@ -3,6 +3,7 @@ import {
   describeDatabaseMode,
   ignoredDatabaseMarkerNote,
   parseBackendSelection,
+  isTesterDatabaseScope,
 } from "../../scripts/preview-backend"
 
 describe("removed database title markers", () => {
@@ -16,7 +17,7 @@ describe("removed database title markers", () => {
     "[db:everything]",
   ])("ignores %s without changing backend selection", (marker) => {
     expect(ignoredDatabaseMarkerNote(marker)).toMatch(
-      /ignored.*trimmed tester data/
+      /ignored.*synthetic tester data/
     )
     expect(parseBackendSelection(marker)).toEqual({
       kind: "alias",
@@ -39,5 +40,14 @@ describe("removed database title markers", () => {
     // Named previews share this text, so it must not name the QA lane.
     expect(describeDatabaseMode("full")).not.toMatch(/QA lane/)
     expect(ignoredDatabaseMarkerNote("[db:full]")).not.toMatch(/remain full/)
+  })
+})
+
+describe("isolated preview database provenance", () => {
+  it("rejects imported and unknown databases even for shared links", () => {
+    for (const scope of ["trimmed", "full", undefined, null, "unknown"]) {
+      expect(isTesterDatabaseScope(scope)).toBe(false)
+    }
+    expect(isTesterDatabaseScope("synthetic")).toBe(true)
   })
 })
