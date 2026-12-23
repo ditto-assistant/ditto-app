@@ -303,8 +303,8 @@ const ACTIVITIES: Activity[] = [
           5 * hold(p, 2.3, 2.5, 2.6, 2.9) +
           4 * hold(p, 3, 3.2, 3.3, 3.6),
         turn: -8 * go + 3 * wave(t, 6),
-        lh: paw(38, 31, go),
-        rh: paw(38, 31, go),
+        lh: paw(24, 31, go),
+        rh: paw(24, 31, go),
       }
     },
   },

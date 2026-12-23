@@ -227,10 +227,12 @@ const signHeld =
     return {
       group,
       // A touch further back, so a wave never leaves the picture.
-      view: { turn: 0, tilt: 5, focus: [17, 67, 0], units: STEADY + 12 },
+      view: { turn: 0, tilt: 5, focus: [17, 71, 0], units: STEADY + 12 },
       at(t) {
         const { x = 0, y = 0, tilt = 0, body } = move(t)
-        put(sign, 57 + x, 46 + y, 26)
+        // Held higher where an ear is in the way.
+        const lift = m.beside(1, 108, 16, 16, 3) > 52 ? 10 : 0
+        put(sign, 57 + x, 46 + lift + y, 26)
         sign.rotation.set(0.04, 0, -0.05 + tilt)
         const jump = body.jump ?? 0
         sign.position.y += jump
