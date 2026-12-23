@@ -189,7 +189,7 @@
     "@codemirror/view": "^6.44.3",
     "@earendil-works/pi-coding-agent": "1.0.0",
     "@effect/platform-node": "4.0.5",
-    "@heyditto/cli": "3.44.0",
+    "@heyditto/cli": "3.74.0",
     "@hugeicons/core-free-icons": "4.5.0",
     "@kobalte/core": "2.0.0-alpha.4",
     "@levischuck/tiny-cbor": "0.4.2",
