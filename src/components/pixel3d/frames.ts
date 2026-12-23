@@ -11,6 +11,8 @@ export type Frame = {
   gx: number
   gy: number
   lean: number
+  /** The body's weight, moved sideways over planted feet. */
+  shift: number
   jump: number
   squash: number
   sit: number
@@ -19,6 +21,9 @@ export type Frame = {
   lf: number
   ra: number
   rf: number
+  /** Elbows: how far each forearm folds up, in degrees. */
+  lb: number
+  rb: number
   /** Foot lifts. */
   fl: number
   fr: number
@@ -59,6 +64,7 @@ const REST: Frame = {
   gx: 0,
   gy: 0,
   lean: 0,
+  shift: 0,
   jump: 0,
   squash: 0,
   sit: 0,
@@ -66,6 +72,8 @@ const REST: Frame = {
   lf: 0.12,
   ra: -55,
   rf: 0.12,
+  lb: 0,
+  rb: 0,
   fl: 0,
   fr: 0,
   lh: IDLE_HAND,

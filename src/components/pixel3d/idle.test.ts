@@ -32,8 +32,11 @@ describe("Pixel at ease", () => {
           jump: 3,
           sit: 0.15,
           squash: 0.08,
-          la: 14,
-          ra: 14,
+          la: 20,
+          ra: 20,
+          lb: 45,
+          rb: 45,
+          shift: 2,
         }))
           expect(Math.abs(shots[i][key] - shots[i - 1][key])).toBeLessThan(most)
     }
@@ -46,6 +49,6 @@ describe("Pixel at ease", () => {
       seen.set(pose, (seen.get(pose) ?? 0) + 1)
     }
     expect(seen.size).toBe(STANCES.length * 2)
-    expect(Math.max(...seen.values())).toBeLessThan(45)
+    expect(Math.max(...seen.values())).toBeLessThan(75)
   })
 })

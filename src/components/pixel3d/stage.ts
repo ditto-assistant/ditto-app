@@ -283,14 +283,15 @@ export class Stage {
     model.setGaze(...(act.gaze ?? [f.gx, f.gy]))
     model.pose(
       {
-        l: { a: f.la, f: f.lf },
-        r: { a: f.ra, f: f.rf },
+        l: { a: f.la, f: f.lf, b: f.lb },
+        r: { a: f.ra, f: f.rf, b: f.rb },
         fl: f.fl,
         fr: f.fr,
         body: {
           jump: f.jump,
           squash: f.squash + (live ? 0.008 * Math.sin(t * 1.6) : 0),
           lean: f.lean,
+          shift: f.shift,
           look: 0,
         },
       },

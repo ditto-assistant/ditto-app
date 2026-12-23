@@ -112,8 +112,11 @@ export function armPoseFor(mood: string, bookOn: boolean): ArmPose {
   return "rest"
 }
 
-/** a = elevation in degrees (up is +), f = how far it reaches forward (0–1). */
-type Arm = { a: number; f: number }
+/**
+ * a = elevation in degrees (up is +), f = how far it reaches forward (0–1),
+ * b = how far the elbow folds the forearm up from there, in degrees.
+ */
+type Arm = { a: number; f: number; b?: number }
 export type RigState = {
   l: Arm
   r: Arm
@@ -133,6 +136,8 @@ type BodyMove = {
   lean: number
   /** Extra head turn in degrees. */
   look: number
+  /** Moves the body sideways over feet that stay where they are. */
+  shift?: number
 }
 const STILL: BodyMove = { jump: 0, squash: 0, lean: 0, look: 0 }
 

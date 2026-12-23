@@ -974,7 +974,7 @@ export class PixelModel {
   ) {
     const sit = opts.sit ?? 0
     const { o, ground } = this
-    const { jump, squash, lean, look } = s.body
+    const { jump, squash, lean, look, shift = 0 } = s.body
     const half = o.w / 2
     const roll = (lean + opts.roll) * DEG
     const tipped = Math.sin(Math.min(Math.PI / 2, Math.abs(roll)))
@@ -987,7 +987,7 @@ export class PixelModel {
     const drag = Math.max(-28, Math.min(28, -rise * 0.14))
     // Whole body.
     this.figure.position.set(
-      -Math.sign(roll) * down * this.centre,
+      shift - Math.sign(roll) * down * this.centre,
       jump + down * (half - 4) - sit * 5,
       0
     )
@@ -1024,18 +1024,27 @@ export class PixelModel {
       const own = side * 2 + 2 * Math.sin(opts.time * 1.3 + side * 0.9)
       const upper = THREE.MathUtils.lerp(arm.a + own, -88, under)
       // The forearm falls a bit further down, or up, than the upper arm.
-      const curl = 16 * Math.sin(upper * DEG)
+      const bend = arm.b ?? 0
+      const folded = THREE.MathUtils.smoothstep(Math.abs(bend), 15, 80)
+      // A forearm held up needs a little more length to show its elbow.
+      const up = THREE.MathUtils.smoothstep(upper + bend, 5, 60)
+      const long = ARM.len * (1 + 0.6 * folded * up)
+      const curl = bend + 16 * Math.sin(upper * DEG) * (1 - folded)
       const lower = this.trailing(limb, upper + curl, opts.dt) + drag
       const a = upper * DEG
       const b = THREE.MathUtils.lerp(lower, -88, under) * DEG
       const f = Math.min(arm.f, 0.45)
       dir.set(side * Math.cos(a) * (1 - f), Math.sin(a), f).normalize()
+      shoulder.y -= 7 * folded
       v0.copy(shoulder).addScaledVector(out, -ARM.root)
-      // Leave the body square on, then bend toward the hand.
-      v1.copy(shoulder).addScaledVector(out, 3).addScaledVector(dir, 3)
-      v3.copy(shoulder).addScaledVector(dir, ARM.len * 0.42)
+      // Leave the body square on, then bend toward the hand. The elbow of a
+      // folded arm sticks out further.
+      v1.copy(shoulder)
+        .addScaledVector(out, 3 + 9 * folded)
+        .addScaledVector(dir, 3 + 3 * folded)
+      v3.copy(shoulder).addScaledVector(dir, long * 0.42)
       dir.set(side * Math.cos(b) * (1 - f), Math.sin(b), f).normalize()
-      v3.addScaledVector(dir, ARM.len * 0.58)
+      v3.addScaledVector(dir, long * 0.58)
       v2.copy(v3).addScaledVector(dir, -10)
 
       // Reaching: the shoulder slides round to near the hand, so the arm stays
@@ -1110,7 +1119,7 @@ export class PixelModel {
     // The feet keep to the floor while the body tips and squashes above them.
     stance
       .makeRotationY((opts.yaw + look) * DEG)
-      .setPosition(this.figure.position)
+      .setPosition(other.copy(this.figure.position).setX(other.x - shift))
       .premultiply(inverse)
     for (const limb of this.legs) {
       const { group, side, tube } = limb

@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { type Frame, frame, hold, mixFrames, reach } from "./frames"
+import { type Frame, frame, hold, mixFrames } from "./frames"
 
 /**
  * What Pixel does with itself when there is nothing to do.
@@ -9,8 +9,8 @@ import { type Frame, frame, hold, mixFrames, reach } from "./frames"
  *
  * - The eyes go first and the body follows.
  * - A movement winds up, happens once and settles. Nothing beats time.
- * - Weight stays over the feet, so it never hangs at an angle.
- * - Arms trail a moment behind the body.
+ * - Feet stay planted, and lift when the weight has moved off them.
+ * - Arms bend at the elbow: the upper arm leads and the forearm follows.
  */
 export type Move = {
   seconds: number
@@ -32,83 +32,73 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 const settle = (t: number, from: number) =>
   t < from ? 0 : Math.exp(-5 * (t - from)) * Math.sin(12 * (t - from))
 
-/** A paw planted on the hip, elbow out to the side. */
-const HIP = {
-  ...reach(66, 20, 4, [0.2, -0.25, -1]),
-  from: 40,
-  root: 90,
-  bow: 9,
+/** When something starts, is there, lets go and is over. */
+type Beat = [number, number, number, number]
+type Arm = [upper: number, forward: number, elbow: number]
+/**
+ * An arm on its way from `rest` to `to` and back. The elbow folds first and
+ * opens last, and the paw swings past the front, so the arm never sticks
+ * straight out sideways.
+ */
+function raise(rest: Arm, to: Arm, t: number, [a, b, c, d]: Beat): Arm {
+  const arm = hold(t, a, b, c, d)
+  const elbow = hold(t, a - 0.05, b - 0.12, c + 0.18, d + 0.12)
+  return [
+    lerp(rest[0], to[0], arm),
+    lerp(rest[1], to[1], arm) +
+      0.8 * elbow * (1 - elbow) +
+      0.6 * arm * (1 - arm),
+    lerp(rest[2], to[2], elbow),
+  ]
 }
+const left = (p: Frame): Arm => [p.la, p.lf, p.lb]
+const right = (p: Frame): Arm => [p.ra, p.rf, p.rb]
+const asLeft = ([la, lf, lb]: Arm) => ({ la, lf, lb })
+const asRight = ([ra, rf, rb]: Arm) => ({ ra, rf, rb })
+
+/** Arms hanging loosely at the sides. */
+const LOOSE = { la: -65, ra: -65, lf: 0.2, rf: 0.2, lb: -10, rb: -10 }
 
 export const STANCES: Stance[] = [
   {
     id: "stand",
     label: "Standing easy",
     mood: "happy",
-    pose: { turn: 6, la: -44, ra: -40 },
-    // Moves its weight onto one foot, and back again.
-    move: {
-      seconds: 4,
-      at: (t, p) => {
-        const over = hold(t, 0, 0.9, 2.6, 3.6)
-        return {
-          x: p.x + over,
-          lean: p.lean + 2.5 * over,
-          squash: p.squash + 0.02 * over,
-          fl: 2.5 * over,
-        }
-      },
-    },
-  },
-  {
-    id: "hips",
-    label: "Hands on hips",
-    mood: "happy",
-    pose: { lh: HIP, rh: HIP, turn: 6, nod: -3 },
-    // Fills its chest, then lets it all out.
+    pose: { ...LOOSE, turn: 5 },
+    // Moves its weight onto one foot, taps the other, and comes back.
     move: {
       seconds: 3.4,
       at: (t, p) => {
-        const full = hold(t, 0.1, 1.1, 1.6, 2.2)
-        const out = hold(t, 1.7, 2.2, 2.4, 3.3)
+        const over = hold(t, 0, 0.6, 2.4, 3.1)
+        const tap = hold(t, 0.7, 0.9, 1, 1.2) + hold(t, 1.4, 1.6, 1.7, 1.9)
         return {
-          squash: p.squash - 0.05 * full + 0.035 * out,
-          nod: p.nod - 5 * full + 3 * out,
-          gy: -1.5 * full,
+          shift: 5 * over,
+          lean: p.lean - 2 * over,
+          squash: 0.02 * over,
+          fl: 7 * tap,
         }
       },
     },
   },
   {
-    id: "hip",
-    label: "One hand on hip",
+    id: "lean",
+    label: "Weight on one foot",
     mood: "happy",
-    pose: { rh: HIP, turn: 9, la: -42 },
-    // Rocks back on its heels and up on its toes.
-    move: {
-      seconds: 3.6,
-      at: (t, p) => {
-        const back = hold(t, 0, 0.7, 0.9, 1.6)
-        const up = hold(t, 1.1, 1.8, 2.2, 3)
-        return {
-          nod: p.nod - 6 * back + 4 * up,
-          squash: p.squash + 0.02 * back - 0.04 * up,
-        }
-      },
-    },
-  },
-  {
-    id: "sit",
-    label: "Sitting down",
-    mood: "happy",
-    pose: { sit: 1, turn: 8, nod: -3, la: -40, ra: -40, lf: 0.05, rf: 0.05 },
-    // Swings one foot, then the other.
+    pose: { ...LOOSE, shift: 4, lean: -3, fl: 1.5, turn: -6 },
+    // Swaps feet for a while.
     move: {
       seconds: 3.4,
-      at: (t) => ({
-        fl: 11 * hold(t, 0.1, 0.5, 0.6, 1.1) + 11 * hold(t, 1.7, 2.1, 2.2, 2.7),
-        fr: 11 * hold(t, 0.9, 1.3, 1.4, 1.9) + 11 * hold(t, 2.5, 2.9, 2.9, 3.3),
-      }),
+      at: (t, p) => {
+        const other = hold(t, 0.1, 0.8, 2.3, 3)
+        const mid = hold(t, 0.1, 0.4, 0.5, 0.8) + hold(t, 2.3, 2.6, 2.7, 3)
+        return {
+          shift: p.shift - 8 * other,
+          lean: p.lean + 6 * other,
+          fl: p.fl * (1 - other),
+          fr: 1.5 * other,
+          squash: 0.03 * mid,
+        }
+      },
     },
   },
 ]
@@ -117,82 +107,44 @@ export const STANCES: Stance[] = [
 export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
   [
     {
+      id: "wave",
+      label: "Gives a wave",
+      mood: "happy",
+      move: {
+        seconds: 3,
+        // The elbow stays put and the forearm does the waving.
+        at: (t, p) => {
+          const beat: Beat = [0.15, 0.6, 2.1, 2.6]
+          const up = hold(t, ...beat)
+          const shake = hold(t, 0.65, 0.8, 1.9, 2.15)
+          const fold = 80 + 20 * shake * Math.sin((t - 0.65) * 13)
+          return {
+            ...asRight(raise(right(p), [2, 0.1, fold], t, beat)),
+            shift: lerp(p.shift, -2, up),
+            lean: lerp(p.lean, -3, up),
+            squash: 0.03 * hold(t, 0, 0.15, 0.2, 0.5) - 0.02 * up,
+          }
+        },
+      },
+    },
+    {
       id: "look",
       label: "Looks around",
       mood: "happy",
       move: {
         seconds: 4.4,
-        // The eyes arrive first and the body turns after them.
-        at: (t, p) => ({
-          gx: 5 * hold(t, 0, 0.18, 1.7, 1.95) - 5 * hold(t, 1.8, 2.1, 3.5, 3.8),
-          turn:
-            p.turn +
-            (16 - p.turn) * hold(t, 0.15, 0.75, 1.8, 2.5) -
-            (16 + p.turn) * hold(t, 1.95, 2.65, 3.6, 4.3),
-        }),
-      },
-    },
-    {
-      id: "stretch",
-      label: "Has a stretch",
-      mood: "cozy",
-      move: {
-        seconds: 3.6,
+        // The eyes arrive first, then the body steps round after them.
         at: (t, p) => {
-          const dip = hold(t, 0, 0.4, 0.45, 0.9)
-          const up = hold(t, 0.5, 1.2, 2.1, 2.65)
+          const right = hold(t, 0.15, 0.7, 1.8, 2.5)
+          const left = hold(t, 1.95, 2.65, 3.6, 4.3)
           return {
-            la: lerp(p.la, 58, up),
-            ra: lerp(p.ra, 58, up),
-            lh: { ...p.lh, w: p.lh.w * (1 - up) },
-            rh: { ...p.rh, w: p.rh.w * (1 - up) },
-            squash: p.squash + 0.05 * dip - 0.07 * up + 0.06 * settle(t, 2.5),
-            nod: p.nod - 5 * up,
-          }
-        },
-      },
-    },
-    {
-      id: "hop",
-      label: "Happy little hops",
-      mood: "happy",
-      move: {
-        seconds: 2.2,
-        at: (t, p) => {
-          const stands = 1 - p.sit
-          const air = (from: number, long: number) => {
-            const k = clamp((t - from) / long, 0, 1)
-            return 4 * k * (1 - k)
-          }
-          const high = air(0.35, 0.42)
-          const low = air(0.87, 0.32)
-          return {
-            jump: stands * (9 * high + 5 * low),
+            gx:
+              5 * hold(t, 0, 0.18, 1.7, 1.95) - 5 * hold(t, 1.8, 2.1, 3.5, 3.8),
+            turn: p.turn + (18 - p.turn) * right - (18 + p.turn) * left,
+            fr: p.fr + 5 * hold(t, 0.15, 0.35, 0.4, 0.6),
+            fl: p.fl + 5 * hold(t, 2, 2.25, 2.3, 2.55),
             squash:
-              p.squash +
-              0.08 * hold(t, 0, 0.25, 0.29, 0.4) -
-              0.04 * high +
-              0.08 * hold(t, 0.74, 0.8, 0.82, 0.92) -
-              0.02 * low +
-              0.09 * settle(t, 1.17),
-          }
-        },
-      },
-    },
-    {
-      id: "wave",
-      label: "Gives a little wave",
-      mood: "happy",
-      move: {
-        seconds: 3,
-        at: (t, p) => {
-          const up = hold(t, 0.1, 0.7, 2.1, 2.7)
-          const shake = hold(t, 0.6, 0.8, 1.8, 2.1)
-          return {
-            ra: lerp(p.ra, 38 + 14 * shake * Math.sin((t - 0.6) * 11), up),
-            rh: { ...p.rh, w: p.rh.w * (1 - up) },
-            lean: p.lean - 3 * up,
-            squash: p.squash - 0.02 * up,
+              0.02 * (hold(t, 0.4, 0.6, 0.7, 1) + hold(t, 2.3, 2.5, 2.6, 3)),
           }
         },
       },
@@ -203,17 +155,107 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
       mood: "happy",
       move: {
         seconds: 3.8,
-        // One arm makes a point, then the other.
+        // One hand makes a point, then the other, then both.
         at: (t, p) => {
-          const one = hold(t, 0.1, 0.6, 1.2, 1.8)
-          const two = hold(t, 1.6, 2.1, 2.7, 3.4)
+          const point = Math.sin(t * 8)
+          const hand: Arm = [-42 + 5 * point, 0.42, 115]
+          const r = hold(t, 0.1, 0.45, 1.3, 1.7)
+          const l = hold(t, 1.3, 1.65, 3, 3.5)
           return {
-            ra: lerp(p.ra, 32, one),
-            la: lerp(p.la, 32, two),
-            rh: { ...p.rh, w: p.rh.w * (1 - one) },
-            lh: { ...p.lh, w: p.lh.w * (1 - two) },
-            turn: p.turn + 6 * one - 6 * two,
-            squash: p.squash - 0.025 * (one + two),
+            ...asRight(
+              t < 2 || t > 3.7
+                ? raise(right(p), hand, t, [0.1, 0.45, 1.3, 1.7])
+                : raise(right(p), hand, t, [2.1, 2.45, 3, 3.5])
+            ),
+            ...asLeft(raise(left(p), hand, t, [1.3, 1.65, 3, 3.5])),
+            turn: p.turn + 7 * r - 7 * l * (1 - hold(t, 2.1, 2.5, 3.6, 3.7)),
+            nod: p.nod + 1.5 * point * Math.max(r, l),
+            shift: lerp(p.shift, 2 * r - 2 * l, Math.max(r, l)),
+          }
+        },
+      },
+    },
+    {
+      id: "hop",
+      label: "Happy little hops",
+      mood: "happy",
+      move: {
+        seconds: 2.3,
+        // Crouches with its arms back, throws them up, and lands softly.
+        at: (t, p) => {
+          const air = (from: number, long: number) => {
+            const k = clamp((t - from) / long, 0, 1)
+            return 4 * k * (1 - k)
+          }
+          const high = air(0.4, 0.44)
+          const low = air(0.98, 0.32)
+          const beat: Beat = [0.3, 0.55, 1.2, 1.6]
+          const crouch = hold(t, 0, 0.3, 0.34, 0.45)
+          const cheer: Arm = [4 * high + 4 * low, 0.32, 98]
+          return {
+            ...asLeft(raise(left(p), cheer, t, beat)),
+            ...asRight(raise(right(p), cheer, t, beat)),
+            jump: 10 * high + 5 * low,
+            fl: p.fl + 4 * high,
+            fr: p.fr + 4 * high,
+            squash:
+              0.07 * crouch -
+              0.04 * high +
+              0.08 * hold(t, 0.81, 0.89, 0.92, 1.03) -
+              0.02 * low +
+              0.09 * settle(t, 1.28),
+          }
+        },
+      },
+    },
+    {
+      id: "stretch",
+      label: "Has a stretch",
+      mood: "cozy",
+      move: {
+        seconds: 3.4,
+        // Arms go up bent, straighten out at the top, and flop down.
+        at: (t, p) => {
+          const beat: Beat = [0.4, 1, 2, 2.5]
+          const up = hold(t, ...beat)
+          const reach = hold(t, 1, 1.5, 1.8, 2.1)
+          const sway = Math.sin((t - 1) * 5) * hold(t, 1, 1.3, 1.7, 2)
+          const high: Arm = [22 + 10 * reach, 0.05, 72 - 14 * reach]
+          return {
+            ...asLeft(raise(left(p), high, t, beat)),
+            ...asRight(raise(right(p), high, t, beat)),
+            squash:
+              0.05 * hold(t, 0, 0.35, 0.4, 0.8) -
+              0.08 * hold(t, 0.5, 1.4, 1.9, 2.3) +
+              0.06 * settle(t, 2.35),
+            lean: lerp(p.lean, 3 * sway, up),
+            nod: p.nod - 5 * up,
+          }
+        },
+      },
+    },
+    {
+      id: "dance",
+      label: "Dances on the spot",
+      mood: "happy",
+      move: {
+        seconds: 4.4,
+        // Steps from foot to foot with its elbows tucked in.
+        at: (t, p) => {
+          const beat: Beat = [0, 0.45, 3.7, 4.1]
+          const on = hold(t, ...beat)
+          const step = Math.sin((t * 2 * Math.PI) / 1.1)
+          const pump = Math.sin((t * 2 * Math.PI) / 1.1 + 0.5)
+          const swing = (way: number): Arm => [-42 + 14 * way * pump, 0.35, 120]
+          return {
+            ...asLeft(raise(left(p), swing(1), t, beat)),
+            ...asRight(raise(right(p), swing(-1), t, beat)),
+            shift: lerp(p.shift, 5 * step, on),
+            lean: lerp(p.lean, 2.5 * step, on),
+            turn: lerp(p.turn, 7 * step, on),
+            fl: lerp(p.fl, 7 * Math.max(0, step), on),
+            fr: lerp(p.fr, 7 * Math.max(0, -step), on),
+            squash: on * 0.03 * (1 - 2 * step * step),
           }
         },
       },
@@ -223,7 +265,7 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
 /** Seconds it takes to change position. */
 const CHANGE = 0.9
 /** Seconds of just standing between one thing and the next. */
-const GAP = 0.7
+const GAP = 0.6
 /** Seconds the arms are behind the body. */
 const TRAIL = 0.09
 /** Seconds between glances. */
@@ -243,9 +285,12 @@ const flip = (f: Frame): Frame => ({
   turn: -f.turn,
   gx: -f.gx,
   lean: -f.lean,
+  shift: -f.shift,
   la: f.ra,
   ra: f.la,
   lf: f.rf,
+  lb: f.rb,
+  rb: f.lb,
   rf: f.lf,
   fl: f.fr,
   fr: f.fl,
@@ -266,9 +311,9 @@ function spellOf(mix: number, n: number) {
   // Each position faces one way or the other.
   const side = scramble(mix + n) % 2 ? flip : (f: Frame) => f
   const pose = frame(stance.pose)
-  const first = scramble(mix + n * 7)
+  const first = scramble(mix + n * 3)
   const habit = (i: number) => HABITS[(first + i) % HABITS.length]
-  const loop = [habit(0), stance, habit(1), stance]
+  const loop = [habit(0), stance, habit(1), habit(2)]
   const length = loop.reduce((sum, { move }) => sum + move.seconds + GAP, 0)
   const doing = (t: number) => {
     let p = t % length
@@ -301,8 +346,10 @@ function spellOf(mix: number, n: number) {
           ...now,
           la: then.la + float,
           ra: then.ra + float,
-          lh: then.lh,
-          rh: then.rh,
+          lf: then.lf,
+          rf: then.rf,
+          lb: then.lb,
+          rb: then.rb,
         }),
         mood,
         shut,
@@ -336,8 +383,8 @@ function glancing(f: Frame, clock: number, mix: number): Frame {
     gy: f.gy + free * lerp(ay, by, eyes),
     turn: f.turn + free * 1.4 * lerp(ax, bx, body),
     // Loose arms are never quite still.
-    la: f.la + 5 * Math.sin(clock * 1.5),
-    ra: f.ra + 5 * Math.sin(clock * 1.5 + 0.9),
+    la: f.la + 3 * Math.sin(clock * 1.5),
+    ra: f.ra + 3 * Math.sin(clock * 1.5 + 0.9),
   }
 }
 
