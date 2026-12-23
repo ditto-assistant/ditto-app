@@ -81601,6 +81601,310 @@
     "Search to-dos accessibly": {
       "hash": "a110f4c608cca5f9",
       "source": "Search to-dos accessibly"
+    },
+    "{{n}} approved": {
+      "hash": "a364d6ace26b68fd",
+      "source": "{{n}} approved"
+    },
+    "{{n}} recipients added": {
+      "hash": "56d20d72c7bc1f95",
+      "source": "{{n}} recipients added"
+    },
+    "{{n}} rejected": {
+      "hash": "a7c04da0539adbf0",
+      "source": "{{n}} rejected"
+    },
+    "{{n}} would be added": {
+      "hash": "e0b0e42dd5e79d1f",
+      "source": "{{n}} would be added"
+    },
+    "{{n}} would be left out:": {
+      "hash": "cf1490a9fa12454b",
+      "source": "{{n}} would be left out:"
+    },
+    "{{sent}} of {{cap}} sent today · {{start}}–{{end}} {{tz}}": {
+      "hash": "a02434531c16fe18",
+      "source": "{{sent}} of {{cap}} sent today · {{start}}–{{end}} {{tz}}"
+    },
+    "A sequence is a first email and up to nine follow-ups. Put a column from your recipient list in a subject or body, like {{example}}.": {
+      "hash": "756242ffc5266a08",
+      "source": "A sequence is a first email and up to nine follow-ups. Put a column from your recipient list in a subject or body, like {{example}}."
+    },
+    "Add {{n}} recipients": {
+      "hash": "ef47b55687c36f57",
+      "source": "Add {{n}} recipients"
+    },
+    "Add a follow-up": {
+      "hash": "79b0534204745d84",
+      "source": "Add a follow-up"
+    },
+    "Add at most {{n}} recipients at a time.": {
+      "hash": "d73e2eae0a2ea4f0",
+      "source": "Add at most {{n}} recipients at a time."
+    },
+    "Add inbox": {
+      "hash": "8dff8c0800fd45a0",
+      "source": "Add inbox"
+    },
+    "Add recipients": {
+      "hash": "964af9bc41c46257",
+      "source": "Add recipients"
+    },
+    "Added to every email, above the unsubscribe link. Anti-spam laws usually require a postal address.": {
+      "hash": "2b6aaf5fbb0112cc",
+      "source": "Added to every email, above the unsubscribe link. Anti-spam laws usually require a postal address."
+    },
+    "Already contacted by an earlier sequence": {
+      "hash": "afbea97df9f5699b",
+      "source": "Already contacted by an earlier sequence"
+    },
+    "Already in a running sequence": {
+      "hash": "53fecaad87c39ba6",
+      "source": "Already in a running sequence"
+    },
+    "Approve all {{n}}": {
+      "hash": "a1cccad071f576ef",
+      "source": "Approve all {{n}}"
+    },
+    "Approve every email": {
+      "hash": "f9150a919cc72ba1",
+      "source": "Approve every email"
+    },
+    "Approve the first email only": {
+      "hash": "4c564172654ec1a9",
+      "source": "Approve the first email only"
+    },
+    "Body": {
+      "hash": "6ccaa6415b5ee449",
+      "source": "Body"
+    },
+    "Check the list": {
+      "hash": "9cff0a4a99653cf1",
+      "source": "Check the list"
+    },
+    "Choose a sequence": {
+      "hash": "44b44dceb38086c5",
+      "source": "Choose a sequence"
+    },
+    "Connect this Google account in Settings → Connectors first, with permission to send email.": {
+      "hash": "6b0ff86a2a4dbc08",
+      "source": "Connect this Google account in Settings → Connectors first, with permission to send email."
+    },
+    "Couldn't add the inbox": {
+      "hash": "634227ff8db54f0a",
+      "source": "Couldn't add the inbox"
+    },
+    "Couldn't add the recipients": {
+      "hash": "49f4723c91945153",
+      "source": "Couldn't add the recipients"
+    },
+    "Couldn't save the email": {
+      "hash": "233e3ddf2335db10",
+      "source": "Couldn't save the email"
+    },
+    "Couldn't save the sequence": {
+      "hash": "e384dafba8e7db3a",
+      "source": "Couldn't save the sequence"
+    },
+    "Couldn't update the approval queue": {
+      "hash": "2c22956aebc00b11",
+      "source": "Couldn't update the approval queue"
+    },
+    "Couldn't update the inbox": {
+      "hash": "743931e3a818fe98",
+      "source": "Couldn't update the inbox"
+    },
+    "Create and review email sequences": {
+      "hash": "4785c4e6b780a859",
+      "source": "Create and review email sequences"
+    },
+    "Days after the previous email": {
+      "hash": "415f8e1500a7e12b",
+      "source": "Days after the previous email"
+    },
+    "Ditto couldn't load your sequences right now.": {
+      "hash": "fa7235719312fad1",
+      "source": "Ditto couldn't load your sequences right now."
+    },
+    "Email saved": {
+      "hash": "4a0e521d3d05cd45",
+      "source": "Email saved"
+    },
+    "Email sequences": {
+      "hash": "ac0847f7bc84eb52",
+      "source": "Email sequences"
+    },
+    "Email sequences aren't enabled for your account": {
+      "hash": "ca193aa4c6750527",
+      "source": "Email sequences aren't enabled for your account"
+    },
+    "Email sequences didn't load": {
+      "hash": "237f038c46c52ead",
+      "source": "Email sequences didn't load"
+    },
+    "First email": {
+      "hash": "cfc0414c39e50482",
+      "source": "First email"
+    },
+    "Follow-up {{n}}": {
+      "hash": "aee5bb9a269cd9dd",
+      "source": "Follow-up {{n}}"
+    },
+    "Footer": {
+      "hash": "26c87bb51e6978fe",
+      "source": "Footer"
+    },
+    "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them.": {
+      "hash": "76455ebf91bd1474",
+      "source": "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them."
+    },
+    "Google account": {
+      "hash": "7da2bcb6bb6b5537",
+      "source": "Google account"
+    },
+    "Inbox added": {
+      "hash": "b259e64cb0d7aba4",
+      "source": "Inbox added"
+    },
+    "Listed twice": {
+      "hash": "316ec9909cd8d809",
+      "source": "Listed twice"
+    },
+    "Manage email sequences": {
+      "hash": "c1b2105d74537b0d",
+      "source": "Manage email sequences"
+    },
+    "Missing a value the emails use": {
+      "hash": "994802eb794f14c6",
+      "source": "Missing a value the emails use"
+    },
+    "New sequence": {
+      "hash": "630f1840f21b0248",
+      "source": "New sequence"
+    },
+    "No emails are waiting.": {
+      "hash": "b96c8b37552c7657",
+      "source": "No emails are waiting."
+    },
+    "No inboxes yet.": {
+      "hash": "062f361960899af9",
+      "source": "No inboxes yet."
+    },
+    "No sequences yet.": {
+      "hash": "7358351fe5ecb24c",
+      "source": "No sequences yet."
+    },
+    "Not a valid email address": {
+      "hash": "d14a3dec725d63ff",
+      "source": "Not a valid email address"
+    },
+    "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours.": {
+      "hash": "a2bf40b26c0caeb3",
+      "source": "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours."
+    },
+    "Paste a list with a header row, for example email,first_name,company. A range copied from a spreadsheet works too. Check the list first: Ditto shows who would be added and why anyone would be left out.": {
+      "hash": "fe4af49f1a435e04",
+      "source": "Paste a list with a header row, for example email,first_name,company. A range copied from a spreadsheet works too. Check the list first: Ditto shows who would be added and why anyone would be left out."
+    },
+    "Paused: {{reason}}": {
+      "hash": "27f2fcd37c192fb0",
+      "source": "Paused: {{reason}}"
+    },
+    "Recipients": {
+      "hash": "1e8568a82c2620ce",
+      "source": "Recipients"
+    },
+    "Save sequence": {
+      "hash": "550eca70f8b0a5c9",
+      "source": "Save sequence"
+    },
+    "Send multi-step outreach from your own Google inboxes. Ditto keeps each inbox under its daily limit and inside its sending hours, adds an unsubscribe link to every email, and never writes to an address that unsubscribed.": {
+      "hash": "376f8ef5cbc420cf",
+      "source": "Send multi-step outreach from your own Google inboxes. Ditto keeps each inbox under its daily limit and inside its sending hours, adds an unsubscribe link to every email, and never writes to an address that unsubscribed."
+    },
+    "Send without approval": {
+      "hash": "3a6b10dfe293af53",
+      "source": "Send without approval"
+    },
+    "Sender name": {
+      "hash": "e1a2eeab992170c0",
+      "source": "Sender name"
+    },
+    "Sending inboxes": {
+      "hash": "d3d05c833c159a02",
+      "source": "Sending inboxes"
+    },
+    "Sending isn't switched on yet": {
+      "hash": "e6b098c55de62200",
+      "source": "Sending isn't switched on yet"
+    },
+    "Sends from": {
+      "hash": "70824cb91c045dc2",
+      "source": "Sends from"
+    },
+    "Sequence": {
+      "hash": "0740f4bade2a0a5b",
+      "source": "Sequence"
+    },
+    "Sequence saved": {
+      "hash": "280f132dc769e78b",
+      "source": "Sequence saved"
+    },
+    "Sequences": {
+      "hash": "ff4eaa5e6020142c",
+      "source": "Sequences"
+    },
+    "Set a sequence to Active to add recipients to it.": {
+      "hash": "0bb76a8850ee7c3a",
+      "source": "Set a sequence to Active to add recipients to it."
+    },
+    "Showing the oldest {{n}}. Any others appear here as you approve or reject these.": {
+      "hash": "f6e1801f1ac720aa",
+      "source": "Showing the oldest {{n}}. Any others appear here as you approve or reject these."
+    },
+    "Spread across active inboxes": {
+      "hash": "21d3e028bc7a0e1a",
+      "source": "Spread across active inboxes"
+    },
+    "Subject (leave empty to reply in the same thread)": {
+      "hash": "03463d1a856e5209",
+      "source": "Subject (leave empty to reply in the same thread)"
+    },
+    "The email would be too long": {
+      "hash": "a55e8accc7c1dbf4",
+      "source": "The email would be too long"
+    },
+    "The first line must name the columns, and one of them must be email.": {
+      "hash": "1edfc09e13632009",
+      "source": "The first line must name the columns, and one of them must be email."
+    },
+    "The footer and unsubscribe link are added again when you save.": {
+      "hash": "d188ae34b1831994",
+      "source": "The footer and unsubscribe link are added again when you save."
+    },
+    "Time zone": {
+      "hash": "b9fe1464783e1c0d",
+      "source": "Time zone"
+    },
+    "Unsubscribed or blocked": {
+      "hash": "429bb5f1f2451a89",
+      "source": "Unsubscribed or blocked"
+    },
+    "Until": {
+      "hash": "7caf856e8015823f",
+      "source": "Until"
+    },
+    "Use a separate domain for cold email so your main address keeps its reputation. A new inbox starts with a low daily limit that rises each day.": {
+      "hash": "e2f54fa1a2a79065",
+      "source": "Use a separate domain for cold email so your main address keeps its reputation. A new inbox starts with a low daily limit that rises each day."
+    },
+    "You can set up inboxes and sequences now. Nothing is sent until sending is switched on for Ditto.": {
+      "hash": "d78dc4121eb9dd47",
+      "source": "You can set up inboxes and sequences now. Nothing is sent until sending is switched on for Ditto."
+    },
+    "Your name, company and postal address": {
+      "hash": "8cdf4a1a4577e94e",
+      "source": "Your name, company and postal address"
     }
   }
 }
