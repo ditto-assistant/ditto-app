@@ -815,7 +815,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
               ? (props.activity ?? "thinking")
               : undefined,
             posed: props.pose !== undefined && !props.active,
-            background: compact() && !props.active && !props.working,
             seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
           }}
           visible={visible()}

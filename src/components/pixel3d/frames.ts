@@ -82,36 +82,6 @@ const REST: Frame = {
 
 export const frame = (part: Partial<Frame>): Frame => ({ ...REST, ...part })
 
-const RAD = Math.PI / 180
-/** Roughly where the hands, feet, head and eyes are, in model units. */
-function places(f: Frame): number[][] {
-  const head = f.shift + 90 * Math.sin(f.lean * RAD)
-  const top = f.jump - 90 * f.squash
-  const hand = (upper: number, forward: number, elbow: number) => {
-    const a = upper * RAD
-    const b = (upper + elbow) * RAD
-    return [
-      f.shift + 15 * (Math.cos(a) + Math.cos(b)),
-      f.jump + 15 * (Math.sin(a) + Math.sin(b)),
-      15 * forward,
-    ]
-  }
-  return [
-    hand(f.la, f.lf, f.lb),
-    hand(f.ra, f.rf, f.rb),
-    [f.x + head, top, f.nod],
-    [40 * Math.sin(f.turn * RAD) + f.gx, f.gy, f.sit],
-    [f.jump + f.fl, f.jump + f.fr],
-  ]
-}
-/** How far the part of Pixel that moved most is from where it was. */
-export function travel(a: Frame, b: Frame) {
-  const from = places(a)
-  return Math.max(
-    ...places(b).map((to, i) => Math.hypot(...to.map((v, k) => v - from[i][k])))
-  )
-}
-
 /** Optional values blend when both poses set them, and switch midway if not. */
 const blend = (a: number | undefined, b: number | undefined, k: number) =>
   a !== undefined && b !== undefined ? lerp(a, b, k) : k < 0.5 ? a : b
