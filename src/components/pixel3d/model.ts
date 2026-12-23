@@ -47,24 +47,30 @@ type BodyShape = { centre: number; half: number; tall: number }
 const SHARPEST = 0.72
 /** The sharpest turn along a curve, outside the part hidden in the body. */
 function sharpness({ v0, v1, v2, v3 }: THREE.CubicBezierCurve3, k: number) {
+  // Pulled toward the straight line by `k`.
+  bend(BEND_X, v0.x, v1.x, v2.x, v3.x, k)
+  bend(BEND_Y, v0.y, v1.y, v2.y, v3.y, k)
+  bend(BEND_Z, v0.z, v1.z, v2.z, v3.z, k)
   let worst = 0
-  for (let i = 0; i < 3; i++) {
-    const [a, b, c, d] = [v0, v1, v2, v3].map((v) => v.getComponent(i))
-    // Pulled toward the straight line by `k`.
-    const e = b + (a + (d - a) / 3 - b) * k
-    const f = c + (a + ((d - a) * 2) / 3 - c) * k
-    BEND[i] = [3 * (e - a), 6 * (f - 2 * e + a), 3 * (d - 3 * f + 3 * e - a)]
-  }
   for (let t = 0.2; t <= 1.001; t += 0.05) {
-    BEND.forEach(([a, b, c], i) => {
-      velocity.setComponent(i, a + b * t + c * t * t)
-      turning.setComponent(i, b + 2 * c * t)
-    })
+    velocity.set(speedAt(BEND_X, t), speedAt(BEND_Y, t), speedAt(BEND_Z, t))
+    turning.set(turnAt(BEND_X, t), turnAt(BEND_Y, t), turnAt(BEND_Z, t))
     const speed = Math.max(0.5, velocity.length())
     worst = Math.max(worst, turning.cross(velocity).length() / speed ** 3)
   }
   return worst
 }
+/** How one coordinate changes along a curve from `a` to `d`. */
+type Bend = [number, number, number]
+function bend(to: Bend, a: number, b: number, c: number, d: number, k = 0) {
+  const e = b + (a + (d - a) / 3 - b) * k
+  const f = c + (a + ((d - a) * 2) / 3 - c) * k
+  to[0] = 3 * (e - a)
+  to[1] = 6 * (f - 2 * e + a)
+  to[2] = 3 * (d - 3 * f + 3 * e - a)
+}
+const speedAt = ([a, b, c]: Bend, t: number) => a + (b + c * t) * t
+const turnAt = ([, b, c]: Bend, t: number) => b + 2 * c * t
 /** Straightens a limb just enough that it never folds over itself. */
 function unkink(curve: THREE.CubicBezierCurve3, radius: number) {
   const most = SHARPEST / radius
@@ -80,14 +86,31 @@ function unkink(curve: THREE.CubicBezierCurve3, radius: number) {
   v2.lerp(at.copy(v0).lerp(v3, 2 / 3), high)
 }
 
-/** A limb that can bend: a tube whose points are laid along a curve. */
+/** Pieces a curve is measured in, to space points evenly along it. */
+const PIECES = 40
+
+/**
+ * A limb that can bend: a tube whose points are laid along a curve.
+ *
+ * Every Pixel on screen moves its limbs many times a second, so this works on
+ * plain numbers and creates nothing new.
+ */
 class LimbTube {
   readonly geometry = new THREE.BufferGeometry()
   /** Same points, but with true surface directions, for the outline. */
   readonly shell = new THREE.BufferGeometry()
   readonly curve = new THREE.CubicBezierCurve3()
-  private readonly pos: THREE.Float32BufferAttribute
+  private readonly pos: THREE.BufferAttribute
+  /** Which way the surface faces at each point. */
+  private readonly real: THREE.BufferAttribute
+  /** The same, eased into the body's near the joint. */
+  private readonly soft: THREE.BufferAttribute
+  private readonly index: Uint16Array
   private readonly past: Float32Array
+  private readonly lengths = new Float32Array(PIECES + 1)
+  /** The directions around a ring. */
+  private readonly cos: Float32Array
+  private readonly sin: Float32Array
 
   constructor(
     private readonly spec: TubeSpec,
@@ -95,10 +118,19 @@ class LimbTube {
   ) {
     const { rows, seg } = detail
     this.past = new Float32Array(rows)
-    this.pos = new THREE.Float32BufferAttribute(
-      new Float32Array((rows * seg + 2) * 3),
-      3
-    )
+    const turn = (_: unknown, j: number) => (j / seg) * 2 * Math.PI
+    this.cos = Float32Array.from({ length: seg }, turn).map(Math.cos)
+    this.sin = Float32Array.from({ length: seg }, turn).map(Math.sin)
+    const list = () => {
+      const a = new THREE.BufferAttribute(
+        new Float32Array((rows * seg + 2) * 3),
+        3
+      )
+      return a.setUsage(THREE.DynamicDrawUsage)
+    }
+    this.pos = list()
+    this.real = list()
+    this.soft = list()
     const idx: number[] = []
     const start = rows * seg
     const last = (rows - 1) * seg
@@ -110,26 +142,34 @@ class LimbTube {
         idx.push(a + j, a + k, b + j, b + j, a + k, b + k)
       }
     }
+    this.index = Uint16Array.from(idx)
+    const index = new THREE.BufferAttribute(this.index, 1)
     for (const g of [this.geometry, this.shell]) {
       g.setAttribute("position", this.pos)
-      g.setIndex(idx)
+      g.setIndex(index)
     }
-    this.curve.arcLengthDivisions = 40
+    this.geometry.setAttribute("normal", this.soft)
+    this.shell.setAttribute("normal", this.real)
   }
 
   /** Call after moving the curve. */
   update(body: BodyShape) {
-    const { curve, pos, past } = this
+    const { curve, past, cos, sin } = this
     const { rows, seg } = this.detail
-    const { radius, corner, flare, root, blend } = this.spec
+    const { radius, corner, flare, root } = this.spec
+    const pos = this.pos.array
     unkink(curve, radius)
-    curve.updateArcLengths()
-    const total = curve.getLength()
+    const { v0, v1, v2, v3 } = curve
+    bend(BEND_X, v0.x, v1.x, v2.x, v3.x)
+    bend(BEND_Y, v0.y, v1.y, v2.y, v3.y)
+    bend(BEND_Z, v0.z, v1.z, v2.z, v3.z)
+    const total = this.measure()
     // Any starting sideways direction works; it is carried along the curve so
     // the tube never twists.
-    curve.getTangentAt(0, tangent)
+    tangent.set(BEND_X[0], BEND_Y[0], BEND_Z[0]).normalize()
     across.set(0, 0, 1).cross(tangent)
     if (across.lengthSq() < 0.01) across.set(1, 0, 0).cross(tangent)
+    let to = 0
     for (let i = 0; i < rows; i++) {
       // Plenty of rows go to the rounded hand end.
       const t = i / (rows - 1)
@@ -137,12 +177,15 @@ class LimbTube {
         t < 0.6
           ? total - ((total - corner) * t) / 0.6
           : corner * (1 - Math.sin(((t - 0.6) / 0.4) * (Math.PI / 2)))
-      const u = 1 - left / total
-      curve.getPointAt(u, at)
-      curve.getTangentAt(u, tangent)
+      const along = total - left
+      const p = this.locate(along)
+      pointAt(p, v0)
+      tangent
+        .set(speedAt(BEND_X, p), speedAt(BEND_Y, p), speedAt(BEND_Z, p))
+        .normalize()
       across.addScaledVector(tangent, -across.dot(tangent)).normalize()
       other.crossVectors(tangent, across)
-      past[i] = Math.max(0, total * u - root)
+      past[i] = Math.max(0, along - root)
       const joint = 1 - THREE.MathUtils.smoothstep(past[i], 0, 10)
       const inset = Math.max(0, corner - left)
       const r =
@@ -151,55 +194,136 @@ class LimbTube {
         Math.sqrt(Math.max(0, corner * corner - inset * inset)) +
         flare * joint * joint
       for (let j = 0; j < seg; j++) {
-        const a = (j / seg) * 2 * Math.PI
-        const c = Math.cos(a) * r
-        const d = Math.sin(a) * r
-        pos.setXYZ(
-          i * seg + j,
-          at.x + across.x * c + other.x * d,
-          at.y + across.y * c + other.y * d,
-          at.z + across.z * c + other.z * d
-        )
+        const c = cos[j] * r
+        const d = sin[j] * r
+        pos[to++] = at.x + across.x * c + other.x * d
+        pos[to++] = at.y + across.y * c + other.y * d
+        pos[to++] = at.z + across.z * c + other.z * d
       }
     }
-    pos.setXYZ(rows * seg, curve.v0.x, curve.v0.y, curve.v0.z)
-    pos.setXYZ(rows * seg + 1, curve.v3.x, curve.v3.y, curve.v3.z)
-    pos.needsUpdate = true
-    this.shell.computeVertexNormals()
+    v0.toArray(pos, to)
+    v3.toArray(pos, to + 3)
+    this.face()
+    this.soften(body)
+    this.pos.needsUpdate = true
+    this.real.needsUpdate = true
+    this.soft.needsUpdate = true
+  }
 
-    // Near the joint, face the light the way the body does. The shading then
-    // runs straight from one into the other, with no line between them.
-    const real = this.shell.getAttribute("normal") as THREE.BufferAttribute
-    let soft = this.geometry.getAttribute("normal") as THREE.BufferAttribute
-    if (!soft) {
-      soft = new THREE.Float32BufferAttribute(
-        new Float32Array(pos.count * 3),
-        3
-      )
-      this.geometry.setAttribute("normal", soft)
+  /** Measures the curve and returns its length. */
+  private measure() {
+    const { lengths } = this
+    const { v0 } = this.curve
+    let total = 0
+    let { x, y, z } = v0
+    for (let i = 1; i <= PIECES; i++) {
+      pointAt(i / PIECES, v0)
+      total += Math.hypot(at.x - x, at.y - y, at.z - z)
+      lengths[i] = total
+      ;({ x, y, z } = at)
     }
+    return total
+  }
+
+  /** Where on the curve, from 0 to 1, a distance along it falls. */
+  private locate(distance: number) {
+    const { lengths } = this
+    let i = 1
+    while (i < PIECES && lengths[i] < distance) i++
+    const step = lengths[i] - lengths[i - 1]
+    const part = step > 0 ? (distance - lengths[i - 1]) / step : 0
+    return (i - 1 + Math.max(0, Math.min(1, part))) / PIECES
+  }
+
+  /** Works out which way the surface faces at every point. */
+  private face() {
+    const { index } = this
+    const pos = this.pos.array
+    const real = this.real.array
+    real.fill(0)
+    for (let i = 0; i < index.length; i += 3) {
+      const a = index[i] * 3
+      const b = index[i + 1] * 3
+      const c = index[i + 2] * 3
+      const ux = pos[c] - pos[b]
+      const uy = pos[c + 1] - pos[b + 1]
+      const uz = pos[c + 2] - pos[b + 2]
+      const vx = pos[a] - pos[b]
+      const vy = pos[a + 1] - pos[b + 1]
+      const vz = pos[a + 2] - pos[b + 2]
+      const x = uy * vz - uz * vy
+      const y = uz * vx - ux * vz
+      const z = ux * vy - uy * vx
+      real[a] += x
+      real[a + 1] += y
+      real[a + 2] += z
+      real[b] += x
+      real[b + 1] += y
+      real[b + 2] += z
+      real[c] += x
+      real[c + 1] += y
+      real[c + 2] += z
+    }
+    for (let i = 0; i < real.length; i += 3) unit(real, i)
+  }
+
+  /**
+   * Near the joint, faces the light the way the body does. The shading then
+   * runs straight from one into the other, with no line between them.
+   */
+  private soften(body: BodyShape) {
+    const { past } = this
+    const { rows, seg } = this.detail
+    const { blend } = this.spec
+    const pos = this.pos.array
+    const soft = this.soft.array
+    soft.set(this.real.array)
     const flat = (body.half / body.tall) ** 2
-    for (let v = 0; v < pos.count; v++) {
-      const row =
-        v < rows * seg ? Math.floor(v / seg) : v === rows * seg ? 0 : -1
-      const keep =
-        row < 0 ? 1 : THREE.MathUtils.smoothstep(past[row], blend * 0.2, blend)
-      at.fromBufferAttribute(real, v)
-      if (keep < 1) {
-        other
-          .set(pos.getX(v), (pos.getY(v) - body.centre) * flat, pos.getZ(v))
-          .normalize()
-        at.lerp(other, 1 - keep).normalize()
-      }
-      soft.setXYZ(v, at.x, at.y, at.z)
+    const ease = (i: number, keep: number) => {
+      const x = pos[i]
+      const y = (pos[i + 1] - body.centre) * flat
+      const z = pos[i + 2]
+      const k = (1 - keep) / (Math.sqrt(x * x + y * y + z * z) || 1)
+      soft[i] = soft[i] * keep + x * k
+      soft[i + 1] = soft[i + 1] * keep + y * k
+      soft[i + 2] = soft[i + 2] * keep + z * k
+      unit(soft, i)
     }
-    soft.needsUpdate = true
+    for (let row = 0; row < rows; row++) {
+      const keep = THREE.MathUtils.smoothstep(past[row], blend * 0.2, blend)
+      if (keep === 1) break
+      for (let j = 0; j < seg; j++) ease((row * seg + j) * 3, keep)
+    }
+    // The point that closes the end inside the body.
+    ease(rows * seg * 3, 0)
   }
 
   dispose() {
     this.geometry.dispose()
     this.shell.dispose()
   }
+}
+
+/** Puts `at` on the curve measured into `BEND_X` and its neighbours. */
+function pointAt(t: number, from: THREE.Vector3) {
+  at.set(
+    from.x + placeAt(BEND_X, t),
+    from.y + placeAt(BEND_Y, t),
+    from.z + placeAt(BEND_Z, t)
+  )
+}
+const placeAt = ([a, b, c]: Bend, t: number) =>
+  (a + (b / 2 + (c * t) / 3) * t) * t
+
+/** Makes the direction stored at `i` one unit long. */
+function unit(list: THREE.TypedArray, i: number) {
+  const x = list[i]
+  const y = list[i + 1]
+  const z = list[i + 2]
+  const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1)
+  list[i] = x * k
+  list[i + 1] = y * k
+  list[i + 2] = z * k
 }
 
 type Row = { y: number; x: number; r: number }
@@ -287,6 +411,46 @@ function bodyGeometry(rows: Row[], o: Outline, ground: number) {
   g.setIndex(idx)
   g.computeVertexNormals()
   return g
+}
+
+type BodyParts = {
+  body: THREE.BufferGeometry
+  /** Where the tip of the left ear goes, for shapes that have ears. */
+  ear?: [number, number]
+}
+/**
+ * The measured bodies, one for each head shape and kept for good. Measuring one
+ * is slow, and every Pixel with the same head shares it.
+ */
+const bodies = new Map<string, BodyParts>()
+function bodyFor(headPath: string, o: Outline, ground: number) {
+  let parts = bodies.get(headPath)
+  if (!parts) {
+    const { rows, ear } = profile(o)
+    parts = { body: bodyGeometry(rows, o, ground), ear }
+    bodies.set(headPath, parts)
+  }
+  return parts
+}
+
+let earShape: THREE.BufferGeometry | undefined
+/** One ear, standing on the ground. Every Pixel with ears shares it. */
+function earGeometry() {
+  earShape ??= new THREE.LatheGeometry(
+    [
+      [0, 27],
+      [1.2, 26.6],
+      [2.4, 25],
+      [6, 16],
+      [10, 6],
+      [11, 0],
+      [0, -6],
+    ]
+      .reverse()
+      .map(([x, y]) => new THREE.Vector2(x, y)),
+    40
+  )
+  return earShape
 }
 
 // ── Materials ────────────────────────────────────────────────────────────
@@ -423,6 +587,43 @@ function paintFace(
   }
 }
 
+function faceTexture(px: number) {
+  const canvas = document.createElement("canvas")
+  canvas.width = px
+  canvas.height = px
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 8
+  return { ctx: canvas.getContext("2d")!, map }
+}
+
+/** Finished open-eyed faces to keep, so a list of Pixels needn't repaint. */
+const FACES = 16
+const faces = new Map<string, THREE.CanvasTexture>()
+const faceIds = new WeakMap<PixelRenderVals, number>()
+let faceCount = 0
+function openFace(vals: PixelRenderVals, px: number) {
+  let id = faceIds.get(vals)
+  if (id === undefined) faceIds.set(vals, (id = faceCount++))
+  const key = `${id}|${px}`
+  let map = faces.get(key)
+  if (map) faces.delete(key)
+  else {
+    const face = faceTexture(px)
+    paintFace(face.ctx, vals, 1)
+    map = face.map
+    map.needsUpdate = true
+    const [oldest] = faces.keys()
+    if (faces.size >= FACES) {
+      faces.get(oldest)!.dispose()
+      faces.delete(oldest)
+    }
+  }
+  // The most recently used ones go to the back of the queue.
+  faces.set(key, map)
+  return map
+}
+
 // ── Lighting ─────────────────────────────────────────────────────────────
 /** Ambient is the shadow tone; ambient plus sun is the exact body colour. */
 export function addLights(scene: THREE.Scene, shadowSize = 2048) {
@@ -511,8 +712,9 @@ export class PixelModel {
   private readonly glowInk = new THREE.Color()
   private readonly rim = { value: new THREE.Color() }
   private readonly ramp = toonRamp()
-  private readonly face: CanvasRenderingContext2D
-  private readonly faceMap: THREE.CanvasTexture
+  /** This Pixel's own face, for blinks. Open eyes use a shared one. */
+  private readonly face: ReturnType<typeof faceTexture>
+  private readonly faceMap: { value: THREE.CanvasTexture }
   /** Where the painted face sits: left, top and size, in figure space. */
   private readonly faceBox = { value: new THREE.Vector4(0, 0, FACE_UNITS, 0) }
   private readonly gaze = new THREE.Vector2()
@@ -533,13 +735,8 @@ export class PixelModel {
 
   /** `facePx` is the face texture's size; small Pixels need far less. */
   constructor(facePx = 1024) {
-    const canvas = document.createElement("canvas")
-    canvas.width = facePx
-    canvas.height = facePx
-    this.face = canvas.getContext("2d")!
-    this.faceMap = new THREE.CanvasTexture(canvas)
-    this.faceMap.colorSpace = THREE.SRGBColorSpace
-    this.faceMap.anisotropy = 8
+    this.face = faceTexture(facePx)
+    this.faceMap = { value: this.face.map }
     this.skin = this.toon(false)
     this.bodySkin = this.toon(true)
     this.shell = shellMaterial(this.ink, OUTLINE)
@@ -626,7 +823,7 @@ export class PixelModel {
     const m = new THREE.MeshToonMaterial({ gradientMap: this.ramp })
     m.onBeforeCompile = (shader) => {
       shader.uniforms.rimColor = rim
-      shader.uniforms.faceMap = { value: this.faceMap }
+      shader.uniforms.faceMap = this.faceMap
       shader.uniforms.faceBox = this.faceBox
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vAt;")
@@ -689,28 +886,12 @@ export class PixelModel {
     this.ground = this.o.y + this.o.h + 6
     this.setGaze(this.gaze.x, this.gaze.y)
     this.centre = this.ground - (this.o.y + this.o.h / 2)
-    this.disposeBody()
-    const { rows, ear } = profile(this.o)
-    this.bodyParts.add(
-      this.part(bodyGeometry(rows, this.o, this.ground), this.bodySkin)
-    )
+    this.bodyParts.clear()
+    const { body, ear } = bodyFor(headPath, this.o, this.ground)
+    this.bodyParts.add(this.part(body, this.bodySkin))
     if (ear) {
-      const geo = new THREE.LatheGeometry(
-        [
-          [0, 27],
-          [1.2, 26.6],
-          [2.4, 25],
-          [6, 16],
-          [10, 6],
-          [11, 0],
-          [0, -6],
-        ]
-          .reverse()
-          .map(([x, y]) => new THREE.Vector2(x, y)),
-        40
-      )
       for (const side of [-1, 1]) {
-        const g = this.part(geo, this.skin)
+        const g = this.part(earGeometry(), this.skin)
         const tip = new THREE.Vector3(
           side * (60 - ear[0]),
           this.ground - ear[1],
@@ -722,8 +903,6 @@ export class PixelModel {
         this.bodyParts.add(g)
       }
     }
-    // The face lines up with the ground height, which just changed.
-    this.bodySkin.needsUpdate = true
   }
 
   /** Shows the extra line that keeps the outline readable on dark. */
@@ -739,10 +918,16 @@ export class PixelModel {
 
   setFace(vals: PixelRenderVals, open: number) {
     const o = Math.round(open * 6) / 6
+    const { ctx, map } = this.face
+    if (o === 1) {
+      this.faceMap.value = openFace(vals, ctx.canvas.width)
+      return
+    }
+    this.faceMap.value = map
     if (this.painted.vals === vals && this.painted.open === o) return
     this.painted = { vals, open: o }
-    paintFace(this.face, vals, Math.max(0.08, o))
-    this.faceMap.needsUpdate = true
+    paintFace(ctx, vals, Math.max(0.08, o))
+    map.needsUpdate = true
   }
 
   /** Lets a hand or foot lag behind its limb, overshoot a little and settle. */
@@ -968,15 +1153,7 @@ export class PixelModel {
     this.groundShadow.material.opacity = 0.24 * (1 - away * 0.55)
   }
 
-  private disposeBody() {
-    for (const part of [...this.bodyParts.children]) {
-      ;(part.children[0] as THREE.Mesh).geometry.dispose()
-      this.bodyParts.remove(part)
-    }
-  }
-
   dispose() {
-    this.disposeBody()
     for (const { tube } of [...this.arms, ...this.legs]) tube.dispose()
     for (const skins of [this.propSkins, this.softSkins])
       for (const skin of skins.values()) skin.dispose()
@@ -987,7 +1164,7 @@ export class PixelModel {
     this.shell.dispose()
     this.glow.dispose()
     this.ramp.dispose()
-    this.faceMap.dispose()
+    this.face.map.dispose()
   }
 }
 
@@ -1013,8 +1190,6 @@ const inverse = new THREE.Matrix4()
 const stance = new THREE.Matrix4()
 const velocity = new THREE.Vector3()
 const turning = new THREE.Vector3()
-const BEND = [
-  [0, 0, 0],
-  [0, 0, 0],
-  [0, 0, 0],
-]
+const BEND_X: Bend = [0, 0, 0]
+const BEND_Y: Bend = [0, 0, 0]
+const BEND_Z: Bend = [0, 0, 0]

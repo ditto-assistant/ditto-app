@@ -67,8 +67,8 @@ const MIDDLE = 3
 const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 const BLEND = 0.35
 const FRAME = 0.03
-/** On slow devices, drawing may take up at most one part in this many. */
-const SHARE = 8
+/** On slow devices, drawing takes up at most one part in this many. */
+const SHARE = 5
 /** A figure with nothing going on stops moving after this many seconds. */
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
