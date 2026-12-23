@@ -207,6 +207,33 @@ const dropSimulatorAssets = (): Plugin => ({
   },
 })
 
+// DITTO_NATIVE_SHELL=1 gives a simulator build the phone apps' bundle layout, so
+// launch can be measured on a device with offline data.
+const isNativeShell = (mode: string) =>
+  mode === "capacitor" || process.env.DITTO_NATIVE_SHELL === "1"
+
+// App.tsx imports FullApp only once the entry script has run. If the entry or
+// boot chunk imported native-shell statically, all of FullApp would run before
+// the first paint, so fail the build instead.
+const checkNativeShell = (): Plugin => ({
+  name: "ditto:check-native-shell",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    const chunks = Object.values(bundle).filter((file) => file.type === "chunk")
+    const shell = chunks.find((chunk) => chunk.name === "native-shell")
+    if (!shell) this.error("The native-shell chunk was not emitted")
+    const early = chunks.find(
+      (chunk) =>
+        (chunk.isEntry || chunk.name === "boot") &&
+        chunk.imports.includes(shell.fileName)
+    )
+    if (early)
+      this.error(
+        `${early.fileName} statically imports native-shell; move what it needs into the boot group`
+      )
+  },
+})
+
 export default defineConfig(({ mode }) => ({
   // The simulator replaces Firebase/API modules with local aliases. Give its
   // dependency optimizer a separate cache so running it beside the normal app
@@ -264,6 +291,7 @@ export default defineConfig(({ mode }) => ({
       },
     },
     !isSimulator && dropSimulatorAssets(),
+    isNativeShell(mode) && checkNativeShell(),
     mode === "production" && !isSimulator && apiPreconnectPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
@@ -667,9 +695,27 @@ export default defineConfig(({ mode }) => ({
                     // that only some pages need may join this group.
                     name: "boot",
                     // global.css is here so it still precedes App's styles.
-                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    test: isNativeShell(mode)
+                      ? // Plus what index.jsx itself shares with FullApp, or
+                        // the entry would import native-shell to reach it.
+                        /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/
+                      : /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
                     includeDependenciesRecursively: true,
+                    priority: 2,
                   },
+                  // The phone apps read every file through the native bridge's
+                  // request handler, where ~300 small files cost far more than
+                  // one large one and splitting saves no download.
+                  ...(isNativeShell(mode)
+                    ? [
+                        {
+                          name: "native-shell",
+                          test: /[/\\]src[/\\]FullApp\.tsx$/,
+                          priority: 1,
+                          includeDependenciesRecursively: true,
+                        },
+                      ]
+                    : []),
                 ],
               },
         chunkFileNames: (chunk) =>
