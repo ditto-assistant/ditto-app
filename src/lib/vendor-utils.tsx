@@ -110,7 +110,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["voxtral", "mistral"],
   ["codestral", "mistral"],
   ["llama", "meta"],
-  ["qwencloud/", "qwencloud"],
+  ["qwencloud", "qwencloud"],
   ["qwen", "qwen"],
   ["deepseek", "deepseek"],
   ["nemotron", "nvidia"],
@@ -168,7 +168,11 @@ export const getModelIcon = (
     return VENDOR_ICONS[vendor](props)
   }
 
-  // 3. Infer vendor from model name
+  // 3. Infer vendor from model name (preserve explicit qwencloud/ prefix before
+  // falling back to the stripped model name, which starts with "qwen").
+  if (raw.startsWith("qwencloud/") && name) {
+    return VENDOR_ICONS.qwencloud(props)
+  }
   for (const [prefix, v] of MODEL_NAME_TO_VENDOR) {
     if (name.startsWith(prefix)) return VENDOR_ICONS[v]?.(props) ?? null
   }

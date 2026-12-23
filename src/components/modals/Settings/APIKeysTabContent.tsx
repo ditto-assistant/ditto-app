@@ -1081,8 +1081,10 @@ const APIKeysTabContent: Component<{
                               >
                                 <T>
                                   Optional. Leave blank to use the default
-                                  Singapore OpenAI-compatible endpoint, or enter
-                                  another regional base URL.
+                                  Singapore OpenAI-compatible endpoint when
+                                  configuring a key, or enter another regional
+                                  base URL. To stop using a saved custom URL,
+                                  remove this key first.
                                 </T>
                               </Show>
                             </p>

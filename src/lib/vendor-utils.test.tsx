@@ -397,6 +397,13 @@ describe("getModelIcon for Auto", () => {
     expect(iconLabel(getModelIcon("qwencloud", "qwencloud"))).toBe(
       "QwenCloud logo"
     )
+    expect(iconLabel(getModelIcon("qwencloud/qwen4-max"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud/qwen3-max"))).toBe(
+      "QwenCloud logo"
+    )
     expect(iconLabel(getModelIcon("qwen/qwen4-max"))).toBe("Qwen logo")
+    expect(getModelIcon("qwencloud/")).toBeNull()
   })
 })
