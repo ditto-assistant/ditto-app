@@ -9421,7 +9421,7 @@ export default function SendMessage(props: SendMessageProps) {
         ordinaryFiles = files.filter((_, i) => types[i] === null && !skills[i])
         if (!ordinaryFiles.length) return
       }
-      // Only offer ordinary JSON to the text attachment path after the
+      // Only offer ordinary JSON to the document queue after the
       // history detector has reserved exports and uncertain matches.
       ordinaryFiles = ordinaryFiles.map((file) =>
         /\.json$/i.test(file.name) &&
@@ -9432,8 +9432,8 @@ export default function SendMessage(props: SendMessageProps) {
           "text/plain",
           "application/octet-stream",
         ].includes(file.type)
-          ? new File([file], file.name + ".md", {
-              type: "text/markdown",
+          ? new File([file], file.name, {
+              type: "application/json",
               lastModified: file.lastModified,
             })
           : file
@@ -9441,7 +9441,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,
-      attachmentCapabilities(),
+      { ...attachmentCapabilities(), jsonInspected: Boolean(historyChat) },
       (message) => toast.error(message)
     )
     await commitAttachmentRouting(routing, source)

@@ -34,7 +34,11 @@ export type UploadedDocumentContentType =
   | "application/pdf"
   | "text/markdown"
   | "text/csv"
+  | "application/json"
   | typeof DOCX_CONTENT_TYPE
+
+const isNativeJSON = (file: File) =>
+  file.type === "application/json" && /[.]json$/i.test(file.name)
 
 export function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -55,6 +59,7 @@ export function documentContentTypeFor(
   file: File,
   responseContentType: string
 ): UploadedDocumentContentType | null {
+  if (isNativeJSON(file)) return "application/json"
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -89,6 +94,7 @@ export type AttachmentRoutingCapabilities = {
   supportsImageInput: boolean
   supportsFileInput: boolean
   supportsAudioInput: boolean
+  jsonInspected?: boolean
   docxEnabled: boolean
 }
 
@@ -145,6 +151,7 @@ export function routeAttachmentFiles(
       isPDFFile(file) ||
       isMarkdownFile(file) ||
       isCsvFile(file) ||
+      (capabilities.jsonInspected && isNativeJSON(file)) ||
       isDocxFile(file)
     ) {
       // Gate the DOCX feature flag before model file-input support so accounts

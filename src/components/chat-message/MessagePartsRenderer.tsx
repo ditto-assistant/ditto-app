@@ -4414,15 +4414,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "text/markdown":
+      case "application/json":
       case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
+        const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : isCsvDocument
             ? "document.csv"
-            : "document.pdf"
+            : isJSONDocument
+              ? "document.json"
+              : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
         // when artifact_link_refresh is enabled, materialized PDFs also open
         // in the artifact previewer so previews and downloads use authenticated
@@ -4456,7 +4460,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ? t(msg("Markdown file"))
                 : isCsvDocument
                   ? t(msg("CSV file"))
-                  : t(msg("PDF")),
+                  : isJSONDocument
+                    ? t(msg("JSON file"))
+                    : t(msg("PDF")),
               name: part.originalFilename || fallbackFilename,
             })}
           >
@@ -4467,6 +4473,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <T>Markdown File</T>
                 ) : isCsvDocument ? (
                   <T>CSV File</T>
+                ) : isJSONDocument ? (
+                  <T>JSON File</T>
                 ) : (
                   <T>PDF Document</T>
                 )}
