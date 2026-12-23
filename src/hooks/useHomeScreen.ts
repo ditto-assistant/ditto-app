@@ -611,6 +611,7 @@ export type SettingsSurfaceTab =
   | "apps"
   | "agents"
   | "workflows"
+  | "email-sequences"
   | "archived"
   | "ditto-code"
   | "local-computer"
@@ -650,6 +651,7 @@ export const normalizeSettingsSurfaceTab = (
     case "apps":
     case "agents":
     case "workflows":
+    case "email-sequences":
     case "archived":
     case "ditto-code":
     case "local-computer":

@@ -38,6 +38,9 @@ export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
 export const FLAG_REFERRALS = "referrals"
+// Settings → Email sequences: cold outreach from connected Google inboxes
+// (backend pkg/emailseq, DITTO-3903). The API answers 403 while it is off.
+export const FLAG_EMAIL_SEQUENCES = "email_sequences"
 // Ditto Code launches read `repoUrls` / `contextMentions` (no prompt fallback
 // needed), and this caller's code tasks run on Ditto Router as chat threads.
 export const FLAG_CODE_TASK_REPO_URLS = "code_task_repo_urls"

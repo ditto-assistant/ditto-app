@@ -123,7 +123,7 @@ describe("mobile Settings section picker", () => {
         .filter((row) => row.getAttribute("aria-checked") === "true")
     ).toEqual([general])
     // One row per page, not per tab.
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(14)
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(15)
     expect(
       screen.getByRole("menuitemradio", { name: "On this computer" })
     ).toBeVisible()
