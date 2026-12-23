@@ -1,7 +1,10 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
@@ -910,6 +913,29 @@ const WorkflowsSurface: Component = () => {
   const setNewWorkflowButton = (el: HTMLButtonElement) => {
     newWorkflowButton = el
   }
+  // Dismissing a notice, or leaving a run's page, removes the button that was
+  // pressed. Focus goes to what is on the page instead of falling to <body>.
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+  const holdFocus = (target: () => HTMLElement | null | undefined) => {
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(target, { preventScroll: true })
+  }
+  const dismissUnavailable = () => {
+    setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
+    holdFocus(() => newWorkflowButton)
+  }
+  // The workflow's page starts with its own Back button. When the workflow is
+  // gone too, the list opens with the notice, so focus goes to its Dismiss.
+  const leaveRun = () => {
+    openRun(null)
+    holdFocus(
+      () =>
+        scrollRoot()?.querySelector<HTMLElement>(
+          "[data-run-unavailable] button"
+        ) ?? scrollRoot()?.querySelector<HTMLElement>("button")
+    )
+  }
   const openNew = () => {
     editorTrigger =
       document.activeElement instanceof HTMLElement
@@ -1118,13 +1144,13 @@ const WorkflowsSurface: Component = () => {
                         fallback={
                           <AutomationRunDetail
                             runId={selectedRunId() as string}
-                            onBack={() => openRun(null)}
+                            onBack={leaveRun}
                           />
                         }
                       >
                         <RecipeRunDetail
                           runId={selectedRunId() as string}
-                          onBack={() => openRun(null)}
+                          onBack={leaveRun}
                           onFix={fixWorkflow}
                           onOpenRun={openRun}
                         />
@@ -1246,9 +1272,7 @@ const WorkflowsSurface: Component = () => {
                               where="Workflows › open scheduled workflow"
                               onRetry={() => void unlistedAutomationQ.refetch()}
                             >
-                              <SecondaryAction
-                                onClick={() => openAutomation(null)}
-                              >
+                              <SecondaryAction onClick={dismissUnavailable}>
                                 <T>Dismiss</T>
                               </SecondaryAction>
                             </RunUnavailable>
@@ -1262,7 +1286,7 @@ const WorkflowsSurface: Component = () => {
                               where="Workflows › open workflow"
                               onRetry={() => void unlistedRecipeQ.refetch()}
                             >
-                              <SecondaryAction onClick={() => openRecipe(null)}>
+                              <SecondaryAction onClick={dismissUnavailable}>
                                 <T>Dismiss</T>
                               </SecondaryAction>
                             </RunUnavailable>

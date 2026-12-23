@@ -42,3 +42,33 @@ export function scheduleRestoreFocusIfDropped(
   })
   return () => cancelAnimationFrame(frame)
 }
+
+/**
+ * For a view that swaps in place: focuses the target once it mounts, and again
+ * if a later remount (its queries settling) drops focus. Stops at the person's
+ * next key or press, or after `windowMs`. Returns a cancel.
+ */
+export function holdFocusWhileDropped(
+  resolveTarget: () => HTMLElement | null | undefined,
+  options?: { preventScroll?: boolean; windowMs?: number }
+): () => void {
+  const deadline = performance.now() + (options?.windowMs ?? 5000)
+  let frame = 0
+  const stop = () => {
+    cancelAnimationFrame(frame)
+    document.removeEventListener("keydown", stop, true)
+    document.removeEventListener("pointerdown", stop, true)
+  }
+  const watch = () => {
+    if (performance.now() > deadline) {
+      stop()
+      return
+    }
+    restoreFocusIfDropped(resolveTarget(), options)
+    frame = requestAnimationFrame(watch)
+  }
+  document.addEventListener("keydown", stop, true)
+  document.addEventListener("pointerdown", stop, true)
+  frame = requestAnimationFrame(watch)
+  return stop
+}
