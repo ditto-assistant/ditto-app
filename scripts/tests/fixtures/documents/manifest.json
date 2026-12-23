@@ -1,0 +1,32 @@
+[
+  {
+    "file": "SampleDoc.docx",
+    "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/document/SampleDoc.docx",
+    "sha256": "ea2c517bd7be4628887eb97f630334b93b894f4522d2c0adae263e602d76df92"
+  },
+  {
+    "file": "TestTableColumns.docx",
+    "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/document/TestTableColumns.docx",
+    "sha256": "3b1965a295c4a5c24573a6d5f2ded93f7de3e7a46ffe26b881456f1c4ddd6335"
+  },
+  {
+    "file": "HeaderFooterUnicode.docx",
+    "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/document/HeaderFooterUnicode.docx",
+    "sha256": "ec439ac0643294e1e2961b381983304e044444f3a8f0dc465a98adf9ebee0e67"
+  },
+  {
+    "file": "PageSpecificHeadFoot.docx",
+    "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/document/PageSpecificHeadFoot.docx",
+    "sha256": "90bb8251b18c9f94e0b8fb91192413922a09dbe418a4a210116221054378eaad"
+  },
+  {
+    "file": "protected_sample.docx",
+    "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/document/protected_sample.docx",
+    "sha256": "688b994faa8c909d7d3fc3f48fdccce538426affb1cf562d107a2847ec561beb"
+  },
+  {
+    "file": "commonmark-0.31.2.json",
+    "source": "https://spec.commonmark.org/0.31.2/spec.json",
+    "sha256": "d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20"
+  }
+]

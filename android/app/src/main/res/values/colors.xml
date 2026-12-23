@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#161618</color>
+    <color name="colorPrimaryDark">#0B0B0C</color>
+    <color name="colorAccent">#6D5EF7</color>
+    <color name="notification_accent">#6D5EF7</color>
+</resources>

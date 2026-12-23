@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -47,13 +48,13 @@ export function useInsightRateLimit() {
 
   // Fall back to "not limited" while loading or on error — never block
   // generation on a failed accounting fetch; the backend still enforces. The
-  // isLoading guard also keeps reading status() from suspending the tree.
+  // pending guard also keeps reading status() from suspending the tree.
   const status = createMemo<InsightRateLimitStatus>(() =>
-    query.isLoading ? EMPTY_STATUS : (query.data ?? EMPTY_STATUS)
+    query.isPending ? EMPTY_STATUS : (queryData(query) ?? EMPTY_STATUS)
   )
 
   return {
     status,
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isPending,
   }
 }

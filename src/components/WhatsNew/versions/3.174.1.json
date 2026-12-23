@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find MCP connections in coding clients",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See older MCP connections in the right place",
+          "description": "Older MCP connections are now recognized and shown with your other MCP containers, making them easier to find when setting up a coding client."
+        }
+      ]
+    }
+  ]
+}

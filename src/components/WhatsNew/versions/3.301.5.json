@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the composer responsive",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Update the composer as your window changes",
+          "description": "The message composer now responds more reliably to desktop viewport changes, keeping its layout in sync as you resize the window."
+        }
+      ]
+    }
+  ]
+}

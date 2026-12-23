@@ -6,6 +6,8 @@ import {
   DittoBackendError,
   DittoHTTPError,
   ErrorPaymentRequired,
+  getErrorCode,
+  getErrorStatus,
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
@@ -16,9 +18,14 @@ import {
 
 // Mock fetchWithDittoHeaders from ./fetch module
 const mockFetchWithDittoHeaders = vi.fn()
+const mockFetchForUser = vi.fn()
+const mockWaitForAuthReady = vi.fn()
 vi.mock("./fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     mockFetchWithDittoHeaders(...args),
+  fetchWithDittoHeadersForUser: (...args: unknown[]) =>
+    mockFetchForUser(...args),
+  waitForAuthReady: () => mockWaitForAuthReady(),
 }))
 
 // BASE_URL is mocked globally in test-setup.ts as "http://localhost:3400"
@@ -105,6 +112,66 @@ describe("fetchDittoAPI", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("does not dispatch a stale account-scoped request with a different principal", async () => {
+    mockWaitForAuthReady.mockResolvedValue({ uid: "new-account" })
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.err?.name).toBe("AbortError")
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+
+  it("pins an account-scoped request to the matching principal", async () => {
+    const principal = { uid: "old-account" }
+    mockWaitForAuthReady.mockResolvedValue(principal)
+    mockFetchForUser.mockResolvedValue(mockResponse({ message: "ok" }))
+    const result = await fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+      }
+    )
+    expect(result.ok).toEqual({ message: "ok" })
+    expect(mockFetchForUser).toHaveBeenCalledWith(
+      principal,
+      expect.any(String),
+      expect.any(Object)
+    )
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("does not dispatch if cancelled while waiting for the scoped principal", async () => {
+    let finishAuth!: (value: { uid: string }) => void
+    mockWaitForAuthReady.mockReturnValue(
+      new Promise((resolve) => {
+        finishAuth = resolve
+      })
+    )
+    const controller = new AbortController()
+    const request = fetchDittoAPI(
+      "/api/v3/users/old-account/chat-sidebar",
+      SimpleSchema,
+      {
+        expectedUserID: "old-account",
+        signal: controller.signal,
+      }
+    )
+    const reason = new Error("Cancelled")
+    reason.name = "AbortError"
+    controller.abort(reason)
+    expect((await request).err).toBe(reason)
+    finishAuth({ uid: "old-account" })
+    await Promise.resolve()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 
   // --------------------------------------------------------------------------
@@ -415,6 +482,22 @@ describe("fetchDittoAPI", () => {
       expect(result).toEqual({ ok: undefined })
     })
 
+    it("should handle whitespace-only body as empty response", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("   \n\t  ", {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        })
+      )
+
+      const result = await fetchDittoAPI("/api/v2/users", z.void(), {
+        method: "POST",
+        body: { userID: "u1", email: "a@b.com" },
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
     it("should handle 200 with simple schema", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
         mockResponse({ message: "hello world" })
@@ -547,6 +630,17 @@ describe("fetchDittoAPI", () => {
       })
     })
 
+    it.each(["<head><script>private token</script>", "not JSON"])(
+      "turns a successful malformed body into an actionable error",
+      async (body) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(body))
+        const result = await fetchDittoAPI("/api/action", SimpleSchema)
+        expect(result.err).toBeInstanceOf(ResponseValidationError)
+        expect(result.err?.message).toContain("current server")
+        expect(result.err?.message).not.toContain(body)
+      }
+    )
+
     it("should handle HTML error responses", async () => {
       const htmlError = "<html><body><h1>502 Bad Gateway</h1></body></html>"
       mockFetchWithDittoHeaders.mockResolvedValue(
@@ -557,10 +651,37 @@ describe("fetchDittoAPI", () => {
 
       expectErrorResult(result, {
         type: DittoHTTPError,
-        message: `HTTP 502: ${htmlError}`,
+        message:
+          "HTTP 502: The service is temporarily unavailable. Please try again shortly.",
         status: 502,
       })
     })
+
+    it.each([
+      [400, "workflow_decision_invalid"],
+      [409, "workflow_decision_changed"],
+    ] as const)(
+      "preserves a bare %s error code for decision reconciliation",
+      async (status, code) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(
+          mockResponse(
+            { code },
+            {
+              status,
+              ok: false,
+              headers: {
+                "content-type": "application/json",
+                "Request-Id": "decision-error-ref",
+              },
+            }
+          )
+        )
+        const result = await fetchDittoAPI("/api/decision", SimpleSchema)
+        expect(getErrorStatus(result.err)).toBe(status)
+        expect(getErrorCode(result.err)).toBe(code)
+        expect(result.err).toHaveProperty("referenceId", "decision-error-ref")
+      }
+    )
 
     it("should preserve structured backend errors", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
@@ -631,7 +752,9 @@ describe("fetchDittoAPI", () => {
 
       expect(result.err).toBeDefined()
       expect(result.err).toBeInstanceOf(ResponseValidationError)
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
       expect(consoleSpy).toHaveBeenCalledWith(
         "[fetchDittoAPI] Response validation failed",
         expect.objectContaining({
@@ -656,7 +779,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error when response has missing required fields", async () => {
@@ -669,7 +794,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error for invalid email format in schema", async () => {
@@ -681,7 +808,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should pass valid data through Zod schema unchanged", async () => {
@@ -709,7 +838,9 @@ describe("fetchDittoAPI", () => {
 
       // Strict schema should fail on extra fields
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should accept extra fields with standard (non-strict) schema", async () => {
@@ -802,7 +933,8 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Unexpected token")
+      expect(result.err).toBeInstanceOf(ResponseValidationError)
+      expect(result.err?.message).toContain("current server")
     })
   })
 
@@ -1046,7 +1178,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/users/123", UserSchema)
-      ).rejects.toThrow("Invalid response:")
+      ).rejects.toThrow("this version of the app doesn't understand")
     })
   })
 
@@ -1111,5 +1243,173 @@ describe("fetchDittoAPIOrThrow", () => {
         expect.any(Object)
       )
     })
+  })
+})
+
+describe("legacy password boundary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWaitForAuthReady.mockResolvedValue({ uid: "one" })
+  })
+  it("sends only public KDF settings in the enrollment passphrase slot", async () => {
+    const url = "/api/v6/sovereign/enroll"
+    const argon = { kind: "argon2id", t: 3, m: 65536, p: 2 }
+    for (const passphrase of [
+      argon,
+      { kind: "pbkdf2-sha256", iterations: 600000 },
+    ]) {
+      const body = {
+        kdfParams: { v: 1, passphrase },
+        wrappedPassphrase: "synthetic-envelope",
+      }
+      mockFetchWithDittoHeaders.mockResolvedValueOnce(
+        mockResponse({ message: "ok" })
+      )
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body,
+      })
+      expect(result.err).toBeUndefined()
+      expect(mockFetchWithDittoHeaders.mock.calls.at(-1)?.[1]?.body).toBe(
+        JSON.stringify(body)
+      )
+    }
+    for (const body of [
+      { kdfParams: { v: 1, passphrase: "synthetic" } },
+      { kdfParams: { v: 1, passphrase: { ...argon, extra: "synthetic" } } },
+      {
+        kdfParams: { v: 1, passphrase: argon },
+        nested: { recoveryCode: "synthetic" },
+      },
+      { kdfParams: { v: 1, passphrase: argon }, passphrase: "synthetic" },
+    ]) {
+      expect(
+        (await fetchDittoAPI(url, SimpleSchema, { method: "POST", body })).err
+      ).toBeDefined()
+    }
+    expect(mockFetchWithDittoHeaders).toHaveBeenCalledTimes(2)
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+  it.each([
+    "/api/v5/secrets/logins",
+    "/api/v5/secrets/automations/bind",
+    "/api/v5/graphs/sample/encryption/enable",
+    "/api/v2/users/one/automations/sample/event-triggers",
+  ])("also stops password uploads from %s", async (url) => {
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: false })
+    )
+    expect(
+      (
+        await fetchDittoAPI(url, SimpleSchema, {
+          method: "POST",
+          body: { passphrase: "synthetic" },
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+    expect(mockFetchForUser.mock.calls[0][2].body).toBeUndefined()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+  it.each(["passphrase", "newPassphrase", "currentPassphrase", "recoveryCode"])(
+    "never dispatches %s without affirmative live permission",
+    async (field) => {
+      for (const policy of [
+        { legacyPasswordAllowed: false },
+        {},
+        { legacyPasswordAllowed: "true" },
+      ]) {
+        mockFetchForUser.mockClear()
+        mockFetchForUser.mockResolvedValueOnce(mockResponse(policy))
+        const result = await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: { [field]: "synthetic-only" },
+        })
+        expect(result.err).toBeDefined()
+        expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+        expect(mockFetchForUser.mock.calls[0][2]).toMatchObject({
+          method: "GET",
+          cache: "no-store",
+        })
+        expect(JSON.stringify(mockFetchForUser.mock.calls)).not.toContain(
+          "synthetic-only"
+        )
+        expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+      }
+    }
+  )
+  it("denies a malformed policy and cancels a pending identity recheck", async () => {
+    const controller = new AbortController()
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+        signal: controller.signal,
+      })
+    mockFetchForUser.mockResolvedValueOnce(mockResponseWithTextError(200))
+    expect((await submit()).err?.message).toContain(
+      "Legacy password access unavailable"
+    )
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return new Promise(() => {})
+      })
+    expect((await submit()).err?.name).toBe("AbortError")
+    expect(mockFetchForUser).toHaveBeenCalledTimes(2)
+  })
+  it("allows a legacy account but stops if the account changes during the check", async () => {
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+      })
+    mockFetchForUser
+      .mockResolvedValueOnce(mockResponse({ legacyPasswordAllowed: true }))
+      .mockResolvedValueOnce(mockResponse({ message: "ok" }))
+    expect((await submit()).ok?.message).toBe("ok")
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockResolvedValueOnce({ uid: "two" })
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    expect((await submit()).err).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(3)
+  })
+  it("blocks serialized vault fields outside legacy routes, even with a legacy session", async () => {
+    for (const url of [
+      "/api/v5/sovereign/enroll",
+      "/api/v5/secrets/../elsewhere",
+      "/api/v5/secrets/..",
+      "/api/v5/secrets/..?x",
+      "/api/v5/secrets/.\t.",
+      "/api/v5/secrets/.#x",
+      "/api/v5/secrets/%2e%2e",
+      "https://example.invalid/api/v5/secrets",
+      () => "/api/v5/secrets",
+    ]) {
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body: { toJSON: () => ({ nested: { passphrase: "synthetic" } }) },
+      })
+      expect(result.err).toBeDefined()
+    }
+    const form = new FormData()
+    form.set("recoveryCode", "synthetic")
+    expect(
+      (
+        await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: form,
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 })

@@ -10,6 +10,7 @@ import {
   listAppInvites,
   listApps,
   putTryoutLink,
+  StoreAppsResponseSchema,
   submitPublishRequest,
   TryoutLinkSchema,
   updateApp,
@@ -67,6 +68,14 @@ describe("AppsListResponseSchema", () => {
   })
 })
 
+describe("StoreAppsResponseSchema", () => {
+  it("normalizes a null app catalog to an empty list", () => {
+    const result = StoreAppsResponseSchema.parse({ apps: null })
+
+    expect(result.apps).toEqual([])
+  })
+})
+
 // ============================================================================
 // API functions — per-app URL building
 // ============================================================================
@@ -79,21 +88,24 @@ describe("apps API functions", () => {
     vi.restoreAllMocks()
   })
 
-  it("listApps GETs the apps list", async () => {
+  it("listApps GETs the selected company's apps", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: { apps: [] } })
-    await listApps()
+    await listApps("company/id")
     const [url, schema] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/admin/apps")
+    expect(url).toBe("/api/v5/admin/apps?company=company%2Fid")
     expect(schema).toBe(AppsListResponseSchema)
   })
 
-  it("createApp POSTs name", async () => {
+  it("createApp POSTs name and selected company", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-    await createApp("My App")
+    await createApp("My App", "company-1")
     const [url, schema, options] = mockFetchDittoAPI.mock.calls[0]
     expect(url).toBe("/api/v5/admin/apps")
     expect(schema).toBe(AppResponseSchema)
-    expect(options).toEqual({ method: "POST", body: { name: "My App" } })
+    expect(options).toEqual({
+      method: "POST",
+      body: { name: "My App", companyId: "company-1" },
+    })
   })
 
   it("updateApp PATCHes encoded appId with updates", async () => {

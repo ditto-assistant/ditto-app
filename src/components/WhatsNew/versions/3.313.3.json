@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat turns up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish turns that arrive after reconnecting",
+          "description": "A chat turn replayed after reconnecting now finishes correctly, even while Settings is open. Ditto no longer stays stuck showing that it is typing when the response has already arrived."
+        }
+      ]
+    }
+  ]
+}

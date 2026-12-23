@@ -1,4 +1,5 @@
 import {
+  type Query,
   type QueryOptions,
   useQuery,
   UseQueryResult,
@@ -6,6 +7,7 @@ import {
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { isTerminalPollError } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -15,14 +17,24 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
+  initialData?: TData
+  initialDataUpdatedAt?: number
   placeholderData?: QueryOptions<
     TData,
     Error,
     TData,
     readonly unknown[]
   >["placeholderData"]
-  refetchOnWindowFocus?: boolean
-  refetchOnMount?: boolean | "always"
+  /** As TanStack: a function decides per focus from the cached query. */
+  refetchOnWindowFocus?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
+  /** As TanStack: a function decides per mount from the cached query. */
+  refetchOnMount?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
   // Supports the TanStack function form so a query can gate its own polling on
   // its latest data (e.g. stop polling once a workflow reaches a terminal state).
   refetchInterval?: QueryOptions<
@@ -31,7 +43,7 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["refetchInterval"]
-  retry?: boolean | number
+  retry?: boolean | number | ((failureCount: number, error: Error) => boolean)
   retryDelay?: number | ((attemptIndex: number) => number)
 }
 
@@ -59,6 +71,14 @@ interface DittoQueryOptions<
    * - Template function: (userId) => `/api/v2/users/${userId}`
    *
    * Relative paths are prefixed with BASE_URL automatically.
+   *
+   * With `requiresAuth: false` the function form is a REACTIVE PUBLIC URL: it
+   * is resolved to a plain string inside the reactive options scope (with ""
+   * as the userId argument — a public URL must not depend on the user id)
+   * before reaching the fetch layer. Use it when a URL is built from signals
+   * (e.g. a route param) so the request URL and query key are captured from the
+   * same reactive snapshot. Authenticated builders receive that snapshot's
+   * signed-in user ID; public builders receive "".
    */
   url: string | ((userId: string) => string)
 
@@ -149,9 +169,14 @@ export function useDittoQuery<
 
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
+  // When `fallback` swallows a terminal 4xx inside `queryFn`, TanStack records
+  // a successful fetch (`error === null`). Remember the failing key so
+  // `refetchInterval` still halts until a non-terminal fetch succeeds.
+  let terminalFallbackKey: string | null = null
 
-  return useQuery<TData, Error>(() => {
-    const userId = authUser()?.uid
+  return useQuery<TData, Error, TData, readonly unknown[]>(() => {
+    const queryUser = authUser()
+    const userId = queryUser?.uid
 
     // Build query key - append userId for cache isolation if auth required.
     // Resolve the function form inside this reactive scope so a key that depends
@@ -176,18 +201,34 @@ export function useDittoQuery<
       enabled = enabled && !!userId
     }
 
+    // Resolve every function URL in the same reactive snapshot as its key.
+    // Otherwise an authenticated URL builder runs only after getIdToken(), so
+    // a Ditto/account switch during token refresh can build workspace B's URL
+    // while TanStack still stores the response under workspace A's key.
+    const url =
+      typeof options.url === "function"
+        ? options.url(requiresAuth ? (userId ?? "") : "")
+        : options.url
+
+    const serializedKey = JSON.stringify(queryKey)
+
     return {
       queryKey,
-      queryFn: async (): Promise<TData> => {
+      queryFn: async ({ signal }): Promise<TData> => {
         try {
-          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+          const data = await fetchDittoAPIOrThrow(url, options.schema, {
             method: options.method,
             cache: options.cache,
+            signal,
+            user: requiresAuth ? (queryUser ?? undefined) : undefined,
             body:
               typeof options.body === "function"
                 ? options.body()
                 : options.body,
           })
+          if (terminalFallbackKey === serializedKey) {
+            terminalFallbackKey = null
+          }
 
           // TanStack Query disallows undefined — use fallback when API returns 204 No Content
           if (data === undefined && options.fallback !== undefined) {
@@ -199,6 +240,9 @@ export function useDittoQuery<
         } catch (error) {
           // Return fallback if provided
           if (options.fallback !== undefined) {
+            terminalFallbackKey = isTerminalPollError(error)
+              ? serializedKey
+              : null
             return options.fallback
           }
           throw error
@@ -207,11 +251,42 @@ export function useDittoQuery<
       enabled,
       staleTime: options.staleTime,
       gcTime: options.gcTime,
+      // TanStack accepts `undefined` here as the ordinary no-initial-data case,
+      // but its overload cannot express that optional pass-through cleanly.
+      initialData: options.initialData as TData,
+      initialDataUpdatedAt: options.initialDataUpdatedAt,
       placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,
-      refetchInterval: options.refetchInterval,
-      retry: options.retry,
+      refetchInterval:
+        options.refetchInterval !== undefined &&
+        options.refetchInterval !== false
+          ? (query) => {
+              if (
+                isTerminalPollError(query.state.error) ||
+                (terminalFallbackKey !== null &&
+                  terminalFallbackKey === JSON.stringify(query.queryKey))
+              ) {
+                return false
+              }
+              return typeof options.refetchInterval === "function"
+                ? options.refetchInterval(query)
+                : options.refetchInterval
+            }
+          : options.refetchInterval,
+      ...(options.retry !== undefined
+        ? {
+            retry:
+              typeof options.retry === "number"
+                ? (failureCount: number, error: Error) =>
+                    !isTerminalPollError(error) &&
+                    failureCount < (options.retry as number)
+                : options.retry === true
+                  ? (_failureCount: number, error: Error) =>
+                      !isTerminalPollError(error)
+                  : options.retry,
+          }
+        : {}),
       retryDelay: options.retryDelay,
     }
   })

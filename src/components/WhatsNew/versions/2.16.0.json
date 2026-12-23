@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send attachments and longer prompts to remote Claude sessions",
+          "description": "Add files to a remote session and send longer prompts. If a send fails or recovery stops, the composer keeps your staged files and draft available to retry or restore. It also shows when it hasn't saved your latest draft changes."
+        }
+      ]
+    }
+  ]
+}

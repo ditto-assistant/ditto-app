@@ -1,41 +1,21 @@
-import { ArrowRight, Check, Loader2, SlidersHorizontal, X } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
-import { User } from "@/api/getUser"
+import { queryData } from "@/lib/queryData"
 import {
-  UserPreferencesUpdate,
-  UserPreferencesUpdateSchema,
-} from "@/api/userPreferences"
+  ArrowRight,
+  Check,
+  Loader2,
+  SlidersHorizontal,
+  X,
+} from "@/components/shell/AppIcons"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { User } from "@/api/getUser"
+import { UserPreferencesUpdate } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
-
-const SettingChangeSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  from: z.string().default(""),
-  to: z.string(),
-})
-
-/**
- * SettingsProposalSchema mirrors the backend settingsProposal emitted by the
- * in-chat set_* tools (pkg/api/v2/chatv2-settings-tools.go). The tool only
- * PROPOSES a change; this card applies it when the user confirms.
- */
-export const SettingsProposalSchema = z.object({
-  kind: z.literal("settings_proposal"),
-  domain: z.string(),
-  changes: z.array(SettingChangeSchema),
-  patch: UserPreferencesUpdateSchema,
-  status: z.string(),
-})
-
-export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
-
-export function parseSettingsProposal(value: unknown): SettingsProposal | null {
-  const result = SettingsProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
+import { msg, T, useT } from "@/i18n"
+import { useCardOutcome } from "./cardOutcome"
+import { DEFAULT_BYOK_FALLBACK_LIMIT_CENTS } from "./EnableDittoFallback"
+import { type SettingsProposal } from "./settingsProposalCardProtocol"
 
 /**
  * patchSatisfiedBy reports whether applying the proposal's patch would be a
@@ -43,7 +23,7 @@ export function parseSettingsProposal(value: unknown): SettingsProposal | null {
  * state on reload (and right after a successful apply, once the user cache
  * updates) without persisting any extra state server-side.
  */
-function patchSatisfiedBy(
+export function patchSatisfiedBy(
   patch: UserPreferencesUpdate,
   prefs: User["preferences"] | undefined
 ): boolean {
@@ -59,31 +39,144 @@ function patchSatisfiedBy(
     patch.enterKeyBehavior !== prefs.enterKeyBehavior
   )
     return false
-  if (
-    patch.preferredModels?.mainModel !== undefined &&
-    patch.preferredModels.mainModel !== prefs.preferredModels.mainModel
-  )
-    return false
+  if (patch.preferredModels) {
+    const pmKeys = [
+      "mainModel",
+      "programmerModel",
+      "imageModel",
+      "imageModelSize",
+    ] as const
+    for (const k of pmKeys) {
+      if (
+        patch.preferredModels[k] !== undefined &&
+        patch.preferredModels[k] !== prefs.preferredModels[k]
+      )
+        return false
+    }
+  }
   if (
     patch.voice?.readAloudVoice !== undefined &&
     patch.voice.readAloudVoice !== prefs.voice?.readAloudVoice
   )
     return false
+  if (
+    patch.voice?.realtimeModel !== undefined &&
+    patch.voice.realtimeModel !== prefs.voice?.realtimeModel
+  )
+    return false
   if (patch.tools) {
-    const keys = ["imageGeneration", "googleSearch", "readLinks"] as const
+    const effectiveTools = {
+      ...prefs.tools,
+      githubTools: prefs.tools.githubTools ?? true,
+      githubReadOnly: prefs.tools.githubReadOnly ?? false,
+    }
+    const keys = [
+      "imageGeneration",
+      "googleSearch",
+      "readLinks",
+      "githubTools",
+      "githubReadOnly",
+      "codeMode",
+    ] as const
     for (const k of keys) {
-      if (patch.tools[k] !== undefined && patch.tools[k] !== prefs.tools[k])
+      if (patch.tools[k] !== undefined && patch.tools[k] !== effectiveTools[k])
         return false
     }
   }
+  if (patch.dittoCode) {
+    const cur = prefs.dittoCode
+    if (
+      patch.dittoCode.model !== undefined &&
+      patch.dittoCode.model !== (cur?.model ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.customInstructions !== undefined &&
+      patch.dittoCode.customInstructions !== (cur?.customInstructions ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.harness !== undefined &&
+      patch.dittoCode.harness !== (cur?.harness ?? "")
+    )
+      return false
+  }
+  if (
+    patch.remoteControlDeliveryMode !== undefined &&
+    patch.remoteControlDeliveryMode !== prefs.remoteControlDeliveryMode
+  )
+    return false
+  if (
+    patch.promptAutocomplete !== undefined &&
+    patch.promptAutocomplete !== (prefs.promptAutocomplete ?? true)
+  )
+    return false
+  if (patch.teeOnly !== undefined && patch.teeOnly !== prefs.teeOnly)
+    return false
+  if (patch.sidebar) {
+    if (
+      patch.sidebar.organize !== undefined &&
+      patch.sidebar.organize !== prefs.sidebar?.organize
+    )
+      return false
+    if (
+      patch.sidebar.sort !== undefined &&
+      patch.sidebar.sort !== prefs.sidebar?.sort
+    )
+      return false
+  }
+  if (patch.timezone !== undefined && patch.timezone !== prefs.timezone)
+    return false
+  if (patch.byokFallback) {
+    const cur = prefs.byokFallback
+    const want = patch.byokFallback
+    if (want.enabled !== undefined && want.enabled !== (cur?.enabled ?? false))
+      return false
+    if (
+      want.targetKind !== undefined &&
+      want.targetKind !== (cur?.targetKind ?? "all")
+    )
+      return false
+    if (
+      want.targetValue !== undefined &&
+      want.targetValue !== (cur?.targetValue ?? "")
+    )
+      return false
+    if (
+      want.monthlyLimitCents !== undefined &&
+      want.monthlyLimitCents !==
+        (cur?.monthlyLimitCents ?? DEFAULT_BYOK_FALLBACK_LIMIT_CENTS)
+    )
+      return false
+  }
   if (patch.appearance) {
     // Appearance fields include nested objects (accent, customPalette), so
-    // compare structurally. Any provided key that differs from the stored
-    // appearance means the patch is not yet satisfied.
+    // compare structurally and key-order-independently — the backend marshals
+    // map keys alphabetically while the frontend stores them in token order, so
+    // a positional JSON.stringify compare would never match for customPalette.
     const cur = (prefs.appearance ?? {}) as Record<string, unknown>
     for (const [k, v] of Object.entries(patch.appearance)) {
-      if (JSON.stringify(v) !== JSON.stringify(cur[k])) return false
+      if (!deepEqual(v, cur[k])) return false
     }
+  }
+  return true
+}
+
+/** Order-independent structural equality for plain JSON values. */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return a === b
+  if (typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+      return false
+    return a.every((x, i) => deepEqual(x, b[i]))
+  }
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(ao), ...Object.keys(bo)])
+  for (const k of keys) {
+    if (!deepEqual(ao[k], bo[k])) return false
   }
   return true
 }
@@ -97,6 +190,7 @@ function patchSatisfiedBy(
 export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   props
 ) => {
+  const t = useT()
   const userQuery = useUser()
   const mutation = useUserPreferences()
   const appearance = useAppearance()
@@ -107,10 +201,14 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     "idle" | "applying" | "cancelled" | "error"
   >("idle")
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  const reportOutcome = useCardOutcome()
+  const changeTitle = () =>
+    props.proposal.changes.map((c) => c.label).join(", ")
 
   const liveSatisfied = createMemo(() => {
-    if (userQuery.isLoading) return false
-    return patchSatisfiedBy(patch(), userQuery.data?.preferences)
+    if (userQuery.isPending) return false
+    return patchSatisfiedBy(patch(), queryData(userQuery)?.preferences)
   })
 
   const status = createMemo<
@@ -132,18 +230,24 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     // Route it through the provider for the instant visual/localStorage update;
     // the mutation below still persists the full patch to the backend.
     if (p.appearance) appearance.setAppearance(p.appearance)
-    mutation.mutate(p, {
-      // On success the hook updates the user cache, so liveSatisfied() flips to
-      // true and status() derives "applied".
-      onSuccess: () => setLocal("idle"),
-      onError: (err) => {
-        setErrorMsg(err?.message || "Failed to apply settings")
+    void mutation
+      .mutate(p)
+      .then(() => {
+        // On success the hook updates the user cache, so liveSatisfied() flips to
+        // true and status() derives "applied".
+        setLocal("idle")
+        reportOutcome("applied", changeTitle())
+      })
+      .catch(() => {
+        setErrorMsg(t(msg("Failed to apply settings")))
         setLocal("error")
-      },
-    })
+      })
   }
 
-  const onCancel = () => setLocal("cancelled")
+  const onCancel = () => {
+    setLocal("cancelled")
+    reportOutcome("dismissed", changeTitle())
+  }
 
   return (
     <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
@@ -151,16 +255,19 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         <SlidersHorizontal size={16} class="text-blue-600 dark:text-blue-400" />
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
-            <Show when={status() === "applied"} fallback="Settings change">
-              Settings updated
+            <Show
+              when={status() === "applied"}
+              fallback={<T>Settings change</T>}
+            >
+              <T>Settings updated</T>
             </Show>
           </div>
           <div class="truncate text-xs text-muted-foreground">
             <Show
               when={status() === "applied"}
-              fallback="Review and apply the change below"
+              fallback={<T>Review and apply the change below</T>}
             >
-              These changes are now active
+              <T>These changes are now active</T>
             </Show>
           </div>
         </div>
@@ -189,28 +296,28 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={status() === "pending"}>
           <Button size="sm" onClick={onApply}>
-            Apply
+            <T>Apply</T>
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={status() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Applying...
+            <T>Applying...</T>
           </span>
         </Show>
         <Show when={status() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Applied
+            <T>Applied</T>
           </span>
         </Show>
         <Show when={status() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={status() === "error"}>
@@ -219,7 +326,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
               {errorMsg()}
             </span>
             <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+              <T>Retry</T>
             </Button>
           </div>
         </Show>

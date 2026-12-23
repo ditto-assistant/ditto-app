@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages on Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle bridge downloads more reliably",
+          "description": "Ditto Desktop now closes Google Messages bridge downloads cleanly when a download fails or reaches its limit. This helps prevent incomplete downloads from disrupting a later connection attempt."
+        }
+      ]
+    }
+  ]
+}

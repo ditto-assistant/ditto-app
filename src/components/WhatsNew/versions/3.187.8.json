@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read long code blocks in connector chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep code inside the conversation",
+          "description": "Long code blocks now stay within the connector conversation instead of stretching the message off screen. Scroll horizontally within the block to see longer lines."
+        }
+      ]
+    }
+  ]
+}

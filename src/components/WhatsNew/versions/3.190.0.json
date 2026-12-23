@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share custom connections in Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage shared MCP connections",
+          "description": "Space owners can share custom MCP server connections with Space members and revoke access when it is no longer needed. Members can see the connections available to their Space."
+        }
+      ]
+    }
+  ]
+}

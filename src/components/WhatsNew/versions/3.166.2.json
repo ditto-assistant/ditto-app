@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer spending limit errors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review a reached spending limit",
+          "description": "When an organization reaches its monthly spending limit, Ditto explains the limit and offers a shortcut to Usage settings instead of reporting that you’re out of credits. You can retry after an owner raises the limit."
+        }
+      ]
+    }
+  ]
+}

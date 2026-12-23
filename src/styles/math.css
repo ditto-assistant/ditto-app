@@ -1,0 +1,16 @@
+/* Typeset math in rendered markdown (DITTO-1496). Loaded with KaTeX, only
+   when a message contains math. Display math scrolls sideways instead of
+   widening the message. */
+.math-tex.math-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.5em 0;
+}
+.math-tex .katex {
+  font-size: 1.05em;
+}
+.math-tex .katex-display {
+  margin: 0;
+}

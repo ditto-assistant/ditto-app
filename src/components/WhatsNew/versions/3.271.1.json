@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Record with Video Studio",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start recordings with the Ditto simulator",
+          "description": "When Video Studio is available, start the Ditto simulator for a recording and choose from the scenarios it supports. If a simulator configuration edit goes wrong, Video Studio can repair it."
+        }
+      ]
+    }
+  ]
+}

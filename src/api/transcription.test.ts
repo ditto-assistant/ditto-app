@@ -7,6 +7,7 @@ vi.mock("@/lib/fetch", () => ({
     mockFetchWithDittoHeaders(...args),
 }))
 
+import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
 import { transcribeAudio } from "./transcription"
 
 function createAudioFile() {
@@ -59,5 +60,60 @@ describe("transcribeAudio", () => {
 
     expect(result.ok).toEqual({ text: "hello world" })
     expect(result.err).toBeUndefined()
+  })
+  describe("voice incident 2026-12-10: no silent drop", () => {
+    it("treats a 200 with empty text as TranscriptionEmptyError", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        new Response(JSON.stringify({ text: "   " }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+      )
+
+      const result = await transcribeAudio(createAudioFile())
+
+      expect(result.ok).toBeUndefined()
+      expect(result.err).toBeInstanceOf(TranscriptionEmptyError)
+    })
+
+    it("maps the backend transcription_empty 422 to TranscriptionEmptyError", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: "transcription_empty",
+            message: "We couldn't make out any words in that recording.",
+            ref: "ref-1",
+          }),
+          { status: 422, headers: { "content-type": "application/json" } }
+        )
+      )
+
+      const result = await transcribeAudio(createAudioFile())
+
+      expect(result.err).toBeInstanceOf(TranscriptionEmptyError)
+    })
+
+    it("passes the fallback metadata through", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            text: "partial words",
+            provider: "primary",
+            fallbackReason: "low_confidence",
+            lowConfidence: true,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      )
+
+      const result = await transcribeAudio(createAudioFile())
+
+      expect(result.ok).toEqual({
+        text: "partial words",
+        provider: "primary",
+        fallbackReason: "low_confidence",
+        lowConfidence: true,
+      })
+    })
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Run computer tasks in a local browser",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use and follow a browser on your desktop",
+          "description": "When local browser features are available, computer tasks can use a browser running on your desktop and share its live view. Browser actions support working with tabs and common page controls while keeping browser access subject to the computer’s local controls."
+        }
+      ]
+    }
+  ]
+}

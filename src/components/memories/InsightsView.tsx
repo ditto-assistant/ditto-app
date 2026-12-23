@@ -3,6 +3,7 @@ import { Sparkles, UserCheck } from "lucide-solid"
 import MemoryInsightsView from "@/components/memories/MemoryInsightsView"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -41,8 +42,8 @@ const SUB_TABS: ReadonlyArray<{
   label: string
   icon: typeof Sparkles
 }> = [
-  { id: "memory", label: "Memory", icon: Sparkles },
-  { id: "personality", label: "Personality", icon: UserCheck },
+  { id: "memory", label: msg("Memory"), icon: Sparkles },
+  { id: "personality", label: msg("Personality"), icon: UserCheck },
 ]
 
 /**
@@ -51,6 +52,7 @@ const SUB_TABS: ReadonlyArray<{
  * ("Personality", consolidated here from Settings) — behind a segmented control.
  */
 const InsightsView: Component = () => {
+  const t = useT()
   const selectSubTab = (tab: InsightsSubTab) => {
     if (insightsSubTab() === tab) return
     setInsightsSubTab(tab)
@@ -62,7 +64,7 @@ const InsightsView: Component = () => {
       <div class="flex shrink-0 items-center justify-center border-b border-border px-3 py-2">
         <div
           role="tablist"
-          aria-label="Insights views"
+          aria-label={t(msg("Insights views"))}
           class="flex items-center gap-1 rounded-lg bg-muted/60 p-1"
         >
           <For each={SUB_TABS}>
@@ -72,7 +74,7 @@ const InsightsView: Component = () => {
                 role="tab"
                 id={`insights-tab-${tab.id}`}
                 aria-controls="insights-tabpanel"
-                aria-selected={insightsSubTab() === tab.id}
+                aria-selected={insightsSubTab() === tab.id ? "true" : "false"}
                 onClick={() => selectSubTab(tab.id)}
                 class={cn(
                   "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
@@ -82,7 +84,7 @@ const InsightsView: Component = () => {
                 )}
               >
                 <tab.icon class="h-4 w-4" aria-hidden="true" />
-                <span>{tab.label}</span>
+                <span>{t(tab.label)}</span>
               </button>
             )}
           </For>

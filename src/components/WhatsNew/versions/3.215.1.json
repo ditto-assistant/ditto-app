@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review suggested settings changes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Compare suggestions with your effective settings",
+          "description": "Settings suggestions now account for the defaults used when a preference hasn’t been set explicitly. This avoids showing a change when the suggested value already matches how the setting works for you."
+        }
+      ]
+    }
+  ]
+}

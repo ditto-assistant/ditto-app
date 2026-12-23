@@ -1,0 +1,161 @@
+/* Discord server pinned channels section, row controls, and drag-and-drop reorder */
+.ditto-discord-pinned-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid color-mix(in oklch, var(--ditto-ink) 8%, transparent);
+}
+
+.ditto-discord-pinned-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ditto-muted);
+  user-select: none;
+}
+
+.ditto-discord-pinned-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in oklch, var(--primary) 78%, var(--ditto-muted));
+  flex: none;
+}
+
+.ditto-discord-pinned-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.ditto-discord-pinned-item {
+  position: relative;
+  border-radius: 7px;
+  transition: opacity 120ms ease;
+}
+
+.ditto-discord-pinned-item.is-dragging {
+  opacity: 0.45;
+}
+
+.ditto-discord-pinned-item.is-drag-over-before::before,
+.ditto-discord-pinned-item.is-drag-over-after::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--primary);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ditto-discord-pinned-item.is-drag-over-before::before {
+  top: -1px;
+}
+
+.ditto-discord-pinned-item.is-drag-over-after::after {
+  bottom: -1px;
+}
+
+.studio-recent-row.ditto-discord-row--has-actions {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+
+.studio-recent-row.ditto-discord-row--has-actions > .ditto-discord-row-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.ditto-discord-row-pin-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: color-mix(in oklch, var(--primary) 75%, var(--ditto-muted));
+  opacity: 0.85;
+}
+
+.ditto-discord-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-right: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.studio-recent-row.ditto-discord-row--has-actions:hover
+  .ditto-discord-row-pin-indicator,
+.studio-recent-row.ditto-discord-row--has-actions:focus-within
+  .ditto-discord-row-pin-indicator,
+.studio-recent-row.ditto-discord-row--has-actions.is-selected
+  .ditto-discord-row-pin-indicator {
+  display: none;
+}
+
+.studio-recent-row.ditto-discord-row--has-actions:hover
+  .ditto-discord-row-actions,
+.studio-recent-row.ditto-discord-row--has-actions:focus-within
+  .ditto-discord-row-actions,
+.studio-recent-row.ditto-discord-row--has-actions.is-selected
+  .ditto-discord-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ditto-discord-row-action-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ditto-muted);
+  cursor: pointer;
+  transition:
+    background 100ms ease,
+    color 100ms ease;
+}
+
+.ditto-discord-row-action-btn:hover,
+.ditto-discord-row-action-btn:focus-visible {
+  background: color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  color: var(--ditto-ink);
+  outline: none;
+}
+
+.ditto-discord-row-action-btn:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 55%, transparent);
+}
+
+.ditto-discord-row-action-btn--pinned {
+  color: color-mix(in oklch, var(--primary) 80%, var(--ditto-ink));
+}
+
+.ditto-discord-channel-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (hover: none) {
+  .ditto-discord-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

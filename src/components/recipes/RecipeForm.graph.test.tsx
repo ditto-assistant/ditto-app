@@ -1,0 +1,806 @@
+/// <reference lib="dom" />
+import { flush } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  createRecipe: vi.fn(),
+  updateRecipe: vi.fn(),
+  mobile: false,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.mobile,
+}))
+vi.mock("@/hooks/useWorkflowTemplates", () => ({
+  useWorkflowTemplates: () => ({
+    isSuccess: true,
+    data: { templates: [], categories: [] },
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useRecipeTools: () => ({
+    data: { tools: [], defaultModel: "" },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+vi.mock("@/hooks/useModelsSync", () => ({
+  useModelsSync: () => ({ allModels: () => [] }),
+}))
+vi.mock("@/api/recipes", async (orig) => {
+  const actual = await orig<typeof import("@/api/recipes")>()
+  return {
+    ...actual,
+    createRecipe: (...a: unknown[]) => mocks.createRecipe(...a),
+    updateRecipe: (...a: unknown[]) => mocks.updateRecipe(...a),
+    synthesizeRecipe: vi.fn(),
+  }
+})
+vi.mock("@/components/automations/CodeModeEditor", () => ({
+  CodeModeEditor: () => null,
+}))
+vi.mock("@/components/automations/CodeModeValidator", () => ({
+  CodeModeValidator: () => null,
+}))
+vi.mock("@/components/automations/ToolAccessMatrix", () => ({
+  ToolAccessMatrix: () => null,
+}))
+vi.mock("@/components/model-preferences/ModelPicker", () => ({
+  ModelPicker: () => null,
+  priceLabel: () => "",
+}))
+
+import {
+  RecipeForm,
+  type RecipeFormHandle,
+  restitchEdgesAfterRemoval,
+  validateRecipeGraph,
+} from "./RecipeForm"
+import catalog from "@/simulator/fixtures/workflowTemplates.json"
+import { WorkflowTemplatesResponseSchema } from "@/api/workflowTemplates"
+import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
+import type { JSX } from "@solidjs/web"
+import { recipeToWriteSpec } from "@/components/workflows/workflowEditSeed"
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const withQuery = (ui: () => JSX.Element) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return () => (
+    <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
+  )
+}
+
+it("uses the shared drawer for mobile step and connection inspectors", async () => {
+  mocks.mobile = true
+  let handle!: RecipeFormHandle
+  const view = render(
+    withQuery(() => (
+      <RecipeForm
+        embedded
+        onDone={() => {}}
+        onReady={(value) => {
+          handle = value
+        }}
+        initialSpec={{
+          name: "Mobile workflow",
+          steps: [
+            {
+              key: "first",
+              name: "First",
+              kind: "agentic",
+              goal: "First goal",
+            },
+            {
+              key: "second",
+              name: "Second",
+              kind: "agentic",
+              goal: "Second goal",
+            },
+          ],
+          edges: [{ from: "first", to: "second", kind: "seq" }],
+        }}
+      />
+    ))
+  )
+  try {
+    const step = await screen.findByRole("dialog", {
+      name: "Step settings: First",
+    })
+    expect(step.closest("#v2-top-drawer-root")).not.toBeNull()
+    fireEvent.input(within(step).getByLabelText("Goal"), {
+      target: { value: "Updated mobile draft" },
+    })
+    flush()
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+    fireEvent.click(within(step).getByLabelText("Close editor"))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Edit .* connection from First to Second/,
+      })
+    )
+    flush()
+    const connection = await screen.findByRole("dialog", {
+      name: "Connection settings: 1. First to 2. Second",
+    })
+    expect(connection.closest("#v2-top-drawer-root")).not.toBeNull()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    fireEvent.keyDown(connection, { key: "Escape" })
+    flush()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+  } finally {
+    view.unmount()
+    mocks.mobile = false
+  }
+})
+
+// A full EdgeForm for the pure re-stitch tests.
+const edge = (from: string, to: string, kind = "seq") => ({
+  from,
+  to,
+  kind: kind as "seq" | "branch" | "loop_back" | "parallel",
+  guard: {
+    enabled: false,
+    key: "",
+    op: "equals" as const,
+    value: "",
+    otherwise: "skip" as const,
+  },
+  maxIterations: kind === "loop_back" ? 1 : 0,
+})
+
+describe("restitchEdgesAfterRemoval (finding #1)", () => {
+  it("prunes a deleted step's edges and re-links a→c when b is removed", () => {
+    const edges = [edge("a", "b"), edge("b", "c")]
+    const next = restitchEdgesAfterRemoval(edges, "b")
+    // No edge references the deleted node...
+    expect(next.some((e) => e.from === "b" || e.to === "b")).toBe(false)
+    // ...and the chain stays connected a→c.
+    expect(next.some((e) => e.from === "a" && e.to === "c")).toBe(true)
+  })
+
+  it("does not create a duplicate or self edge", () => {
+    // a→b, b→c, a→c already exists — removing b must NOT add a second a→c.
+    const edges = [edge("a", "b"), edge("b", "c"), edge("a", "c")]
+    const next = restitchEdgesAfterRemoval(edges, "b")
+    expect(next.filter((e) => e.from === "a" && e.to === "c").length).toBe(1)
+  })
+
+  it("re-links every predecessor to every successor (fan-in/out)", () => {
+    // a→c, b→c, c→d, c→e — removing c bridges {a,b} → {d,e}.
+    const edges = [
+      edge("a", "c"),
+      edge("b", "c"),
+      edge("c", "d"),
+      edge("c", "e"),
+    ]
+    const next = restitchEdgesAfterRemoval(edges, "c")
+    for (const p of ["a", "b"])
+      for (const s of ["d", "e"])
+        expect(next.some((e) => e.from === p && e.to === s)).toBe(true)
+  })
+})
+
+describe("validateRecipeGraph (finding #5)", () => {
+  it("passes a simple linear recipe", () => {
+    expect(
+      validateRecipeGraph(
+        [
+          { key: "a", name: "A", kind: "agentic", outputKey: "x" },
+          { key: "b", name: "B", kind: "script", outputKey: "y" },
+        ],
+        []
+      )
+    ).toBeNull()
+  })
+
+  it("catches a disconnected/orphaned node", () => {
+    const err = validateRecipeGraph(
+      [
+        { key: "a", name: "Start", kind: "agentic" },
+        { key: "b", name: "Middle", kind: "agentic" },
+        { key: "c", name: "Orphan", kind: "agentic" },
+      ],
+      [{ from: "a", to: "b", kind: "seq" }]
+    )
+    expect(err).not.toBeNull()
+    expect(err!.message).toMatch(/unreachable/i)
+    expect(err!.nodeKey).toBe("c")
+  })
+
+  it("catches a fanout missing maxItems", () => {
+    const err = validateRecipeGraph(
+      [
+        {
+          key: "f",
+          name: "Fan",
+          kind: "fanout",
+          outputKey: "out",
+          control: { sourceKey: "items", subGoal: "do it" },
+        },
+      ],
+      []
+    )
+    expect(err).not.toBeNull()
+    expect(err!.message).toMatch(/max items/i)
+    expect(err!.nodeKey).toBe("f")
+  })
+
+  it("catches two parallel nodes writing the same output key", () => {
+    const err = validateRecipeGraph(
+      [
+        { key: "p", name: "Plan", kind: "script", outputKey: "plan" },
+        { key: "x", name: "X", kind: "agentic", outputKey: "dup" },
+        { key: "y", name: "Y", kind: "agentic", outputKey: "dup" },
+        { key: "j", name: "Join", kind: "script" },
+      ],
+      [
+        { from: "p", to: "x", kind: "parallel" },
+        { from: "p", to: "y", kind: "parallel" },
+        { from: "x", to: "j", kind: "seq" },
+        { from: "y", to: "j", kind: "seq" },
+      ]
+    )
+    expect(err).not.toBeNull()
+    expect(err!.message).toMatch(/both write/i)
+  })
+
+  it("rejects a router with a loop_back out-edge", () => {
+    const err = validateRecipeGraph(
+      [
+        { key: "r", name: "Route", kind: "router" },
+        { key: "a", name: "A", kind: "agentic", outputKey: "a" },
+      ],
+      [
+        { from: "r", to: "a", kind: "seq" },
+        {
+          from: "r",
+          to: "a",
+          kind: "loop_back",
+          maxIterations: 3,
+          guard: { key: "a", op: "exists", value: "", otherwise: "skip" },
+        },
+      ]
+    )
+    expect(err).not.toBeNull()
+    expect(err!.message).toMatch(/loop-back/i)
+  })
+
+  it("rejects a guarded edge out of a non-router node", () => {
+    const err = validateRecipeGraph(
+      [
+        { key: "a", name: "A", kind: "agentic", outputKey: "a" },
+        { key: "b", name: "B", kind: "agentic", outputKey: "b" },
+      ],
+      [
+        {
+          from: "a",
+          to: "b",
+          kind: "branch",
+          guard: { key: "a", op: "exists", value: "", otherwise: "skip" },
+        },
+      ]
+    )
+    expect(err).not.toBeNull()
+    expect(err!.message).toMatch(/only works out of a router/i)
+  })
+})
+
+// The backend template catalog (exported into the simulator fixture) must pass
+// the client's graph validation too, or a template opens in an editor that
+// refuses to save it.
+describe("catalog templates pass client graph validation (finding #10)", () => {
+  for (const t of WorkflowTemplatesResponseSchema.parse(catalog).templates) {
+    it(`"${t.label}" is a valid graph`, () => {
+      const err = validateRecipeGraph(
+        t.spec.steps as RecipeWriteSpec["steps"],
+        t.spec.edges as RecipeWriteSpec["edges"]
+      )
+      expect(err, err?.message).toBeNull()
+    })
+  }
+})
+
+describe("RecipeForm inspector (finding #4)", () => {
+  beforeEach(() => {
+    mocks.createRecipe.mockReset()
+    mocks.updateRecipe.mockReset()
+    mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+    mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  })
+
+  it("closes on the X and stays closed (no auto-reselect)", async () => {
+    const spec: RecipeWriteSpec = {
+      name: "R",
+      steps: [{ name: "Only step", kind: "agentic", goal: "do a thing" }],
+    }
+    render(withQuery(() => <RecipeForm onDone={() => {}} initialSpec={spec} />))
+
+    // The inspector auto-opens on mount, so its Close button is present.
+    expect(screen.getByLabelText("Close editor")).toBeTruthy()
+    fireEvent.click(screen.getByLabelText("Close editor"))
+    flush()
+    await sleep(50)
+    // It must stay closed — the old effect re-selected keys[0] on every null.
+    expect(screen.queryByLabelText("Close editor")).toBeNull()
+  })
+})
+
+describe("RecipeForm fanout defaults (finding #6)", () => {
+  beforeEach(() => {
+    mocks.createRecipe.mockReset()
+    mocks.updateRecipe.mockReset()
+    mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+    mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
+  })
+
+  it("seeds control {maxItems:20, concurrency:4} when a step becomes fanout", async () => {
+    const spec: RecipeWriteSpec = {
+      name: "R",
+      steps: [{ name: "Step", kind: "agentic", goal: "do it" }],
+    }
+    render(withQuery(() => <RecipeForm onDone={() => {}} initialSpec={spec} />))
+
+    // Switch the open step's kind to fanout via the inspector Type select.
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "fanout" },
+    })
+    flush()
+    await sleep(1000) // past the autosave debounce
+
+    expect(mocks.createRecipe).toHaveBeenCalled()
+    const saved = mocks.createRecipe.mock.calls.at(-1)![1] as RecipeWriteSpec
+    expect(saved.steps[0].control?.maxItems).toBe(20)
+    expect(saved.steps[0].control?.concurrency).toBe(4)
+  })
+})
+
+describe("RecipeForm keeps suggested next steps through the graph editor", () => {
+  // The graph editor has no control for it: what was loaded is what is sent,
+  // said out loud, so a save never drops it or turns it on by accident.
+  const mount = (spec: RecipeWriteSpec) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={spec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+  const spec: RecipeWriteSpec = {
+    name: "Pricing comparison",
+    steps: [
+      {
+        id: "s1",
+        key: "s1",
+        name: "Research and compare pricing",
+        kind: "agentic",
+        goal: "Compare what each service charges.",
+        suggestNextSteps: true,
+      },
+      {
+        id: "s2",
+        key: "s2",
+        name: "Recommend one",
+        kind: "agentic",
+        goal: "Say which fits.",
+        suggestNextSteps: false,
+      },
+      { id: "s3", key: "s3", name: "Plain", kind: "agentic", goal: "Tidy up." },
+    ],
+  }
+
+  it("sends true when on, false when off, and nothing when never said", () => {
+    const steps = mount(spec).spec().steps
+    expect(steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+    // The goal goes back as written: the answer format is the server's.
+    expect(steps[0].goal).toBe("Compare what each service charges.")
+    expect(steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("preserves persisted step identity and execution limits on save", () => {
+    const limits = {
+      timeoutSeconds: 437,
+      maxToolCalls: 19,
+      maxTurns: 6,
+      budgetMillicents: 12345,
+    }
+    const steps = mount({
+      name: "Existing graph",
+      steps: [
+        {
+          id: "persisted-step",
+          key: "persisted-step",
+          name: "First",
+          kind: "agentic",
+          goal: "Work",
+          ...limits,
+        },
+        { key: "new-step", name: "Second", kind: "agentic", goal: "Continue" },
+      ],
+      edges: [{ from: "persisted-step", to: "new-step", kind: "seq" }],
+    }).spec().steps
+    expect(steps[0]).toMatchObject({ id: "persisted-step", ...limits })
+    expect(steps[1].id).toBeUndefined()
+  })
+
+  it("includes a loaded graph step's limits in its editor seed", () => {
+    const limits = {
+      timeoutSeconds: 437,
+      maxToolCalls: 19,
+      maxTurns: 6,
+      budgetMillicents: 12345,
+    }
+    const recipe = {
+      name: "Existing graph",
+      description: "",
+      steps: [
+        { id: "persisted-step", name: "First", kind: "agentic", ...limits },
+      ],
+      edges: [],
+      inputSchema: [],
+    } as unknown as Recipe
+    expect(recipeToWriteSpec(recipe).steps[0]).toMatchObject({
+      id: "persisted-step",
+      ...limits,
+    })
+  })
+
+  it("keeps it when a repaired spec is loaded in place", () => {
+    const handle = mount({
+      name: "Pricing comparison",
+      steps: [{ name: "Old", kind: "agentic", goal: "Old goal" }],
+    })
+    handle.load(spec)
+    flush()
+    expect(handle.spec().steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+  })
+
+  it("turns it off when the step stops being an AI step", () => {
+    const handle = mount({ ...spec, steps: [spec.steps[0]] })
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "script" },
+    })
+    flush()
+    expect(handle.spec().steps[0]).toMatchObject({
+      kind: "script",
+      suggestNextSteps: false,
+    })
+  })
+})
+
+// A decision step asks a model one question and branches on its answer. The
+// editor holds it to what the backend checks on save (recipes/decision.go),
+// so a decision that would be refused is named here, on its node.
+describe("decision steps", () => {
+  const triageSchema = {
+    type: "object",
+    properties: {
+      worth_acting: { type: "boolean" },
+      reason: { type: "string" },
+      category: {
+        type: "string",
+        enum: ["spam", "abuse", "actionable", "other"],
+      },
+    },
+    required: ["worth_acting", "reason", "category"],
+  }
+  const g = (key: string, op: string, value = "") => ({
+    key,
+    op: op as never,
+    value,
+    otherwise: "skip" as const,
+  })
+  const graph = (
+    edges: Parameters<typeof validateRecipeGraph>[1],
+    decision: Partial<Parameters<typeof validateRecipeGraph>[0][number]> = {}
+  ) =>
+    validateRecipeGraph(
+      [
+        { key: "fetch", name: "Fetch", kind: "script", outputKey: "report" },
+        {
+          key: "decide",
+          name: "Triage",
+          kind: "decision",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+          ...decision,
+        },
+        { key: "spam", name: "Close", kind: "script", outputKey: "closed" },
+        { key: "file", name: "File", kind: "script", outputKey: "closed" },
+      ],
+      [{ from: "fetch", to: "decide", kind: "seq" }, ...(edges ?? [])]
+    )
+
+  it("passes guarded branches on its answer and one default", () => {
+    expect(
+      graph([
+        {
+          from: "decide",
+          to: "spam",
+          kind: "branch",
+          guard: g("triage.category", "equals", "spam"),
+        },
+        // Exclusive branches may write the same key, as a router's may.
+        { from: "decide", to: "file", kind: "seq" },
+      ])
+    ).toBeNull()
+  })
+
+  it.each([
+    [
+      "a guard on another step's output",
+      g("report.category", "equals", "spam"),
+      /this decision's answer/,
+    ],
+    [
+      "a value the answer can't be",
+      g("triage.category", "equals", "bug"),
+      /can't be/,
+    ],
+    [
+      "a yes/no field compared with a word",
+      g("triage.worth_acting", "equals", "yes"),
+      /true or false/,
+    ],
+    [
+      "a field the answer doesn't have",
+      g("triage.severity", "truthy"),
+      /not one of/,
+    ],
+  ])("names %s on the decision's node", (_, guard, why) => {
+    const err = graph([
+      { from: "decide", to: "spam", kind: "branch", guard },
+      { from: "decide", to: "file", kind: "seq" },
+    ])
+    expect(err?.nodeKey).toBe("decide")
+    expect(err?.message).toMatch(why)
+  })
+
+  it("allows only one branch without a condition", () => {
+    const err = graph([
+      { from: "decide", to: "spam", kind: "seq" },
+      { from: "decide", to: "file", kind: "seq" },
+    ])
+    expect(err?.message).toMatch(/at most one branch without a condition/)
+  })
+
+  it("refuses a loop-back out of a decision", () => {
+    const err = graph([
+      {
+        from: "decide",
+        to: "fetch",
+        kind: "loop_back",
+        maxIterations: 2,
+        guard: g("triage.worth_acting", "falsy"),
+      },
+      { from: "decide", to: "spam", kind: "seq" },
+      { from: "spam", to: "file", kind: "seq" },
+    ])
+    expect(err?.message).toMatch(/decision can't have a loop-back/)
+  })
+
+  it("needs an output key and answer fields", () => {
+    const edges = [
+      { from: "decide", to: "spam", kind: "seq" as const },
+      { from: "spam", to: "file", kind: "seq" as const },
+    ]
+    expect(graph(edges, { outputKey: "" })?.message).toMatch(
+      /needs an output key/
+    )
+    expect(graph(edges, { outputKey: "my.triage" })?.message).toMatch(
+      /can't contain a dot/
+    )
+    expect(
+      graph(edges, { outputSchema: { type: "object", properties: {} } })
+        ?.message
+    ).toMatch(/at least one answer field/)
+  })
+
+  it("may end the workflow with no branches", () => {
+    expect(
+      validateRecipeGraph(
+        [
+          {
+            key: "decide",
+            name: "Triage",
+            kind: "decision",
+            outputKey: "triage",
+            outputSchema: triageSchema,
+          },
+        ],
+        []
+      )
+    ).toBeNull()
+  })
+
+  const mount = (spec: RecipeWriteSpec) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={spec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+
+  it("saves its question and answer shape, and no tools", () => {
+    const steps = mount({
+      name: "Triage",
+      steps: [
+        {
+          id: "d1",
+          key: "d1",
+          name: "Triage",
+          kind: "decision",
+          goal: "Is this worth acting on?",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+          allowedTools: ["search_web"],
+        },
+      ],
+    }).spec().steps
+    expect(steps[0]).toMatchObject({
+      kind: "decision",
+      goal: "Is this worth acting on?",
+      outputKey: "triage",
+      outputSchema: triageSchema,
+      allowedTools: [],
+      autoApproveTools: [],
+    })
+  })
+
+  it("names each new decision's answer apart", () => {
+    const handle = mount({
+      name: "Two",
+      steps: [
+        { key: "a", name: "A", kind: "agentic", goal: "First?" },
+        { key: "b", name: "B", kind: "agentic", goal: "Second?" },
+      ],
+    })
+    for (const name of ["A", "B"]) {
+      fireEvent.click(screen.getAllByText(name)[0])
+      flush()
+      fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+        target: { value: "decision" },
+      })
+      flush()
+    }
+    expect(handle.spec().steps.map((s) => s.outputKey)).toEqual([
+      "decision",
+      "decision2",
+    ])
+  })
+
+  it("clears a branch that read the answer when a decision becomes a router", () => {
+    const handle = mount({
+      name: "Triage",
+      steps: [
+        {
+          key: "d",
+          name: "Triage",
+          kind: "decision",
+          goal: "Worth it?",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+        },
+        { key: "s", name: "Spam", kind: "script", script: "return 1" },
+        { key: "o", name: "Other", kind: "script", script: "return 2" },
+      ],
+      edges: [
+        {
+          from: "d",
+          to: "s",
+          kind: "branch",
+          guard: g("triage.category", "equals", "spam"),
+        },
+        {
+          from: "d",
+          to: "o",
+          kind: "branch",
+          guard: g("inputs.mode", "truthy"),
+        },
+      ],
+    })
+    fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+      target: { value: "router" },
+    })
+    flush()
+    const edges = handle.spec().edges ?? []
+    expect(edges.find((e) => e.to === "s")?.guard ?? null).toBeNull()
+    // A branch on something else in the run is left as it was.
+    expect(edges.find((e) => e.to === "o")?.guard?.key).toBe("inputs.mode")
+  })
+
+  it("gives an AI step back its own answer shape, but not the starter one", () => {
+    const typed = mount({
+      name: "Pricing",
+      steps: [
+        {
+          name: "Compare",
+          kind: "agentic",
+          goal: "Compare plans.",
+          outputSchema: triageSchema,
+        },
+      ],
+    })
+    const type = () => screen.getAllByLabelText("Type").at(-1)!
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(typed.spec().steps[0].outputSchema).toEqual(triageSchema)
+    cleanup()
+
+    const plain = mount({
+      name: "Plain",
+      steps: [{ name: "Ask", kind: "agentic", goal: "Is it worth it?" }],
+    })
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(plain.spec().steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("starts a step turned into a decision with an answer to fill in", () => {
+    const handle = mount({
+      name: "Triage",
+      steps: [{ name: "Ask", kind: "agentic", goal: "Is it worth it?" }],
+    })
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "decision" },
+    })
+    flush()
+    const [saved] = handle.spec().steps
+    expect(saved.kind).toBe("decision")
+    // The goal it had becomes its question.
+    expect(saved.goal).toBe("Is it worth it?")
+    expect(saved.outputKey).toBe("decision")
+    expect(Object.keys((saved.outputSchema as never)["properties"])).toEqual([
+      "worth_acting",
+      "reason",
+    ])
+    expect(handle.validationError()).toBeNull()
+    expect(screen.getByTestId("decision-answer-fields")).toBeTruthy()
+  })
+})

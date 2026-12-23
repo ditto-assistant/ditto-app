@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a model on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the model picker in one tap",
+          "description": "On phones, tap the model in the composer to open a compact picker, choose Auto or a model, and adjust its reasoning setting. The Settings model list also fits more choices on screen."
+        }
+      ]
+    }
+  ]
+}

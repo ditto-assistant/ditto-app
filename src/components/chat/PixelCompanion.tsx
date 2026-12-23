@@ -1,0 +1,840 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  activeChatEmote,
+  type ChatEmoteMood,
+  type ChatEmoteMotion,
+  defaultMotionForMood,
+} from "@/lib/chatEmote"
+import {
+  claimPixelStage,
+  latestSidebarBurrow,
+  releasePixelStage,
+} from "@/lib/pixelStage"
+import { X } from "@/components/shell/AppIcons"
+import {
+  PIXEL_PALETTES,
+  PixelFace,
+  type PixelShape,
+} from "@/components/shell/PixelAvatar"
+import type { LiveModeState } from "@/contexts/LiveModeContext"
+import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
+import {
+  notePixelCompanionShown,
+  pixelCompanionOnScreen,
+  pixelCompanionShownRecorded,
+} from "@/lib/pixelCompanionPreference"
+import { msg, useT } from "@/i18n"
+import {
+  COMPANION_HEAD_SHAPES,
+  computePixelRenderVals,
+  liveMoodForState,
+} from "./pixelEngine"
+import "./PixelCompanion.css"
+
+export interface PixelCompanionProps {
+  graphId?: string | null
+  sessionId?: string | null
+  /** Stable sidebar/stage identity (`"main"` for Main Ditto or custom agent id). */
+  agentKey?: string
+  /** Optional head shape matching the active agent's sidebar Pixel silhouette. */
+  shape?: PixelShape
+  /** Accent for emote effects and the working light. */
+  tint?: string
+  /** Same matte fill as the agent list. */
+  headColor?: string
+  /** True while the composer textarea has focus. */
+  composerFocused: boolean
+  /** Current text in the composer (drives typing gaze & curious mood). */
+  draftText: string
+  /** True while an assistant reply is actively streaming. */
+  isStreaming: boolean
+  /** True when the current chat has messages (vs empty hero state). */
+  hasMessages: boolean
+  /**
+   * The state of a minimized live call whose controls sit beside Pixel, or
+   * null with no call there. Pixel stands fully up and acts out the call.
+   */
+  liveState?: LiveModeState | null
+  liveCallActive?: boolean
+  /** True while a desktop Computer Use tool is actively running in Live Mode. */
+  liveActing?: boolean
+  /**
+   * Hide Pixel. When set, a small X sits on Pixel's head; the owner saves the
+   * choice and records the dismissal.
+   */
+  onDismiss?: () => void
+}
+
+const RISE = {
+  // Clear the tilted smile even at the bottom of the idle glance and bob.
+  peek: 84,
+  focused: 94,
+  out: 105,
+} as const
+
+/**
+ * Pixel — Ditto's realtime emotive companion anchored to the top-right edge of
+ * the chat composer. Combines live Jev-classified `chat.emote` frames streamed
+ * over WebSocket/SSE with local gaze and composer reactivity.
+ */
+export function PixelCompanion(props: PixelCompanionProps) {
+  const uid = `px-${createUniqueId()}`
+  const t = useT()
+  // While Pixel is on screen, a minimized live call's controls grow out of
+  // its side instead of floating as an orb on top of it.
+  const liveHostRef = pixelLiveHostRef(() => props.liveCallActive ?? true)
+  let clipRef: HTMLDivElement | undefined
+  let fxRef: HTMLDivElement | undefined
+  let hostRef: HTMLDivElement | undefined
+  let lieAnim: Animation | null = null
+
+  const [size, setSize] = createSignal(112)
+  const [yaw, setYaw] = createSignal(0)
+  const [pitch, setPitch] = createSignal(0)
+  const [serverHoldExpired, setServerHoldExpired] = createSignal(false)
+
+  // Two-phase "zup → zoot" stage choreography:
+  // When an agent is selected from the sidebar, Phase 1 ("zup!") ducks the
+  // sidebar avatar into its burrow (~170ms), then Phase 2 ("zoot!") springs
+  // Pixel up above the composer rim in the newly selected agent's hue.
+  const stageKey = () => props.agentKey ?? "main"
+  const [stagePhase, setStagePhase] = createSignal<
+    "ready" | "burrowed" | "zooting"
+  >("ready")
+  const [displayShape, setDisplayShape] = createSignal<PixelShape>("round")
+  const [displayTint, setDisplayTint] = createSignal("#5CE1E6")
+  const [displayHeadColor, setDisplayHeadColor] = createSignal(
+    PIXEL_PALETTES.tide.compactTop
+  )
+
+  const mountAnimPhaseSeconds =
+    typeof performance !== "undefined" ? performance.now() / 1000 : 0
+  const [reducedMotion, setReducedMotion] = createSignal(
+    typeof window !== "undefined" &&
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  )
+  createEffect(
+    () => true,
+    () => {
+      if (
+        typeof window === "undefined" ||
+        typeof window.matchMedia !== "function"
+      )
+        return
+      const media = window.matchMedia("(prefers-reduced-motion: reduce)")
+      setReducedMotion(media.matches)
+      const onChange = (event: MediaQueryListEvent) =>
+        setReducedMotion(event.matches)
+      media.addEventListener?.("change", onChange)
+      return () => media.removeEventListener?.("change", onChange)
+    }
+  )
+
+  let zootDelayTimer: ReturnType<typeof setTimeout> | undefined
+  let zootSettleTimer: ReturnType<typeof setTimeout> | undefined
+  let prevStageKey: string | undefined
+  let claimedKey: string | null = null
+
+  const clearZootTimers = () => {
+    if (zootDelayTimer !== undefined) clearTimeout(zootDelayTimer)
+    if (zootSettleTimer !== undefined) clearTimeout(zootSettleTimer)
+    zootDelayTimer = undefined
+    zootSettleTimer = undefined
+  }
+
+  createEffect(
+    () =>
+      [
+        stageKey(),
+        props.shape ?? "round",
+        props.tint ?? "#5CE1E6",
+        props.headColor ?? props.tint ?? PIXEL_PALETTES.tide.compactTop,
+      ] as const,
+    ([key, nextShape, nextTint, nextHeadColor]) => {
+      claimedKey = key
+      claimPixelStage(key)
+
+      const now =
+        typeof performance !== "undefined" ? performance.now() : Date.now()
+      const burrow = latestSidebarBurrow()
+      const recentSidebarBurrow =
+        burrow !== null && burrow.agentId === key && now - burrow.at < 320
+      const switchedAgent = prevStageKey !== undefined && prevStageKey !== key
+      prevStageKey = key
+
+      const applyLook = () => {
+        setDisplayShape(nextShape)
+        setDisplayTint(nextTint)
+        setDisplayHeadColor(nextHeadColor)
+      }
+
+      if (untrack(reducedMotion) || (!switchedAgent && !recentSidebarBurrow)) {
+        clearZootTimers()
+        applyLook()
+        setStagePhase("ready")
+        return
+      }
+
+      const alreadyBurrowed = untrack(stagePhase) === "burrowed"
+      clearZootTimers()
+      // If mounting fresh after a sidebar click, or switching rapidly while
+      // already tucked beneath the rim, swap straight to the new look instead
+      // of holding the stale agent through another full burrow delay.
+      if (!switchedAgent || alreadyBurrowed) {
+        applyLook()
+      }
+      setStagePhase("burrowed")
+
+      const elapsed = recentSidebarBurrow ? Math.max(0, now - burrow.at) : 0
+      let remaining: number
+      if (alreadyBurrowed) {
+        remaining = 45
+      } else if (recentSidebarBurrow) {
+        remaining = Math.max(60, Math.round(130 - elapsed))
+      } else {
+        remaining = 130
+      }
+
+      zootDelayTimer = setTimeout(() => {
+        applyLook()
+        setStagePhase("zooting")
+        zootSettleTimer = setTimeout(() => {
+          setStagePhase("ready")
+        }, 400)
+      }, remaining)
+    }
+  )
+
+  onCleanup(() => {
+    clearZootTimers()
+    if (claimedKey !== null) {
+      releasePixelStage(claimedKey)
+      claimedKey = null
+    }
+  })
+
+  // The denominator of the dismissal rate: Pixel actually seen, once per page
+  // load. Pixel can stay mounted while unseen (a composer kept with
+  // display: none, or the phone's directory over an inert chat stage), and
+  // opening a chat does not remount it, so look again until it is seen.
+  onSettled(() => {
+    const el = clipRef
+    if (!el || pixelCompanionShownRecorded()) return
+    const seen = () => {
+      if (pixelCompanionShownRecorded()) return true
+      if (!pixelCompanionOnScreen(el)) return false
+      notePixelCompanionShown()
+      return true
+    }
+    if (seen()) return
+    const timer = setInterval(() => {
+      if (seen()) clearInterval(timer)
+    }, 1500)
+    return () => clearInterval(timer)
+  })
+
+  // Track responsive size from CSS --px-w / viewport width
+  createEffect(
+    () => true,
+    () => {
+      if (typeof window === "undefined") return
+      const sync = () => setSize(window.innerWidth < 768 ? 84 : 112)
+      sync()
+      window.addEventListener("resize", sync, { passive: true })
+      return () => window.removeEventListener("resize", sync)
+    }
+  )
+
+  const serverEmote = createMemo(() =>
+    activeChatEmote(props.graphId, props.sessionId)
+  )
+
+  const hasDraftText = createMemo(() => props.draftText.trim().length > 0)
+
+  // Hold the last turn emote for 7.5s after streaming finishes, then settle.
+  // Live draft emotes (`phase === "draft"`) stay active for as long as the
+  // unsent draft text remains in the composer, and must not restart an
+  // already-expired turn-emote hold when the draft is cleared.
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
+  let lastTurnHoldKey: string | undefined
+  createEffect(
+    () =>
+      [
+        serverEmote()?.seq ?? 0,
+        serverEmote()?.phase,
+        props.isStreaming,
+      ] as const,
+    ([seq, phase, streaming]) => {
+      if (phase === "draft") return
+      if (streaming) {
+        lastTurnHoldKey = undefined
+      } else {
+        const turnHoldKey = `${seq}:${streaming}`
+        if (turnHoldKey === lastTurnHoldKey) return
+        lastTurnHoldKey = turnHoldKey
+      }
+      if (holdTimer !== undefined) clearTimeout(holdTimer)
+      setServerHoldExpired(false)
+      if (!seq || streaming) return
+      holdTimer = setTimeout(() => setServerHoldExpired(true), 7500)
+    }
+  )
+  onCleanup(() => {
+    if (holdTimer !== undefined) clearTimeout(holdTimer)
+  })
+
+  const isTyping = createMemo(() => props.composerFocused && hasDraftText())
+  const [liveEnteredAt, setLiveEnteredAt] = createSignal(0)
+  createEffect(
+    () => Boolean(props.liveState),
+    (active, prev) => {
+      if (active && !prev) setLiveEnteredAt(Date.now())
+      if (!active) setLiveEnteredAt(0)
+    }
+  )
+
+  // Effective mood:
+  // - While in a live call, desktop acting shows "determined", fresh in-call
+  //   server emotes express for 7.5s, and otherwise Pixel acts out the live state.
+  // - While streaming, live turn emotes win (falling back to "thinking").
+  // - While composing with draft text, a Jev-classified `phase: "draft"` emote
+  //   reacts live to the draft's sentiment; before one lands, Pixel leans in
+  //   curiously.
+  // - After a turn finishes (before the user starts typing), the final turn
+  //   emote holds for 7.5s, then settles to warm / happy / bashful.
+  const effectiveMood = createMemo<ChatEmoteMood>(() => {
+    const live = props.liveState
+    if (live) {
+      if (props.liveActing) return "determined"
+      const emote = serverEmote()
+      if (
+        emote &&
+        emote.phase !== "draft" &&
+        !serverHoldExpired() &&
+        liveEnteredAt() > 0 &&
+        emote.at >= liveEnteredAt()
+      ) {
+        return emote.mood
+      }
+      return liveMoodForState(live)
+    }
+    const emote = serverEmote()
+    if (emote) {
+      if (emote.phase === "draft") {
+        if (!props.isStreaming && hasDraftText()) {
+          return emote.mood
+        }
+      } else if (props.isStreaming || (!serverHoldExpired() && !isTyping())) {
+        return emote.mood
+      }
+    }
+    if (props.isStreaming) return "thinking"
+    if (isTyping()) return "curious"
+    if (props.composerFocused) return "warm"
+    return props.hasMessages ? "happy" : "bashful"
+  })
+
+  const emoteActive = createMemo(() => {
+    const emote = serverEmote()
+    if (!emote) return false
+    return emote.phase === "draft"
+      ? !props.isStreaming && hasDraftText()
+      : !serverHoldExpired()
+  })
+
+  // Height above the composer top edge (viewBox units: head top 8, chin 98).
+  const riseAmount = createMemo<number>(() => {
+    if (props.liveState) return RISE.out
+    const mood = effectiveMood()
+    if (props.isStreaming || emoteActive()) {
+      return mood === "flat" || mood === "sleepy" ? RISE.out - 6 : RISE.out
+    }
+    if (isTyping() || props.hasMessages) return RISE.out
+    if (props.composerFocused) return RISE.focused
+    return RISE.peek
+  })
+
+  // A streamed happy emote still gets its full expression during the hold.
+  const idleScout = () =>
+    !props.liveState &&
+    !props.isStreaming &&
+    !props.composerFocused &&
+    !emoteActive()
+
+  const isLedgeLit = () =>
+    stagePhase() !== "burrowed" && (props.isStreaming || props.liveActing)
+
+  const rigTranslateY = createMemo(() => {
+    const w = size()
+    const clipH = w * 1.4
+    if (stagePhase() === "burrowed") {
+      return `${(clipH + 14).toFixed(2)}px`
+    }
+    const k = w / 124
+    return `${(clipH - riseAmount() * k).toFixed(2)}px`
+  })
+
+  // Subtle head gaze: look down-left toward text while typing, up-left toward
+  // the conversation while replying, and neutral when idle. Avoid varying yaw
+  // per character so typing does not re-project 3D SVG geometry every keystroke.
+  createEffect(
+    () =>
+      [
+        isTyping(),
+        props.isStreaming,
+        effectiveMood(),
+        reducedMotion(),
+      ] as const,
+    ([typing, streaming, mood, reduced]) => {
+      if (reduced) {
+        setYaw(0)
+        setPitch(0)
+        return
+      }
+      if (typing) {
+        setYaw(-18)
+        setPitch(-9)
+        return
+      }
+      if (streaming) {
+        if (mood === "focused" || mood === "shocked" || mood === "alarm") {
+          setYaw(0)
+          setPitch(0)
+        } else {
+          setYaw(-12)
+          setPitch(7)
+        }
+        return
+      }
+      setYaw(0)
+      setPitch(0)
+    }
+  )
+
+  // Physical micro-animations (squash pop, hop, nod, shake, lie-down) on mood changes
+  let lastAnimatedKey = ""
+  createEffect(
+    () => [effectiveMood(), serverEmote()?.seq ?? 0, serverEmote()] as const,
+    ([mood, seq, emote]) => {
+      const key = `${mood}:${seq}`
+      if (key === lastAnimatedKey) return
+      lastAnimatedKey = key
+
+      if (untrack(reducedMotion)) return
+      const animateSupported = typeof hostRef?.animate === "function"
+      if (!animateSupported) return
+
+      // Squash-and-stretch pop on expression transition
+      if (mood !== "flat" && mood !== "sleepy") {
+        hostRef?.animate(
+          [
+            { transform: "scale(0.9, 1.09)" },
+            { transform: "scale(1.06, 0.95)", offset: 0.55 },
+            { transform: "scale(1)" },
+          ],
+          { duration: 280, easing: "ease-out" }
+        )
+      }
+
+      const motion: ChatEmoteMotion =
+        emote && emote.mood === mood
+          ? (emote.motion ?? defaultMotionForMood(mood))
+          : defaultMotionForMood(mood)
+
+      if (motion === "lie") {
+        if (!lieAnim && fxRef) {
+          lieAnim = fxRef.animate(
+            [
+              { transform: "rotate(0deg)" },
+              { transform: "rotate(-96deg)", offset: 0.7 },
+              { transform: "rotate(-86deg)" },
+            ],
+            {
+              duration: 620,
+              easing: "cubic-bezier(0.5, 0, 0.75, 0.6)",
+              fill: "forwards",
+            }
+          )
+        }
+        return
+      }
+
+      if (lieAnim && fxRef) {
+        lieAnim.cancel()
+        lieAnim = null
+        fxRef.animate(
+          [
+            { transform: "rotate(-86deg)" },
+            { transform: "rotate(6deg)", offset: 0.7 },
+            { transform: "rotate(0deg)" },
+          ],
+          { duration: 380, easing: "ease-out" }
+        )
+      }
+
+      if (motion === "hop" && fxRef) {
+        fxRef.animate(
+          [
+            { transform: "translateY(0)" },
+            { transform: "translateY(-13px)", offset: 0.4, easing: "ease-in" },
+            { transform: "translateY(0)" },
+          ],
+          { duration: 420, easing: "ease-out" }
+        )
+      } else if (motion === "nod" && fxRef) {
+        fxRef.animate(
+          [
+            { transform: "rotate(0deg)" },
+            { transform: "rotate(5deg)" },
+            { transform: "rotate(-3deg)" },
+            { transform: "rotate(0deg)" },
+          ],
+          { duration: 520, easing: "ease-in-out" }
+        )
+      } else if (motion === "shake" && fxRef) {
+        fxRef.animate(
+          [0, -3, 3, -3, 3, -2, 2, 0].map((x) => ({
+            transform: `translateX(${x}px)`,
+          })),
+          { duration: 520 }
+        )
+      }
+    }
+  )
+
+  const vals = createMemo(() =>
+    computePixelRenderVals({
+      mood: effectiveMood(),
+      yaw: yaw(),
+      pitch: pitch(),
+      size: size(),
+      uid,
+      tint: displayTint(),
+      animPhaseSeconds: mountAnimPhaseSeconds,
+    })
+  )
+
+  const headShape = () => COMPANION_HEAD_SHAPES[displayShape()]
+
+  return (
+    <>
+      <div
+        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""}`}
+        style={{ "--px-ledge-color": displayTint() }}
+        aria-hidden="true"
+      />
+      <div
+        ref={(el) => {
+          clipRef = el
+          liveHostRef(el)
+        }}
+        class="pixel-companion-clip"
+        data-testid="pixel-companion"
+        data-pixel-mood={effectiveMood()}
+        data-pixel-stage={stagePhase()}
+        data-pixel-agent={stageKey()}
+        data-pixel-shape={displayShape()}
+      >
+        <div
+          class={`pixel-companion-rig ${stagePhase() === "burrowed" ? "is-burrowing" : ""} ${stagePhase() === "zooting" ? "is-zooting" : ""}`}
+          style={{ transform: `translateY(${rigTranslateY()})` }}
+        >
+          <Show when={props.onDismiss}>
+            <button
+              type="button"
+              class="pixel-companion-dismiss"
+              data-testid="pixel-companion-dismiss"
+              aria-label={t(msg("Hide Pixel"))}
+              title={t(msg("Hide Pixel"))}
+              onClick={() => props.onDismiss?.()}
+            >
+              <X class="h-3 w-3" aria-hidden="true" />
+            </button>
+          </Show>
+          <div ref={fxRef} class="pixel-companion-fx" aria-hidden="true">
+            <div ref={hostRef} class="pixel-companion-host">
+              <svg
+                id={vals().uid}
+                class="pixel-companion-svg"
+                viewBox="0 0 124 132"
+                width={vals().w}
+                height={vals().h}
+                role="img"
+                aria-label={vals().label}
+                style={{ display: "block", overflow: "visible" }}
+              >
+                <defs>
+                  <linearGradient
+                    id={`${vals().uid}-cloud-fade`}
+                    x1="0"
+                    y1="1"
+                    x2="0"
+                    y2="0"
+                  >
+                    <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.95" />
+                    <stop
+                      offset="0.45"
+                      stop-color="#EEF2FF"
+                      stop-opacity="0.45"
+                    />
+                    <stop offset="0.8" stop-color="#EEF2FF" stop-opacity="0" />
+                  </linearGradient>
+                  <linearGradient
+                    id={`${vals().uid}-cloud-fill`}
+                    x1="0"
+                    y1="1"
+                    x2="0"
+                    y2="0"
+                  >
+                    <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.28" />
+                    <stop offset="0.6" stop-color="#EEF2FF" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+
+                <g
+                  class="pxbob"
+                  style={{ "animation-delay": vals().animDelay }}
+                >
+                  <path
+                    class="pixel-companion-head"
+                    d={headShape().outer}
+                    fill={displayHeadColor()}
+                  />
+                  <Show
+                    when={!idleScout()}
+                    fallback={
+                      <g
+                        class="pixel-companion-idle"
+                        transform="translate(5 -2) scale(1.1)"
+                      >
+                        <PixelFace face="calm" readers={false} />
+                      </g>
+                    }
+                  >
+                    <g class="pixel-companion-expression" color="#191827">
+                      <path d={vals().f.cheeks} fill="#ef776b" opacity="0.35" />
+                      <g
+                        fill="none"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <g class={vals().f.browAnim}>
+                          <path
+                            d={vals().f.brows}
+                            stroke="currentColor"
+                            stroke-width={vals().browWidth}
+                            stroke-opacity={vals().browOpacity}
+                          />
+                        </g>
+                        <g class={vals().f.eyeAnim}>
+                          <g
+                            class={vals().eyeCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                          >
+                            <path
+                              d={vals().f.eyesFill}
+                              fill="currentColor"
+                              stroke="currentColor"
+                              stroke-width="2.4"
+                            />
+                          </g>
+                          <path
+                            class={vals().shutCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                            d={vals().f.eyesShut}
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                          />
+                          <path
+                            d={vals().f.eyesStroke}
+                            stroke="currentColor"
+                            stroke-width="2.6"
+                          />
+                        </g>
+                        <path
+                          d={vals().f.bags}
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-opacity="0.5"
+                        />
+                        <path
+                          d={vals().f.mouthStroke}
+                          stroke="currentColor"
+                          stroke-width="2.6"
+                          transform="translate(0 5)"
+                        />
+                        <path
+                          d={vals().f.mouthFill}
+                          fill="currentColor"
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                          transform="translate(0 5)"
+                        />
+                      </g>
+                    </g>
+                    <Show when={vals().bookOn}>
+                      <image
+                        href={vals().f.bookImg}
+                        x="13.2"
+                        y="33.1"
+                        width="92"
+                        height="92"
+                      />
+                      <g class="pxhand">
+                        <path
+                          d={vals().bookHands}
+                          fill={displayHeadColor()}
+                          stroke={vals().tint}
+                          stroke-width="2"
+                        />
+                        <path
+                          d={vals().bookShine}
+                          fill="#FFFFFF"
+                          opacity="0.45"
+                        />
+                      </g>
+                    </Show>
+
+                    <g
+                      class="pxpop"
+                      style={{ "animation-delay": "0.7s" }}
+                      display={vals().cloudDisp}
+                    >
+                      <g class="pxcloud">
+                        <path
+                          transform="translate(4 -6)"
+                          d="M104 8q-5 0-5-5t5-5q0-7 7-7q2-6 9-5q7 1 8 7q5 1 5 6t-5 5q-2 4-7 3q-3 3-8 1q-4 3-9 0z"
+                          fill={`url(#${vals().uid}-cloud-fill)`}
+                          stroke={`url(#${vals().uid}-cloud-fade)`}
+                          stroke-width="1.8"
+                        />
+                      </g>
+                    </g>
+
+                    <For each={vals().fxFace}>
+                      {(p) => (
+                        <g class={p.cls} style={{ "animation-delay": p.delay }}>
+                          <path
+                            d={p.d}
+                            transform={p.tf}
+                            fill={p.fill}
+                            stroke={p.edge}
+                            stroke-width={p.sw}
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </g>
+                      )}
+                    </For>
+
+                    <For each={vals().bits}>
+                      {(b) => (
+                        <g transform={b.tf}>
+                          <g
+                            class={b.cls}
+                            style={{
+                              "animation-duration": b.dur,
+                              "animation-delay": b.delay,
+                            }}
+                          >
+                            <rect
+                              transform={b.un}
+                              x={b.o}
+                              y={b.o}
+                              width={b.s}
+                              height={b.s}
+                              fill={b.fill}
+                            />
+                          </g>
+                        </g>
+                      )}
+                    </For>
+                  </Show>
+                </g>
+
+                <For each={vals().mathBits}>
+                  {(m) => (
+                    <g
+                      class="pxmath"
+                      style={{
+                        "--dx": `${m.dx}px`,
+                        "--dy": `${m.dy}px`,
+                        "--o": m.o,
+                        "animation-duration": `${m.dur}s`,
+                        "animation-delay": `${m.delay}s`,
+                      }}
+                    >
+                      <image
+                        href={m.src}
+                        x={m.ix}
+                        y={m.iy}
+                        width={m.iw}
+                        height={m.ih}
+                        transform={`rotate(${m.rot} ${m.x} ${m.y})`}
+                      />
+                    </g>
+                  )}
+                </For>
+
+                <For each={vals().mathLines}>
+                  {(m) => (
+                    <g
+                      class="pxmath"
+                      style={{
+                        "--dx": `${m.dx}px`,
+                        "--dy": `${m.dy}px`,
+                        "--o": m.o,
+                        "animation-duration": `${m.dur}s`,
+                        "animation-delay": `${m.delay}s`,
+                      }}
+                    >
+                      <path
+                        d={m.d}
+                        stroke={m.fill}
+                        stroke-width="0.9"
+                        fill="none"
+                        stroke-linecap="round"
+                        stroke-dasharray={m.dash}
+                      />
+                    </g>
+                  )}
+                </For>
+
+                <g
+                  class="pxbobfx"
+                  style={{ "animation-delay": vals().fxDelay }}
+                >
+                  <For each={vals().fxFloat}>
+                    {(p) => (
+                      <g class={p.cls} style={{ "animation-delay": p.delay }}>
+                        <path
+                          d={p.d}
+                          transform={p.tf}
+                          fill={p.fill}
+                          stroke={p.edge}
+                          stroke-width={p.sw}
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </g>
+                    )}
+                  </For>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}

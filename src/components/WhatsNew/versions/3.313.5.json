@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read chat dialogs without sideways scrolling",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long messages inside the dialog",
+          "description": "Long links, code, and tables in message dialogs now wrap or scroll within their own area. The dialog stays within the screen instead of becoming wider than the page."
+        }
+      ]
+    }
+  ]
+}

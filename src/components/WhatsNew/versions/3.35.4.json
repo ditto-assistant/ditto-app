@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect an MCP server from its notification",
+          "description": "When a notification reports a disconnected MCP server, you can now open its connection settings directly to reconnect it."
+        }
+      ]
+    }
+  ]
+}

@@ -9,12 +9,21 @@ export interface RecentRepo {
   private?: boolean
 }
 
-const KEY = "ditto:recent-repos"
+const KEY_PREFIX = "ditto:recent-repos"
 const MAX = 5
 
-export function getRecentRepos(): RecentRepo[] {
+export interface RecentRepoScope {
+  uid: string
+  accountVersion: number
+}
+
+const storageKey = (scope: RecentRepoScope) =>
+  `${KEY_PREFIX}:${encodeURIComponent(scope.uid)}:${scope.accountVersion}`
+
+export function getRecentRepos(scope: RecentRepoScope): RecentRepo[] {
   try {
-    const raw = localStorage.getItem(KEY)
+    if (!scope.uid) return []
+    const raw = localStorage.getItem(storageKey(scope))
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -27,12 +36,16 @@ export function getRecentRepos(): RecentRepo[] {
   }
 }
 
-export function addRecentRepo(repo: RecentRepo): RecentRepo[] {
+export function addRecentRepo(
+  scope: RecentRepoScope,
+  repo: RecentRepo
+): RecentRepo[] {
   // De-dupe by url, newest first, capped at MAX.
-  const existing = getRecentRepos().filter((r) => r.url !== repo.url)
+  if (!scope.uid) return []
+  const existing = getRecentRepos(scope).filter((r) => r.url !== repo.url)
   const next = [repo, ...existing].slice(0, MAX)
   try {
-    localStorage.setItem(KEY, JSON.stringify(next))
+    localStorage.setItem(storageKey(scope), JSON.stringify(next))
   } catch {
     // localStorage can throw (quota / privacy mode) — recents are best-effort.
   }

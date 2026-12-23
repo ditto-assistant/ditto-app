@@ -1,11 +1,13 @@
-import { type ClassValue, clsx } from "clsx"
-import { toast } from "sonner-solid"
-import { twMerge } from "tailwind-merge"
+import { toast } from "@/lib/toast"
+
+export { cn } from "./cn"
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
+  csv: "text/csv",
+  json: "application/json",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -21,6 +23,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   ogg: "audio/ogg",
   opus: "audio/opus",
   pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   png: "image/png",
   tif: "image/tiff",
   tiff: "image/tiff",
@@ -42,8 +45,26 @@ function isGenericMimeType(type: string): boolean {
   )
 }
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+// Preferred extension where several map to one MIME type.
+const PREFERRED_EXTENSION_BY_MIME: Record<string, string> = {
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "image/jpeg": "jpg",
+  "image/tiff": "tiff",
+  "text/markdown": "md",
+}
+
+/** The conventional file extension for a MIME type, or null when unknown. */
+export function extensionForMimeType(type: string): string | null {
+  const normalized = normalizeMimeType(type)
+  if (!normalized) return null
+  if (PREFERRED_EXTENSION_BY_MIME[normalized]) {
+    return PREFERRED_EXTENSION_BY_MIME[normalized]
+  }
+  for (const [extension, mime] of Object.entries(MIME_BY_EXTENSION)) {
+    if (mime === normalized) return extension
+  }
+  return null
 }
 
 export function inferMimeTypeFromFilename(name: string): string | null {
@@ -70,9 +91,21 @@ export function isPDFFile(file: File): boolean {
   return getEffectiveFileType(file) === "application/pdf"
 }
 
+export function isDocxFile(file: File): boolean {
+  return (
+    getEffectiveFileType(file) ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.name.toLowerCase().endsWith(".docx")
+  )
+}
+
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isCsvFile(file: File): boolean {
+  return getEffectiveFileType(file) === "text/csv"
 }
 
 export function isAudioFile(file: File): boolean {

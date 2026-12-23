@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate away from Notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Close the inbox when you open another page",
+          "description": "The full Notifications view now closes when you navigate to another page, so it no longer covers the page you chose."
+        }
+      ]
+    }
+  ]
+}

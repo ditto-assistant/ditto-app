@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See when Ditto needs you",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell pending requests from completed updates",
+          "description": "Notifications for requests waiting on your response now use an alert icon, making them easier to distinguish from completed updates and errors."
+        }
+      ]
+    }
+  ]
+}

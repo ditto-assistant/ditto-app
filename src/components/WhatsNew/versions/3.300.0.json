@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep working across desktop updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect chat apps after an update",
+          "description": "With desktop session preservation, supported chat app connections can survive a Ditto Desktop update and reconnect afterward. Ditto Code also adds thread settle controls, GitHub pull request status, follow-up actions, and a Teleport handoff when those tools are available."
+        }
+      ]
+    }
+  ]
+}

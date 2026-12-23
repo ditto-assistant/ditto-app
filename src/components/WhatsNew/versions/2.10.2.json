@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confluence connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect the selected Confluence account",
+          "description": "When a Confluence connection needs attention, reconnecting now renews the selected account instead of creating an extra connection. The app also handles the sign-in return more reliably, including when a popup closes or needs recovery."
+        }
+      ]
+    }
+  ]
+}

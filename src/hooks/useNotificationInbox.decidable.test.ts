@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest"
+import { InboxRowSchema } from "@/api/notifications"
+import type { ToolApproval } from "@/api/toolApprovals"
+import { useT } from "@/i18n"
+import {
+  canDismissNotification,
+  needsYou,
+} from "@/components/notifications/notificationList"
+import { inboxEntries, isDecidableApproval } from "@/hooks/useNotificationInbox"
+
+// When a notification row is still answerable.
+//
+// The bug: a durable notification is written ONCE, when the call parks, and
+// nothing rewrites it when the approval is decided. So the pane kept offering
+// Allow and "Don't run" on approvals that were already applied — after the
+// decision, and again after a full reload — and on approvals a colleague had
+// answered in the console. Clicking one produced a 409.
+//
+// Answerability is therefore the intersection of the inbox with the server's
+// open queue (`GET /api/v5/tool-approvals`, which returns the pending rows the
+// CALLER may decide). Every case here fails on the previous implementation,
+// which set approvalId from `row.resourceType === "tool_approval"` alone.
+
+type Row = Parameters<typeof isDecidableApproval>[0]
+
+const approvalRow = (id: string): Row =>
+  ({ resourceType: "tool_approval", resourceId: id }) as Row
+
+describe("isDecidableApproval", () => {
+  it("is answerable while the server still lists it as open", () => {
+    expect(isDecidableApproval(approvalRow("a1"), new Set(["a1"]))).toBe(true)
+  })
+
+  it("is NOT answerable once decided here — the row outlives the decision", () => {
+    expect(isDecidableApproval(approvalRow("a1"), new Set())).toBe(false)
+  })
+
+  it("is NOT answerable when someone else decided it elsewhere", () => {
+    // The console or the CLI answered it; this client only learns by asking.
+    expect(isDecidableApproval(approvalRow("a1"), new Set(["a2"]))).toBe(false)
+  })
+
+  it("is NOT answerable before the open set resolves", () => {
+    // A button that appears and then 409s is worse than one that appears a
+    // moment later.
+    expect(isDecidableApproval(approvalRow("a1"), null)).toBe(false)
+  })
+
+  it("is NOT answerable when the caller may read but not decide", () => {
+    // The server's queue is scoped to what the caller can answer, so a member
+    // who merely triggered the call gets an empty set and no buttons — the same
+    // refusal the API would give them, made visible before they click.
+    expect(isDecidableApproval(approvalRow("a1"), new Set())).toBe(false)
+  })
+
+  it("ignores rows that are not approvals", () => {
+    const turn = { resourceType: "agent_job", resourceId: "j1" } as Row
+    expect(isDecidableApproval(turn, new Set(["j1"]))).toBe(false)
+  })
+
+  it("ignores an approval row with no id to answer", () => {
+    const broken = { resourceType: "tool_approval", resourceId: "" } as Row
+    expect(isDecidableApproval(broken, new Set([""]))).toBe(false)
+  })
+})
+
+describe("Needs you projection", () => {
+  const t = useT()
+  const question = InboxRowSchema.parse({
+    id: "pending:run:step",
+    type: "workflow_needs_you",
+    resourceType: "recipe_run",
+    resourceId: "run",
+    actionable: true,
+    read: true,
+    stepRunId: "step",
+    kgId: "user_memories_person",
+    agentId: "origin",
+    metadata: { recipeId: "recipe", pairId: "pair", href: "/chat/origin" },
+  })
+
+  it("uses only the verified route for the waiting step, even if already read", () => {
+    const [current, deleted, history, next] = inboxEntries(
+      [
+        question,
+        {
+          ...question,
+          id: "deleted",
+          metadata: { recipeId: "recipe", href: "/chat/deleted" },
+        },
+        { ...question, id: "old", actionable: undefined },
+        { ...question, id: "next", resourceId: "another", stepRunId: "step2" },
+      ],
+      "person",
+      [],
+      t
+    )
+    expect(current.thread).toEqual({ graphId: "", sessionId: "origin" })
+    expect(current.workflowQuestion).toEqual({
+      recipeId: "recipe",
+      runId: "run",
+      stepRunId: "step",
+      pairId: "pair",
+    })
+    expect(needsYou(current)).toBe(true)
+    expect(canDismissNotification(current)).toBe(false)
+    expect(deleted.thread).toBeUndefined()
+    expect(deleted.href).toBe("/ai/workflows?r=recipe&run=run")
+    expect(deleted.workflowQuestion?.stepRunId).toBe("step")
+    expect(history.thread).toBeUndefined()
+    expect(history.workflowQuestion).toBeUndefined()
+    expect(needsYou(history)).toBe(false)
+    expect(next.workflowQuestion).toMatchObject({
+      runId: "another",
+      stepRunId: "step2",
+    })
+  })
+
+  it("exposes one decision per held call, retaining passkey and grant restrictions beyond the history page", () => {
+    const row = InboxRowSchema.parse({
+      id: "approval-alert",
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId: "a",
+      actionable: true,
+    })
+    const approval = {
+      id: "a",
+      status: "pending",
+      toolName: "calendar.edit",
+      requiresPasskey: true,
+    } as ToolApproval
+    const entries = inboxEntries(
+      [
+        row,
+        { ...row, id: "duplicate" },
+        { ...row, id: "not-decidable", resourceId: "b" },
+        { ...row, id: "secondary", resourceId: "c" },
+      ],
+      "person",
+      [
+        approval,
+        { ...approval, id: "c", status: "awaiting_confirmation" },
+        {
+          ...approval,
+          id: "d",
+          canGrantScoped: true,
+          computerTargetApp: "Calendar",
+        },
+      ],
+      t
+    )
+    expect(entries.filter(needsYou).map((entry) => entry.approvalId)).toEqual([
+      "a",
+      "d",
+    ])
+    expect(entries.at(-1)).toMatchObject({
+      approvalRequiresPasskey: true,
+      approvalTargetApp: "Calendar",
+      approvalCanGrantScoped: true,
+      read: true,
+    })
+    expect(
+      inboxEntries([row], "person", undefined, t).filter(needsYou)
+    ).toHaveLength(0)
+    expect(inboxEntries([row], "person", [], t).filter(needsYou)).toHaveLength(
+      0
+    )
+  })
+
+  it("keeps routine activity and resolved requests in All", () => {
+    const request = InboxRowSchema.parse({
+      id: "friend",
+      type: "friend_request",
+    })
+    const rows = inboxEntries(
+      [
+        request,
+        { ...request, id: "live", actionable: true, read: true },
+        { ...request, id: "finished", type: "workflow_run_finished" },
+        { ...request, id: "draft", type: "workflow_draft_ready" },
+      ],
+      "person",
+      [],
+      t
+    )
+    expect(rows.filter(needsYou).map((entry) => entry.serverId)).toEqual([
+      "live",
+    ])
+    expect(rows).toHaveLength(4)
+  })
+})
+
+it("replaces old completion chat links with the exact run", () => {
+  const rows = ["recipeId", "automationId"].map((key) =>
+    InboxRowSchema.parse({
+      id: key,
+      type: "workflow_run_finished",
+      resourceType: "recipe_run",
+      resourceId: "run/9",
+      agentId: "main",
+      metadata: { [key]: "a+b", href: "/chat/main" },
+    })
+  )
+  const entries = inboxEntries(rows, "person", [], useT())
+  expect(entries.map((entry) => entry.href)).toEqual([
+    "/settings/workflows?r=a%2Bb&run=run%2F9",
+    "/settings/workflows?a=a%2Bb&run=run%2F9",
+  ])
+})

@@ -1,6 +1,4 @@
 import {
-  ArrowDownWideNarrow,
-  ArrowUpWideNarrow,
   AudioLines,
   BadgeDollarSign,
   Brain,
@@ -13,7 +11,7 @@ import {
   Type,
   Video,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -24,10 +22,13 @@ import {
   ModelFilterOption,
   ModelFilterOptions,
 } from "@/hooks/useAllServices"
+import { msg, T, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { normalizeProviderFilterOptions } from "@/lib/model-filter-options"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues
@@ -35,10 +36,11 @@ interface ModelFiltersProps {
   filterType: "prompt"
   groupedModels: Record<string, unknown>
   filterOptions: ModelFilterOptions
-  orientation?: "vertical" | "horizontal"
+  orientation?: "vertical" | "horizontal" | "panel" | "quick"
 }
 
 export const ModelFilters: Component<ModelFiltersProps> = (props) => {
+  const t = useT()
   // Toggle filter values
   const toggleFilter = (
     filterKey: keyof FilterValues,
@@ -66,8 +68,21 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   }
 
   const orientation = () => props.orientation ?? "vertical"
-  const providerOptions = () => props.filterOptions.providers
-  const capabilityOptions = () => props.filterOptions.capabilities
+  const providerOptions = createMemo(() =>
+    normalizeProviderFilterOptions(props.filterOptions.providers)
+  )
+  const capabilityOptions = createMemo(() =>
+    props.filterOptions.capabilities.filter(
+      (option) =>
+        ![
+          "free",
+          "image",
+          "audio",
+          "zero_data_retention",
+          "recommended",
+        ].includes(option.id)
+    )
+  )
   const inputModalityOptions = () => props.filterOptions.inputModalities
   const [filtersExpanded, setFiltersExpanded] = createSignal(false)
   const contextOptions = [
@@ -79,7 +94,12 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     let count = 0
     if (props.activeFilters.vendor) count += 1
     if (props.activeFilters.minContextLength) count += 1
-    if (props.activeFilters.capability) count += 1
+    if (
+      capabilityOptions().some(
+        (option) => option.id === props.activeFilters.capability
+      )
+    )
+      count += 1
     return count
   })
 
@@ -88,20 +108,16 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       <Sparkles class="w-4 h-4" />
     )
 
+  const filterOptionLabel = (option: ModelFilterOption) =>
+    t(msg("{{label}}, {{count}} models"), {
+      label: option.label,
+      count: option.count,
+    })
+
   const renderCapabilityIcon = (id: string) => {
     switch (id) {
-      case "free":
-        return <BadgeDollarSign class="w-4 h-4" />
-      case "recommended":
-        return <Sparkles class="w-4 h-4" />
-      case "image":
-        return <Image class="w-4 h-4" />
-      case "audio":
-        return <AudioLines class="w-4 h-4" />
       case "reasoning":
         return <Brain class="w-4 h-4" />
-      case "zero_data_retention":
-        return <ShieldCheck class="w-4 h-4" />
       default:
         return <Sparkles class="w-4 h-4" />
     }
@@ -127,15 +143,15 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   const compactModalityLabel = (id: string, label: string) => {
     switch (id) {
       case "image":
-        return "Img"
+        return t(msg("Img"))
       case "video":
-        return "Vid"
+        return t(msg("Vid"))
       case "audio":
-        return "Aud"
+        return t(msg("Aud"))
       case "file":
-        return "File"
+        return t(msg("File"))
       case "text":
-        return "Text"
+        return t(msg("Text"))
       default:
         return label
     }
@@ -149,9 +165,10 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <button
       type="button"
       onClick={chipProps.onClick}
+      aria-pressed={chipProps.selected ? "true" : "false"}
       data-selected={chipProps.selected ? "" : undefined}
       class={cn(
-        "flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
+        "flex h-11 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
         "border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground",
         "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
       )}
@@ -167,7 +184,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <div
       role="group"
       aria-label={groupProps.label}
-      class="inline-flex items-center rounded-lg border border-border bg-muted/20 p-0.5"
+      class="inline-flex shrink-0 items-center rounded-full border border-border bg-background p-0.5"
     >
       {groupProps.children}
     </div>
@@ -182,13 +199,13 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <button
       type="button"
       aria-label={segmentProps.ariaLabel}
-      aria-pressed={segmentProps.selected}
+      aria-pressed={segmentProps.selected ? "true" : "false"}
       onClick={segmentProps.onClick}
       data-selected={segmentProps.selected ? "" : undefined}
       class={cn(
-        "flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors",
-        "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-        "data-[selected]:bg-primary data-[selected]:text-primary-foreground"
+        "flex h-11 min-w-11 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors",
+        "text-muted-foreground hover:bg-accent hover:text-foreground",
+        "data-[selected]:bg-accent data-[selected]:text-foreground"
       )}
     >
       {segmentProps.children}
@@ -197,103 +214,112 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
 
   return (
     <Show
-      when={orientation() === "vertical"}
+      when={orientation() !== "horizontal" && orientation() !== "quick"}
       fallback={
-        // Wrapped Layout (Mobile)
-        <div class="px-4 py-2 pb-3">
+        // Single-row quick filters (Mobile)
+        <div class="min-w-0 max-w-full px-3 py-2">
           <Collapsible
             open={filtersExpanded()}
             onOpenChange={setFiltersExpanded}
           >
             <div class="space-y-2">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <CompactFilterGroup label="Pricing">
+              <div
+                class={cn(
+                  "flex min-w-0 max-w-full items-center gap-1.5 pb-0.5",
+                  orientation() === "quick"
+                    ? "flex-wrap"
+                    : "overflow-x-auto overscroll-x-contain"
+                )}
+                data-model-quick-filters="true"
+                aria-label={t(msg("Quick model filters"))}
+                style={{ "-webkit-overflow-scrolling": "touch" }}
+              >
+                <CompactFilterGroup label={t(msg("Pricing"))}>
                   <CompactSegment
                     selected={props.activeFilters.pricing === "free"}
                     onClick={() => toggleFilter("pricing", "free")}
-                    ariaLabel="Show free models"
+                    ariaLabel={t(msg("Show free models"))}
                   >
-                    Free
+                    <T>Free</T>
                   </CompactSegment>
                   <CompactSegment
                     selected={props.activeFilters.pricing === "paid"}
                     onClick={() => toggleFilter("pricing", "paid")}
-                    ariaLabel="Show paid models"
+                    ariaLabel={t(msg("Show paid models"))}
                   >
-                    Paid
+                    <T>Paid</T>
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CompactFilterGroup label="Release order">
-                  <CompactSegment
-                    selected={
-                      props.activeFilters.releaseSort === "release_desc"
-                    }
-                    onClick={() =>
-                      props.setActiveFilters({
-                        ...props.activeFilters,
-                        releaseSort: "release_desc",
-                      })
-                    }
-                    ariaLabel="Sort by newest models"
-                  >
-                    <ArrowDownWideNarrow class="h-3.5 w-3.5" />
-                    New
-                  </CompactSegment>
-                  <CompactSegment
-                    selected={props.activeFilters.releaseSort === "release_asc"}
-                    onClick={() =>
-                      props.setActiveFilters({
-                        ...props.activeFilters,
-                        releaseSort: "release_asc",
-                      })
-                    }
-                    ariaLabel="Sort by oldest models"
-                  >
-                    <ArrowUpWideNarrow class="h-3.5 w-3.5" />
-                    Old
-                  </CompactSegment>
-                </CompactFilterGroup>
-
-                <CompactFilterGroup label="Privacy">
-                  <CompactSegment
-                    selected={!props.activeFilters.zdrOnly}
-                    onClick={() =>
-                      props.setActiveFilters({
-                        ...props.activeFilters,
-                        zdrOnly: false,
-                      })
-                    }
-                    ariaLabel="Show all data retention policies"
-                  >
-                    All
-                  </CompactSegment>
+                <CompactFilterGroup label={t(msg("Privacy"))}>
+                  <Show when={orientation() !== "quick"}>
+                    <CompactSegment
+                      selected={!props.activeFilters.zdrOnly}
+                      onClick={() =>
+                        props.setActiveFilters({
+                          ...props.activeFilters,
+                          zdrOnly: false,
+                        })
+                      }
+                      ariaLabel={t(msg("Show all data retention policies"))}
+                    >
+                      <T>All</T>
+                    </CompactSegment>
+                  </Show>
                   <CompactSegment
                     selected={props.activeFilters.zdrOnly}
                     onClick={() =>
                       props.setActiveFilters({
                         ...props.activeFilters,
-                        zdrOnly: true,
+                        zdrOnly:
+                          orientation() === "quick"
+                            ? !props.activeFilters.zdrOnly
+                            : true,
                       })
                     }
-                    ariaLabel="Show zero data retention models"
+                    ariaLabel={t(msg("Show zero data retention models"))}
                   >
                     <ShieldCheck class="h-3.5 w-3.5" />
                     ZDR
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CollapsibleTrigger asChild>
-                  <button
+                <Show
+                  when={
+                    orientation() !== "quick" &&
+                    inputModalityOptions().length > 0
+                  }
+                >
+                  <CompactFilterGroup label={t(msg("Input type"))}>
+                    <For each={inputModalityOptions()}>
+                      {(item) => (
+                        <CompactSegment
+                          selected={
+                            props.activeFilters.inputModality === item.id
+                          }
+                          onClick={() => toggleFilter("inputModality", item.id)}
+                          ariaLabel={t(msg("Show {{label}} input models"), {
+                            label: item.label,
+                          })}
+                        >
+                          {compactModalityLabel(item.id, item.label)}
+                        </CompactSegment>
+                      )}
+                    </For>
+                  </CompactFilterGroup>
+                </Show>
+
+                <Show when={orientation() !== "quick"}>
+                  <CollapsibleTrigger
                     type="button"
                     class={cn(
-                      "flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-xs font-medium",
+                      "flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium",
                       "text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                     )}
                     aria-label={
                       filtersExpanded()
-                        ? "Hide model filters"
-                        : "Show more model filters"
+                        ? t(msg("Hide model filters"))
+                        : t(msg("Show more model filters"))
                     }
                   >
                     <ChevronDown
@@ -302,35 +328,15 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         filtersExpanded() && "rotate-180"
                       )}
                     />
-                    <span>{filtersExpanded() ? "Less" : "More"}</span>
+                    <span>{filtersExpanded() ? <T>Less</T> : <T>More</T>}</span>
                     <Show when={activeSecondaryFilterCount() > 0}>
                       <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
                         {activeSecondaryFilterCount()}
                       </span>
                     </Show>
-                  </button>
-                </CollapsibleTrigger>
+                  </CollapsibleTrigger>
+                </Show>
               </div>
-
-              <Show when={inputModalityOptions().length > 0}>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <CompactFilterGroup label="Input type">
-                    <For each={inputModalityOptions()}>
-                      {(item) => (
-                        <CompactSegment
-                          selected={
-                            props.activeFilters.inputModality === item.id
-                          }
-                          onClick={() => toggleFilter("inputModality", item.id)}
-                          ariaLabel={`Show ${item.label} input models`}
-                        >
-                          {compactModalityLabel(item.id, item.label)}
-                        </CompactSegment>
-                      )}
-                    </For>
-                  </CompactFilterGroup>
-                </div>
-              </Show>
 
               <CollapsibleContent>
                 <div class="max-h-48 space-y-2 overflow-y-auto overscroll-contain pt-1 pb-1">
@@ -341,13 +347,19 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                           <button
                             type="button"
                             onClick={() => toggleFilter("vendor", provider.id)}
+                            aria-label={filterOptionLabel(provider)}
+                            aria-pressed={
+                              props.activeFilters.vendor === provider.id
+                                ? "true"
+                                : "false"
+                            }
                             data-selected={
                               props.activeFilters.vendor === provider.id
                                 ? ""
                                 : undefined
                             }
                             class={cn(
-                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
                               "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                               "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
                             )}
@@ -387,11 +399,17 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         {(item) => (
                           <button
                             type="button"
+                            aria-label={filterOptionLabel(item)}
                             class={cn(
-                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
                               "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                               "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
                             )}
+                            aria-pressed={
+                              props.activeFilters.capability === item.id
+                                ? "true"
+                                : "false"
+                            }
                             data-selected={
                               props.activeFilters.capability === item.id
                                 ? ""
@@ -416,114 +434,80 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         </div>
       }
     >
-      <div class="flex h-full min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain py-4 pr-2 pb-8">
+      <div
+        class={
+          orientation() === "panel"
+            ? "grid grid-cols-1 gap-x-6 gap-y-6 px-2 py-4 sm:grid-cols-2 xl:grid-cols-3"
+            : "flex h-full min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain py-4 pr-2 pb-8"
+        }
+      >
         <div class="space-y-2 px-4">
-          <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Pricing
+          <h3 class="text-sm font-semibold text-foreground">
+            <T>Pricing</T>
           </h3>
           <div class="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-pressed={
+                props.activeFilters.pricing === "free" ? "true" : "false"
+              }
               data-selected={
                 props.activeFilters.pricing === "free" ? "" : undefined
               }
               onClick={() => toggleFilter("pricing", "free")}
               class={cn(
-                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "flex items-center justify-center gap-2 min-h-11 rounded-full border px-3 py-2 text-sm transition-colors",
                 "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                 "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
               )}
             >
               <BadgeDollarSign class="h-4 w-4" />
-              Free
+              <T>Free</T>
             </button>
             <button
               type="button"
+              aria-pressed={
+                props.activeFilters.pricing === "paid" ? "true" : "false"
+              }
               data-selected={
                 props.activeFilters.pricing === "paid" ? "" : undefined
               }
               onClick={() => toggleFilter("pricing", "paid")}
               class={cn(
-                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "flex items-center justify-center gap-2 min-h-11 rounded-full border px-3 py-2 text-sm transition-colors",
                 "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                 "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
               )}
             >
               <BadgeDollarSign class="h-4 w-4" />
-              Paid
-            </button>
-          </div>
-        </div>
-
-        <div class="space-y-2 px-4">
-          <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-            Release
-          </h3>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-selected={
-                props.activeFilters.releaseSort === "release_desc"
-                  ? ""
-                  : undefined
-              }
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_desc",
-                })
-              }
-              class={cn(
-                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
-                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
-              )}
-            >
-              <ArrowDownWideNarrow class="h-4 w-4" />
-              Newest
-            </button>
-            <button
-              type="button"
-              data-selected={
-                props.activeFilters.releaseSort === "release_asc"
-                  ? ""
-                  : undefined
-              }
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_asc",
-                })
-              }
-              class={cn(
-                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
-                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
-              )}
-            >
-              <ArrowUpWideNarrow class="h-4 w-4" />
-              Oldest
+              <T>Paid</T>
             </button>
           </div>
         </div>
 
         <Show when={inputModalityOptions().length > 0}>
           <div class="space-y-1">
-            <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-              Input
+            <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+              <T>Input</T>
             </h3>
             <For each={inputModalityOptions()}>
               {(option) => (
                 <button
                   type="button"
                   onClick={() => toggleFilter("inputModality", option.id)}
+                  aria-label={filterOptionLabel(option)}
+                  aria-pressed={
+                    props.activeFilters.inputModality === option.id
+                      ? "true"
+                      : "false"
+                  }
                   data-selected={
                     props.activeFilters.inputModality === option.id
                       ? ""
                       : undefined
                   }
                   class={cn(
-                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                    "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
                     "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                     "data-[selected]:bg-muted data-[selected]:text-foreground"
                   )}
@@ -540,21 +524,26 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         </Show>
 
         <div class="space-y-1">
-          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Context
+          <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+            <T>Context</T>
           </h3>
           <For each={contextOptions}>
             {(option) => (
               <button
                 type="button"
                 onClick={() => toggleFilter("minContextLength", option.id)}
+                aria-pressed={
+                  props.activeFilters.minContextLength === option.id
+                    ? "true"
+                    : "false"
+                }
                 data-selected={
                   props.activeFilters.minContextLength === option.id
                     ? ""
                     : undefined
                 }
                 class={cn(
-                  "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                  "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
                   "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                   "data-[selected]:bg-muted data-[selected]:text-foreground"
                 )}
@@ -567,38 +556,46 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         </div>
 
         <div class="space-y-1">
-          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Privacy
+          <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+            <T>Privacy</T>
           </h3>
           <button
             type="button"
             onClick={() => toggleFilter("zdrOnly", true)}
+            aria-pressed={props.activeFilters.zdrOnly ? "true" : "false"}
             data-selected={props.activeFilters.zdrOnly ? "" : undefined}
             class={cn(
-              "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+              "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
               "text-muted-foreground hover:text-foreground hover:bg-muted/50",
               "data-[selected]:bg-muted data-[selected]:text-foreground"
             )}
           >
             <ShieldCheck class="h-4 w-4" />
-            <span class="min-w-0 flex-1 text-left">ZDR only</span>
+            <span class="min-w-0 flex-1 text-left">
+              <T>Zero data retention</T>
+            </span>
           </button>
         </div>
 
         {/* Providers */}
         <div class="space-y-1">
-          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Providers
+          <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+            <T>Providers</T>
           </h3>
           <For each={providerOptions()}>
             {(provider) => (
               <button
+                type="button"
                 onClick={() => toggleFilter("vendor", provider.id)}
+                aria-label={filterOptionLabel(provider)}
+                aria-pressed={
+                  props.activeFilters.vendor === provider.id ? "true" : "false"
+                }
                 data-selected={
                   props.activeFilters.vendor === provider.id ? "" : undefined
                 }
                 class={cn(
-                  "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                  "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
                   "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                   "data-[selected]:bg-muted data-[selected]:text-foreground"
                 )}
@@ -615,21 +612,27 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
 
         <Show when={capabilityOptions().length > 0}>
           <div class="space-y-1">
-            <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-              Capabilities
+            <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+              <T>Capabilities</T>
             </h3>
             <For each={capabilityOptions()}>
               {(option) => (
                 <button
                   type="button"
                   onClick={() => toggleFilter("capability", option.id)}
+                  aria-label={filterOptionLabel(option)}
+                  aria-pressed={
+                    props.activeFilters.capability === option.id
+                      ? "true"
+                      : "false"
+                  }
                   data-selected={
                     props.activeFilters.capability === option.id
                       ? ""
                       : undefined
                   }
                   class={cn(
-                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                    "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
                     "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                     "data-[selected]:bg-muted data-[selected]:text-foreground"
                   )}

@@ -8,6 +8,7 @@ import type { CapacitorConfig } from "@capacitor/cli"
 // Android needs it disabled for proper fetch/streaming behavior.
 // IMPORTANT: Always sync platforms separately (cap sync ios && cap sync android).
 const isIOSSync = process.argv.some((a) => a.toLowerCase() === "ios")
+const isAndroidSync = process.argv.some((a) => a.toLowerCase() === "android")
 
 const config: CapacitorConfig = {
   appId: "ai.omniaura.ditto",
@@ -17,11 +18,21 @@ const config: CapacitorConfig = {
     // For local development, uncomment the line below and run `bun start`
     // url: "http://localhost:3000",
     androidScheme: "https",
+    // Older Ditto workers exclude /api from their cached navigation fallback.
+    // Start there to retire them before they can serve the previous app shell.
+    appStartPath: isAndroidSync ? "/api/ditto-native-start.html" : undefined,
   },
   ios: {
-    contentInset: "automatic",
+    // V2 owns the real device inset with env(safe-area-inset-*). Letting
+    // UIScrollView adjust the WKWebView as well applies the top inset twice,
+    // leaves the native controller showing behind the status bar, and pushes
+    // the header down even on phones without a Dynamic Island.
+    contentInset: "never",
     allowsLinkPreview: false,
-    scrollEnabled: false,
+    // UIKit's interactive keyboard dismissal is driven by the WKWebView's
+    // scroll-view pan recognizer. The document itself stays viewport-locked in
+    // CSS, while chat and list surfaces keep their existing inner scrollers.
+    scrollEnabled: true,
   },
   android: {
     allowMixedContent: false,
@@ -35,7 +46,19 @@ const config: CapacitorConfig = {
       // (e.g. Google ID token) and returns them — the web Firebase SDK stays
       // in charge of session state, so onAuthStateChanged fires normally.
       skipNativeAuth: true,
-      providers: ["google.com", "github.com", "apple.com", "twitter.com"],
+      providers: [
+        "google.com",
+        "github.com",
+        "apple.com",
+        "twitter.com",
+        "microsoft.com",
+      ],
+    },
+    FirebaseMessaging: {
+      // Foreground iOS notifications render through Ditto's liquid island. The
+      // listener still receives the payload; this suppresses a duplicate system
+      // banner while the app is visible.
+      presentationOptions: [],
     },
   },
 }

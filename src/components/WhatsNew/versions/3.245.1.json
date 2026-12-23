@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage approval cards from the sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clear waiting approvals with Mark all read",
+          "description": "Use Mark all read on Main, including a Space’s Main, to clear waiting approval counts along with unread messages. Expired approval cards are now clearly marked as older approvals and no longer appear to be waiting for you."
+        }
+      ]
+    }
+  ]
+}

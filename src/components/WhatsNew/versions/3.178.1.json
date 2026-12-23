@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect to a live computer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover an expired computer view",
+          "description": "If you reopen a live computer after its viewing link has expired, Ditto now tries to reconnect automatically. If it still cannot reconnect, you can use the existing Reconnect option."
+        }
+      ]
+    }
+  ]
+}

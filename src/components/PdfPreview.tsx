@@ -1,17 +1,19 @@
-import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import { AlertCircle, Download, ExternalLink, Loader2 } from "lucide-solid"
 import * as pdfjs from "pdfjs-dist"
 // oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
 import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
 import {
   type Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
-  onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { msg, T, useT, Var } from "@/i18n"
+import { fetchPdfPreviewBlob, isDittoAPIURL } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
@@ -27,10 +29,16 @@ const PDF_RENDER_SCALE = 1.5
 const MAX_RENDER_WIDTH = 1400
 
 const PdfPreview: Component<{
+  sourceKey?: string
   url: string
   filename: string
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>
+  onDownload?: () => Promise<void> | void
+  downloading?: boolean
+  preferDownloadRecovery?: boolean
   class?: string
 }> = (props) => {
+  const t = useT()
   const [pages, setPages] = createSignal<PdfPagePreview[]>([])
   const [pageCount, setPageCount] = createSignal(0)
   const [renderedCount, setRenderedCount] = createSignal(0)
@@ -40,7 +48,7 @@ const PdfPreview: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
   let containerRef: HTMLDivElement | undefined
 
-  createEffect(() => {
+  onSettled(() => {
     const target = containerRef
     if (!target || typeof ResizeObserver === "undefined") return
 
@@ -52,15 +60,40 @@ const PdfPreview: Component<{
 
     const observer = new ResizeObserver(updateWidth)
     observer.observe(target)
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
 
-  createEffect(() => {
-    const sourceURL = props.url
-    const width = containerWidth()
-    if (!sourceURL || width <= 0) return
+  let latestFallback: ((signal: AbortSignal) => Promise<Blob>) | undefined
+  createEffect(
+    () => props.loadFallback,
+    (fallback) => {
+      latestFallback = fallback
+    }
+  )
+
+  const renderSpec = createMemo(
+    () => ({
+      sourceKey: props.sourceKey ?? "",
+      sourceURL: props.url,
+      width: containerWidth(),
+      fallback: props.loadFallback,
+      hasFallback: Boolean(props.loadFallback),
+    }),
+    {
+      equals: (prev, next) =>
+        prev.sourceKey === next.sourceKey &&
+        prev.sourceURL === next.sourceURL &&
+        prev.width === next.width &&
+        prev.hasFallback === next.hasFallback &&
+        (prev.sourceURL !== "" || prev.fallback === next.fallback),
+    }
+  )
+
+  createEffect(renderSpec, ({ sourceURL, width, fallback, hasFallback }) => {
+    if ((!sourceURL && !hasFallback) || width <= 0) return
 
     let disposed = false
+    const controller = new AbortController()
     let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
     const objectURLs: string[] = []
 
@@ -71,10 +104,38 @@ const PdfPreview: Component<{
     setIsLoading(true)
 
     const render = async () => {
-      const blob = await fetchPdfPreviewBlob(sourceURL)
-      const bytes = new Uint8Array(await blob.arrayBuffer())
-      loadingTask = pdfjs.getDocument({ data: bytes })
-      const pdf = await loadingTask.promise
+      const loadPdfDocument = async (blob: Blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (disposed || controller.signal.aborted) {
+          throw new DOMException("PDF preview disposed", "AbortError")
+        }
+        loadingTask = pdfjs.getDocument({ data: bytes })
+        return loadingTask.promise
+      }
+
+      let pdf: pdfjs.PDFDocumentProxy
+      if (sourceURL) {
+        try {
+          const blob = await fetchPdfPreviewBlob(sourceURL, controller.signal)
+          pdf = await loadPdfDocument(blob)
+        } catch (primaryError) {
+          const currentFallback = latestFallback
+          if (!currentFallback || disposed || controller.signal.aborted) {
+            throw primaryError
+          }
+          await loadingTask?.destroy()
+          loadingTask = undefined
+          const fallbackBlob = await currentFallback(controller.signal)
+          if (disposed || controller.signal.aborted) return
+          pdf = await loadPdfDocument(fallbackBlob)
+        }
+      } else {
+        const currentFallback = fallback ?? latestFallback
+        if (!currentFallback) throw new Error("No PDF source is available")
+        const fallbackBlob = await currentFallback(controller.signal)
+        if (disposed || controller.signal.aborted) return
+        pdf = await loadPdfDocument(fallbackBlob)
+      }
       if (disposed) return
 
       setPageCount(pdf.numPages)
@@ -98,10 +159,12 @@ const PdfPreview: Component<{
         canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
         canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
 
-        const context = canvas.getContext("2d", { alpha: false })
-        if (!context) throw new Error("Canvas rendering is unavailable")
+        if (!canvas.getContext("2d", { alpha: false })) {
+          throw new Error("Canvas rendering is unavailable")
+        }
 
-        await page.render({ canvas, canvasContext: context, viewport }).promise
+        // pdfjs-dist 6: RenderParameters accepts `canvas`, not `canvasContext`.
+        await page.render({ canvas, viewport }).promise
         if (disposed) return
 
         const pageBlob = await new Promise<Blob | null>((resolve) =>
@@ -127,7 +190,7 @@ const PdfPreview: Component<{
 
     void render()
       .catch((renderError: unknown) => {
-        if (disposed) return
+        if (disposed || controller.signal.aborted) return
         const nextError =
           renderError instanceof Error
             ? renderError
@@ -139,16 +202,26 @@ const PdfPreview: Component<{
         if (!disposed) setIsLoading(false)
       })
 
-    onCleanup(() => {
+    return () => {
       disposed = true
+      controller.abort()
       void loadingTask?.destroy()
       for (const objectURL of objectURLs) {
         URL.revokeObjectURL(objectURL)
       }
-    })
+    }
   })
 
+  // An API content URL needs the bearer token, so a new tab cannot open it;
+  // offer the authenticated download instead of a link that lands on 401.
+  const downloadRecovery = () =>
+    Boolean(
+      props.onDownload &&
+      (props.preferDownloadRecovery || (props.url && isDittoAPIURL(props.url)))
+    )
+
   const openPDF = () => {
+    if (!props.url) return
     window.open(props.url, "_blank", "noopener,noreferrer")
   }
 
@@ -163,22 +236,57 @@ const PdfPreview: Component<{
               fallback={
                 <>
                   <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
-                  <p class="text-sm font-medium">Preparing PDF preview</p>
+                  <p class="text-sm font-medium">
+                    <T>Preparing PDF preview</T>
+                  </p>
                 </>
               }
             >
               <AlertCircle class="h-8 w-8 text-destructive" />
               <div>
-                <p class="text-sm font-medium">PDF preview unavailable</p>
+                <p class="text-sm font-medium">
+                  <T>PDF preview unavailable</T>
+                </p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Ditto could not render this PDF inline. You can still open the
-                  file directly.
+                  <Show
+                    when={downloadRecovery()}
+                    fallback={
+                      <Show when={props.url}>
+                        <T>
+                          Ditto could not render this PDF inline. You can still
+                          open the file directly.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <T>
+                      Ditto could not render this PDF inline. You can download
+                      the original file instead.
+                    </T>
+                  </Show>
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={openPDF}>
-                <ExternalLink class="h-4 w-4" />
-                Open PDF
-              </Button>
+              <Show
+                when={downloadRecovery()}
+                fallback={
+                  <Show when={props.url}>
+                    <Button size="sm" variant="outline" onClick={openPDF}>
+                      <ExternalLink class="h-4 w-4" />
+                      <T>Open PDF</T>
+                    </Button>
+                  </Show>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={props.downloading}
+                  onClick={() => void props.onDownload?.()}
+                >
+                  <Download class="h-4 w-4" />
+                  <T>Download PDF</T>
+                </Button>
+              </Show>
             </Show>
           </div>
         }
@@ -187,7 +295,10 @@ const PdfPreview: Component<{
           <Show when={isLoading() && renderedCount() < pageCount()}>
             <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />
-              Rendering {renderedCount()} of {pageCount()} pages
+              <T>
+                Rendering <Var>{renderedCount()}</Var> of{" "}
+                <Var>{pageCount()}</Var> pages
+              </T>
             </div>
           </Show>
           <div class="mx-auto flex max-w-6xl flex-col items-center gap-2">
@@ -202,7 +313,10 @@ const PdfPreview: Component<{
                 >
                   <img
                     src={page.url}
-                    alt={`${props.filename}, page ${page.pageNumber}`}
+                    alt={t(msg("{{filename}}, page {{page}}"), {
+                      filename: props.filename,
+                      page: page.pageNumber,
+                    })}
                     class="h-full w-full object-contain"
                     draggable={false}
                   />

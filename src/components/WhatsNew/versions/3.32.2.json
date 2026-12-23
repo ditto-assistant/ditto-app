@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Connect Slack from its setup tile",
+          "description": "The Slack tile in Get started now opens Ditto’s Slack connection flow, so you can connect Slack directly from setup."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bug Fixes",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Send Message",
+          "description": "Fixed sending messages to Ditto!"
+        }
+      ]
+    }
+  ]
+}

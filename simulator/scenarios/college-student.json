@@ -6,7 +6,7 @@
   },
   "user": {
     "balance": 250000,
-    "email": "maya@northstarlabs.ai",
+    "email": "maya@northstar.example",
     "firstName": "Maya",
     "lastName": "Rivera",
     "username": "mayarivera",
@@ -25,10 +25,6 @@
         "imageGeneration": true,
         "googleSearch": true,
         "readLinks": true
-      },
-      "memory": {
-        "shortTermMemoryCount": 5,
-        "longTermMemoryChain": [3, 2, 1]
       },
       "reasoningEffort": "medium"
     }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the terms checkbox before continuing",
+          "description": "The terms checkbox and links now stay in the welcome screen’s footer, even on shorter screens, so they’re easier to find before you continue."
+        }
+      ]
+    }
+  ]
+}

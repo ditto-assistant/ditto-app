@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Catch up on chat more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish catching up when new replies arrive",
+          "description": "When a new reply arrives while chat history is catching up, the status now clears as soon as the latest messages are available. Ditto also avoids repeating unnecessary history requests during the update."
+        }
+      ]
+    }
+  ]
+}

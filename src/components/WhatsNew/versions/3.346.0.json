@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize Telegram AI agents in your contacts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which personal Telegram chats are AI agents",
+          "description": "Personal Telegram direct messages now show an AI agent label when the contact is a bot, making it easier to tell bots apart from other chats."
+        }
+      ]
+    }
+  ]
+}

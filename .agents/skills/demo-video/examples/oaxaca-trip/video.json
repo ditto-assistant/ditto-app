@@ -1,0 +1,42 @@
+{
+  "slug": "oaxaca-trip",
+  "output": "HeyDitto-One-Sentence-to-Oaxaca.mp4",
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "g7LVvkPWALzPxOQbF6OE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.38,
+    "similarity": 0.8,
+    "style": 0.15,
+    "speed": 0.98,
+    "lines": {
+      "nar": {
+        "voiceId": "WQP7cQUF5aAS6Axh5yaa",
+        "stability": 0.55,
+        "style": 0.0,
+        "speed": 0.96
+      }
+    }
+  },
+  "vo": {
+    "maya": "Make a page about the Oaxaca trip and send it to my friend.",
+    "nar": "Theo wanted hot chocolate. The class moved to ten thirty."
+  },
+  "captions": {
+    "nar": "Theo wanted hot chocolate. The class moved to 10:30."
+  },
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -20
+  },
+  "scenes": [
+    {
+      "name": "take",
+      "vo": "maya"
+    },
+    {
+      "name": "memory",
+      "vo": "nar"
+    }
+  ]
+}

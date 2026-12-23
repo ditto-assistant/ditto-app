@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "React to connector messages",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep multiple Discord reactions in sync",
+          "description": "In Discord chats connected through Desktop, adding or removing one of your reactions now keeps the others visible and displays custom reactions correctly."
+        }
+      ]
+    }
+  ]
+}

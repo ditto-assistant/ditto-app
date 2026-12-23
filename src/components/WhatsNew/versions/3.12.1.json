@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign-in and consent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See where an app’s sign-in will take you",
+          "description": "The consent screen now identifies the website providing an app’s sign-in details and the site you’ll return to, making the connection’s origin clearer."
+        }
+      ]
+    }
+  ]
+}

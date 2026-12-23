@@ -1,0 +1,1096 @@
+import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { toast } from "@/lib/toast"
+import { stepDescription } from "@/components/recipes/stepDescription"
+import { ChevronRight } from "lucide-solid"
+import type { Automation } from "@/api/automations"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+  untrack,
+} from "solid-js"
+import {
+  emptyRunTone,
+  isFirstCompletedRun,
+  type RunSortOrder,
+  runTime,
+  sortRuns,
+} from "./runPresentation"
+import {
+  decisionOutcome,
+  foundNothing,
+  type InputParam,
+  type Recipe,
+  type StepCondition,
+} from "@/api/recipes"
+import { Input } from "@/components/ui/input"
+import {
+  useDeleteRecipe,
+  usePreauthorizeRecipeStep,
+  useRecipe,
+  useRecipeRuns,
+  useRunRecipeNow,
+  useSetRecipeArchived,
+} from "@/hooks/useRecipes"
+import { msg, Plural, T, useT, Var } from "@/i18n"
+import {
+  fmtCost,
+  fmtDateTime,
+  fmtShortDateTime,
+  StatusBadge,
+} from "@/components/automations/automationsShared"
+import { GoalText } from "@/components/workflows/GoalText"
+import { RunHistorySort } from "@/components/workflows/RunHistorySort"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  DeleteAction,
+  fieldControl,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  insetBox,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  sectionStack,
+  viewStack,
+  viewTitle,
+} from "@/components/workflows/WorkflowActions"
+import { inputLabel } from "@/components/workflows/workflowInputs"
+import { useStartGuide } from "@/components/workflows/startGuide"
+import { GenUIField } from "@/components/chat-message/GenUIFields"
+import {
+  isTypedInput,
+  liveTypedDraft,
+  toGenUIInput,
+  typedAnswer,
+  type TypedDraft,
+  typedDraftFrom,
+  typedProblem,
+} from "@/components/workflows/typedInputs"
+import { cn } from "@/lib/utils"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
+import { stepKindLabel, triggerLabel } from "./recipeLabels"
+import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
+import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
+import { RecipeIssues } from "./RecipeIssues"
+import { RecipeWarnings } from "./RecipeWarnings"
+import {
+  RecipeCanvas,
+  recipeToCanvasEdges,
+  recipeToCanvasNodes,
+} from "./RecipeCanvas"
+
+/**
+ * RecipeDetail shows one recipe's steps and run history, with Run now / Edit /
+ * Delete. Selecting a run opens RecipeRunDetail (via onSelectRun).
+ */
+// conditionSummary renders a step's run-only-if gate as a compact one-liner,
+// e.g. `if spec ≠ "SKIP" → skip step` or `if gathered.count > 0 → stop run`.
+function conditionSummary(
+  c: StepCondition,
+  t: ReturnType<typeof useT>
+): string {
+  const glyphs: Record<string, string> = {
+    equals: "=",
+    not_equals: "≠",
+    contains: msg("contains"),
+    not_contains: msg("lacks"),
+    exists: msg("exists"),
+    not_exists: msg("missing"),
+    gt: ">",
+    lt: "<",
+    truthy: msg("is truthy"),
+    falsy: msg("is falsy"),
+  }
+  const op = t(glyphs[c.op] ?? c.op)
+  const value = c.value ? ` "${c.value}"` : ""
+  const otherwise =
+    c.otherwise === "stop"
+      ? t(msg("stop run"))
+      : c.otherwise === "skip_run"
+        ? t(msg("skip run quietly"))
+        : t(msg("skip step"))
+  return t(msg("if {{key}} {{condition}} · else {{otherwise}}"), {
+    key: c.key,
+    condition: `${op}${value}`,
+    otherwise,
+  })
+}
+
+export const RecipeDetail: Component<{
+  recipe: Recipe
+  // Undefined means the automation list has not loaded. Editing while it is
+  // unknown could mistake an existing schedule for a new one.
+  schedules?: Automation[]
+  schedulesError?: boolean
+  onRetrySchedules?: () => void
+  // Reads the schedules again before Edit seeds from them. undefined = the read
+  // failed, so the editor does not open.
+  onRefreshSchedules?: () => Promise<Automation[] | undefined>
+  onBack: () => void
+  onSelectRun: (runId: string) => void
+  onDeleted: () => void
+  onArchived?: () => void
+  writable?: boolean
+}> = (props) => {
+  const t = useT()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [editing, setEditing] = createSignal(false)
+  const [showInputs, setShowInputs] = createSignal(false)
+  // The full recipe the form edits — snapshotted at Edit-click time so the form
+  // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
+  // seeding from that and saving would wipe the whole graph.
+  const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
+  const [editSchedule, setEditSchedule] = createSignal<Automation>()
+  // The recipe whose last fresh read still found several schedules. The cached
+  // count alone may be stale, so the message waits for this when a read exists.
+  const [ambiguousFor, setAmbiguousFor] = createSignal<string>()
+  // The list omits steps/edges, so fetch the full recipe for the flow graph and
+  // step bodies — falling back to the list row for read-only display only
+  // (never for editing). InputSchema is present on list rows so the list-level
+  // run affordance can route parameterized workflows here first.
+  const detail = useRecipe(() => props.recipe.id)
+  const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
+  const startGuide = useStartGuide()
+  // A guide is a workflow that runs as a conversation. That is what decides
+  // how this page reads, not whether its instructions are in hand: the list
+  // row this opens from says it is a guide but has no steps yet.
+  const [exportError, setExportError] = createSignal("")
+  const exportableGuide = () =>
+    detail.isSuccess ? guideSkill(detail.data) : null
+  const isGuide = () => recipe()?.runsInChat === true
+  // A guide's one step holds what Ditto follows in the conversation.
+  const guideInstructions = () =>
+    isGuide()
+      ? ((recipe().steps ?? [])
+          .find((s) => s.kind === "agentic")
+          ?.goal?.trim() ?? "")
+      : ""
+  const runs = useRecipeRuns(() => props.recipe.id)
+  const activeGraph = useActiveGraphState()
+  const runNow = useRunRecipeNow()
+  const del = useDeleteRecipe()
+  const setArchived = useSetRecipeArchived()
+  const preauthorize = usePreauthorizeRecipeStep()
+  const isWritable = () => props.writable ?? true
+  const isArchived = () => Boolean(recipe().archivedAt)
+
+  // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
+  // the whole surface while the first fetch is pending.
+  const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+  // Known, not assumed: the list is also empty while it loads or has failed.
+  const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
+  // One list, newest first unless the person picks another order.
+  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
+
+  const inputParams = () => recipe().inputSchema ?? []
+  const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
+  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  // The flow diagram earns its space only when the workflow branches, loops
+  // or runs steps side by side; a straight line is fully told by the list.
+  const branches = createMemo(() => {
+    const seen = new Set<string>()
+    for (const e of canvasEdges()) {
+      if ((e.kind ?? "seq") !== "seq") return true
+      if (seen.has("o" + e.from) || seen.has("i" + e.to)) return true
+      seen.add("o" + e.from)
+      seen.add("i" + e.to)
+    }
+    return false
+  })
+
+  // One Edit read at a time. A second click while the first is in flight must
+  // not reopen the editor after the person has closed it.
+  let editStarting = false
+  const startEdit = async () => {
+    if (editStarting) return
+    editStarting = true
+    try {
+      // The fully-loaded recipe. The form is never seeded from the partial list
+      // row, which lacks steps and edges.
+      const full = detail.isSuccess ? detail.data : undefined
+      if (!props.schedules || !full) return
+      // Taken before the read below, which is async: the selection may move
+      // while it is in flight.
+      const loaded = snapshot(full)
+      const recipeId = props.recipe.id
+      // The cached list can predate a schedule made elsewhere, so its count and
+      // its emptiness both prove nothing. Decide from a fresh read.
+      const schedules = props.onRefreshSchedules
+        ? await props.onRefreshSchedules()
+        : props.schedules
+      if (!schedules || props.recipe.id !== recipeId) return
+      // A read that still finds several schedules says so beside Edit.
+      setAmbiguousFor(schedules.length > 1 ? recipeId : undefined)
+      if (schedules.length > 1) return
+      setEditSnapshot(loaded)
+      setEditSchedule(schedules[0])
+      setEditing(true)
+    } finally {
+      editStarting = false
+    }
+  }
+  const stopEdit = () => {
+    setEditing(false)
+    setEditSnapshot(null)
+    setEditSchedule(undefined)
+  }
+
+  const startRun = (inputs?: Record<string, unknown>) => {
+    const graph = activeGraph()
+    const kgId = recipe().kgId ?? props.recipe.kgId
+    if (kgId === undefined && !graph.ready) {
+      toast.info(t(msg("This space is still loading. Try again.")))
+      return
+    }
+    runNow
+      .mutate({
+        id: props.recipe.id,
+        kgId: kgId ?? graph.kgID,
+        inputs,
+      })
+      .then((run) => {
+        // Land on the live run: watching it work is why Run now was pressed.
+        props.onSelectRun(run.id)
+      })
+      .catch(() => undefined)
+    setShowInputs(false)
+  }
+
+  return (
+    <Show
+      when={!editing()}
+      fallback={
+        <Show when={editSnapshot()}>
+          {(snapshot) => {
+            // A one-time seed: the editor is built from the values at Edit-click
+            // time, so the reads must not subscribe this callback to later changes.
+            const seed = untrack(() =>
+              workflowEditSeed(snapshot(), editSchedule())
+            )
+            return (
+              <WorkflowEditor
+                seedName={seed.name}
+                seedSteps={seed.steps}
+                seedInputs={seed.inputs}
+                seedDescription={seed.description}
+                seedPlan={snapshot().plan ?? undefined}
+                seedAdvancedSpec={seed.advancedSpec}
+                seedSchedule={seed.schedule}
+                seedRunsInChat={seed.runsInChat}
+                seedOwner={seed.owner}
+                seedOutputRouting={seed.outputRouting}
+                existing={seed.existing}
+                onDone={stopEdit}
+              />
+            )
+          }}
+        </Show>
+      }
+    >
+      <div class={viewStack}>
+        <BackAction onClick={props.onBack}>
+          <T>Back to workflows</T>
+        </BackAction>
+
+        <Show when={exportError()}>
+          <p role="alert" class="text-sm text-destructive">
+            {exportError()}
+          </p>
+        </Show>
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class={cn(viewTitle, "line-clamp-2 break-words")}>
+                {props.recipe.name}
+              </h3>
+              <Show when={isArchived()}>
+                <span
+                  class="shrink-0 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                  data-testid="recipe-archived-badge"
+                >
+                  <T>Archived</T>
+                </span>
+              </Show>
+            </div>
+            <Show when={props.recipe.description}>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {props.recipe.description}
+              </p>
+            </Show>
+            <p class={cn("mt-1", helperText)}>
+              <Plural
+                n={(recipe().steps ?? []).length}
+                one="{n} step"
+                other="{n} steps"
+              />
+            </p>
+          </div>
+          {/* Run now is the page's one filled button. While its inputs
+              are being asked for, the form's Run is, so this one goes quiet.
+              When archived, Restore replaces Run now. */}
+          <ActionRow class="shrink-0">
+            <Show
+              when={!isArchived()}
+              fallback={
+                <Show when={isWritable()}>
+                  <PrimaryAction
+                    disabled={setArchived.isPending}
+                    onClick={() => {
+                      const id = props.recipe.id
+                      void setArchived
+                        .mutate({ id, archived: false })
+                        .catch(() => undefined)
+                    }}
+                  >
+                    <T>Restore</T>
+                  </PrimaryAction>
+                </Show>
+              }
+            >
+              <Show
+                when={showInputs()}
+                fallback={
+                  <Show
+                    when={recipe()?.runsInChat}
+                    fallback={
+                      <PrimaryAction
+                        onClick={() =>
+                          inputParams().length > 0
+                            ? setShowInputs(true)
+                            : startRun()
+                        }
+                        disabled={runNow.isPending}
+                      >
+                        <T>Run now</T>
+                      </PrimaryAction>
+                    }
+                  >
+                    {/* A guide runs as a conversation: there is no run to
+                        start here, so the button opens the chat on it. */}
+                    <PrimaryAction
+                      onClick={() => startGuide(recipe()?.name ?? "")}
+                    >
+                      <T>Start in a chat</T>
+                    </PrimaryAction>
+                  </Show>
+                }
+              >
+                <SecondaryAction
+                  aria-expanded="true"
+                  onClick={() => setShowInputs(false)}
+                  disabled={runNow.isPending}
+                >
+                  <T>Run now</T>
+                </SecondaryAction>
+              </Show>
+              <Show when={isWritable()}>
+                <SecondaryAction
+                  // Disabled until the full recipe has loaded — editing a partial
+                  // list row (no steps/edges) and saving would wipe the graph.
+                  disabled={
+                    !detail.isSuccess ||
+                    !props.schedules ||
+                    // A cached count above one may be stale. With a fresh read
+                    // available, Edit tries it and the fresh count decides.
+                    (props.schedules.length > 1 && !props.onRefreshSchedules)
+                  }
+                  onClick={() => void startEdit()}
+                >
+                  <T>Edit</T>
+                </SecondaryAction>
+                <Show
+                  when={
+                    props.schedules &&
+                    (props.onRefreshSchedules
+                      ? ambiguousFor() === props.recipe.id
+                      : props.schedules.length > 1)
+                  }
+                >
+                  <p class={helperText}>
+                    <T>
+                      This workflow has multiple schedules. Edit it from the
+                      schedule you want to change.
+                    </T>
+                  </p>
+                </Show>
+                <Show when={!props.schedules}>
+                  <Show
+                    when={props.schedulesError}
+                    fallback={
+                      <p class={helperText} role="status">
+                        <T>Loading schedules…</T>
+                      </p>
+                    }
+                  >
+                    <p class={helperText} role="alert">
+                      <T>Couldn't load schedules. Try again.</T>
+                    </p>
+                    <SecondaryAction onClick={() => props.onRetrySchedules?.()}>
+                      <T>Try again</T>
+                    </SecondaryAction>
+                  </Show>
+                </Show>
+              </Show>
+            </Show>
+            <Show when={isGuide()}>
+              <SecondaryAction
+                disabled={!exportableGuide()}
+                onClick={() => {
+                  const skill = exportableGuide()
+                  if (!skill) return
+                  try {
+                    downloadSkill(skill)
+                    setExportError("")
+                  } catch (error) {
+                    setExportError(
+                      error instanceof Error
+                        ? error.message
+                        : "Couldn’t download the guide."
+                    )
+                  }
+                }}
+              >
+                <T>Download SKILL.md</T>
+              </SecondaryAction>
+            </Show>
+            <Show when={isWritable() && !isArchived()}>
+              <SecondaryAction
+                disabled={setArchived.isPending}
+                onClick={() => {
+                  const id = props.recipe.id
+                  setShowInputs(false)
+                  void setArchived
+                    .mutate({ id, archived: true })
+                    .then(() => {
+                      props.onArchived?.()
+                    })
+                    .catch(() => undefined)
+                }}
+              >
+                <T>Archive</T>
+              </SecondaryAction>
+            </Show>
+            <Show when={isWritable()}>
+              <DeleteAction
+                title={t(msg("Delete"))}
+                aria-label={t(msg("Delete workflow"))}
+                onClick={() => {
+                  const id = props.recipe.id
+                  showConfirmationDialog({
+                    title: t(msg("Delete workflow")),
+                    content: t(msg('Delete workflow "{{name}}"?'), {
+                      name: props.recipe.name,
+                    }),
+                    confirmLabel: t(msg("Delete")),
+                    variant: "destructive",
+                    onConfirm: async () => {
+                      await del.mutate(id)
+                      props.onDeleted()
+                    },
+                  })
+                }}
+              />
+            </Show>
+          </ActionRow>
+        </div>
+
+        <Show when={isArchived()}>
+          <div
+            role="status"
+            data-testid="recipe-archived-notice"
+            class={cn(insetBox, "text-sm text-muted-foreground")}
+          >
+            <Show
+              when={isWritable()}
+              fallback={
+                <T>
+                  This workflow is archived. Ditto keeps its run history, and it
+                  cannot run while archived.
+                </T>
+              }
+            >
+              <T>
+                This workflow is archived. Restore it to run it again. Ditto
+                keeps its run history, and linked schedules stay paused until
+                you turn them back on.
+              </T>
+            </Show>
+          </div>
+        </Show>
+
+        {/* What is certain to fail, and the one click that fixes it. */}
+        <RecipeIssues
+          issues={recipe().issues ?? []}
+          pending={preauthorize.isPending}
+          onAllow={(issue) =>
+            preauthorize.mutate({
+              recipeId: props.recipe.id,
+              stepId: issue.stepId,
+              tools: issue.tools,
+            })
+          }
+        />
+        {/* What could be steered into acting without asking. */}
+        <RecipeWarnings warnings={recipe().warnings ?? []} />
+
+        {/* Single aggregated status view: owner, delivery/wake, schedule, last run & waiting approvals */}
+        <Show when={!isGuide()}>
+          <WorkflowStatusCard
+            recipeId={props.recipe.id}
+            onSelectRun={props.onSelectRun}
+          />
+        </Show>
+
+        {/* Run-now inputs form (only when the recipe declares a signature) */}
+        <Show when={showInputs() && !isArchived()}>
+          <RunInputsForm
+            params={inputParams()}
+            pending={runNow.isPending}
+            onRun={startRun}
+            onCancel={() => setShowInputs(false)}
+          />
+        </Show>
+
+        {/* Flow — the same canvas as the editor, read-only (linear draws as a
+            simple vertical spine). One step has no flow to draw; the Steps list
+            below already shows it. */}
+        <Show when={branches()}>
+          <section class={sectionStack}>
+            <h4 class={sectionHeading}>
+              <T>Flow</T>
+            </h4>
+            <RecipeCanvas
+              nodes={canvasNodes()}
+              edges={canvasEdges()}
+              readOnly
+            />
+          </section>
+        </Show>
+
+        {/* A guide is its instructions: shown as written, not as a step
+            squeezed onto two lines. */}
+        <Show when={isGuide()}>
+          <section class={sectionStack} data-testid="guide-instructions">
+            <h4 class={sectionHeading}>
+              <T>What Ditto follows</T>
+            </h4>
+            <Show
+              when={guideInstructions()}
+              fallback={
+                // The list row has no steps: say so while they load, rather
+                // than show the page of an ordinary workflow meanwhile.
+                <Show
+                  when={detail.isError}
+                  fallback={
+                    <Show when={detail.isPending}>
+                      <p class={helperText}>
+                        <T>Loading…</T>
+                      </p>
+                    </Show>
+                  }
+                >
+                  <p class="text-xs text-destructive" role="alert">
+                    <T>Couldn't load this guide's instructions.</T>
+                  </p>
+                </Show>
+              }
+            >
+              {(text) => (
+                <div
+                  class={cn(
+                    "max-h-96 overflow-y-auto text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0",
+                    cardBox
+                  )}
+                >
+                  <MarkdownRenderer>{text()}</MarkdownRenderer>
+                </div>
+              )}
+            </Show>
+            <p class={helperText}>
+              {/* Runs from before it became a guide are listed below. That
+                  there are none is only said once that is known. */}
+              <Show
+                when={guideHasNoRuns()}
+                fallback={
+                  <T>
+                    It runs as a conversation. Start it from any chat by typing
+                    @ and its name.
+                  </T>
+                }
+              >
+                <T>
+                  It runs as a conversation, so there are no runs to list here.
+                  Start it from any chat by typing @ and its name.
+                </T>
+              </Show>
+            </p>
+          </section>
+        </Show>
+
+        {/* Steps overview */}
+        <section class={cn(sectionStack, isGuide() && "hidden")}>
+          <h4 class={sectionHeading}>
+            <T>Steps</T>
+          </h4>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <For each={recipe().steps ?? []}>
+              {(s, i) => (
+                <div class={cn("flex items-start gap-2", cardBox)}>
+                  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+                    {i() + 1}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <span class={cn("truncate", itemTitle)}>{s.name}</span>
+                      <Show when={showTechnicalDetails()}>
+                        <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                          {t(stepKindLabel(s.kind))}
+                        </span>
+                      </Show>
+                    </div>
+                    <Show when={s.condition}>
+                      {(c) => (
+                        <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                          {conditionSummary(c(), t)}
+                        </p>
+                      )}
+                    </Show>
+                    <p class={cn("mt-1 line-clamp-2", helperText)}>
+                      <Show
+                        when={s.kind === "agentic" || s.kind === "decision"}
+                        fallback={stepDescription(s, t)}
+                      >
+                        <GoalText
+                          text={stepDescription(s, t)}
+                          inputs={inputParams()}
+                          earlier={(recipe().steps ?? []).slice(0, i())}
+                        />
+                      </Show>
+                    </p>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        </section>
+
+        {/* Run history. A guide starts no runs, so it has the section only
+            for runs it already had (it was an ordinary workflow before), or
+            to say that they could not be loaded. Nearly every guide has
+            none, so the section stays out of the way while that loads. */}
+        <section
+          class={cn(
+            sectionStack,
+            isGuide() && (runs.isPending || guideHasNoRuns()) && "hidden"
+          )}
+        >
+          <div class="flex items-center justify-between gap-3">
+            <h4 class={sectionHeading} id="run-history-heading">
+              <T>Run history</T>
+            </h4>
+            <Show when={runsList().length > 1}>
+              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+            </Show>
+          </div>
+          {/* isPending must be checked BEFORE reading runs.data: a cold or
+              re-keyed query suspends on the .data read and blanks the whole
+              Settings surface to its LazyShow skeleton (scroll reset). */}
+          <Show
+            when={runsList().length > 0}
+            fallback={
+              <Show
+                when={runs.isError}
+                fallback={
+                  <Show
+                    when={runs.isPending}
+                    fallback={
+                      <p class={helperText}>
+                        <Show
+                          when={!isArchived()}
+                          fallback={<T>No runs yet.</T>}
+                        >
+                          <T>
+                            No runs yet. Click “Run now”, or ask Ditto in chat
+                            to run this workflow.
+                          </T>
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <p class={helperText}>
+                      <T>Loading runs…</T>
+                    </p>
+                  </Show>
+                }
+              >
+                <p class="text-xs text-destructive">
+                  <T>Couldn't load run history.</T>
+                </p>
+              </Show>
+            }
+          >
+            {/* One run per row, in one list: easier to scan down than a
+                grid, and the order reads top to bottom. */}
+            <ul
+              class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+              aria-labelledby="run-history-heading"
+              data-testid="run-history-list"
+            >
+              <For each={sortedRuns()} keyed={(run) => run.id}>
+                {(r) => (
+                  <li>
+                    <button
+                      type="button"
+                      class="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+                      data-run-id={r().id}
+                      onClick={() => props.onSelectRun(r().id)}
+                    >
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          {/* A run whose decision step had no usable answer,
+                              or decided nothing needed doing, says which:
+                              neither is "found nothing". */}
+                          <Show when={decisionOutcome(r())}>
+                            {(outcome) => (
+                              <span
+                                class={cn(
+                                  "shrink-0 rounded px-1.5 py-0.5 text-xs",
+                                  outcome() === "unusable"
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                                data-run-decision={outcome()}
+                              >
+                                <Show
+                                  when={outcome() === "unusable"}
+                                  fallback={<T>Nothing needed doing</T>}
+                                >
+                                  <T>No usable decision</T>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
+                          <Show
+                            when={foundNothing(r()) && !decisionOutcome(r())}
+                            fallback={
+                              <Show when={!decisionOutcome(r())}>
+                                <StatusBadge status={r().status} />
+                              </Show>
+                            }
+                          >
+                            <span
+                              class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                              data-run-outcome="empty"
+                            >
+                              {/* A later run with nothing to show is not a
+                                  fault: only the first reads as one. */}
+                              <Show
+                                when={
+                                  emptyRunTone(
+                                    r(),
+                                    isFirstCompletedRun(r(), runsList())
+                                  ) === "fault"
+                                }
+                                fallback={<T>Nothing new</T>}
+                              >
+                                <T>Found nothing</T>
+                              </Show>
+                            </span>
+                          </Show>
+                          <span class="truncate text-xs text-muted-foreground">
+                            {t(triggerLabel(r().trigger))} ·{" "}
+                            <time
+                              datetime={runTime(r())}
+                              title={fmtDateTime(runTime(r()))}
+                            >
+                              {fmtShortDateTime(runTime(r()))}
+                            </time>
+                          </span>
+                        </div>
+                        <p class={cn("mt-1", helperText)}>
+                          {fmtCost(r().costMillicents)} ·{" "}
+                          <T>
+                            <Var>
+                              {(
+                                r().inputTokens + r().outputTokens
+                              ).toLocaleString()}
+                            </Var>{" "}
+                            tokens
+                          </T>
+                        </p>
+                      </div>
+                      <ChevronRight
+                        size={15}
+                        class="shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </section>
+      </div>
+    </Show>
+  )
+}
+
+/** An input the workflow has a usual value for. */
+function hasUsualValue(p: InputParam): boolean {
+  return p.default !== undefined && p.default !== null && p.default !== ""
+}
+
+/** A usual value as the field shows it: plain words, lists as "a, b". */
+function usualText(p: InputParam): string {
+  const v = p.default
+  if (Array.isArray(v) && v.every((x) => typeof x !== "object" || x === null))
+    return v.map(String).join(", ")
+  if (typeof v === "object" && v !== null) return JSON.stringify(v)
+  return String(v)
+}
+
+/**
+ * RunInputsForm renders a typed form from the recipe's declared input_schema so a
+ * manual run fills the same contract a scheduled/chat trigger does. Each field
+ * shows the input's label; values are keyed by its name and coerced to the
+ * declared type before being sent.
+ */
+export const RunInputsForm: Component<{
+  params: InputParam[]
+  pending: boolean
+  onRun: (inputs: Record<string, unknown>) => void
+  onCancel: () => void
+}> = (props) => {
+  const t = useT()
+  // Each field starts at its usual value, so a run as usual is one click.
+  const [values, setValues] = createSignal<Record<string, string>>(
+    Object.fromEntries(
+      props.params
+        .filter((p) => hasUsualValue(p))
+        .map((p) => [p.name, usualText(p)])
+    )
+  )
+
+  const coerce = (p: InputParam, raw: string): unknown => {
+    // Left blank or left as shown: the usual value itself, not the text the
+    // field showed it as (a list item with a comma would split in two).
+    if (hasUsualValue(p) && (raw.trim() === "" || raw === usualText(p)))
+      return p.default
+    switch (p.type) {
+      case "number":
+        return raw === "" ? undefined : Number(raw)
+      case "boolean":
+        return raw === "true"
+      case "array":
+        // Left blank: nothing given, so a required list still counts as
+        // missing and an optional one leaves the backend's default alone.
+        if (raw.trim() === "") return undefined
+        // A list of plain words reads as "a, b, c"; JSON still works.
+        if (!raw.trim().startsWith("["))
+          return raw
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        try {
+          return JSON.parse(raw)
+        } catch {
+          return raw
+        }
+      case "object":
+        try {
+          return raw ? JSON.parse(raw) : undefined
+        } catch {
+          return raw
+        }
+      default:
+        return raw
+    }
+  }
+
+  // An input that says how it is answered (a choice, a date, long text) is
+  // asked with the same field a chat card uses, and holds its answer here.
+  // Only an answer the person changed is kept: one they left alone follows the
+  // input's usual value, which can arrive (or change) after this form mounts,
+  // when the fetched workflow replaces the list row it opened from.
+  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
+  const draftFor = (p: InputParam): TypedDraft =>
+    liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
+  // Merge from the updater's draft: Solid 2 defers writes, so two patches in
+  // one tick (choice + other text) would otherwise both start from the old read.
+  const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? typedDraftFrom(p, p.default)),
+        ...patch,
+      },
+    }))
+  const needed = (p: InputParam) => p.required && !hasUsualValue(p)
+  const typedError = (p: InputParam): string | undefined => {
+    switch (typedProblem(p, draftFor(p), needed(p))) {
+      case "otherEmpty":
+        return t(msg("Say what the other answer is, or pick a listed one."))
+      case "tooLow":
+        return t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+      case "tooHigh":
+        return t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+      default:
+        // Nothing given yet is said once, under the form.
+        return undefined
+    }
+  }
+
+  // Values actually sent: anything left blank is omitted so the backend applies
+  // the declared default.
+  const resolved = createMemo(() => {
+    const out: Record<string, unknown> = {}
+    for (const p of props.params) {
+      const v = isTypedInput(p)
+        ? typedAnswer(p, draftFor(p))
+        : coerce(p, values()[p.name] ?? "")
+      if (v !== undefined && v !== "") out[p.name] = v
+    }
+    return out
+  })
+  const hasFieldErrors = createMemo(() =>
+    props.params.some((p) => isTypedInput(p) && typedError(p) !== undefined)
+  )
+
+  // A required param with no value AND no default would be rejected by the
+  // backend (SeedInputs enforces required). Catch it here so the user sees which
+  // field is missing instead of a generic failed-run toast.
+  const missingRequired = createMemo(() =>
+    props.params
+      .filter(
+        (p) =>
+          p.required && !hasUsualValue(p) && resolved()[p.name] === undefined
+      )
+      .map((p) => inputLabel(p))
+  )
+
+  const submit = () => {
+    if (missingRequired().length > 0 || hasFieldErrors()) return
+    props.onRun(resolved())
+  }
+
+  return (
+    <section class={cardBox}>
+      <h4 class={cn(sectionHeading, "mb-3")}>
+        <T>Inputs</T>
+      </h4>
+      <div class="flex flex-col gap-3">
+        <For each={props.params}>
+          {(p) => (
+            <Show
+              when={!isTypedInput(p)}
+              fallback={
+                <GenUIField
+                  input={toGenUIInput(p, { required: needed(p) })}
+                  values={draftFor(p).values}
+                  otherText={draftFor(p).otherText}
+                  error={typedError(p)}
+                  disabled={props.pending}
+                  onChange={(values) => setDraft(p, { values })}
+                  onOtherChange={(otherText) => setDraft(p, { otherText })}
+                />
+              }
+            >
+              <label class={fieldStack}>
+                <span class={fieldLabel}>
+                  {inputLabel(p)}
+                  {/* Only an input with nothing to start from asks for one. */}
+                  <Show when={p.required && !hasUsualValue(p)}>
+                    <span class="ml-1 font-normal text-muted-foreground">
+                      <T>(needed)</T>
+                    </span>
+                  </Show>
+                </span>
+                <Show
+                  when={p.type === "boolean"}
+                  fallback={
+                    <Input
+                      class="min-h-11 md:min-h-9"
+                      placeholder={
+                        p.type === "object"
+                          ? "JSON"
+                          : p.type === "array"
+                            ? t(msg("Separate with commas"))
+                            : ""
+                      }
+                      value={values()[p.name] ?? ""}
+                      onInput={(e) =>
+                        setValues((v) => ({
+                          ...v,
+                          [p.name]: e.currentTarget.value,
+                        }))
+                      }
+                    />
+                  }
+                >
+                  <select
+                    data-slot="input"
+                    class={fieldControl}
+                    value={values()[p.name] ?? "false"}
+                    onChange={(e) =>
+                      setValues((v) => ({
+                        ...v,
+                        [p.name]: e.currentTarget.value,
+                      }))
+                    }
+                  >
+                    <option class="bg-background text-foreground" value="false">
+                      {t(msg("No"))}
+                    </option>
+                    <option class="bg-background text-foreground" value="true">
+                      {t(msg("Yes"))}
+                    </option>
+                  </select>
+                </Show>
+                {/* Label, control, then the helper: the same order as every
+                  other workflow form. */}
+                <Show when={p.description}>
+                  <span class={helperText}>{p.description}</span>
+                </Show>
+              </label>
+            </Show>
+          )}
+        </For>
+      </div>
+      <Show when={missingRequired().length > 0}>
+        <p class={cn("mt-3", helperText)} role="status">
+          <T>
+            Fill in <Var>{missingRequired().join(", ")}</Var> to run.
+          </T>
+        </p>
+      </Show>
+      <ActionRow class="mt-3">
+        <PrimaryAction
+          onClick={submit}
+          disabled={
+            props.pending || missingRequired().length > 0 || hasFieldErrors()
+          }
+        >
+          <T>Run</T>
+        </PrimaryAction>
+        <SecondaryAction onClick={props.onCancel}>
+          <T>Cancel</T>
+        </SecondaryAction>
+      </ActionRow>
+    </section>
+  )
+}

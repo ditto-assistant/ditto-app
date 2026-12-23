@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
 
 // ============================================================================
 // Mock Setup
@@ -97,6 +98,21 @@ describe("getToken", () => {
 
       expect(getIdToken).toHaveBeenCalledTimes(1)
       expect(result.ok?.token).toBe("fresh-token")
+    })
+
+    it("uses a supplied immutable principal without reading ambient auth", async () => {
+      const principal = createMockUser({
+        uid: "captured-user",
+        getIdToken: vi.fn().mockResolvedValue("captured-token"),
+      })
+
+      const result = await getToken(principal as unknown as User)
+
+      expect(mockWaitForAuthReady).not.toHaveBeenCalled()
+      expect(result.ok).toMatchObject({
+        token: "captured-token",
+        userID: "captured-user",
+      })
     })
 
     it("should return the correct userID from user.uid", async () => {
@@ -379,6 +395,42 @@ describe("getToken", () => {
 
       expect(result1.err?.message).toBe("User not logged in")
       expect(result2.ok).toBeDefined()
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Cancellation
+  // --------------------------------------------------------------------------
+
+  describe("when the caller aborts", () => {
+    it("reports the abort instead of a token that arrives afterwards", async () => {
+      let resolveToken!: (token: string) => void
+      const mockUser = createMockUser({
+        getIdToken: () =>
+          new Promise<string>((resolve) => (resolveToken = resolve)),
+      })
+      const controller = new AbortController()
+      const pending = getToken(mockUser as unknown as User, controller.signal)
+      await Promise.resolve()
+      const reason = new DOMException("cancelled", "AbortError")
+      controller.abort(reason)
+      resolveToken("late-token")
+      const result = await pending
+      expect(result.ok).toBeUndefined()
+      expect(result.err).toBe(reason)
+    })
+
+    it("reports the abort while still waiting for auth to be ready", async () => {
+      let settleAuth!: (user: null) => void
+      mockWaitForAuthReady.mockReturnValue(
+        new Promise((resolve) => (settleAuth = resolve))
+      )
+      const controller = new AbortController()
+      const pending = getToken(undefined, controller.signal)
+      const reason = new DOMException("cancelled", "AbortError")
+      controller.abort(reason)
+      settleAuth(null)
+      expect((await pending).err).toBe(reason)
     })
   })
 })

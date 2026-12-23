@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find what’s missing before saving",
+          "description": "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available."
+        }
+      ]
+    }
+  ]
+}

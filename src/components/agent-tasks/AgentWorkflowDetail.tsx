@@ -9,14 +9,16 @@ import {
   StopCircle,
 } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
+import { msg, T, useT, Var } from "@/i18n"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { WorkflowStatusBadge } from "./AgentWorkflowCard"
 
 interface AgentWorkflowDetailProps {
   workflow: AgentWorkflow
+  canMutate: boolean
   onBack: () => void
   onApprove: (workflowId: string) => Promise<void>
   onCancel: (workflowId: string) => Promise<void>
@@ -43,6 +45,7 @@ function StatCard(props: { label: string; value: string; icon?: any }) {
 }
 
 export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
+  const t = useT()
   const [acting, setActing] = createSignal(false)
   const isRunning = () => isWorkflowRunning(props.workflow.status)
   const isAwaitingApproval = () => props.workflow.status === "awaiting_approval"
@@ -50,13 +53,15 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   const subtasks = () => plan()?.subTasks ?? []
 
   const handleApprove = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onApprove(props.workflow.id)
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to approve workflow"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to approve workflow"))
       )
     } finally {
       setActing(false)
@@ -64,7 +69,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   }
 
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.workflow.id)
@@ -76,57 +81,68 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   return (
     <div class="flex flex-col gap-4 p-4">
       {/* Header */}
-      <div class="flex items-center gap-3">
+      <div
+        data-testid="workflow-detail-header"
+        class="flex flex-wrap items-start gap-3"
+      >
         <button
           type="button"
           onClick={props.onBack}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label={t(msg("Back to tasks"))}
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex flex-1 items-center gap-2">
-          <Layers class="h-4 w-4 text-blue-400" />
+        <div class="flex min-h-11 min-w-0 flex-[1_1_180px] flex-wrap items-center gap-2">
+          <Layers class="h-4 w-4 shrink-0 text-foreground" />
           <WorkflowStatusBadge status={props.workflow.status} />
-          <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
-            Workflow
+          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+            <T>Workflow</T>
           </span>
         </div>
-        <div class="flex items-center gap-1.5">
-          {/* Durable, refresh-proof approve for a workflow stuck awaiting
+        <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
+          <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-start">
+            {/* Durable, refresh-proof approve for a workflow stuck awaiting
               approval — server-backed so it survives a lost chat card. */}
-          <Show when={isAwaitingApproval()}>
-            <button
-              type="button"
-              onClick={handleApprove}
-              disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            <Show when={props.canMutate && isAwaitingApproval()}>
+              <button
+                type="button"
+                onClick={handleApprove}
+                disabled={acting()}
+                class="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-sm! font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <Check class="h-3.5 w-3.5" />
+                <T>Approve &amp; run</T>
+              </button>
+            </Show>
+            <Show
+              when={props.canMutate && (isRunning() || isAwaitingApproval())}
             >
-              <Check class="h-3.5 w-3.5" />
-              Approve &amp; run
-            </button>
-          </Show>
-          <Show when={isRunning() || isAwaitingApproval()}>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
-            >
-              <StopCircle class="h-3.5 w-3.5" />
-              Cancel
-            </button>
-          </Show>
-        </div>
+              <button
+                type="button"
+                onClick={handleCancel}
+                disabled={acting()}
+                class="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-sm! font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <StopCircle class="h-3.5 w-3.5" />
+                <T>Cancel</T>
+              </button>
+            </Show>
+          </div>
+        </Show>
       </div>
 
       {/* Goal */}
-      <CollapsibleSection title="Goal" defaultExpanded>
+      <CollapsibleSection title={t(msg("Goal"))} defaultExpanded>
         <CollapsibleText text={props.workflow.goal} />
       </CollapsibleSection>
 
       {/* Plan rationale */}
       <Show when={plan()?.rationale}>
-        <CollapsibleSection title="Plan rationale" defaultExpanded={false}>
+        <CollapsibleSection
+          title={t(msg("Why this plan"))}
+          defaultExpanded={false}
+        >
           <CollapsibleText text={plan()?.rationale ?? ""} />
         </CollapsibleSection>
       </Show>
@@ -134,7 +150,9 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
       {/* Sub-agents */}
       <Show when={subtasks().length > 0}>
         <CollapsibleSection
-          title={`Sub-agents (${subtasks().length})`}
+          title={t(msg("Parts ({{count}})"), {
+            count: subtasks().length,
+          })}
           defaultExpanded
         >
           <div class="flex flex-col gap-2">
@@ -145,7 +163,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                   <div
                     class="rounded-lg border border-border/60 bg-muted/20 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                     role={jobId() ? "button" : undefined}
-                    tabIndex={jobId() ? 0 : undefined}
+                    tabindex={jobId() ? 0 : undefined}
                     onClick={() => {
                       const id = jobId()
                       if (id) props.onSelectJob?.(id)
@@ -160,12 +178,17 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                     style={{ cursor: jobId() ? "pointer" : "default" }}
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
+                      <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
                         {st.label}
                       </span>
                       <Show when={st.estimate?.costMillicents != null}>
                         <span class="text-[11px] text-muted-foreground">
-                          est. {formatCost(st.estimate?.costMillicents ?? 0)}
+                          <T>
+                            est.{" "}
+                            <Var>
+                              {formatCost(st.estimate?.costMillicents ?? 0)}
+                            </Var>
+                          </T>
                         </span>
                       </Show>
                     </div>
@@ -174,7 +197,9 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                     </p>
                     <Show when={jobId()}>
                       <p class="mt-1.5 text-[10px] font-mono text-muted-foreground">
-                        job {jobId()?.slice(0, 8)} — click to open
+                        <T>
+                          job <Var>{jobId()?.slice(0, 8)}</Var> — click to open
+                        </T>
                       </p>
                     </Show>
                   </div>
@@ -187,19 +212,19 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Synthesis output */}
       <Show when={props.workflow.synthesisOutput}>
-        <CollapsibleSection title="Synthesis" defaultExpanded>
+        <CollapsibleSection title={t(msg("Result"))} defaultExpanded>
           <CollapsibleText text={props.workflow.synthesisOutput ?? ""} />
         </CollapsibleSection>
       </Show>
 
       {/* Error */}
       <Show when={props.workflow.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
-            Error
+            <T>Error</T>
           </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
             {props.workflow.errorMessage}
           </p>
         </div>
@@ -207,38 +232,38 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Usage */}
       <CollapsibleSection
-        title="Usage"
+        title={t(msg("Usage"))}
         defaultExpanded={props.workflow.actualMillicents > 0}
       >
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <StatCard
             icon={<Coins class="h-3.5 w-3.5" />}
-            label="Est. cost"
+            label={t(msg("Estimated cost"))}
             value={formatCost(props.workflow.estimatedMillicents)}
           />
           <StatCard
             icon={<Coins class="h-3.5 w-3.5" />}
-            label="Spent"
+            label={t(msg("Spent"))}
             value={formatCost(props.workflow.actualMillicents)}
           />
           <StatCard
             icon={<Cpu class="h-3.5 w-3.5" />}
-            label="Input tokens"
+            label={t(msg("Input tokens"))}
             value={props.workflow.actualInputTokens.toLocaleString()}
           />
           <StatCard
-            label="Output tokens"
+            label={t(msg("Output tokens"))}
             value={props.workflow.actualOutputTokens.toLocaleString()}
           />
           <StatCard
             icon={<Layers class="h-3.5 w-3.5" />}
-            label="Sub-agents"
+            label={t(msg("Parts"))}
             value={String(props.workflow.jobIds.length)}
           />
           <Show when={props.workflow.approvedAt}>
             <StatCard
               icon={<Clock class="h-3.5 w-3.5" />}
-              label="Approved"
+              label={t(msg("Approved"))}
               value={new Date(
                 props.workflow.approvedAt ?? ""
               ).toLocaleTimeString()}

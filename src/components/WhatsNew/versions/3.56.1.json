@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Polish your Discord bot setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to setup after configuring Secrets",
+          "description": "If your own-bot setup asks you to configure Secrets first, closing the secure form now takes you back to the Discord setup. The setup also has a clearer heading and a labeled Interactions Endpoint URL."
+        },
+        {
+          "type": "improved",
+          "title": "Get help when bot setup runs into an error",
+          "description": "When you can't fix an issue from the Discord setup, you can now send feedback from its error message."
+        }
+      ]
+    }
+  ]
+}

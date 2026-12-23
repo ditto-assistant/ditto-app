@@ -1,13 +1,14 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { useMutation } from "@tanstack/solid-query"
-import { batch, createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { createSignal, flush } from "solid-js"
+import { toast } from "@/lib/toast"
 import {
   deletePairFeedback,
   FeedbackType,
   submitPairFeedback,
 } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 
 export type FeedbackFlagReason =
@@ -18,6 +19,8 @@ export type FeedbackFlagReason =
 
 interface UsePairFeedbackOptions {
   pairId: string
+  /** Immutable KG of the source message. Undefined legacy scope fails closed. */
+  kgID?: string
   /** Initial feedback type from the conversations endpoint */
   initialFeedbackType?: FeedbackType
   /** Initial feedback comment from the conversations endpoint */
@@ -51,8 +54,16 @@ interface UsePairFeedbackResult {
 export function usePairFeedback(
   options: UsePairFeedbackOptions
 ): UsePairFeedbackResult {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const sourceKG = (): string | null => {
+    if (options.kgID === undefined) {
+      toast.error(t(msg("This message's workspace could not be verified")))
+      return null
+    }
+    return options.kgID
+  }
 
   // Initialize confirmed type from conversation data (no GET request needed)
   const [confirmedType, setConfirmedType] = createSignal<FeedbackType | null>(
@@ -76,12 +87,15 @@ export function usePairFeedback(
     mutationFn: async ({
       type,
       comment,
+      kgId,
     }: {
       type: FeedbackType
       comment?: string
+      kgId: string
     }) => {
       const result = await submitPairFeedback({
         pairId: options.pairId,
+        kgId,
         feedbackType: type,
         comment,
       })
@@ -94,8 +108,8 @@ export function usePairFeedback(
 
   // Mutation to delete feedback
   const deleteMutation = useMutation(() => ({
-    mutationFn: async () => {
-      const result = await deletePairFeedback({ pairId: options.pairId })
+    mutationFn: async (kgId: string) => {
+      const result = await deletePairFeedback({ pairId: options.pairId, kgId })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to remove feedback")
       }
@@ -108,23 +122,27 @@ export function usePairFeedback(
     comment?: string
   ): Promise<boolean> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
 
-    // Set optimistic state
-    batch(() => {
-      setOptimisticType(type)
-      setIsPending(true)
-    })
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
+    // Set optimistic state
+    setOptimisticType(type)
+    setIsPending(true)
+
+    flush()
     try {
-      const response = await submitMutation.mutateAsync({ type, comment })
-      // On success, confirm the state
-      batch(() => {
-        setConfirmedType(type)
-        setIsPending(false)
+      const response = await submitMutation.mutate({
+        type,
+        comment,
+        kgId: kgID,
       })
+      // On success, confirm the state
+      setConfirmedType(type)
+      setIsPending(false)
       invalidateConversations()
       track("feedback", {
         action: "create",
@@ -137,12 +155,10 @@ export function usePairFeedback(
       return true
     } catch (error) {
       // On error, rollback
-      batch(() => {
-        setOptimisticType(confirmedType())
-        setIsPending(false)
-      })
+      setOptimisticType(confirmedType())
+      setIsPending(false)
       console.error("Failed to submit feedback:", error)
-      toast.error("Failed to submit feedback")
+      toast.error(t(msg("Failed to submit feedback")))
       return false
     }
   }
@@ -150,15 +166,21 @@ export function usePairFeedback(
   const addComment = async (comment: string): Promise<boolean> => {
     const currentType = confirmedType()
     if (!currentType || !user()?.uid) return false
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     try {
-      await submitMutation.mutateAsync({ type: currentType, comment })
+      await submitMutation.mutate({
+        type: currentType,
+        comment,
+        kgId: kgID,
+      })
       invalidateConversations()
       track("feedback", { action: "update", context: "comment" })
       return true
     } catch (error) {
       console.error("Failed to add comment:", error)
-      toast.error("Failed to add comment")
+      toast.error(t(msg("Failed to add comment")))
       return false
     }
   }
@@ -168,9 +190,11 @@ export function usePairFeedback(
     details?: string
   ): Promise<boolean> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     const previousType = confirmedType()
     const normalizedDetails = details?.trim()
@@ -178,68 +202,61 @@ export function usePairFeedback(
       `[FLAG] Reason: ${reason}` +
       (normalizedDetails ? `\nDetails: ${normalizedDetails}` : "")
 
-    batch(() => {
-      setOptimisticType("dislike")
-      setIsPending(true)
-    })
+    setOptimisticType("dislike")
+    setIsPending(true)
 
+    flush()
     try {
-      await submitMutation.mutateAsync({
+      await submitMutation.mutate({
         type: "dislike",
         comment: reportComment,
+        kgId: kgID,
       })
-      batch(() => {
-        setConfirmedType("dislike")
-        setIsPending(false)
-      })
+      setConfirmedType("dislike")
+      setIsPending(false)
       invalidateConversations()
       track("feedback", { action: "flag", context: reason })
       return true
     } catch (error) {
-      batch(() => {
-        setOptimisticType(previousType)
-        setIsPending(false)
-      })
+      setOptimisticType(previousType)
+      setIsPending(false)
       console.error("Failed to submit report:", error)
-      toast.error("Failed to submit report")
+      toast.error(t(msg("Failed to submit report")))
       return false
     }
   }
 
   const removeFeedback = async (): Promise<void> => {
     if (!user()?.uid) return
+    const kgID = sourceKG()
+    if (kgID === null) return
 
     const previousType = confirmedType()
 
     // Set optimistic state
-    batch(() => {
-      setOptimisticType(null)
-      setIsPending(true)
-    })
+    setOptimisticType(null)
+    setIsPending(true)
 
+    flush()
     try {
-      await deleteMutation.mutateAsync()
+      await deleteMutation.mutate(kgID)
       // On success, confirm the state
-      batch(() => {
-        setConfirmedType(null)
-        setIsPending(false)
-      })
+      setConfirmedType(null)
+      setIsPending(false)
       invalidateConversations()
       track("feedback", { action: "delete" })
     } catch (error) {
       // On error, rollback
-      batch(() => {
-        setOptimisticType(previousType)
-        setIsPending(false)
-      })
+      setOptimisticType(previousType)
+      setIsPending(false)
       console.error("Failed to remove feedback:", error)
-      toast.error("Failed to remove feedback")
+      toast.error(t(msg("Failed to remove feedback")))
     }
   }
 
   const toggleFeedback = async (type: FeedbackType): Promise<void> => {
     if (!user()?.uid) {
-      toast.error("Please sign in to submit feedback")
+      toast.error(t(msg("Please sign in to submit feedback")))
       return
     }
 

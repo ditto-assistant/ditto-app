@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more responsive Android app",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chat ready as the keyboard closes",
+          "description": "In the Android PWA, the chat layout now responds more smoothly when you dismiss the keyboard, so the composer returns to its place sooner. The app refreshes some background data when you open its screen instead of saving it between visits."
+        }
+      ]
+    }
+  ]
+}

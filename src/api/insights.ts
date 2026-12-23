@@ -300,11 +300,11 @@ export function recencyLabel(recency?: string): string {
  * Returns a 404 (mapped to a DittoHTTPError) when none exists yet — callers
  * should treat that as "no report" rather than a hard error.
  */
-export function getLatestInsight(): Promise<Result<InsightReport>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/insights/latest`,
-    InsightReportSchema
-  )
+export function getLatestInsight(kg?: string): Promise<Result<InsightReport>> {
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/insights/latest`
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, InsightReportSchema)
 }
 
 /**
@@ -333,7 +333,8 @@ export function isWholeGraphScope(scope?: InsightScopeInput): boolean {
  * "pending". Treat it as an explicit user action.
  */
 export function generateInsight(
-  scope?: InsightScopeInput
+  scope?: InsightScopeInput,
+  kg?: string
 ): Promise<Result<InsightReport>> {
   // Send only the fields the user set; an empty object is a valid whole-graph
   // request (the backend tolerates an empty body).
@@ -343,7 +344,10 @@ export function generateInsight(
   if (scope?.subjectIds?.length) body.subjectIds = scope.subjectIds
   if (scope?.label) body.label = scope.label
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/insights/generate`,
+    (userId) => {
+      const base = `/api/v4/users/${userId}/insights/generate`
+      return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+    },
     InsightReportSchema,
     { method: "POST", body }
   )
@@ -367,15 +371,16 @@ const InsightReportListSchema = arr(InsightReportSchema)
  * List the user's stored insight reports, newest first, for browsing history.
  */
 export function listInsights(
-  opts: { limit?: number; offset?: number } = {}
+  opts: { limit?: number; offset?: number; kg?: string } = {}
 ): Promise<Result<InsightReport[]>> {
   const limit = opts.limit ?? 20
   const offset = opts.offset ?? 0
-  return fetchDittoAPI(
-    (userId) =>
-      `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`,
-    InsightReportListSchema
-  )
+  return fetchDittoAPI((userId) => {
+    let url = `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`
+    if (opts.kg && opts.kg !== "main")
+      url += `&kg=${encodeURIComponent(opts.kg)}`
+    return url
+  }, InsightReportListSchema)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep signup attribution with your account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent campaign details from crossing accounts",
+          "description": "Campaign information collected during signup now stays with the correct account when you switch accounts or continue in another browser tab."
+        }
+      ]
+    }
+  ]
+}

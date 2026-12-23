@@ -1,0 +1,48 @@
+{
+  "meta": {
+    "id": "blank-preferences",
+    "name": "Blank Preferences",
+    "description": "A user with no saved main-model or reasoning preference, for default fallback QA."
+  },
+  "user": {
+    "balance": 250000,
+    "email": "blank-preferences@example.com",
+    "firstName": "Default",
+    "lastName": "Tester",
+    "username": "defaulttester",
+    "subscriptionStatus": "active",
+    "cancelAtPeriodEnd": false,
+    "planTier": 1,
+    "preferences": {
+      "preferredModels": {
+        "mainModel": "",
+        "programmerModel": "",
+        "imageModel": "gpt-image-2",
+        "imageModelSize": "1024x1024"
+      },
+      "theme": "system",
+      "tools": {
+        "imageGeneration": true,
+        "googleSearch": true,
+        "readLinks": true
+      }
+    }
+  },
+  "topMemorySubjects": {
+    "memories": [],
+    "details": {},
+    "subjects": [],
+    "externalMemories": []
+  },
+  "memories": {},
+  "subjects": {
+    "results": [],
+    "metadata": { "limit": 20, "offset": 0, "totalCount": 0 }
+  },
+  "sessions": { "items": [], "nextCursor": "" },
+  "conversations": [],
+  "cannedResponses": {
+    "default": "GPT-6 Luna simulator response.",
+    "triggers": []
+  }
+}

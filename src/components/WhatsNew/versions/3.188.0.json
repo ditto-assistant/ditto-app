@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Refresh tools from an MCP server",
+      "features": [
+        {
+          "type": "new",
+          "title": "Update a custom server's tool list",
+          "description": "Use Refresh Tools in MCP server settings to fetch the latest tools from a custom server, such as after you change its available tools."
+        }
+      ]
+    }
+  ]
+}

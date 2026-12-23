@@ -1,0 +1,70 @@
+{
+  "brokerPriv": "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=",
+  "brokerPub": "OKtmS9hvd9fma92a4HkpE6lP2LM6EmACfktGwfSITGc=",
+  "deviceId": "dev_33333333333333333333333333333333",
+  "deviceKemPriv": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=",
+  "deviceKemPub": "D6poTtKIZ7l/Smot7l34zpdOdrcBjj8iocTPJnhXDyA=",
+  "deviceSignSeed": "ERERERERERERERERERERERERERERERERERERERERERE=",
+  "envelope": "rQBEZHNlMQEBAgEDbHVpZF92ZWN0b3JfMQRYILZBFXk2dJ4l/oci+etgeg3otDjlkh2oFqt4tgEFH/b7BQEGUDMzMzMzMzMzMzMzMzMzMzMHAghsbWVtb3J5X3BhaXJzCQEKTE4TAXoyOitkbtUqQwtZARBBGoNeW+ZadS6XY/Knz1tbh7J1aizEkWHMYw4arym3Cxb2Qq447QV3ebHTVo+u7nHVrwBGy8MqZpn9GbJDwqaT+Ygy6yMIUvIDgiDipo6NDtSLIbq79m5lNR8X12yP5MAzFJLMqmTrHFMqbcGINgbtvxa3Js7RfgyrnROt474IZYzOlHmH6+jNdud9TnxWEADiEz8wXevjVbBuubjqRoCDA9Db2T57FGBFcE2d+rW4eoQzM/YCcXMYUlYd39KZRNfQMW/SdFovXbXkv7uuby2F2iAqSjf72QHNl49HPuJIPv9h8qgapVA1kyQeGlGS042xAi36/jzoQNCCDPGGYVDCXcgb3wcgQmp4VODpbk/H6gxYQMpYXTpz1F3WDoky3+3WPHuMTV8TEhW6jmI++FDSH6vwHtoQRoZm6FwRcAgIiKdortB1X41x3YNKagCKZrSdgAY=",
+  "envelopeAad": "ZHNlMQAADHVpZF92ZWN0b3JfMQAAILZBFXk2dJ4l/oci+etgeg3otDjlkh2oFqt4tgEFH/b7AAAQMzMzMzMzMzMzMzMzMzMzMwAADG1lbW9yeV9wYWlycwAAAAABAAAAAAAAAAACAAEAAQ==",
+  "epochKey": "REREREREREREREREREREREREREREREREREREREREREQ=",
+  "identityPub": "U8zt3L3nHEEzkKSRrTcKmPwUxqio21B6x6uQGhoqHrc=",
+  "keybagCommitment": "9755e794cebcdac2aa1088ae48078a6c589dc4238c479db2bec1c776f312f59e",
+  "keybagHpkeCt": "GdZM1iigDND2G1dzAaIMuVVhdGpOF8t9e53W1orlv0CV/hrw1SKUp9oz0u11Lrcg",
+  "keybagHpkeEnc": "qjOh+tm73aYw7oP3bZuo4a/EHAuQGACdXTuyTOBz5kQ=",
+  "kgId": "user_memories_uid_vector_1",
+  "lfrk": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "messageKey0": "H/dFeCszrKCsGp9FKbEQiqTng2OzKsgjf3WZGMa3gd4=",
+  "messageKey3": "2A0J62kScDHHLHmt6cLmSOggiMjluhmWh9TxJhIxg+k=",
+  "namespaceId": "tkEVeTZ0niX+hyL562B6Dei0OOWSHagWq3i2AQUf9vs=",
+  "passkeyPrfSalt": "Z2dnZ2dnZ2dnZ2dnZ2dnZw==",
+  "pinnedMeasure": "fOsjwRR0AdC7rACz9QMoqZ2jM9jQ4lcAV7XSwtBjloiP0Wxzh06s5YGaaWyJSuK+",
+  "prf": "ZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY=",
+  "recoveryCode": "ditto_rec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "recoveryKek": "bceL/EeNgUQ7WX6UGHKq8ai490fAJZ7DUsrX2iKsrwM=",
+  "roster": [
+    {
+      "deviceId": "dev_33333333333333333333333333333333",
+      "action": "ADD",
+      "prevHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "deviceSignPub": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+      "deviceKemPub": "D6poTtKIZ7l/Smot7l34zpdOdrcBjj8iocTPJnhXDyA=",
+      "signerPub": "U8zt3L3nHEEzkKSRrTcKmPwUxqio21B6x6uQGhoqHrc=",
+      "signature": "YrPKMc9lrZey70w9PAlu+jmWRCI7brUKGh4vbLjzEJpKw77MOO/qwRVGO3JWELHle8zhPEuOl4Y/nEdhcFpLDg==",
+      "entrySeq": 0
+    },
+    {
+      "deviceId": "dev_99999999999999999999999999999999",
+      "action": "ADD",
+      "prevHash": "JZ1qNZ4BPBP2ktsFMpcvhiYwDjdbHbZRnGMdyv9dk7s=",
+      "deviceSignPub": "yFOtDwzSthmuqSzuxP1Wok1kmdWEznklfkXP2BObYKc=",
+      "deviceKemPub": "MNPIZaSPzrPWEYV3zy5fIo1v9phmJkdXeFslPLekgGo=",
+      "signerPub": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+      "signature": "cuzk2K0A15cvJLC+/JYw4jD++FiEwCauvqi4AZIyO4em+EnhWDkhyMK0mYngCKd6ktmwkl5iV5dnYlPfOspdAQ==",
+      "entrySeq": 1
+    },
+    {
+      "deviceId": "dev_99999999999999999999999999999999",
+      "action": "REVOKE",
+      "prevHash": "IMQde14Ttt4vIu/WKEOp8ZkVrxnP7o5XTvrXVybYV44=",
+      "deviceSignPub": "yFOtDwzSthmuqSzuxP1Wok1kmdWEznklfkXP2BObYKc=",
+      "deviceKemPub": "MNPIZaSPzrPWEYV3zy5fIo1v9phmJkdXeFslPLekgGo=",
+      "signerPub": "U8zt3L3nHEEzkKSRrTcKmPwUxqio21B6x6uQGhoqHrc=",
+      "signature": "iCkDOBeoy63rlrSLBCvzejtUVFbwETowMlErnANI4IP1V+xLnKNNRu7JC5xiXEvQk8/ar/oWkOOoL1IGBDOJAA==",
+      "entrySeq": 2
+    }
+  ],
+  "rosterHashes": [
+    "JZ1qNZ4BPBP2ktsFMpcvhiYwDjdbHbZRnGMdyv9dk7s=",
+    "IMQde14Ttt4vIu/WKEOp8ZkVrxnP7o5XTvrXVybYV44=",
+    "8MwDaIXfNjEPWRQZIhtDIOn2oqTzIyLhuOj2OzZqAm0="
+  ],
+  "rosterHead": "8MwDaIXfNjEPWRQZIhtDIOn2oqTzIyLhuOj2OzZqAm0=",
+  "share0": "AavwSRl/iRrRY7mWcfARIqzpw43vcQpz6ugKvhlPhJHy",
+  "share1": "AoE3Xv4yxfh1CqX7LjfuiI8FUc0JLtgqAwfYq/5S3/Uz",
+  "shareHpkeCt": "jytC4Ovk+xtc46IW1tTVsgEqdUyluXcS5vI7u+5pIKbbs56Aeenf6w23kzff4ubpNw==",
+  "shareHpkeEnc": "0lXyDMCMjqREvYZ3x2EqtbjuokDKvYA8fr8bshVPpxo=",
+  "uid": "uid_vector_1",
+  "wrappedPasskeyPrf": "uMMQII1DJ15ys5HevmrZqyBwPTHaGbTx99P/a0wVrzAVUmr85XzdpzJKHoYG5ZgE13EHyc0oCf1Pubkd",
+  "wrappedRecovery": "OKrmMUEXREyuBA/+VTdJmQ2pby7PDfgZESrvSwxa3zSQXVfwpxq0wgPcS+mY4t6wzffcnBJK77iRFSx4"
+}

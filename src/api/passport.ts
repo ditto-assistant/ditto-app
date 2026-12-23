@@ -1,14 +1,31 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+} from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
 
+// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
+// oversized upload is rejected before the multipart round-trip — and, for the
+// folder/zip path, before zipFilesToFile reads every file into memory (which
+// could OOM the tab on a multi-GB vault).
+export const MAX_PASSPORT_UPLOAD_BYTES = 200 * 1024 * 1024
+
+/** Pin a multi-step import to its original authenticated principal. */
+interface ImportRequest {
+  user: User
+  signal?: AbortSignal
+}
+
 export const PassportVendorIDSchema = z.enum([
   "chatgpt",
   "claude",
+  "claude_code",
   "gemini",
   "paste",
   "ditto",
@@ -18,6 +35,7 @@ export const PassportVendorIDSchema = z.enum([
   "perplexity",
   "google_keep",
   "apple_notes",
+  "grok",
 ])
 export type PassportVendorID = z.infer<typeof PassportVendorIDSchema>
 
@@ -27,7 +45,19 @@ export const PassportVendorSchema = z.object({
 })
 export type PassportVendor = z.infer<typeof PassportVendorSchema>
 
-export const PassportVendorListSchema = z.array(PassportVendorSchema)
+/**
+ * The vendor list drops ids this client does not know instead of failing the
+ * whole response: the backend can deploy a new adapter before an installed app
+ * updates, and one unknown id must not empty the import dropdown.
+ */
+export const PassportVendorListSchema = z
+  .array(z.object({ id: z.string(), label: z.string() }))
+  .transform((vendors): PassportVendor[] =>
+    vendors.flatMap((v) => {
+      const id = PassportVendorIDSchema.safeParse(v.id)
+      return id.success ? [{ id: id.data, label: v.label }] : []
+    })
+  )
 
 export const PassportJobStatusSchema = z.enum([
   "parsing",
@@ -57,6 +87,9 @@ export const PassportCountsSchema = z.object({
   subjects: z.number().int().nonnegative(),
   subject_links: z.number().int().nonnegative(),
   sessions: z.number().int().nonnegative(),
+  // How many memories matched a credential pattern during the parse. Optional
+  // + default 0 so a backend that predates the scanner still validates.
+  flagged: z.number().int().nonnegative().optional().default(0),
 })
 export type PassportCounts = z.infer<typeof PassportCountsSchema>
 
@@ -91,6 +124,7 @@ export const PassportExportEstimateSchema = z.object({
   subjects: z.number().int().nonnegative(),
   subject_links: z.number().int().nonnegative(),
   approx_bytes: z.number().int().nonnegative(),
+  encrypted: z.boolean().optional(),
 })
 export type PassportExportEstimate = z.infer<
   typeof PassportExportEstimateSchema
@@ -111,16 +145,32 @@ export type PassportVerificationKey = z.infer<
  * dropdown without hard-coding it on the client (so Phase 3 adapters appear
  * automatically once the backend registers them).
  */
-export function listPassportVendors(): Promise<Result<PassportVendor[]>> {
-  return fetchDittoAPI("/api/v5/passport/vendors", PassportVendorListSchema)
+export function listPassportVendors(
+  request?: ImportRequest
+): Promise<Result<PassportVendor[]>> {
+  return fetchDittoAPI(
+    "/api/v5/passport/vendors",
+    PassportVendorListSchema,
+    request
+  )
 }
 
 /**
  * Polls a passport job for its current status, counts, and (when preview is
  * ready) sample sessions.
  */
-export function getPassportJob(jobID: string): Promise<Result<PassportJob>> {
-  return fetchDittoAPI(`/api/v5/passport/jobs/${jobID}`, PassportJobSchema)
+export function getPassportJob(
+  jobID: string,
+  request?: ImportRequest
+): Promise<Result<PassportJob>> {
+  return fetchDittoAPI(
+    `/api/v5/passport/jobs/${encodeURIComponent(jobID)}`,
+    PassportJobSchema,
+    {
+      ...request,
+      cache: "no-store",
+    }
+  )
 }
 
 export interface CommitPassportOptions {
@@ -135,74 +185,47 @@ export interface CommitPassportOptions {
  */
 export function commitPassportImport(
   jobID: string,
-  opts: CommitPassportOptions = {}
+  opts: CommitPassportOptions = {},
+  // The active knowledge graph alias ("main"/omitted = main KG). When set to an
+  // app/dedicated graph, the commit writes the imported memories into THAT graph.
+  kg?: string,
+  request?: ImportRequest
 ): Promise<Result<PassportJob>> {
   const body =
     opts.includeSessions && opts.includeSessions.length > 0
       ? { includeSessions: opts.includeSessions }
       : undefined
-  return fetchDittoAPI(
-    `/api/v5/passport/jobs/${jobID}/commit`,
-    PassportJobSchema,
-    {
-      method: "POST",
-      body,
-    }
-  )
+  const base = `/api/v5/passport/jobs/${encodeURIComponent(jobID)}/commit`
+  const url =
+    kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  return fetchDittoAPI(url, PassportJobSchema, {
+    ...request,
+    method: "POST",
+    body,
+  })
 }
 
 /**
  * Uploads a passport payload (e.g. a ChatGPT export ZIP) to the backend for
- * preview. Multipart-form rather than JSON because the payload is a blob;
- * uses {@link parseDittoErrorResponse} so 4xx/5xx surface as typed Ditto
- * errors (DittoBackendError / ProblemDetailError) instead of opaque
- * "HTTP 4xx: {…}" strings.
+ * preview. fetchDittoAPI passes FormData through without setting a content type.
  */
 export async function uploadPassportImport(
   vendor: PassportVendorID,
-  file: File
+  file: File,
+  // The active knowledge graph alias ("main"/omitted = main KG). Targets the
+  // import preview (and therefore the eventual commit) at that graph.
+  kg?: string,
+  request?: ImportRequest
 ): Promise<Result<PassportJob>> {
-  try {
-    const form = new FormData()
-    form.append("file", file, file.name)
-    const url = `${getAPIBaseURL()}/api/v5/passport/import?vendor=${encodeURIComponent(vendor)}`
-    const response = await fetchWithDittoHeaders(url, {
-      method: "POST",
-      body: form,
-    })
-    if (response.status === 401) {
-      return { err: new AuthRequiredError() }
-    }
-    const text = await response.text()
-    if (!response.ok) {
-      return { err: parseDittoErrorResponse(response, text) }
-    }
-    let raw: unknown
-    try {
-      raw = JSON.parse(text)
-    } catch (parseErr) {
-      return {
-        err: new ResponseValidationError(
-          "Invalid passport response: malformed JSON",
-          { cause: parseErr }
-        ),
-      }
-    }
-    const parsed = PassportJobSchema.safeParse(raw)
-    if (!parsed.success) {
-      return {
-        err: new ResponseValidationError(
-          `Invalid passport response: ${parsed.error.message}`,
-          { cause: parsed.error }
-        ),
-      }
-    }
-    return { ok: parsed.data }
-  } catch (error) {
-    return {
-      err: error instanceof Error ? error : new Error("Unknown upload error"),
-    }
-  }
+  const form = new FormData()
+  form.append("file", file, file.name)
+  const params = new URLSearchParams({ vendor })
+  if (kg && kg !== "main") params.set("kg", kg)
+  return fetchDittoAPI(`/api/v5/passport/import?${params}`, PassportJobSchema, {
+    ...request,
+    method: "POST",
+    body: form,
+  })
 }
 
 /**
@@ -214,6 +237,8 @@ export async function uploadPassportImport(
 export async function pollPassportJob(
   jobID: string,
   options: {
+    request?: ImportRequest
+    onProgress?: (job: PassportJob) => void
     until?: (job: PassportJob) => boolean
     timeoutMs?: number
     initialDelayMs?: number
@@ -224,9 +249,14 @@ export async function pollPassportJob(
   const deadline = Date.now() + timeoutMs
   let last: Result<PassportJob> | undefined
   while (Date.now() < deadline) {
-    last = await getPassportJob(jobID)
+    if (options.request?.signal?.aborted)
+      return { err: new DOMException("Aborted", "AbortError") }
+    last = await getPassportJob(jobID, options.request)
     if ("err" in last) return last
     const job = last.ok
+    if (!job)
+      return { err: new ResponseValidationError("Missing passport job") }
+    options.onProgress?.(job)
     const terminal = job.status === "done" || job.status === "error"
     if (terminal || options.until?.(job)) return last
     await new Promise((resolve) => setTimeout(resolve, delay))
@@ -238,13 +268,15 @@ export async function pollPassportJob(
 /**
  * Returns approximate counts and zip size before downloading a passport export.
  */
-export function getPassportExportEstimate(): Promise<
-  Result<PassportExportEstimate>
-> {
-  return fetchDittoAPI(
-    "/api/v5/passport/export/estimate",
-    PassportExportEstimateSchema
-  )
+export function getPassportExportEstimate(
+  // The active knowledge graph alias ("main"/omitted = main KG). Scopes the
+  // estimate to the memories/subjects/links in THAT graph.
+  kg?: string
+): Promise<Result<PassportExportEstimate>> {
+  const base = "/api/v5/passport/export/estimate"
+  const url =
+    kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  return fetchDittoAPI(url, PassportExportEstimateSchema)
 }
 
 /**
@@ -256,9 +288,15 @@ export function getPassportExportEstimate(): Promise<
  * Manual fetch (rather than fetchDittoAPI) so 429 / 503 / 413 surface as typed
  * Ditto errors with Retry-After extraction.
  */
-export async function startPassportExport(): Promise<Result<PassportJob>> {
+export async function startPassportExport(
+  // The active knowledge graph alias ("main"/omitted = main KG). The signed
+  // passport then covers THAT graph's memories.
+  kg?: string
+): Promise<Result<PassportJob>> {
   try {
-    const url = `${getAPIBaseURL()}/api/v5/passport/export`
+    const base = `${getAPIBaseURL()}/api/v5/passport/export`
+    const url =
+      kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
     const response = await fetchWithDittoHeaders(url, { method: "POST" })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
@@ -336,7 +374,7 @@ export async function getPassportVerificationKey(
 ): Promise<Result<PassportVerificationKey>> {
   try {
     const url = `${getAPIBaseURL()}/api/v5/passport/verification-key/${encodeURIComponent(kid)}`
-    const response = await fetch(url)
+    const response = await fetchWithDittoHeaders(url)
     const text = await response.text()
     if (!response.ok) {
       return { err: parseDittoErrorResponse(response, text) }
@@ -368,6 +406,39 @@ export async function getPassportVerificationKey(
         error instanceof Error
           ? error
           : new Error("Unknown verification key error"),
+    }
+  }
+}
+
+/** Foreground unlock: credentials are not placed in the import job. */
+export async function unlockPassport(
+  file: File,
+  credential: string,
+  request?: ImportRequest
+): Promise<Result<File>> {
+  try {
+    const form = new FormData()
+    form.append("file", file)
+    const recovery = /^ditto_rec_[0-9a-f]{64}$/.test(credential.trim())
+    form.append("credential", recovery ? credential.trim() : credential)
+    form.append("recovery", String(recovery))
+    const url = `${getAPIBaseURL()}/api/v5/passport/unlock`
+    const options = { method: "POST", body: form, signal: request?.signal }
+    const response = request
+      ? await fetchWithDittoHeadersForUser(request.user, url, options)
+      : await fetchWithDittoHeaders(url, options)
+    if (response.status === 401) return { err: new AuthRequiredError() }
+    if (!response.ok)
+      return { err: parseDittoErrorResponse(response, await response.text()) }
+    return {
+      ok: new File([await response.blob()], "ditto-passport.zip", {
+        type: "application/zip",
+      }),
+    }
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error ? error : new Error("Could not unlock passport"),
     }
   }
 }

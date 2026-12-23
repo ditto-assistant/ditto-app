@@ -4,12 +4,11 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  JSX,
   onCleanup,
   untrack,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   ReadTarget,
   requestReadAloud,
@@ -19,6 +18,8 @@ import {
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
+import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
 
 interface UseReadAloud {
   isSupported: Accessor<boolean>
@@ -82,6 +83,7 @@ function getDisplayDuration(audio: HTMLAudioElement): number {
 }
 
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
+  const t = useT()
   const { user } = useAuth()
   const aiDataConsent = useAIDataConsent()
   const { voice } = useVoicePreference()
@@ -103,12 +105,12 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
 
   const isSupported = createMemo(() => typeof Audio !== "undefined")
 
-  createEffect(() => {
+  createEffect(isSupported, (supported) => {
     // Use untrack to prevent this effect from re-running when audioRef changes.
     // Without untrack, setAudioRef(newAudio) triggers a re-run, and onCleanup
     // removes all event listeners before the second run completes.
     const audio = untrack(() => audioRef())
-    if (!audio && isSupported()) {
+    if (!audio && supported) {
       const newAudio = new Audio()
       const syncAudioTiming = () => {
         const time = newAudio.currentTime
@@ -144,7 +146,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       }
       const onError = () => {
         stopTimingSampler()
-        setError("Audio playback error")
+        setError(t(msg("Audio playback error")))
         setIsPlaying(false)
       }
 
@@ -158,7 +160,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
 
       setAudioRef(newAudio)
 
-      onCleanup(() => {
+      return () => {
         newAudio.removeEventListener("playing", onPlaying)
         newAudio.removeEventListener("pause", onPause)
         newAudio.removeEventListener("ended", onEnded)
@@ -167,7 +169,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
           newAudio.removeEventListener(event, syncAudioTiming)
         }
         stopTimingSampler()
-      })
+      }
     }
   })
 
@@ -255,15 +257,19 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const play = async (pairID: string, target: ReadTarget = "response") => {
     const currentUser = user()
     if (!currentUser?.uid) {
-      setError("Not authenticated")
+      setError(t(msg("Not authenticated")))
       return
     }
     setError(null)
 
     const consentGranted = await aiDataConsent.ensureAIDataConsent("read_aloud")
     if (!consentGranted) {
-      setError("AI processing permission is required before read aloud.")
-      toast.info("AI processing permission is required before read aloud.")
+      setError(
+        t(msg("AI processing permission is required before read aloud."))
+      )
+      toast.info(
+        t(msg("AI processing permission is required before read aloud."))
+      )
       return
     }
 
@@ -368,11 +374,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     isMessagePlaying,
   }
 
-  return (
-    <ReadAloudContext.Provider value={value}>
-      {props.children}
-    </ReadAloudContext.Provider>
-  )
+  return <ReadAloudContext value={value}>{props.children}</ReadAloudContext>
 }
 
 export function useReadAloud(): UseReadAloud {

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ditto mobile comparison capture</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scrollbar-width: none;
+      }
+      body {
+        margin: 0;
+        font: 14px system-ui;
+        background: #f4f4f2;
+        color: #202226;
+        overflow-x: hidden;
+      }
+      .solid-grab-badge {
+        display: none !important;
+      }
+      #preview {
+        position: fixed;
+        inset: 0 auto auto 0;
+        width: 390px;
+        height: 844px;
+      }
+      iframe {
+        display: block;
+        border: 0;
+        width: 390px;
+        height: 844px;
+      }
+      footer {
+        position: relative;
+        margin-top: 900px;
+        padding: 20px;
+        display: grid;
+        gap: 12px;
+        width: 390px;
+        background: #f4f4f2;
+      }
+      button,
+      select,
+      a {
+        font: inherit;
+        min-height: 44px;
+        padding: 10px;
+      }
+      select {
+        min-width: 0;
+        max-width: 100%;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="preview">
+      <iframe
+        id="ditto"
+        title="Current Ditto app at 390 pixels"
+        src="/?snapshot=chat&amp;snapshotTheme=light"
+      ></iframe>
+    </main>
+    <footer>
+      <label for="case">Comparison case</label
+      ><select id="case" disabled></select>
+      <button id="show" disabled>Show case</button>
+      <a href="#preview">Back to preview</a>
+      <p id="status" role="status">Loading current Ditto…</p>
+    </footer>
+    <script src="replay-data.js"></script>
+    <script src="review-cases.js"></script>
+    <script>
+      const regular = window.DITTO_FEEDBACK_REVIEW_CASES.filter(
+        (item) => item.id !== "queue"
+      )
+      const queued = [
+        { title: "Link copied", status: "success" },
+        { title: "Changes saved", status: "success" },
+        { title: "GitHub needs your attention", status: "warning" },
+      ].map((entry, index) => ({
+        id: `queue-${index + 1}`,
+        title: `Queue ${index + 1}: ${entry.title}`,
+        group: "general",
+        caption:
+          "Held sample of one queue item. This still image does not demonstrate queue progression.",
+        entry: { ...entry, id: `comparison-queue-${index + 1}`, kind: "toast" },
+      }))
+      const featured = window.DITTO_NOTIFICATION_REPLAY.entries
+        .filter((entry) => entry.featured)
+        .map((entry, index) => ({
+          id: `custom-${index + 1}`,
+          title: entry.label || entry.title,
+          group: "custom",
+          caption:
+            "Custom-path source sample rendered by the current shared drawer.",
+          entry,
+          source: `${entry.source.file}:${entry.source.line}`,
+        }))
+      const cases = [...regular, ...queued, ...featured]
+      const select = document.getElementById("case"),
+        show = document.getElementById("show"),
+        frame = document.getElementById("ditto"),
+        status = document.getElementById("status")
+      cases.forEach((item) => {
+        const option = new Option(item.title, item.id)
+        option.dataset.group = item.group
+        option.dataset.caption = item.caption
+        option.dataset.source = item.source || "src/simulator/feedbackReview.ts"
+        select.add(option)
+      })
+      let api,
+        revision = 0
+      async function present(id = select.value) {
+        const item = cases.find((item) => item.id === id)
+        if (!api || !item) throw new Error(`Unknown or unavailable case: ${id}`)
+        const run = ++revision
+        select.value = id
+        document.documentElement.dataset.caseId = id
+        document.documentElement.dataset.caseReady = "false"
+        delete document.documentElement.dataset.caseError
+        status.textContent = `Preparing ${item.title}…`
+        api.clear()
+        if (item.entry) api.showCatalogEntry(item.entry, { duration: Infinity })
+        else api.show(item.id, { duration: Infinity })
+        api.pause(true)
+        await api.whenReady()
+        if (run !== revision) return
+        const error = api.snapshot().preparationError
+        if (error) {
+          document.documentElement.dataset.caseError = error
+          status.textContent = error
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 450))
+        if (run !== revision) return
+        api.pause(true)
+        window.scrollTo(0, 0)
+        status.textContent = `Ready: ${item.title}`
+        status.dataset.caseId = id
+        document.documentElement.dataset.caseReady = "true"
+      }
+      show.addEventListener("click", () => void present())
+      select.addEventListener("change", () => void present())
+      window.__dittoMobileCapture = { cases, show: present }
+      const ready = setInterval(() => {
+        const app = frame.contentWindow
+        if (
+          !app.__dittoFeedbackReview ||
+          app.document.documentElement.dataset.snapshotReady !== "true"
+        )
+          return
+        clearInterval(ready)
+        api = app.__dittoFeedbackReview
+        setTimeout(() => {
+          select.disabled = false
+          show.disabled = false
+          status.textContent = "Ready"
+          const requested = new URLSearchParams(location.search).get("case")
+          if (requested && cases.some((item) => item.id === requested))
+            void present(requested)
+        }, 650)
+      }, 150)
+      setInterval(() => api?.pause(true), 200)
+    </script>
+  </body>
+</html>

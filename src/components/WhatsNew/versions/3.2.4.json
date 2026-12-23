@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live mode",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stop repeated connection retries",
+          "description": "If Live can’t connect, it no longer retries in a loop. Ditto shows the connection issue so you can decide what to do next."
+        }
+      ]
+    }
+  ]
+}

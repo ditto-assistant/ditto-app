@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your Chat apps sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Chat apps now appear above agents",
+          "description": "The Chat apps list now appears just below Ditto, so you can find conversations from connected apps without scrolling past your agents."
+        }
+      ]
+    }
+  ]
+}

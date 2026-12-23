@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live Mode",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why Live Mode couldn't start",
+          "description": "If setup can't start because custom instructions or connected apps add too much context, Ditto now explains the issue and suggests shortening them. You can try again after making changes."
+        }
+      ]
+    }
+  ]
+}

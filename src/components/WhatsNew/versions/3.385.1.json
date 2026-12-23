@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover small TAO credit balances",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Find sub-cent balances in payment details",
+          "description": "Small Gamma balances now stay available in payment key details for recovery, without triggering a payment alert that rounds the balance down to zero."
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,20 @@ export const createArtifactEditHistory = (
   limit,
 })
 
+/** Adopt the saved conflict revision while keeping the local draft as redo. */
+export const createArtifactConflictReloadHistory = (
+  authoritative: ArtifactEditSnapshot,
+  recoverableDraft: ArtifactEditSnapshot,
+  limit = 50
+): ArtifactEditHistory => ({
+  past: [],
+  current: authoritative,
+  future: artifactEditSnapshotsEqual(authoritative, recoverableDraft)
+    ? []
+    : [recoverableDraft],
+  limit,
+})
+
 export const pushArtifactEditSnapshot = (
   history: ArtifactEditHistory,
   snapshot: ArtifactEditSnapshot
@@ -72,6 +86,15 @@ export const undoArtifactEdit = (
   active?: ArtifactEditSnapshot | null
 ): ArtifactEditHistory => {
   if (active && !artifactEditSnapshotsEqual(history.current, active)) {
+    // TLA+ counterexample (Initial -> undoDirty -> undoDirty -> redo):
+    // repeating an uncommitted undo with the same active draft duplicated
+    // future[0] and left a no-op redo step after redoing.
+    if (
+      history.future[0] &&
+      artifactEditSnapshotsEqual(history.future[0], active)
+    ) {
+      return history
+    }
     return {
       ...history,
       future: [active, ...history.future].slice(0, history.limit),

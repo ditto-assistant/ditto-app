@@ -11,21 +11,30 @@
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "preserve",
-    "jsxImportSource": "solid-js",
+    "jsxImportSource": "@solidjs/web",
     "paths": {
       "@/*": ["./src/*"]
     },
-    "types": ["bun", "vite/client", "vite-plugin-pwa/client"]
+    "types": [
+      "bun",
+      "vite/client",
+      "vite-plugin-pwa/client",
+      "solid-translate/virtual"
+    ]
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
     "src/**/*.js",
     "src/**/*.jsx",
-    "src/**/*.d.ts"
-  ]
+    "src/**/*.d.ts",
+    "scripts/**/*.ts",
+    "packages/*/src/**/*.ts"
+  ],
+  "exclude": ["**/node_modules/**", "scripts/release/tools"]
 }

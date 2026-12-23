@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect apps more accessibly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear which app each connection button belongs to",
+          "description": "Connect, Check connection, and Manage buttons now include the app name for screen readers in the app catalog and connection directory."
+        }
+      ]
+    }
+  ]
+}

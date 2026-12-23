@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 226 76" role="img" aria-labelledby="title desc">
+  <title id="title">Ditto</title>
+  <desc id="desc">The Ditto wordmark beginning with the colon-stem D glyph.</desc>
+  <style>
+    .dot,.foot{transform-box:fill-box;transform-origin:center;animation:pop .4s cubic-bezier(.22,1,.36,1) both}.d2{animation-delay:.08s}.stroke{stroke-dasharray:1;animation:draw .5s cubic-bezier(.22,1,.36,1) both}.bowl{animation-delay:.16s}.i{animation-delay:.34s}.t1{animation-delay:.5s}.bar1{animation-delay:.6s}.foot1{animation-delay:.68s}.t2{animation-delay:.62s}.bar2{animation-delay:.72s}.foot2{animation-delay:.8s}.o{opacity:0;stroke-dasharray:1 1;stroke-dashoffset:-1;transform-box:fill-box;transform-origin:center;transform:rotate(-90deg);animation:o-draw .75s cubic-bezier(.22,1,.36,1) .9s both}.dot{animation-name:pop,wink;animation-duration:.4s,.4s;animation-delay:0s,1.45s}.d2{animation-delay:.08s,1.45s}@keyframes pop{from{opacity:0;transform:scale(.3)}to{opacity:1;transform:scale(1)}}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes o-draw{0%{opacity:0;stroke-dasharray:1 1;stroke-dashoffset:-1}1%{opacity:1;stroke-dasharray:1 1;stroke-dashoffset:-.992}99.8%{opacity:1;stroke-dasharray:1 1;stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}@keyframes wink{45%{transform:scaleY(.12)}}@media(prefers-reduced-motion:reduce){*{animation:none!important}.o{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}
+  </style>
+  <g fill="#111111" stroke="#111111">
+    <rect class="dot" x="0" y="19.045" width="12.712" height="12.712" stroke="none"/>
+    <rect class="dot d2" x="0" y="40.572" width="12.712" height="12.712" stroke="none"/>
+    <path class="stroke bowl" pathLength="1" d="M 17.85 6.49 H 36.11 A 30 30 0 0 1 36.11 66.54 H 17.85" fill="none" stroke-linecap="butt" stroke-width="13"/>
+    <path class="stroke i" pathLength="1" d="M 85.92 34.19 V 73.15" fill="none" stroke-linecap="butt" stroke-width="12.55"/>
+    <path class="stroke t1" pathLength="1" d="M 114.17 10.55 V 73.03" fill="none" stroke-linecap="butt" stroke-width="12.71"/>
+    <path class="stroke bar1" pathLength="1" d="M 98.08 27.72 H 130.53" fill="none" stroke-linecap="butt" stroke-width="12.71"/>
+    <rect class="foot foot1" x="120" y="60.31" width="10.53" height="12.72" stroke="none"/>
+    <path class="stroke t2" pathLength="1" d="M 153.39 10.55 V 73.03" fill="none" stroke-linecap="butt" stroke-width="12.71"/>
+    <path class="stroke bar2" pathLength="1" d="M 137.3 27.72 H 169.75" fill="none" stroke-linecap="butt" stroke-width="12.71"/>
+    <rect class="foot foot2" x="159.22" y="60.31" width="10.53" height="12.72" stroke="none"/>
+    <circle class="o" cx="199.255" cy="49.788" r="19.02" pathLength="1" fill="none" stroke-linecap="butt" stroke-width="13.88"/>
+  </g>
+</svg>

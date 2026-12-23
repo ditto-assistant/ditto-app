@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add privacy controls for subjects",
+      "features": [
+        {
+          "type": "new",
+          "title": "Hide or lock a subject",
+          "description": "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN."
+        }
+      ]
+    }
+  ]
+}

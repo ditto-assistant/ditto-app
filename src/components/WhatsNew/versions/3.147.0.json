@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your iOS subscription clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Match App Store plans to Plus and Pro",
+          "description": "iOS subscription purchases now use an explicit mapping to Ditto’s Plus and Pro plans, with clearer handling for older subscriptions."
+        }
+      ]
+    }
+  ]
+}

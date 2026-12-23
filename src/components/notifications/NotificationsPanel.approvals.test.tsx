@@ -1,0 +1,250 @@
+import { flush } from "solid-js"
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  getNotification,
+  isNotificationPending,
+  isNotificationUnread,
+  needsYouList,
+  notificationsPopoverOpen,
+  resetNotificationsForTest,
+  toggleNotificationsPopover,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
+import { NotificationList } from "./NotificationsPanel"
+
+// A gated tool call is answered IN the notification row.
+//
+// The person who can allow a destructive call made through an inference
+// endpoint is usually not at the machine that made it — the caller is a coding
+// agent on a laptop, the approver is wherever they are. A queue you have to
+// navigate to is a queue that does not get cleared, so the two buttons live on
+// the row.
+
+const mocks = vi.hoisted(() => ({
+  requestAgentTask: vi.fn(),
+  requestAgentTasks: vi.fn(),
+  requestThread: vi.fn(),
+  approve: vi.fn(),
+  reject: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: mocks.requestAgentTask,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestAgentTasks: mocks.requestAgentTasks,
+  requestFileSuggestionReview: vi.fn(),
+  requestThread: mocks.requestThread,
+}))
+
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  useWorkspaceDirectory: () => ({
+    activeWorkspace: () => undefined,
+    isPending: () => false,
+    workspaces: () => [],
+    selectWorkspace: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/toolApprovalDecisions", () => ({
+  allowToolApproval: mocks.approve,
+  declineToolApproval: mocks.reject,
+}))
+
+const seedApproval = (overrides: Record<string, unknown> = {}): void => {
+  upsertNotification({
+    id: "srv:notification-1",
+    serverId: "notification-1",
+    serverKind: "tool_approval_requested",
+    kind: "tool_approval",
+    title: "Approval needed: Delete page",
+    body: "notion__delete_page was called through one of your endpoints.",
+    severity: "warning",
+    approvalId: "approval-1",
+    approvalTool: "notion__delete_page",
+    timestamp: Date.now(),
+    ...overrides,
+  })
+}
+
+describe("V2 notification tool approvals", () => {
+  afterEach(() => {
+    resetNotificationsForTest()
+    flush()
+    vi.clearAllMocks()
+  })
+
+  it("offers allow and decline on the row itself", () => {
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+
+    expect(
+      screen.getByRole("button", { name: /allow notion__delete_page/i })
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: /don't run notion__delete_page/i })
+    ).toBeTruthy()
+  })
+
+  it.each([true, false])(
+    "acknowledges the title in place without visiting /approvals (pending %s)",
+    (pending) => {
+      seedApproval({
+        approvalId: pending ? "approval-1" : undefined,
+        actionable: pending,
+        href: "/approvals?id=approval-1",
+      })
+      toggleNotificationsPopover(true)
+      flush()
+      render(() => <NotificationList compact />)
+      fireEvent.click(screen.getByText("Approval needed: Delete page"))
+      flush()
+      expect(isNotificationUnread("srv:notification-1")).toBe(false)
+      expect(notificationsPopoverOpen()).toBe(true)
+      expect(needsYouList()).toHaveLength(pending ? 1 : 0)
+      expect(mocks.approve).not.toHaveBeenCalled()
+      expect(mocks.reject).not.toHaveBeenCalled()
+    }
+  )
+
+  it("allows the call through the approval id, not the notification id", async () => {
+    mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /allow notion__delete_page/i })
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.approve).toHaveBeenCalledWith("approval-1")
+    )
+    expect(mocks.reject).not.toHaveBeenCalled()
+  })
+
+  it("declines without running the tool", async () => {
+    mocks.reject.mockResolvedValue({ id: "approval-1", status: "rejected" })
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /don't run notion__delete_page/i })
+    )
+    flush()
+    await waitFor(() => expect(mocks.reject).toHaveBeenCalledWith("approval-1"))
+    expect(mocks.approve).not.toHaveBeenCalled()
+  })
+
+  // Two clicks must not become two deletes. The server also refuses the second
+  // (it claims the row before executing), but a UI that fires twice and relies
+  // on a 409 to save it is a UI that shows the user an error for doing nothing
+  // wrong.
+  it("does not fire twice while a decision is in flight", async () => {
+    let settle: (value: unknown) => void = () => {}
+    mocks.approve.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+
+    const allow = screen.getByRole("button", {
+      name: /allow notion__delete_page/i,
+    })
+    fireEvent.click(allow)
+    flush()
+    fireEvent.click(allow)
+    flush()
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(1))
+    expect(allow.hasAttribute("disabled")).toBe(true)
+
+    settle({ id: "approval-1", status: "applied" })
+    await waitFor(() => {
+      expect(getNotification("srv:notification-1")).toMatchObject({
+        done: true,
+        approvalId: undefined,
+      })
+      expect(isNotificationPending("srv:notification-1")).toBe(false)
+    })
+    expect(allow.isConnected).toBe(false)
+    expect(
+      screen.queryByRole("button", { name: /allow notion__delete_page/i })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /don't run notion__delete_page/i })
+    ).toBeNull()
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+  })
+
+  // Answering a question is reading it. Leaving the row unread would leave a
+  // badge for something the user already settled.
+  it("marks the row read when a decision is made", async () => {
+    mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+    expect(isNotificationUnread("srv:notification-1")).toBe(true)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /allow notion__delete_page/i })
+    )
+    flush()
+    await waitFor(() =>
+      expect(isNotificationUnread("srv:notification-1")).toBe(false)
+    )
+  })
+
+  // Only an approval row is answerable. Every other kind would render two
+  // buttons that mean nothing.
+  it("does not offer decisions on ordinary notifications", () => {
+    upsertNotification({
+      id: "srv:notification-2",
+      serverId: "notification-2",
+      kind: "system",
+      title: "Report ready",
+      body: "Your weekly report is available.",
+      timestamp: Date.now(),
+    })
+    render(() => <NotificationList />)
+    expect(screen.queryByRole("button", { name: /^allow/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't run/i })).toBeNull()
+  })
+
+  it("never offers a 15m grant button without a verified target app or origin", () => {
+    seedApproval({
+      id: "srv:comp-untargeted",
+      serverId: "comp-untargeted",
+      title: "Take screenshot on MacBook",
+      body: "Ditto wants to inspect MacBook.",
+      approvalId: "apr-untargeted",
+      approvalTool: "capture_screen",
+      approvalCanGrantScoped: true,
+    })
+    seedApproval({
+      id: "srv:comp-targeted",
+      serverId: "comp-targeted",
+      title: "Click New Note in Notes on MacBook",
+      body: "Ditto wants to act in Notes on MacBook.",
+      timestamp: Date.now() - 1000,
+      approvalId: "apr-targeted",
+      approvalTool: "click",
+      approvalCanGrantScoped: true,
+      approvalTargetApp: "com.apple.Notes",
+    })
+    flush()
+    render(() => <NotificationList />)
+    // Targeted row gets its scoped 15m button; untargeted row does NOT get an unscoped "Allow 15m" button.
+    expect(
+      screen.getByRole("button", { name: /allow com\.apple\.notes 15m/i })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^allow 15m$/i })).toBeNull()
+  })
+})

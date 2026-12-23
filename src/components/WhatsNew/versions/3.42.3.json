@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Ditto Live",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the Live controls clear of the composer",
+          "description": "When you return to chat during a Live call, the minimized Live orb now sits above the composer instead of covering its controls."
+        }
+      ]
+    }
+  ]
+}

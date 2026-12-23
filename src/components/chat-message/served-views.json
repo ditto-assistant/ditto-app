@@ -1,0 +1,150 @@
+[
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "facts",
+    "title": "Your Lisbon stay",
+    "next": ["Show restaurants nearby"],
+    "facts": [
+      {
+        "label": "Hotel",
+        "value": "Memmo Alfama"
+      },
+      {
+        "label": "Check-in",
+        "value": "Oct 6, after 3 PM"
+      },
+      {
+        "label": "Nights",
+        "value": "4"
+      }
+    ],
+    "words": "Your Lisbon stay\nHotel: Memmo Alfama\nCheck-in: Oct 6, after 3 PM\nNights: 4"
+  },
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "table",
+    "sources": [
+      {
+        "title": "Google Flights",
+        "url": "https://www.google.com/travel/flights"
+      }
+    ],
+    "table": {
+      "columns": ["Flight", "Departs", "Price"],
+      "rows": [
+        ["TP 1351", "7:05 AM", "$214"],
+        ["FR 8342", "9:40 AM", "$96"],
+        ["U2 7621", "1:15 PM", "$131"]
+      ],
+      "more": "And 6 more after 3 PM"
+    },
+    "words": "Flight | Departs | Price\nTP 1351 | 7:05 AM | $214\nFR 8342 | 9:40 AM | $96\nU2 7621 | 1:15 PM | $131\nAnd 6 more after 3 PM\nSource: Google Flights (https://www.google.com/travel/flights)"
+  },
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "list",
+    "title": "Where to start",
+    "list": {
+      "ranked": true,
+      "items": [
+        {
+          "title": "Renew your passport",
+          "detail": "It expires in 5 months; some countries need 6.",
+          "tone": "caution"
+        },
+        {
+          "title": "Book the train to Sintra",
+          "detail": "Saturdays sell out."
+        },
+        {
+          "title": "Travel insurance is active",
+          "tone": "positive"
+        }
+      ]
+    },
+    "words": "Where to start\n1. Renew your passport (caution): It expires in 5 months; some countries need 6.\n2. Book the train to Sintra: Saturdays sell out.\n3. Travel insurance is active (positive)"
+  },
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "metric",
+    "note": "Spending excludes rent.",
+    "metrics": [
+      {
+        "label": "Steps today",
+        "value": "9,214",
+        "detail": "Goal 10,000",
+        "series": [6100, 7200, 5400, 8800, 9214],
+        "trend": "up"
+      },
+      {
+        "label": "Spent this month",
+        "value": "$1,240",
+        "series": [1480, 1390, 1240],
+        "trend": "down",
+        "estimate": true
+      }
+    ],
+    "words": "Steps today: 9,214, trending up. Goal 10,000\nSpent this month: $1,240 (estimate), trending down\nSpending excludes rent."
+  },
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "compare",
+    "next": ["Which has the better camera?"],
+    "compare": {
+      "options": ["Pixel 10", "iPhone 17"],
+      "rows": [
+        {
+          "label": "Price",
+          "cells": ["$799", "$829"],
+          "differs": true
+        },
+        {
+          "label": "Charging",
+          "cells": ["USB-C", "USB-C"],
+          "differs": false
+        },
+        {
+          "label": "Battery",
+          "cells": ["31 h video", "30 h video"],
+          "differs": true
+        }
+      ],
+      "differing": 2
+    },
+    "words": " | Pixel 10 | iPhone 17\nPrice | $799 | $829 (differs)\nCharging | USB-C | USB-C\nBattery | 31 h video | 30 h video (differs)"
+  },
+  {
+    "kind": "view",
+    "version": 1,
+    "type": "timeline",
+    "title": "Your trip",
+    "timeline": {
+      "events": [
+        {
+          "when": "Tue, Oct 6, 7:05 AM",
+          "datetime": "2026-10-06T07:05",
+          "title": "Fly to Lisbon",
+          "detail": "TP 1351"
+        },
+        {
+          "when": "Tue, Oct 6, 3:00 PM",
+          "datetime": "2026-10-06T15:00",
+          "title": "Check in"
+        },
+        {
+          "when": "Sat, Oct 10",
+          "datetime": "2026-10-10",
+          "title": "Fly home",
+          "detail": "Leave by 9 AM; the airport is busy.",
+          "tone": "caution"
+        }
+      ]
+    },
+    "words": "Your trip\nTue, Oct 6, 7:05 AM: Fly to Lisbon. TP 1351\nTue, Oct 6, 3:00 PM: Check in\nSat, Oct 10: Fly home (caution). Leave by 9 AM; the airport is busy."
+  }
+]

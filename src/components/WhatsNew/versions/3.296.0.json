@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Organize standing approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review approvals grouped by tool",
+          "description": "Standing approvals in Settings are now grouped by the tool they apply to, making it easier to review related permissions together. You can explicitly consolidate matching approvals when you choose to manage them as one."
+        }
+      ]
+    }
+  ]
+}

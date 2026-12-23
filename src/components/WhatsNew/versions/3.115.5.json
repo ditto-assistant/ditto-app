@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review Terms before chatting",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Accept the current Terms before sending",
+          "description": "If you need to accept the current Terms, Ditto shows you the consent card and holds messages until you do. This applies from Home and chat, and the To-dos page asks you to accept before you use it. If Ditto can't confirm your Terms status, it explains the issue and lets you retry."
+        }
+      ]
+    }
+  ]
+}

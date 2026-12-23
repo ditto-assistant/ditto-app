@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
+  completeMCPServerOAuth,
+  CompleteMCPServerOAuthResponseSchema,
   createMCPServer,
   CreateMCPServerRequestSchema,
   deleteMCPServer,
+  disconnectMCPServerOAuth,
   getMCPServer,
   listMCPServers,
   listMCPServerTools,
@@ -13,6 +16,8 @@ import {
   MCPServerToolsResponseSchema,
   MCPServerTransportSchema,
   MCPToolSchema,
+  startMCPServerOAuth,
+  StartMCPServerOAuthResponseSchema,
   updateMCPServer,
   UpdateMCPServerRequestSchema,
 } from "./mcpServers"
@@ -73,6 +78,14 @@ function makeMCPTool(
 describe("MCPServerTransportSchema", () => {
   it("accepts 'sse'", () => {
     expect(MCPServerTransportSchema.parse("sse")).toBe("sse")
+  })
+
+  // Production, 2026-11-30: a server added from chat is stored as
+  // streamable_http, and rejecting it failed GET /api/v2/mcp/servers.
+  it("accepts 'streamable_http'", () => {
+    expect(MCPServerTransportSchema.parse("streamable_http")).toBe(
+      "streamable_http"
+    )
   })
 
   it("rejects invalid transport", () => {
@@ -973,5 +986,187 @@ describe("API functions", () => {
         MCPServerToolsResponseSchema
       )
     })
+  })
+})
+
+// ============================================================================
+// OAuth
+// ============================================================================
+
+describe("MCPServerConfigSchema auth_type", () => {
+  it("parses config with auth_type oauth", () => {
+    const result = MCPServerConfigSchema.safeParse({
+      url: "https://mcp.example.com",
+      auth_type: "oauth",
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it("parses config with auth_type headers", () => {
+    const result = MCPServerConfigSchema.safeParse({
+      url: "https://mcp.example.com",
+      headers: { "X-API-Key": "k" },
+      auth_type: "headers",
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it("rejects unknown auth_type", () => {
+    const result = MCPServerConfigSchema.safeParse({
+      url: "https://mcp.example.com",
+      auth_type: "basic",
+    })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe("MCPServerSchema oauth_status", () => {
+  it.each(["not_connected", "connected", "expired"] as const)(
+    "parses oauth_status %s",
+    (status) => {
+      const result = MCPServerSchema.safeParse(
+        makeMCPServer({
+          config: { url: "https://mcp.example.com", auth_type: "oauth" },
+          oauth_status: status,
+        })
+      )
+      expect(result.success).toBe(true)
+    }
+  )
+
+  it("rejects unknown oauth_status", () => {
+    const result = MCPServerSchema.safeParse({
+      ...makeMCPServer(),
+      oauth_status: "pending",
+    })
+    expect(result.success).toBe(false)
+  })
+})
+
+describe("startMCPServerOAuth", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("POSTs to the oauth start endpoint", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { authorization_url: "https://as.example.com/authorize?x=1" },
+    })
+
+    const result = await startMCPServerOAuth("server-abc")
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/mcp/servers/server-abc/oauth/start",
+      StartMCPServerOAuthResponseSchema,
+      { method: "POST" }
+    )
+    expect(result).toEqual({
+      ok: { authorization_url: "https://as.example.com/authorize?x=1" },
+    })
+  })
+
+  it("returns error result on failure", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ err: "registration failed" })
+
+    const result = await startMCPServerOAuth("s1")
+    expect(result).toEqual({ err: "registration failed" })
+  })
+
+  it("offers a loopback port in the body when the caller has one", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { authorization_url: "x" } })
+    await startMCPServerOAuth("s1", { loopbackPort: 53682 })
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/mcp/servers/s1/oauth/start",
+      StartMCPServerOAuthResponseSchema,
+      { method: "POST", body: { loopback_port: 53682 } }
+    )
+  })
+
+  it("reads the redirect mode, defaulting to web", () => {
+    expect(
+      StartMCPServerOAuthResponseSchema.parse({ authorization_url: "x" })
+        .redirect_mode
+    ).toBe("web")
+    expect(
+      StartMCPServerOAuthResponseSchema.parse({
+        authorization_url: "x",
+        redirect_mode: "paste",
+        redirect_uri: "http://127.0.0.1:53682/callback",
+      })
+    ).toEqual({
+      authorization_url: "x",
+      redirect_mode: "paste",
+      redirect_uri: "http://127.0.0.1:53682/callback",
+    })
+    // An unknown mode is refused, not treated as web.
+    expect(
+      StartMCPServerOAuthResponseSchema.safeParse({
+        authorization_url: "x",
+        redirect_mode: "something-new",
+      }).success
+    ).toBe(false)
+    // A relay mode without the address to listen on or paste is refused.
+    for (const mode of ["loopback", "paste"])
+      for (const redirect_uri of [undefined, ""])
+        expect(
+          StartMCPServerOAuthResponseSchema.safeParse({
+            authorization_url: "x",
+            redirect_mode: mode,
+            redirect_uri,
+          }).success
+        ).toBe(false)
+  })
+})
+
+describe("completeMCPServerOAuth", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("POSTs the pasted address, scoped to an organization when given", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { success: true } })
+    await completeMCPServerOAuth(
+      "http://127.0.0.1:53682/callback?code=c&state=s",
+      {
+        companyId: "co 1",
+      }
+    )
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/mcp/oauth/complete?company_id=co%201",
+      CompleteMCPServerOAuthResponseSchema,
+      {
+        method: "POST",
+        body: { url: "http://127.0.0.1:53682/callback?code=c&state=s" },
+      }
+    )
+  })
+})
+
+describe("disconnectMCPServerOAuth", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("DELETEs the oauth connection", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { success: true, message: "MCP server OAuth disconnected" },
+    })
+
+    const result = await disconnectMCPServerOAuth("server-abc")
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    const [url, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("/api/v2/mcp/servers/server-abc/oauth")
+    expect(options).toEqual({ method: "DELETE" })
+    expect(result).toEqual({
+      ok: { success: true, message: "MCP server OAuth disconnected" },
+    })
+  })
+
+  it("returns error result on failure", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ err: "not found" })
+
+    const result = await disconnectMCPServerOAuth("nonexistent")
+    expect(result).toEqual({ err: "not found" })
   })
 })

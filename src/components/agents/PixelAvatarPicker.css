@@ -1,0 +1,124 @@
+.pixel-avatar-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.pixel-avatar-picker__preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0 2px;
+}
+
+.pixel-avatar-picker__shapes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.pixel-avatar-picker__shape-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 13px;
+  border: 2px solid transparent;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.pixel-avatar-picker__shape-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.pixel-avatar-picker__shape-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.pixel-avatar-picker__shape-btn.is-selected {
+  border-color: var(--picker-accent, var(--primary));
+  background: color-mix(
+    in srgb,
+    var(--picker-accent, var(--primary)) 14%,
+    transparent
+  );
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--picker-accent, var(--primary)) 26%, transparent);
+}
+
+.pixel-avatar-picker__shape-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pixel-avatar-picker__colors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.pixel-avatar-picker__color-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.pixel-avatar-picker__color-btn:hover:not(:disabled) {
+  transform: scale(1.08);
+}
+
+.pixel-avatar-picker__color-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.pixel-avatar-picker__color-btn.is-selected {
+  border-color: var(--foreground);
+  box-shadow: 0 0 0 2px var(--swatch-glow, transparent);
+}
+
+.pixel-avatar-picker__color-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pixel-avatar-picker__swatch {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 32% 30%,
+    var(--swatch-rim),
+    var(--swatch-top) 45%,
+    var(--swatch-bottom) 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}

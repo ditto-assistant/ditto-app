@@ -1,9 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  deep,
+  snapshot,
+} from "solid-js"
+import {
   deleteUserKeys,
   KeyStorageListResponse,
   KeyStorageListResponseSchema,
   KeyStorageProvidersResponseSchema,
+  type KeyStorageStatus,
   listKeyStorageProviders,
   type UpdateUserKey,
   updateUserKeys,
@@ -11,7 +19,35 @@ import {
   upsertUserKeys,
 } from "@/api/keyStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/**
+ * The caller's saved keys, undefined until the first load. Read in an effect,
+ * so a consumer's render never suspends on the key query.
+ */
+export function useSavedKeys(): Accessor<KeyStorageStatus[] | undefined> {
+  const query = useUserKeyStorage()
+  const [keys, setKeys] = createSignal<KeyStorageStatus[]>()
+  // The query key carries the user id, so an account switch starts empty. A
+  // failed background refetch keeps the last keys; effects never suspend.
+  // Snapshot/deep detaches the live Solid Query projection proxy so callers
+  // (including cross-query options) never subscribe to or retain it.
+  createEffect(
+    () => {
+      const data = queryData(query)
+      return {
+        keys: data ? snapshot(deep(data)).keys : undefined,
+        isError: query.isError,
+      }
+    },
+    ({ keys: nextKeys, isError }) => {
+      if (nextKeys) setKeys(nextKeys)
+      else if (isError) setKeys(undefined)
+    }
+  )
+  return keys
+}
 
 export function useKeyStorageProviders() {
   return useDittoQuery({
@@ -41,6 +77,16 @@ function useInvalidateKeyStorage() {
   return () => {
     const userId = user()?.uid
     queryClient.invalidateQueries({ queryKey: ["keyStorage"] })
+    // Plans without manual models list only what their own keys run, so the
+    // catalogs change with the keys.
+    for (const catalog of [
+      "openRouterModels",
+      "gmModels",
+      "providerModels",
+      "modelsV5",
+    ]) {
+      queryClient.invalidateQueries({ queryKey: [catalog] })
+    }
     if (userId) {
       queryClient.invalidateQueries({ queryKey: ["user", userId] })
     }

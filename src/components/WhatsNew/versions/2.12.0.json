@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe conversations",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Create and manage GroupMe content more clearly",
+          "description": "GroupMe conversation tools make it easier to work with polls, events, albums and pins. Message and group details are clearer, and date and time displays better reflect event time zones and all-day dates."
+        },
+        {
+          "type": "improved",
+          "title": "Edit and retry GroupMe messages with confidence",
+          "description": "Message editing gives clearer feedback when a value needs attention, and Ditto ties retry actions to the right message. These refinements help preserve the intended message and event timing when you make changes."
+        }
+      ]
+    }
+  ]
+}

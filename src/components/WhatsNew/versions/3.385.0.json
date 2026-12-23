@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "See what needs your attention",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep workflow questions and answers together",
+          "description": "Workflow requests in Needs you now show their date and stay closed after you accept an answer, even as the inbox refreshes. Completed rows also retain the workflow name and show when you answered."
+        },
+        {
+          "type": "improved",
+          "title": "Follow progress across send approvals",
+          "description": "When a reply includes multiple send approvals, see how many are pending, completed, skipped, or failed, and jump to another approval that still needs a decision."
+        }
+      ]
+    },
+    {
+      "title": "Review your sharing and profile settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm access before sharing your Personal Space",
+          "description": "Ditto now checks access to your Personal Space before you share it, and refreshes incoming shares when you open Spaces & sharing or return to the app."
+        },
+        {
+          "type": "improved",
+          "title": "Read personality results before editing",
+          "description": "Personality settings now summarize available Big Five, DISC, and MBTI results before the profile instruction. If Big Five scores are missing, Ditto makes that clear."
+        }
+      ]
+    }
+  ]
+}

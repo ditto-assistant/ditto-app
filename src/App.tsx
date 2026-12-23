@@ -1,67 +1,70 @@
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
-import { Portal } from "solid-js/web"
-import { Toaster } from "sonner-solid"
+import { Component, lazy, Loading, onSettled } from "solid-js"
+import { Portal } from "@solidjs/web"
+import { AppToaster } from "@/components/ui/AppToaster"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
+import PageLoader from "@/components/ui/loading/PageLoader"
+import { FeatureSessionProvider } from "@/hooks/FeatureSessionProvider"
 import { AuthProvider } from "@/hooks/useAuth"
+import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
-import { initUpdateService } from "@/lib/updateService"
+import "@/lib/analytics" // Initialize first-party analytics
+import {
+  applyPlatformClasses,
+  getPlatformInfo,
+  isDesktopApp,
+  isNativePlatform,
+} from "@/lib/platform"
+import { getToasterLayout } from "@/lib/toasterLayout"
+import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
+import { createAndroidViewportKeyboardTracker } from "@/lib/androidViewportKeyboard"
+import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
+import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { persistOptions, queryClient } from "./lib/queryClient"
+import type { JSX } from "@solidjs/web"
 
-// Defer service worker registration to avoid blocking Firebase auth
-// Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
-// from service worker registration can delay auth resolution by 20+ seconds
-if (typeof window !== "undefined") {
-  // Clear any existing service workers that might be causing cache loops in dev
-  if ("serviceWorker" in navigator && import.meta.env.DEV) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister()
-        console.log("Unregistered service worker to break cache loop")
-      }
-    })
-  } else {
-    // Use requestIdleCallback to defer until browser is idle.
-    // Falls back to setTimeout for browsers without requestIdleCallback.
-    const deferInit =
-      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-    deferInit(() => {
-      initUpdateService()
-    })
-  }
-}
+bootstrapUpdateService()
+// A hosted app sign-in that returned to this page finishes before anything
+// renders: the window it ran in should close, not load the whole app.
+finishComposioCallbackEarly()
 
+// The update prompt is mounted once, by UpdateNotificationWrapper below. This
+// used to also swap the tree for a second UpdateNotification when
+// `isOutdated()` was true, but a component body runs once in Solid, so that
+// branch could never be taken after a crash.
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
-  const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated()) {
-    return <UpdateNotification />
-  }
+  const { ErrorBoundaryWrapper } = useLazyLoadErrorHandler()
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Component to handle dynamic toast offset based on PWA vs web and screen size
+// Component to keep top toasts inside the app chrome on native platforms.
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
-  const isSmallScreen = window.innerHeight < 700
-  // PWA needs more offset to clear iOS safe area (status bar/notch)
-  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
+  const toasterLayout = getToasterLayout({
+    isNative: isNativePlatform(),
+    isPWA,
+  })
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster position="top-center" closeButton richColors offset={offset} />
+      <AppToaster offset={toasterLayout.offset} style={toasterLayout.style} />
     </Portal>
   )
 }
 
 const UpdateNotificationWrapper = () => {
+  if (isDesktopApp()) return null
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
       <UpdateNotification />
@@ -70,157 +73,146 @@ const UpdateNotificationWrapper = () => {
 }
 
 // Lazy-loaded app shells — only one of these downloads on first paint, decided
-// by the entry pathname. /mcp* and /connect/* routes get the slim onboarding
-// shell; everything else gets the full provider tree (chat, memories,
+// by the entry pathname. /mcp*, /connect/* and the desktop sign-in handoff get
+// the slim onboarding shell; everything else gets the full provider tree (chat, memories,
 // threads, modals, etc.).
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
-const FullApp = lazy(() => import("./FullApp"))
-const OnboardingApp = lazy(() => import("./OnboardingApp"))
-
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
-    window.location.pathname.startsWith("/connect/"))
+    window.location.pathname.startsWith("/connect/") ||
+    window.location.pathname === "/oauth/desktop-sign-in" ||
+    window.location.pathname === "/oauth/bittensor")
+const isStudioPrototypeEntry =
+  import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  window.location.pathname === "/studio-prototype"
 
-const MOBILE_KEYBOARD_DISMISSED_EVENT = "ditto:mobile-keyboard-dismissed"
+const FullApp = lazy(() => import("./FullApp"))
+const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
   if (theme === "light" || theme === "dark") {
-    localStorage.setItem("ditto-ui-theme", theme)
+    writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
   }
 }
 
 function App() {
   applySnapshotThemeOverride()
 
-  onMount(() => {
+  onSettled(() => {
+    clearLegacyHomeSessions()
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
-    // --- Android PWA viewport height fix ---
-    // Only needed on Android where 100dvh is unreliable
-    // iOS uses dvh which handles keyboard automatically
-    let timeoutId: ReturnType<typeof setTimeout> | null = null
-    const updateHeight = () => {
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight
-      const vh = viewportHeight * 0.01
-      document.documentElement.style.setProperty("--vh", `${vh}px`)
-    }
-    if (isAndroid) {
-      updateHeight()
-      timeoutId = setTimeout(updateHeight, 500) // After-update hack
-      window.addEventListener("resize", updateHeight)
-      window.addEventListener("orientationchange", updateHeight)
-      window.visualViewport?.addEventListener("resize", updateHeight)
-    }
-
-    // --- iOS keyboard handling ---
-    // Detects keyboard open/close for CSS targeting. Gate the compressed state
-    // on editable focus so toolbar/chrome viewport changes do not make the app
-    // behave as if the software keyboard is present.
-    let initialHeight = window.visualViewport?.height ?? window.innerHeight
-    const hasEditableFocus = () => {
-      const activeElement = document.activeElement
-      if (!(activeElement instanceof HTMLElement)) return false
-      if (activeElement.isContentEditable) return true
-      return (
-        activeElement instanceof HTMLInputElement ||
-        activeElement instanceof HTMLTextAreaElement ||
-        activeElement instanceof HTMLSelectElement
+    // `interactive-widget=resizes-content` (index.html) makes Android Chrome
+    // shrink the layout viewport for the keyboard, so the shell follows the
+    // layout height and never chases the visual viewport's pan offset. Chasing
+    // it moved the whole shell on every scroll with Gboard open (Pixel capture,
+    // 2026-11-01). iOS ignores the meta; the iOS ViewportModel handles it.
+    //
+    // Android needs no JS height variable: with that meta every viewport unit
+    // and `100%` already follow the keyboard (Pixel 8 Pro, 2026-11-11: vh, dvh,
+    // svh, lvh and % all 923 -> 579 -> 923px). Writing an inherited custom
+    // property on <html> (`--vh`, `--keyboard-height`) restyled the whole
+    // document on every keyboard change: ~300ms per write at 4x CPU on a long
+    // thread, twice per close, which held the composer behind the closed
+    // keyboard. Only the `kb-open` class is still toggled here.
+    //
+    // Android soft-keyboard detection. iOS gets keyboard state from the iOS
+    // ViewportModel; Android has no equivalent, so the welcome hero used to stay
+    // pinned (only the compose bar rose). Toggle the same body.kb-open class via
+    // a visualViewport height delta so the home hero collapses up here too.
+    let androidInitialHeight =
+      window.visualViewport?.height ?? window.innerHeight
+    const androidKeyboardTracker = createAndroidViewportKeyboardTracker(
+      window.visualViewport?.width ?? window.innerWidth,
+      androidInitialHeight
+    )
+    const updateAndroidKeyboard = (orientationChanged: boolean) => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
       )
-    }
-    const handleKeyboard = () => {
+        return
       const vv = window.visualViewport
       if (!vv) return
-
-      const keyboardHeight = Math.max(0, initialHeight - vv.height)
-      const isKeyboardOpen = hasEditableFocus() && keyboardHeight > 150
-
-      if (!isKeyboardOpen) {
-        initialHeight = Math.max(initialHeight, vv.height)
+      if (isAndroidRenderingStabilityEnabled()) {
+        const next = androidKeyboardTracker.update({
+          width: vv.width,
+          height: vv.height,
+          orientationChanged,
+        })
+        androidInitialHeight = next.baselineHeight
+        document.body.classList.toggle("kb-open", next.keyboardOpen)
+        return
       }
-
-      document.documentElement.style.setProperty(
-        "--ios-keyboard-height",
-        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
-      )
-      document.documentElement.style.setProperty(
-        "--ios-visual-viewport-height",
-        `${vv.height}px`
-      )
-      document.documentElement.style.setProperty(
-        "--ios-visual-viewport-offset-top",
-        `${vv.offsetTop}px`
-      )
-      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
-    }
-
-    const clearKeyboardState = () => {
-      document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
-      document.body.classList.remove("ios-keyboard-open")
-    }
-
-    let keyboardFocusRaf: number | undefined
-    const handleKeyboardAfterFocusChange = () => {
-      if (keyboardFocusRaf !== undefined) {
-        cancelAnimationFrame(keyboardFocusRaf)
-      }
-      keyboardFocusRaf = requestAnimationFrame(() => {
-        keyboardFocusRaf = undefined
-        handleKeyboard()
+      // Track the tallest stable viewport as the no-keyboard baseline (covers
+      // URL-bar show/hide and rotation without tripping the keyboard threshold).
+      if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
+      androidKeyboardTracker.update({
+        width: vv.width,
+        height: vv.height,
+        orientationChanged,
       })
+      const keyboardHeight = androidInitialHeight - vv.height
+      const isKeyboardOpen = keyboardHeight > 150
+      document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
-    const handleKeyboardDismissed = () => {
-      clearKeyboardState()
-      handleKeyboardAfterFocusChange()
+    let orientationPending = false
+    let orientationPendingTimer: number | undefined
+    const handleAndroidKeyboard = () => {
+      const orientationChanged = orientationPending
+      orientationPending = false
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = undefined
+      updateAndroidKeyboard(orientationChanged)
+    }
+    const handleAndroidOrientation = () => {
+      orientationPending = true
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = window.setTimeout(() => {
+        orientationPending = false
+        orientationPendingTimer = undefined
+      }, 1000)
+    }
+    if (isAndroid) {
+      window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
+      window.addEventListener("orientationchange", handleAndroidOrientation)
     }
 
-    if (isIOS && window.visualViewport) {
-      window.visualViewport.addEventListener("resize", handleKeyboard)
-      window.visualViewport.addEventListener("scroll", handleKeyboard)
-      window.addEventListener("focusin", handleKeyboard)
-      window.addEventListener("focusout", handleKeyboardAfterFocusChange)
-      window.addEventListener(
-        MOBILE_KEYBOARD_DISMISSED_EVENT,
-        handleKeyboardDismissed
-      )
-      handleKeyboard()
-    }
+    // iOS: one ViewportModel owns the keyboard variables and the pan guard.
+    // The native app keeps its own strategy inside it (see the module).
+    const removeIOSViewportModel = isIOS
+      ? installIOSViewportModel(
+          isNativePlatform() ? "ios-native" : "ios-safari"
+        )
+      : undefined
 
-    onCleanup(() => {
+    return () => {
       if (isAndroid) {
-        if (timeoutId) clearTimeout(timeoutId)
-        window.removeEventListener("resize", updateHeight)
-        window.removeEventListener("orientationchange", updateHeight)
-        window.visualViewport?.removeEventListener("resize", updateHeight)
+        window.clearTimeout(orientationPendingTimer)
+        orientationPendingTimer = undefined
+        window.visualViewport?.removeEventListener(
+          "resize",
+          handleAndroidKeyboard
+        )
+        window.removeEventListener(
+          "orientationchange",
+          handleAndroidOrientation
+        )
+        document.body.classList.remove("kb-open")
       }
 
-      if (isIOS) {
-        window.visualViewport?.removeEventListener("resize", handleKeyboard)
-        window.visualViewport?.removeEventListener("scroll", handleKeyboard)
-        window.removeEventListener("focusin", handleKeyboard)
-        window.removeEventListener("focusout", handleKeyboardAfterFocusChange)
-        window.removeEventListener(
-          MOBILE_KEYBOARD_DISMISSED_EVENT,
-          handleKeyboardDismissed
-        )
-        if (keyboardFocusRaf !== undefined) {
-          cancelAnimationFrame(keyboardFocusRaf)
-        }
-        document.body.classList.remove("ios-keyboard-open")
-        document.documentElement.style.removeProperty("--ios-keyboard-height")
-        document.documentElement.style.removeProperty(
-          "--ios-visual-viewport-height"
-        )
-        document.documentElement.style.removeProperty(
-          "--ios-visual-viewport-offset-top"
-        )
-      }
-    })
+      removeIOSViewportModel?.()
+    }
   })
 
   return (
@@ -228,21 +220,35 @@ function App() {
       client={queryClient}
       persistOptions={persistOptions}
     >
-      <AuthProvider>
-        <ThemeProvider>
-          <FontSizeProvider>
-            <ConfirmationDialogProvider>
-              <AppErrorBoundary>
-                <Suspense fallback={<FullScreenSpinner />}>
-                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
-                </Suspense>
-              </AppErrorBoundary>
-              <UpdateNotificationWrapper />
-              <ToasterWrapper />
-            </ConfirmationDialogProvider>
-          </FontSizeProvider>
-        </ThemeProvider>
-      </AuthProvider>
+      <AppTranslationProvider>
+        <AuthProvider>
+          <FeatureSessionProvider>
+            <ThemeProvider>
+              <FontSizeProvider>
+                <ConfirmationDialogProvider>
+                  <ContextMenuProvider>
+                    <AppErrorBoundary>
+                      <Loading fallback={<PageLoader boot />}>
+                        {isStudioPrototypeEntry && StudioPrototype ? (
+                          <StudioPrototype />
+                        ) : isOnboardingEntry ? (
+                          <OnboardingApp />
+                        ) : (
+                          <FullApp />
+                        )}
+                      </Loading>
+                    </AppErrorBoundary>
+                    <PinchTextScale />
+                    <UpdateNotificationWrapper />
+                    <ToasterWrapper />
+                    <ConnectionWindowNotice />
+                  </ContextMenuProvider>
+                </ConfirmationDialogProvider>
+              </FontSizeProvider>
+            </ThemeProvider>
+          </FeatureSessionProvider>
+        </AuthProvider>
+      </AppTranslationProvider>
       <ShowDevtools />
     </PersistQueryClientProvider>
   )

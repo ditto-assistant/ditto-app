@@ -1,0 +1,55 @@
+<!doctype html>
+<html
+  lang="en"
+  data-ditto-theme="tide"
+  data-ditto-mode="dark"
+  data-ditto-profile="website"
+>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'"
+    />
+    <link rel="stylesheet" href="panel.css" />
+    <title>Ditto Computer Use</title>
+  </head>
+  <body>
+    <header>
+      <h1></h1>
+      <button
+        id="close"
+        aria-label="Close and return to Ditto"
+        title="Close and return to Ditto (Esc)"
+      >
+        ×
+      </button>
+    </header>
+    <p>
+      Turn on only Ditto Computer Use. If it’s missing, drag it into the list.
+    </p>
+    <button
+      id="helper"
+      draggable="true"
+      title="Drag to System Settings or click to show in Finder"
+      aria-label="Drag Ditto Computer Use to System Settings or activate to show in Finder"
+    >
+      <img src="icon.png" alt="" draggable="false" />
+      Ditto Computer Use
+      <svg
+        width="16"
+        height="24"
+        viewBox="0 0 16 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <circle cx="4" cy="5" r="2" />
+        <circle cx="12" cy="5" r="2" />
+        <circle cx="4" cy="12" r="2" />
+        <circle cx="12" cy="12" r="2" />
+        <circle cx="4" cy="19" r="2" />
+        <circle cx="12" cy="19" r="2" />
+      </svg>
+    </button>
+  </body>
+</html>

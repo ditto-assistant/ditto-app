@@ -1,0 +1,41 @@
+{
+  "repository": "apache/poi",
+  "revision": "ae62bb5116b9aee19ebd5834e3a82066132c9f7f",
+  "fixtures": [
+    {
+      "file": "SimpleMultiCell.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/SimpleMultiCell.xlsx",
+      "sha256": "119b6e70c5bbca6ca3e46f981e0719c154d87203adb4b5b61210d726deab9f7a"
+    },
+    {
+      "file": "formula-eval.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/formula-eval.xlsx",
+      "sha256": "b82ba9d02f362acd061b4e0018dedc8b59db4c616c8768d89383a0806014eaa8"
+    },
+    {
+      "file": "shared_formulas.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/shared_formulas.xlsx",
+      "sha256": "31612d513b5ea5aaa69764779f87ac52588687770f3ccbf4b420ec21bc70561f"
+    },
+    {
+      "file": "DateFormatTests.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/DateFormatTests.xlsx",
+      "sha256": "16445dc0deba00671ee4315015a970d415ce9886da59c974532d946e99276c66"
+    },
+    {
+      "file": "DataValidations-49244.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/DataValidations-49244.xlsx",
+      "sha256": "8066b12c878d74aa35b55b22dc9daba9a56e91332a35cf96c4fc0f6af6bd3bd1"
+    },
+    {
+      "file": "styles.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/styles.xlsx",
+      "sha256": "4b544c197c391a8eb1711e9c6a962fd6371a96815dded21aa2461d71e27a046c"
+    },
+    {
+      "file": "simple-monthly-budget.xlsx",
+      "source": "https://raw.githubusercontent.com/apache/poi/ae62bb5116b9aee19ebd5834e3a82066132c9f7f/test-data/spreadsheet/simple-monthly-budget.xlsx",
+      "sha256": "cae00c6894b95743017aeded4186f15a12c2d8382d71760029df490d58197db6"
+    }
+  ]
+}

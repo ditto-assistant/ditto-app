@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Security updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Updated data validation security",
+          "description": "Ditto updates its data-validation library to address a known security vulnerability, helping protect the app when it processes data."
+        }
+      ]
+    }
+  ]
+}

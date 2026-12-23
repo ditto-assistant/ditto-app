@@ -2,6 +2,16 @@ export interface BackendErrorPayload {
   status: number
   message: string
   code?: string
+  /** Request id the failure is logged and recorded under (go-kit errs). */
+  ref?: string
+  /** What the user can do: sign_in, add_credits, update_settings, ... */
+  action?: string
+  retryable?: boolean
+  retryAfterMs?: number
+  /** Per-field validation problems: {"email": "is required"}. */
+  fields?: Record<string, string>
+  /** Structured context for an actionable backend error. */
+  params?: Record<string, unknown>
   blockedCategories?: string[]
   categories?: string[]
 }
@@ -10,6 +20,11 @@ export class DittoHTTPError extends Error {
   readonly status: number
   readonly payload?: unknown
   readonly bodyText?: string
+  /**
+   * The backend's reference for this failure (`ref` in the body, or the
+   * Request-Id header). Show it next to the error so the team can find it.
+   */
+  readonly referenceId?: string
 
   constructor(
     status: number,
@@ -18,6 +33,7 @@ export class DittoHTTPError extends Error {
       payload?: unknown
       bodyText?: string
       cause?: unknown
+      referenceId?: string
     } = {}
   ) {
     super(message, { cause: options.cause })
@@ -25,6 +41,7 @@ export class DittoHTTPError extends Error {
     this.status = status
     this.payload = options.payload
     this.bodyText = options.bodyText
+    this.referenceId = options.referenceId
   }
 }
 
@@ -38,6 +55,7 @@ export class DittoBackendError extends DittoHTTPError {
       userMessage?: string
       bodyText?: string
       cause?: unknown
+      referenceId?: string
     } = {}
   ) {
     super(
@@ -47,6 +65,7 @@ export class DittoBackendError extends DittoHTTPError {
         payload,
         bodyText: options.bodyText,
         cause: options.cause,
+        referenceId: options.referenceId ?? payload.ref,
       }
     )
     this.name = "DittoBackendError"
@@ -111,8 +130,16 @@ export function isBackendErrorPayload(
 }
 
 export class ProblemDetailError extends DittoHTTPError {
-  constructor(public readonly problem: ProblemDetail) {
-    super(problem.status, problem.detail || problem.title, { payload: problem })
+  constructor(
+    public readonly problem: ProblemDetail,
+    referenceId?: string
+  ) {
+    super(problem.status, problem.detail || problem.title, {
+      payload: problem,
+      referenceId:
+        referenceId ??
+        (typeof problem.ref === "string" ? problem.ref : undefined),
+    })
     this.name = "ProblemDetailError"
   }
 }
@@ -127,6 +154,10 @@ export const ANDROID_MODERATION_BLOCKED_CATEGORIES = [
   "self-harm",
   "self-harm/intent",
   "self-harm/instructions",
+  "hate",
+  "hate/threatening",
+  "harassment",
+  "harassment/threatening",
 ] as const
 
 export type AndroidModerationBlockedCategory =
@@ -137,6 +168,8 @@ export interface ModerationBlockedPayload {
   message?: string
   detail?: string
   code?: string
+  generatedOutput?: boolean
+  generated_output?: boolean
   pairID?: string
   pairId?: string
   blockedCategories?: string[]
@@ -199,8 +232,48 @@ export function getErrorStatus(error: unknown): number | undefined {
   return undefined
 }
 
+export function getErrorCode(error: unknown): string | undefined {
+  const directCode = errorCodeFromRecord(asRecord(error))
+  if (directCode) return directCode
+
+  if (error instanceof Error && "cause" in error) {
+    return errorCodeFromRecord(asRecord(error.cause))
+  }
+  return undefined
+}
+
+export function isConnectorSendRejected(
+  error: unknown,
+  actionId: string,
+  sessionId: string
+): boolean {
+  if (
+    !(error instanceof DittoBackendError) ||
+    error.status !== 422 ||
+    error.payload.code !== "connector_send_rejected" ||
+    error.payload.action !== "fix_input"
+  )
+    return false
+  const params = asRecord(error.payload.params)
+  return params?.actionId === actionId && params?.sessionId === sessionId
+}
+
 export function hasErrorStatus(error: unknown, status: number): boolean {
   return getErrorStatus(error) === status
+}
+
+const TERMINAL_POLL_STATUSES = new Set([400, 402, 403, 404, 405, 410, 422])
+
+/**
+ * True when an HTTP error is permanent for the same GET/poll request (bad
+ * request, payment required, forbidden, deleted or missing resource, or
+ * unprocessable entity). Repeating the same timer tick or retry cannot recover
+ * from these; transient errors (network failures, 401 while credential
+ * revalidation runs, 408, 429, 5xx) return false so polling can recover.
+ */
+export function isTerminalPollError(error: unknown): boolean {
+  const status = getErrorStatus(error)
+  return status !== undefined && TERMINAL_POLL_STATUSES.has(status)
 }
 
 export function isPaymentRequiredError(
@@ -210,6 +283,27 @@ export function isPaymentRequiredError(
   return (
     error instanceof Error &&
     error.message.toLowerCase().includes("payment required")
+  )
+}
+
+export function isUsageAccessError(error: unknown): boolean {
+  if (isPaymentRequiredError(error)) return true
+  if (getErrorStatus(error) !== 401) return false
+
+  const message = getErrorMessage(error).toLowerCase()
+  return (
+    message.includes("openrouter.ai/api/v1/chat/completions") &&
+    message.includes("user not found")
+  )
+}
+
+export function isProviderKeyUndecryptableError(error: unknown): boolean {
+  if (getErrorStatus(error) !== 422) return false
+
+  const message = getErrorMessage(error).toLowerCase()
+  return (
+    message.includes("saved provider key could not be decrypted") ||
+    message.includes("stored provider key could not be decrypted")
   )
 }
 
@@ -292,6 +386,21 @@ export function getModerationBlockedPairID(value: unknown): string {
   )
 }
 
+export function isGeneratedOutputModerationBlock(value: unknown): boolean {
+  const record = asRecord(value)
+  if (!record) return false
+
+  const candidates = [
+    record.generatedOutput,
+    record.generated_output,
+    asRecord(record.error)?.generatedOutput,
+    asRecord(record.error)?.generated_output,
+    asRecord(record.problem)?.generatedOutput,
+    asRecord(record.problem)?.generated_output,
+  ]
+  return candidates.some((candidate) => candidate === true)
+}
+
 function hasModerationBlockedCode(value: unknown): boolean {
   const record = asRecord(value)
   if (!record) return false
@@ -320,4 +429,17 @@ function firstString(...values: unknown[]): string {
     if (typeof value === "string") return value
   }
   return ""
+}
+
+function errorCodeFromRecord(
+  record: Record<string, unknown> | null
+): string | undefined {
+  if (!record) return undefined
+  const code = firstString(
+    record.code,
+    asRecord(record.payload)?.code,
+    asRecord(record.problem)?.code,
+    asRecord(record.error)?.code
+  ).trim()
+  return code || undefined
 }

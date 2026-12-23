@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find the right connection settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage MCP connections on separate pages",
+          "description": "Settings now separates MCP servers that Ditto uses from the setup for using Ditto in other apps. Find server connections under MCP servers, and setup instructions, the MCP URL, and personal keys under Use Ditto in other apps."
+        }
+      ]
+    }
+  ]
+}

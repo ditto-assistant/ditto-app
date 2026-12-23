@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your question during Terms checks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay on the dashboard while Ditto retries",
+          "description": "If Ditto can't confirm that you've accepted the current Terms, it keeps the dashboard in place while it retries, so a question you've typed isn't lost. Sending remains paused until Ditto confirms your Terms status."
+        }
+      ]
+    }
+  ]
+}

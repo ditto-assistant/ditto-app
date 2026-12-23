@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src crx: data:;"
+    />
+    <title>Ditto Browser</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #16171a;
+        --bg-elev: #202227;
+        --bg-tab: #272a30;
+        --bg-hover: #2e323a;
+        --border: #30343d;
+        --fg: #f3f4f6;
+        --muted: #9ca3af;
+        --accent: #38bdf8;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f3f4f6;
+          --bg-elev: #ffffff;
+          --bg-tab: #e5e7eb;
+          --bg-hover: #dbe0e6;
+          --border: #d1d5db;
+          --fg: #111827;
+          --muted: #6b7280;
+          --accent: #0284c7;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 76px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 12px;
+        user-select: none;
+      }
+      .chrome {
+        display: flex;
+        flex-direction: column;
+        height: 76px;
+        border-bottom: 1px solid var(--border);
+      }
+      .tabbar {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 36px;
+        padding: 4px 8px 0 8px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .tabbar::-webkit-scrollbar {
+        display: none;
+      }
+      .tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 210px;
+        min-width: 96px;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 7px 7px 0 0;
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid transparent;
+        border-bottom: none;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .tab:hover {
+        background: var(--bg-hover);
+        color: var(--fg);
+      }
+      .tab.active {
+        background: var(--bg-elev);
+        color: var(--fg);
+        border-color: var(--border);
+      }
+      .tab-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        text-align: left;
+      }
+      .tab-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1;
+        padding: 0;
+      }
+      .tab-close:hover {
+        background: var(--bg-hover);
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+        font-size: 14px;
+        flex-shrink: 0;
+      }
+      .icon-btn:hover:not(:disabled) {
+        background: var(--bg-hover);
+      }
+      .icon-btn:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 40px;
+        padding: 0 8px;
+        background: var(--bg-elev);
+      }
+      .url-form {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+      }
+      .url-input {
+        width: 100%;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        font-size: 12px;
+        outline: none;
+      }
+      .url-input:focus {
+        border-color: var(--accent);
+      }
+      browser-action-list {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      browser-action-list::part(action) {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      browser-action-list::part(action):hover {
+        background-color: var(--bg-hover);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="chrome">
+      <div class="tabbar" id="tabbar" role="tablist">
+        <button
+          type="button"
+          class="icon-btn"
+          id="new-tab-btn"
+          title="New tab"
+          aria-label="New tab"
+        >
+          +
+        </button>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="icon-btn" id="back-btn" title="Back" aria-label="Back">
+          &#8592;
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          id="forward-btn"
+          title="Forward"
+          aria-label="Forward"
+        >
+          &#8594;
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          id="reload-btn"
+          title="Reload"
+          aria-label="Reload"
+        >
+          &#8635;
+        </button>
+        <form class="url-form" id="url-form">
+          <input
+            type="text"
+            class="url-input"
+            id="url-input"
+            placeholder="Search or enter website URL"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Address bar"
+          />
+        </form>
+        <browser-action-list
+          id="browser-actions"
+          partition="persist:ditto-browser"
+          alignment="bottom right"
+        ></browser-action-list>
+      </div>
+    </div>
+    <script>
+      (function () {
+        const bridge = window.dittoBrowserChrome;
+        if (!bridge) return;
+
+        const tabbar = document.getElementById("tabbar");
+        const newTabBtn = document.getElementById("new-tab-btn");
+        const backBtn = document.getElementById("back-btn");
+        const forwardBtn = document.getElementById("forward-btn");
+        const reloadBtn = document.getElementById("reload-btn");
+        const urlForm = document.getElementById("url-form");
+        const urlInput = document.getElementById("url-input");
+        const browserActions = document.getElementById("browser-actions");
+
+        let lastUrl = "";
+
+        function formatDisplayUrl(raw, showFullUrl) {
+          if (!raw || raw === "about:blank") return "";
+          if (showFullUrl) return raw;
+          try {
+            const parsed = new URL(raw);
+            return parsed.hostname + (parsed.port ? ":" + parsed.port : "");
+          } catch {
+            return raw;
+          }
+        }
+
+        function render(state) {
+          if (!state || typeof state !== "object") return;
+          const tabs = Array.isArray(state.tabs) ? state.tabs : [];
+          const activeId = state.activeTargetId || "";
+
+          // Remove previous tab nodes while preserving the + button.
+          while (tabbar.firstChild && tabbar.firstChild !== newTabBtn) {
+            tabbar.removeChild(tabbar.firstChild);
+          }
+
+          for (const tab of tabs) {
+            const btn = document.createElement("div");
+            btn.className = "tab" + (tab.targetId === activeId ? " active" : "");
+            btn.setAttribute("role", "tab");
+            btn.setAttribute("aria-selected", tab.targetId === activeId ? "true" : "false");
+            btn.title = tab.url || tab.title || "New Tab";
+            btn.addEventListener("click", () => {
+              void bridge.action({ type: "activate-tab", targetId: tab.targetId });
+            });
+
+            const title = document.createElement("span");
+            title.className = "tab-title";
+            title.textContent = tab.title || tab.host || "New Tab";
+            btn.appendChild(title);
+
+            const close = document.createElement("button");
+            close.type = "button";
+            close.className = "tab-close";
+            close.setAttribute("aria-label", "Close tab");
+            close.textContent = "\u00d7";
+            close.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              void bridge.action({ type: "close-tab", targetId: tab.targetId });
+            });
+            btn.appendChild(close);
+
+            tabbar.insertBefore(btn, newTabBtn);
+          }
+
+          backBtn.disabled = !state.canGoBack;
+          forwardBtn.disabled = !state.canGoForward;
+          reloadBtn.textContent = state.loading ? "\u00d7" : "\u21bb";
+          reloadBtn.title = state.loading ? "Stop loading" : "Reload";
+          reloadBtn.dataset.loading = state.loading ? "1" : "0";
+
+          lastUrl = state.url || "";
+          if (document.activeElement !== urlInput) {
+            urlInput.value = formatDisplayUrl(lastUrl, state.showFullUrl !== false);
+          }
+
+          if (browserActions) {
+            if (typeof state.partition === "string" && state.partition) {
+              browserActions.setAttribute("partition", state.partition);
+            }
+            if (typeof state.activeWebContentsId === "number" && state.activeWebContentsId > 0) {
+              browserActions.setAttribute("tab", String(state.activeWebContentsId));
+            } else {
+              browserActions.removeAttribute("tab");
+            }
+          }
+        }
+
+        urlInput.addEventListener("focus", () => {
+          if (lastUrl && lastUrl !== "about:blank") {
+            urlInput.value = lastUrl;
+            urlInput.select();
+          }
+        });
+
+        urlForm.addEventListener("submit", (ev) => {
+          ev.preventDefault();
+          const val = urlInput.value.trim();
+          if (!val) return;
+          urlInput.blur();
+          void bridge.action({ type: "navigate", url: val });
+        });
+
+        newTabBtn.addEventListener("click", () => {
+          void bridge.action({ type: "new-tab" });
+        });
+        backBtn.addEventListener("click", () => {
+          void bridge.action({ type: "back" });
+        });
+        forwardBtn.addEventListener("click", () => {
+          void bridge.action({ type: "forward" });
+        });
+        reloadBtn.addEventListener("click", () => {
+          void bridge.action({
+            type: reloadBtn.dataset.loading === "1" ? "stop" : "reload",
+          });
+        });
+
+        bridge.onState(render);
+        void bridge.action({ type: "get-state" }).then(render);
+      })();
+    </script>
+  </body>
+</html>

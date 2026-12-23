@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Visual polish",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Sharper agent avatars",
+          "description": "Agent avatars and logos now stay crisp on high-resolution screens, including while an agent is working."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Approve connections with consent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review consent and continue connecting",
+          "description": "When a connection approval requires your current Terms and AI processing consent, you can review the information and accept it before continuing with the approval. If a different linked account needs consent, the result tells you which account to add."
+        }
+      ]
+    }
+  ]
+}

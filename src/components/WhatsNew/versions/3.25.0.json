@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find workflows with quick search",
+          "description": "Search workflows by name from ⌘K. Select a result to open that workflow, or jump back into an existing multi-step draft."
+        }
+      ]
+    }
+  ]
+}

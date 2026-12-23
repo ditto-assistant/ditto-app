@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote control",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Ended sessions stop checking for updates",
+          "description": "When a remote session ends or is no longer available, its open thread now stops checking repeatedly and shows that the session has ended. You can still check access manually."
+        }
+      ]
+    }
+  ]
+}

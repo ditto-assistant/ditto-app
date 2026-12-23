@@ -9,15 +9,19 @@ export function getUserTimezoneOffset(): number {
 }
 
 /**
- * Get the browser/device IANA timezone name (e.g., "America/New_York").
- * Falls back to "UTC" if Intl is unavailable.
+ * Resolve the browser/device IANA timezone, or undefined when unavailable.
  */
-export function getBrowserTimezone(): string {
+export function resolveBrowserTimezone(): string | undefined {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
   } catch {
-    return "UTC"
+    return undefined
   }
+}
+
+/** Get the browser/device timezone, falling back to UTC for display logic. */
+export function getBrowserTimezone(): string {
+  return resolveBrowserTimezone() ?? "UTC"
 }
 
 /**
@@ -28,13 +32,17 @@ export function getHourInTimezone(timezone?: string): number {
   const tz =
     timezone && timezone.trim().length > 0 ? timezone : getBrowserTimezone()
   try {
-    const hourString = new Date().toLocaleTimeString("en-US", {
+    const date = new Date()
+    const formatter = new Intl.DateTimeFormat("en-US", {
       timeZone: tz,
-      hour: "numeric",
-      hour12: false,
+      hour: "2-digit",
+      hourCycle: "h23",
     })
+    const hourString =
+      formatter.formatToParts(date).find((part) => part.type === "hour")
+        ?.value ?? formatter.format(date)
     const hour = Number.parseInt(hourString, 10)
-    return Number.isNaN(hour) ? new Date().getHours() : hour
+    return Number.isNaN(hour) ? date.getHours() : hour % 24
   } catch {
     return new Date().getHours()
   }

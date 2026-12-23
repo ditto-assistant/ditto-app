@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chatting while agents load",
+          "description": "The agent list now loads in stages so the composer stays responsive when the sidebar has many agents."
+        }
+      ]
+    }
+  ]
+}

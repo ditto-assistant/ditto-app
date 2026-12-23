@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
@@ -125,7 +126,6 @@ export function usePersonalityAssessments() {
     url: (userId) => `/api/v4/users/${userId}/personality/assessments`,
     schema: PersonalityAssessmentsResponseSchema,
     transform: (data) => data.results.map((r) => r.data),
-    fallback: [],
     staleTime: TWENTY_FOUR_HOURS,
     gcTime: TWENTY_FOUR_HOURS,
   })
@@ -149,10 +149,10 @@ export function usePersonalityAssessments() {
   return {
     // Use getter to preserve reactivity
     get assessments() {
-      return query.data ?? []
+      return queryData(query) ?? []
     },
     get loading() {
-      return query.isLoading
+      return query.isPending
     },
     get error() {
       return query.error?.message ?? null

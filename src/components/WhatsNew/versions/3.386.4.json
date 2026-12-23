@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move between Code and Agents on mobile",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return from Code without opening Main Ditto",
+          "description": "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first."
+        }
+      ]
+    }
+  ]
+}

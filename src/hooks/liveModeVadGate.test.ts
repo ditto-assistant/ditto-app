@@ -109,4 +109,111 @@ describe("LiveModeVadGate", () => {
     expect(gate.commitPendingSpeech()).toEqual([{ type: "activity_end" }])
     expect(gate.endSpeech()).toEqual([])
   })
+
+  describe("barge-in confirmation while Ditto is audible", () => {
+    const bargeIn = {
+      confirmSpeechFrames: 3,
+      confirmWindowFrames: 4,
+      speechThreshold: 0.6,
+      maxPendingFrames: 8,
+    }
+    const speaking = { playbackActive: true }
+
+    it("holds the start until enough speech-positive frames arrive", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.handleFrame(frame(0.1), speaking)
+
+      expect(gate.startSpeech(true)).toEqual([])
+      expect(
+        gate.handleFrame(frame(0.2), { ...speaking, speechProbability: 0.9 })
+      ).toEqual([])
+      expect(
+        gate.handleFrame(frame(0.3), { ...speaking, speechProbability: 0.9 })
+      ).toEqual([])
+      const events = gate.handleFrame(frame(0.4), {
+        ...speaking,
+        speechProbability: 0.9,
+      })
+
+      expect(events.map((event) => event.type)).toEqual([
+        "activity_start",
+        "audio",
+        "audio",
+        "audio",
+        "audio",
+      ])
+      expect(gate.isSpeechActive()).toBe(true)
+    })
+
+    it("discards a short blip that ends before it confirms", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.startSpeech(true)
+      gate.handleFrame(frame(0.2), { ...speaking, speechProbability: 0.9 })
+      gate.handleFrame(frame(0.3), { ...speaking, speechProbability: 0.1 })
+      gate.handleFrame(frame(0.4), { ...speaking, speechProbability: 0.1 })
+
+      expect(gate.endSpeech()).toEqual([])
+      expect(gate.isSpeechActive()).toBe(false)
+      expect(gate.isBargeInPending()).toBe(false)
+    })
+
+    it("does not confirm on isolated speech frames spread across the window", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.startSpeech(true)
+      for (let i = 0; i < 12; i++) {
+        expect(
+          gate.handleFrame(frame(0.1), {
+            ...speaking,
+            speechProbability: i % 2 === 0 ? 0.9 : 0.1,
+          })
+        ).toEqual([])
+      }
+      expect(gate.isBargeInPending()).toBe(true)
+    })
+
+    it("starts at once when Ditto goes quiet during confirmation", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.startSpeech(true)
+      gate.handleFrame(frame(0.2), { ...speaking, speechProbability: 0.9 })
+
+      const events = gate.handleFrame(frame(0.3), {
+        playbackActive: false,
+        speechProbability: 0.1,
+      })
+
+      expect(events.map((event) => event.type)).toEqual([
+        "activity_start",
+        "audio",
+        "audio",
+      ])
+    })
+
+    it("bounds frames held while confirming", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.startSpeech(true)
+      for (let i = 0; i < 20; i++)
+        gate.handleFrame(frame(0.1), { ...speaking, speechProbability: 0.1 })
+
+      const events = gate.handleFrame(frame(0.1), {
+        playbackActive: false,
+      })
+      expect(events.filter((event) => event.type === "audio")).toHaveLength(8)
+    })
+
+    it("never commits an unconfirmed interruption on mute", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      gate.startSpeech(true)
+      gate.handleFrame(frame(0.2), { ...speaking, speechProbability: 0.9 })
+
+      expect(gate.commitPendingSpeech()).toEqual([])
+      expect(gate.isBargeInPending()).toBe(false)
+    })
+
+    it("starts immediately when confirmation is not requested", () => {
+      const gate = new LiveModeVadGate(1, bargeIn)
+      expect(gate.startSpeech(false).map((event) => event.type)).toEqual([
+        "activity_start",
+      ])
+    })
+  })
 })

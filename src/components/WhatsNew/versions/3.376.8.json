@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use mute controls in narrow chat panels",
+          "description": "Mute controls now wrap to fit narrow chat details panels, so they remain accessible when space is limited."
+        }
+      ]
+    }
+  ]
+}

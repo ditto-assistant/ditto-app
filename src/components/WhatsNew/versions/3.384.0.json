@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open Code from Tools",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Code in the Tools launcher",
+          "description": "Code is now available from the Tools launcher instead of the Chat and Code workspace toggle. Use Back to agents to return to your agents; student spaces keep their Chat and Lessons switch."
+        }
+      ]
+    }
+  ]
+}

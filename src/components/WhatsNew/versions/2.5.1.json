@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer App Connection Cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize apps by their icons",
+          "description": "App connection cards in chat now show the matching app icon, making it easier to spot which service Ditto is offering to connect."
+        }
+      ]
+    }
+  ]
+}

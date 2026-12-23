@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother MCP sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to Ditto after connecting an app",
+          "description": "MCP sign-in now opens secure authorization pages and returns the connection result to Ditto, including for connectors that do not provide a receipt. If Ditto can't open an address securely, it explains what to do."
+        }
+      ]
+    }
+  ]
+}

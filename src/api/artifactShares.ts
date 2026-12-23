@@ -15,10 +15,18 @@ export const AgentArtifactShareStateSchema = z.object({
   publicUrl: z.string().optional().default(""),
   username: z.string().optional().default(""),
   handle: z.string().optional().default(""),
+  ownerType: z.enum(["user", "company", "ditto"]).optional().default("user"),
+  ownerId: z.string().optional().default(""),
+  ownerName: z.string().optional().default(""),
+  kgId: z.string().optional().default(""),
+  canonicalHandle: z.string().optional().default(""),
+  customHandle: z.string().optional().default(""),
+  canManagePublicHandle: z.boolean().optional().default(false),
   title: z.string().optional().default(""),
   contentType: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
+  publicCopyNotice: z.string().optional(),
 })
 
 export type AgentArtifactShareState = z.infer<
@@ -28,14 +36,17 @@ export type AgentArtifactShareState = z.infer<
 export interface AgentArtifactShareInput {
   agentId: string
   artifactId: string
+  kg?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
 
-const artifactSharePath = (input: AgentArtifactShareInput) =>
-  `/api/v5/agents/${encodeURIComponent(
+const artifactSharePath = (input: AgentArtifactShareInput) => {
+  const path = `/api/v5/agents/${encodeURIComponent(
     normalizeAgentId(input.agentId)
   )}/artifacts/${encodeURIComponent(input.artifactId)}/share`
+  return input.kg ? `${path}?kg=${encodeURIComponent(input.kg)}` : path
+}
 
 const unpublishedArtifactShare = (
   input: AgentArtifactShareInput
@@ -48,6 +59,13 @@ const unpublishedArtifactShare = (
   publicUrl: "",
   username: "",
   handle: "",
+  ownerType: "user",
+  ownerId: "",
+  ownerName: "",
+  kgId: input.kg ?? "",
+  canonicalHandle: "",
+  customHandle: "",
+  canManagePublicHandle: false,
   title: "",
   contentType: "",
   createdAt: "",
@@ -81,12 +99,15 @@ export async function getAgentArtifactShareState(
 
 export async function publishAgentArtifactShare(
   input: AgentArtifactShareInput,
-  visibility?: ShareVisibility
+  options: { visibility?: ShareVisibility; handle?: string } = {}
 ) {
   const state = await fetchDittoAPIOrThrow(
     artifactSharePath(input),
     AgentArtifactShareStateSchema,
-    { method: "PUT", ...(visibility ? { body: { visibility } } : {}) }
+    {
+      method: "PUT",
+      ...(options.visibility || options.handle ? { body: options } : {}),
+    }
   )
   return normalizeShareState(state)
 }

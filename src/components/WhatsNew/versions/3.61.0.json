@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner reading experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show inline code copy buttons when you need them",
+          "description": "On desktop, copy buttons for inline code now appear when you hover over the code or focus it with the keyboard, keeping the text uncluttered while leaving the copy action easy to reach."
+        }
+      ]
+    }
+  ]
+}

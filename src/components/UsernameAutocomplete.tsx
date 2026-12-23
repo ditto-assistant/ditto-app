@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Accessor,
   Component,
@@ -13,8 +14,11 @@ import { cn } from "@/lib/utils"
 
 /** A search hook compatible with useUserSearch: takes a term, returns results. */
 type SuggestionSource = (term: Accessor<string>) => {
-  data?: FriendUser[]
+  data: FriendUser[] | undefined
+  isSuccess: boolean
+  isRefetchError: boolean
   isLoading: boolean
+  isPending: boolean
 }
 
 /**
@@ -31,6 +35,7 @@ export const UsernameAutocomplete: Component<{
   /** Called when a suggestion is picked; receives the bare username. */
   onSelect: (username: string) => void
   placeholder?: string
+  "aria-label"?: string
   /** Optional submit-on-Enter (when the dropdown isn't capturing it). */
   onEnter?: () => void
   /**
@@ -45,11 +50,12 @@ export const UsernameAutocomplete: Component<{
   // The source is fixed for the component's lifetime, so calling it once here is
   // safe (Solid sets up the query in this scope just like the default).
   const search = (props.useSuggestions ?? useUserSearch)(term)
-  // Suspense-safe: never read search.data unless the query is enabled
-  // (term >= 2, matching useUserSearch) AND not loading — a disabled query is
-  // pending+idle and reading .data would suspend the whole app.
+  // Suspense-safe: never read search.data while pending. isLoading alone is NOT
+  // enough — the query re-keys on every keystroke and passes through
+  // status:pending/fetchStatus:idle where isLoading is false but the .data read
+  // still suspends, unmounting the input mid-typing (focus loss).
   const results = createMemo<FriendUser[]>(() =>
-    term().length >= 2 && !search.isLoading ? (search.data ?? []) : []
+    term().length >= 2 && !search.isPending ? (queryData(search) ?? []) : []
   )
   const show = () =>
     open() && term().length >= MIN_CHARS && results().length > 0
@@ -59,6 +65,7 @@ export const UsernameAutocomplete: Component<{
       <Input
         value={props.value}
         placeholder={props.placeholder}
+        aria-label={props["aria-label"]}
         autocomplete="off"
         onInput={(e) => {
           props.onInput(e.currentTarget.value)

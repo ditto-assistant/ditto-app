@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring Safari browsing data to Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Import Safari bookmarks and history",
+          "description": "When browser import is available, import bookmarks and browsing history from Safari into Ditto Desktop. If macOS requests Full Disk Access, follow the guidance in Ditto to grant or review that permission."
+        }
+      ]
+    }
+  ]
+}

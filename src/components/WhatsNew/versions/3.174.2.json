@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when your computer is ready",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See startup and connection progress",
+          "description": "Opening an agent computer now shows a startup message and elapsed time while the session begins, followed by a connection message while the desktop loads."
+        }
+      ]
+    }
+  ]
+}

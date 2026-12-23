@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable app updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the installed app after an update",
+          "description": "Fixed an issue on mobile where the app could fail to start the newly installed bundle after updating."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Check your export estimate",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Wait for the estimate to load before showing an error",
+          "description": "The Export & backup settings card keeps loading while Ditto restores your account or workspace. It shows an unavailable message only if the estimate request fails."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse apps as you scroll",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load more apps automatically",
+          "description": "The app catalog now loads additional results as you scroll, so you can keep browsing without repeatedly selecting Load more. A manual load option remains available while results are fetching."
+        }
+      ]
+    }
+  ]
+}

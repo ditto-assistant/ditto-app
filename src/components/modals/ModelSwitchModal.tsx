@@ -1,19 +1,34 @@
+import { queryData } from "@/lib/queryData"
 import {
-  Check,
+  ChevronDown,
   CircleAlert,
-  KeyRound,
-  Layers,
   Loader2,
-  Lock,
   RefreshCw,
   Search,
-  Star,
+  ShieldCheck,
+  X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
+import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
+import { ModelBillingSource } from "@/components/model-preferences/ModelBillingSource"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { TrajectoryControl } from "@/components/model-preferences/TrajectoryControl"
+import { FusionModeControl } from "@/components/model-preferences/FusionModeControl"
+import {
+  getBestAccessibleFlavor,
+  isExpensiveModel,
+  ModelFamilyRow,
+} from "@/components/model-preferences/ModelFamilyRow"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -23,34 +38,54 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { settingsHeld } from "@/lib/settingsHold"
+import { useProviderKeysInSetup } from "@/components/onboarding/conversationalOnboardingState"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
   useStarModel,
   useUnstarModel,
 } from "@/hooks/useModelCuration"
+import { useAutoModel } from "@/hooks/useAutoModel"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { manualModelAccess } from "@/api/billingResources"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
+import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
-import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import {
-  getBestFlavor,
+  expandModelsToFamilies,
   groupIntoFamilies,
+  groupIntoFamiliesNewestFirst,
   ModelFamily,
 } from "@/lib/model-families"
+import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
+import { defaultTEEManualModel, isTEEModel } from "@/lib/tee"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  PROVIDER_CATALOG_ORDER,
+  ProviderCatalogID,
+  providerCatalogLabel,
+} from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
-import { Vendor } from "@/types/llm"
+import { getModelIcon } from "@/lib/vendor-utils"
+import type { JSX } from "@solidjs/web"
 
-const LONG_PRESS_DURATION = 400
 const PROVIDER_ORDER = [
   "google",
   "openai",
@@ -68,22 +103,30 @@ const PROVIDER_ORDER = [
   "zhipu",
 ]
 
-/** Output cost threshold ($/M tokens) above which a model gets the "expensive" treatment */
-const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 const DEFAULT_DITTO_PICK_IDS = [
   "google/gemini-3.1-flash-lite",
   "google/gemini-3.1-pro-preview-customtools",
-  "openai/gpt-5.4-mini",
+  "openai/gpt-6-luna",
   "kimi-k2.6",
   "grok-4.3",
   "openai/gpt-5.4",
   "openai/gpt-5.5",
 ]
+const PROVIDER_FILTER_ORDER = PROVIDER_CATALOG_ORDER
+
+type ProviderFilterID = ProviderCatalogID
+
+function isOpenRouterCatalogModel(model: LLMModel) {
+  return model.catalogProvider
+    ? model.catalogProvider === "openrouter"
+    : model.characterClass === "openrouter" || !!model.openrouterName
+}
 
 interface ModelSwitchModalProps {
   isOpen: boolean
   onClose: () => void
   returnFocusTo?: HTMLElement | null
+  presentation?: "dialog" | "drawer"
 }
 
 /**
@@ -95,6 +138,30 @@ interface ModelSwitchModalProps {
  * - Pro/expensive flavors are styled red and trigger a cost warning.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
+  const t = useT()
+  const activeGraph = useActiveGraphState()
+  const userQuery = useUser()
+  const resourceBilling = useResourceBilling(() => activeGraph().companyID)
+  const canWriteScope = () =>
+    activeGraph().ready &&
+    activeGraph().canWrite &&
+    !!resourceBilling.snapshot()
+  const savedKeys = useSavedKeys()
+  // Pro and legacy pick anything; other plans pick Auto or a model their own
+  // keys run (the backend lists only those).
+  const modelAccess = () =>
+    manualModelAccess(resourceBilling.snapshot(), savedKeys())
+  const autoOnly = () =>
+    resourceBilling.snapshot() === undefined || modelAccess() === "auto"
+  const autoModel = useAutoModel(() =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  )
+  const modelPrefs = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    autoOnly
+  )
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const teeLockedToAuto = () => teeOnly() && !defaultTEEManualModel(savedKeys())
   const {
     promptModels,
     isLoadingPromptModels,
@@ -103,19 +170,44 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-  } = useAllServices()
-  const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels()
+  } = useAllServices({
+    teeOnly,
+    enabled: () => !modelPrefs.isLoading && !modelPrefs.isError,
+  })
+  const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => canWriteScope() && modelAccess() === "all" && !teeOnly()
+  )
+  // Fusion is Pro (and legacy) only and unavailable in TEE-only mode. A payer
+  // who no longer qualifies may still have it stored on until the server
+  // retires it; treat it as off here so a model click selects the model instead
+  // of toggling a Fusion they can't use.
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    enabled: () =>
+      !teeOnly() &&
+      (resourceBilling.snapshot() === undefined || modelAccess() === "all") &&
+      storedFusion.enabled(),
+  }
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
-  const userQuery = useUser()
+  // The setup chat's keys card ships behind its flag; off, the picker offers
+  // plans as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // With it on, the keys open as a card in the setup chat, which only that
+  // chat after consent, on screen, can draw (DITTO-2778).
+  const keysInSetup = useProviderKeysInSetup()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const { isMobile } = getPlatformInfo()
+  const { isMobile, isTablet } = getPlatformInfo()
+  const isDesktop = !isMobile && !isTablet
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   let contentRef: HTMLDivElement | undefined
-  let listScrollRef: HTMLDivElement | undefined
+  let listScrollRef: HTMLElement | undefined
   // Guard: only re-fire the autoscroll trigger once the list has actually
   // grown. Without this, sitting at the bottom while pages stream in keeps
   // tripping the distance-from-bottom check and the picker races through
@@ -139,10 +231,96 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
+  const [keyboardHighlightIndex, setKeyboardHighlightIndex] = createSignal(0)
+  const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
+  const [activeProviderFilter, setActiveProviderFilter] =
+    createSignal<ProviderFilterID>("openrouter")
+  // The composer's sheet keeps payment and Fusion one tap away instead of
+  // above every model: most people never change them, and on a phone they
+  // pushed the first model below the fold.
+  const isDrawer = () => props.presentation === "drawer"
+  const [paymentOptionsToggled, setPaymentOptionsOpen] = createSignal(false)
+  // Fusion turns every row into a checkbox, so its switch stays in view
+  // while it is on.
+  const paymentOptionsPinned = () =>
+    fusion.enabled() && activeProviderFilter() === "openrouter"
+  const paymentOptionsOpen = () =>
+    paymentOptionsToggled() || paymentOptionsPinned()
+  const paymentOptionsId = "model-picker-payment-options"
 
-  const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
+  const pickerModels = createMemo(() => {
+    const models = teeOnly()
+      ? promptModels().filter(isTEEModel)
+      : promptModels()
+    if (!fusion.enabled()) return models
+    return models.filter(isOpenRouterCatalogModel)
+  })
+
+  const providerFilterOptions = createMemo(() => {
+    const counts = new Map<ProviderCatalogID, number>()
+    for (const model of pickerModels()) {
+      const source = catalogSourceForModel(model)
+      counts.set(source, (counts.get(source) ?? 0) + 1)
+    }
+    if (fusion.enabled()) {
+      return [
+        {
+          id: "openrouter" as const,
+          label: providerCatalogLabel("openrouter"),
+          count: counts.get("openrouter") ?? 0,
+        },
+      ]
+    }
+    return PROVIDER_FILTER_ORDER.map((id) => ({
+      id,
+      label: providerCatalogLabel(id),
+      count: counts.get(id) ?? 0,
+    })).filter((option) => option.count > 0)
+  })
+
+  createEffect(
+    () => ({
+      enabled: fusion.enabled(),
+      active: activeProviderFilter(),
+      options: providerFilterOptions(),
+    }),
+    ({ enabled, active, options }) => {
+      if (enabled && active !== "openrouter") {
+        setActiveProviderFilter("openrouter")
+        return
+      }
+      const available = new Set(options.map((option) => option.id))
+      if (!available.has(active)) {
+        setActiveProviderFilter(options[0]?.id ?? "openrouter")
+      }
+    }
+  )
+
+  const filteredPickerModels = createMemo(() =>
+    pickerModels().filter(
+      (model) => catalogSourceForModel(model) === activeProviderFilter()
+    )
+  )
+
+  createEffect(
+    () => [
+      props.isOpen,
+      hasNextPromptModels(),
+      isFetchingNextPromptModels(),
+      isLoadingPromptModels(),
+    ],
+    ([isOpen, hasNext, isFetchingNext, isLoading]) => {
+      if (!isOpen || !hasNext || isFetchingNext || isLoading) {
+        if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
+        return
+      }
+      setIsEagerLoadingModels(true)
+      void fetchNextPromptModels()
+    }
+  )
   const isModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
       return true
@@ -152,31 +330,41 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
-    for (const model of promptModels()) {
+    for (const model of filteredPickerModels()) {
       byId.set(model.name, model)
       if (model.openrouterName) byId.set(model.openrouterName, model)
     }
     return byId
   })
 
-  const starredModelIds = createMemo(() =>
-    modelCuration.isLoading ? [] : (modelCuration.data?.starredModelIds ?? [])
+  const starredModelIds = createMemo(
+    () => queryData(modelCuration)?.starredModelIds ?? []
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.isLoading
-      ? []
-      : (modelCuration.data?.dittoPicks ?? [])
+    const picks = queryData(modelCuration)?.dittoPicks ?? []
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS
     return [...picks]
       .sort((a, b) => a.rank - b.rank)
       .map((pick) => pick.modelId)
   })
 
+  // The single top-ranked pick we surface as "Recommended" so newcomers have a
+  // safe default to reach for. Resolves the first pick id that maps to a known
+  // model and exposes its canonical name for FamilyRow matching.
+  const recommendedModelName = createMemo(() => {
+    const byId = modelById()
+    for (const pickId of dittoPickModelIds()) {
+      const model = byId.get(pickId)
+      if (model) return model.name
+    }
+    return undefined
+  })
+
   const pickerSections = createMemo(() => {
-    const models = promptModels()
+    const models = filteredPickerModels()
     if (!models.length) return []
 
     const needle = search().trim().toLowerCase()
@@ -186,8 +374,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       )
       return [
         {
-          title: "Search Results",
-          families: sortedFamiliesForModels(matchingModels),
+          title: t(msg("Search Results")),
+          families: groupIntoFamiliesNewestFirst(matchingModels),
         },
       ].filter((section) => section.families.length > 0)
     }
@@ -219,12 +407,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     const sections: Array<{ title: string; families: ModelFamily[] }> = []
     const listedModelIds = new Set<string>()
+    const catalogFamilies = groupIntoFamilies(models)
     const appendSection = (
       title: string,
       sectionModels: LLMModel[],
       sortFn: (models: LLMModel[]) => ModelFamily[] = sortedFamiliesForModels
     ) => {
-      const unlistedModels = sectionModels.filter(
+      const expandedModels = expandModelsToFamilies(
+        sectionModels,
+        catalogFamilies
+      )
+      const unlistedModels = expandedModels.filter(
         (model) => !listedModelIds.has(model.name)
       )
       for (const model of unlistedModels) listedModelIds.add(model.name)
@@ -232,17 +425,46 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       if (families.length > 0) sections.push({ title, families })
     }
 
-    appendSection("In use", inUseModels)
-    appendSection("Favorites", favorites)
-    appendSection("Ditto Picks", dittoPicks)
+    appendSection(t(msg("In use")), inUseModels)
+    appendSection(t(msg("Favorites")), favorites)
+    appendSection(t(msg("Ditto Picks")), dittoPicks)
     appendSection(
-      "Latest Models",
+      t(msg("Latest Models")),
       models.filter((model) => !listedModelIds.has(model.name)),
-      sortedFamiliesByReleaseDate
+      groupIntoFamiliesNewestFirst
     )
 
     return sections
   })
+
+  const keyboardFamilies = createMemo(() => {
+    if (!isDesktop || !search().trim()) return []
+    return pickerSections().flatMap((section) => section.families)
+  })
+
+  createEffect(
+    () => ({
+      lastIndex: keyboardFamilies().length - 1,
+      index: keyboardHighlightIndex(),
+    }),
+    ({ lastIndex, index }) => {
+      if (lastIndex < 0) {
+        if (index !== 0) setKeyboardHighlightIndex(0)
+        return
+      }
+      if (index > lastIndex) {
+        setKeyboardHighlightIndex(lastIndex)
+      }
+    }
+  )
+
+  const highlightedKeyboardFamily = createMemo(
+    () => keyboardFamilies()[keyboardHighlightIndex()]
+  )
+  const keyboardFamilyId = (index: number) =>
+    `model-picker-keyboard-family-${index}`
+  const keyboardIndexForFamily = (family: ModelFamily) =>
+    keyboardFamilies().indexOf(family)
 
   const isModelStarred = (model: LLMModel) =>
     starredModelIdSet().has(model.openrouterName || model.name)
@@ -262,11 +484,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     )
 
   // Select model without closing — used when family has multiple flavors
-  const selectModel = (model: LLMModel) => {
-    if (model.name === currentModelName()) return
+  // Returns whether a new model was applied.
+  const selectModel = (model: LLMModel): boolean => {
+    if (!canWriteScope() || autoOnly()) return false
+    if (model.name === currentModelName()) return false
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
-    modelPrefs.updatePreferences({ mainModel: model.name })
+    modelPrefs.updatePreferences({
+      mainModel: model.name,
+      // Auto stores no effort. Leaving Auto for a model starts from the
+      // default effort, as turning Auto off does.
+      reasoningEffort: normalizeReasoningEffortForModel(
+        model,
+        autoModel.level()
+          ? DEFAULT_MANUAL_REASONING
+          : (modelPrefs.preferences?.reasoningEffort ?? "")
+      ),
+    })
 
     // Brief highlight animation
     setJustSelected(model.name)
@@ -275,10 +509,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     } else {
       setJustSelected(null)
     }
+    return true
   }
 
-  const requestModelSelection = (model: LLMModel) => {
-    maybeWarnBeforeModelSelect(model, () => selectModel(model))
+  const requestModelSelection = (
+    model: LLMModel,
+    options: { close?: boolean } = {}
+  ) => {
+    if (!canWriteScope() || autoOnly()) return
+    maybeWarnBeforeModelSelect(model, () => {
+      const applied = selectModel(model)
+      // The composer's sheet is in the way of the draft, so picking a model
+      // is the end of the errand. Callers decide what counts as a choice.
+      if (applied && options.close && isDrawer()) props.onClose()
+    })
   }
 
   // The OpenRouter slug used as a model's identity in a fusion panel. Matches
@@ -289,10 +533,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Fusion mode: toggle a model in/out of the blended set. Rejected with a
   // toast when adding would exceed the cap.
   const toggleFusionModel = (model: LLMModel) => {
+    if (!canWriteScope() || autoOnly()) return
     triggerHaptic(VibrationPatterns.Success)
     const applied = fusion.toggleModel(fusionSlug(model))
     if (!applied) {
-      toast.error(`You can fuse up to ${MAX_FUSION_MODELS} models`)
+      toast.error(
+        fusion.canPersist()
+          ? t(msg("You can fuse up to {{max}} models"), {
+              max: MAX_FUSION_MODELS,
+            })
+          : t(msg("Sign in or switch to a writable workspace to use Fusion"))
+      )
     }
   }
 
@@ -309,161 +560,483 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     const outputCost = model.costPerMillionOutputTokens.toFixed(2)
 
     showConfirmationDialog({
-      title: "Expensive Model",
-      content: (
+      drawerPriority: true,
+      title: t(msg("Expensive Model")),
+      content: () => (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-red-500">
-            <CircleAlert class="w-5 h-5 shrink-0" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
-              {model.displayName} is extremely expensive
+              <T>
+                <Var>{model.displayName}</Var> is extremely expensive
+              </T>
             </span>
           </div>
-          <div class="text-sm text-muted-foreground space-y-1">
+          <div class="text-sm text-[var(--app-muted)] space-y-1">
             <div>
-              Input: <span class="font-mono">${inputCost}</span> / million
-              tokens
+              <T>Input:</T> <span class="font-mono">${inputCost}</span>{" "}
+              <T>/ million tokens</T>
             </div>
             <div>
-              Output: <span class="font-mono">${outputCost}</span> / million
-              tokens
+              <T>Output:</T> <span class="font-mono">${outputCost}</span>{" "}
+              <T>/ million tokens</T>
             </div>
           </div>
-          <p class="text-sm text-muted-foreground">
-            Each message with this model will cost significantly more than
-            standard options.
+          <p class="text-sm text-[var(--app-muted)]">
+            <T>
+              Each message with this model will cost significantly more than
+              standard options.
+            </T>
           </p>
         </div>
       ),
-      confirmLabel: "Switch Anyway",
-      cancelLabel: "Cancel",
+      confirmLabel: t(msg("Switch Anyway")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm,
     })
   }
 
-  return (
-    <>
-      <Dialog
-        open={props.isOpen}
-        onOpenChange={(open) => !open && props.onClose()}
-      >
-        <DialogContent
-          ref={(element: HTMLDivElement) => {
-            contentRef = element
-          }}
-          hideCloseButton={isMobile}
-          tabIndex={-1}
-          onOpenAutoFocus={(event) => {
-            if (!isMobile) return
-            event.preventDefault()
-            requestAnimationFrame(() => contentRef?.focus())
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            restoreFocusAfterModalClose(props.returnFocusTo)
-          }}
-          class={cn(
-            "flex flex-col gap-0 p-0 overflow-hidden",
-            isMobile
-              ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70dvh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
-              : "max-w-lg max-h-[60vh]"
-          )}
-          style={
-            isMobile
-              ? {
-                  "max-height":
-                    "min(70dvh, calc(100dvh - env(keyboard-inset-height, 0px) - env(safe-area-inset-top, 0px) - 12px))",
-                  "padding-bottom":
-                    "calc(env(safe-area-inset-bottom) + env(keyboard-inset-height, 0px))",
-                }
-              : undefined
-          }
+  const requestFamilySelection = (family: ModelFamily) => {
+    if (!canWriteScope() || autoOnly()) return
+    const best = getBestAccessibleFlavor(
+      family,
+      accessTier(),
+      isModelAccessible
+    )
+    if (!isModelAccessible(best)) {
+      handleLocked()
+      return
+    }
+    if (fusion.enabled()) {
+      toggleFusionModel(best)
+      return
+    }
+    if (isExpensiveModel(best)) {
+      confirmExpensiveModel(best, () =>
+        requestModelSelection(best, { close: true })
+      )
+      return
+    }
+    requestModelSelection(best, { close: true })
+  }
+
+  const scrollKeyboardHighlightIntoView = (index: number) => {
+    requestAnimationFrame(() => {
+      document
+        .getElementById(keyboardFamilyId(index))
+        ?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  const handleSearchKeyDown = (event: KeyboardEvent) => {
+    if (!isDesktop || !search().trim()) return
+
+    const families = keyboardFamilies()
+    if (families.length === 0) return
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = event.key === "ArrowDown" ? 1 : -1
+      const nextIndex = Math.min(
+        families.length - 1,
+        Math.max(0, keyboardHighlightIndex() + delta)
+      )
+      setKeyboardHighlightIndex(nextIndex)
+      scrollKeyboardHighlightIntoView(nextIndex)
+      return
+    }
+
+    if (event.key !== "Enter") return
+    const family = highlightedKeyboardFamily()
+    if (!family) return
+    event.preventDefault()
+    event.stopPropagation()
+    requestFamilySelection(family)
+  }
+
+  const SearchField = () => (
+    <div class="model-picker-search relative">
+      <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={search()}
+        onInput={(event) => {
+          setSearch(event.currentTarget.value)
+          setKeyboardHighlightIndex(0)
+        }}
+        onKeyDown={handleSearchKeyDown}
+        placeholder={t(msg("Search models"))}
+        autocomplete="off"
+        autocapitalize="none"
+        inputmode="search"
+        enterkeyhint="search"
+        aria-label={t(msg("Search models"))}
+        aria-controls="model-picker-results"
+        aria-activedescendant={
+          highlightedKeyboardFamily()
+            ? keyboardFamilyId(keyboardHighlightIndex())
+            : undefined
+        }
+        class="h-9 pl-9"
+      />
+    </div>
+  )
+
+  const PickerSurface = (surfaceProps: { children: JSX.Element }) => (
+    <Show
+      when={props.presentation === "drawer"}
+      fallback={
+        <Dialog
+          open={props.isOpen}
+          onOpenChange={(open) => !open && props.onClose()}
         >
-          <DialogHeader class="gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
-            <div class="flex items-center justify-between gap-3">
-              <DialogTitle class="text-base font-semibold">Models</DialogTitle>
-              <Show when={fusion.enabled()}>
-                <span
-                  class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary tabular-nums"
-                  aria-live="polite"
-                >
-                  {fusion.count()} / {MAX_FUSION_MODELS} selected
-                </span>
-              </Show>
-            </div>
+          <DialogContent
+            ref={(element: HTMLDivElement) => {
+              contentRef = element
+            }}
+            hideCloseButton={isMobile}
+            tabindex={-1}
+            onOpenAutoFocus={(event) => {
+              if (!isMobile) return
+              event.preventDefault()
+              requestAnimationFrame(() => contentRef?.focus())
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              restoreFocusAfterModalClose(props.returnFocusTo)
+            }}
+            class={cn(
+              "flex flex-col gap-0 p-0 overflow-hidden",
+              isMobile
+                ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70dvh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
+                : "max-w-lg max-h-[60vh]"
+            )}
+            style={
+              isMobile
+                ? {
+                    "max-height":
+                      "min(70dvh, calc(100dvh - env(keyboard-inset-height, 0px) - env(safe-area-inset-top, 0px) - 12px))",
+                    "padding-bottom":
+                      "calc(env(safe-area-inset-bottom) + env(keyboard-inset-height, 0px))",
+                  }
+                : undefined
+            }
+          >
+            <DialogHeader class="model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
+              <DialogTitle class="text-base font-semibold">
+                <T>Models</T>
+              </DialogTitle>
+            </DialogHeader>
+            {surfaceProps.children}
+          </DialogContent>
+        </Dialog>
+      }
+    >
+      <section
+        ref={(element) => (listScrollRef = element)}
+        onScroll={handleListScroll}
+        class="model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
+        aria-label={t(msg("Models"))}
+      >
+        <div class="model-picker-header shrink-0 px-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-semibold">
+              <T>Models</T>
+            </h2>
             <button
               type="button"
-              role="switch"
-              aria-checked={fusion.enabled()}
-              aria-label="Toggle Fusion mode"
-              onClick={() => {
-                triggerHaptic(VibrationPatterns.Success)
-                fusion.setEnabled(!fusion.enabled())
-              }}
-              class={cn(
-                "mt-3 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                fusion.enabled()
-                  ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
-                  : "border-border bg-muted/30 hover:bg-muted/50"
-              )}
+              class="inline-flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              aria-label={t(msg("Close model picker"))}
+              onClick={props.onClose}
             >
-              <div class="flex min-w-0 items-center gap-2.5">
-                <div
-                  class={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
-                    fusion.enabled()
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  <Layers class="h-4 w-4" />
-                </div>
-                <div class="min-w-0">
-                  <div class="text-sm font-medium">Fusion</div>
-                  <div class="truncate text-[11px] text-muted-foreground">
-                    Blend up to {MAX_FUSION_MODELS} models into one answer
-                  </div>
-                </div>
-              </div>
-              {/* Visual-only toggle — the whole rectangle is the hitbox. The
-                  off state uses muted-foreground (not bg-input) so it stays
-                  visible across all themes. */}
-              <span
-                aria-hidden="true"
-                class={cn(
-                  "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-                  fusion.enabled() ? "bg-primary" : "bg-muted-foreground/40"
-                )}
-              >
-                <span
-                  class={cn(
-                    "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
-                    fusion.enabled() ? "translate-x-4" : "translate-x-0"
-                  )}
-                />
-              </span>
+              <X class="size-4" aria-hidden="true" />
             </button>
-          </DialogHeader>
-          <div class="border-b bg-background px-3 py-2">
-            <div class="relative">
-              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search()}
-                onInput={(event) => setSearch(event.currentTarget.value)}
-                placeholder="Search models"
-                autocomplete="off"
-                autocapitalize="none"
-                inputmode="search"
-                class="h-9 pl-9"
-              />
-            </div>
           </div>
+          {/* Search stays pinned with the title, so it is in reach after
+              scrolling a long list. */}
+          <Show when={!autoOnly()}>
+            <SearchField />
+          </Show>
+        </div>
+        {surfaceProps.children}
+      </section>
+    </Show>
+  )
 
+  return (
+    <>
+      <PickerSurface>
+        <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
+          <Show when={!teeOnly()}>
+            <TrajectoryControl disabled={!canWriteScope()} />
+          </Show>
+          <Show when={resourceBilling.snapshot()}>
+            <AutoModelControl
+              class="mb-2.5"
+              level={
+                autoOnly()
+                  ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
+                  : autoModel.level()
+              }
+              lockedToAuto={
+                !!resourceBilling.snapshot() &&
+                (autoOnly() || teeLockedToAuto())
+              }
+              teeOnly={teeOnly()}
+              disabled={!canWriteScope()}
+              onChange={(level) => {
+                if (
+                  !canWriteScope() ||
+                  ((autoOnly() || teeLockedToAuto()) && !level)
+                ) {
+                  return
+                }
+                track("settings", { action: "update", context: "model" })
+                autoModel.setLevel(level)
+              }}
+            />
+          </Show>
+          <Show when={teeOnly()}>
+            <div
+              class="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
+              role="status"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
+                <ShieldCheck
+                  class="size-3.5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span class="truncate">
+                  <T>TEE-only mode active</T>
+                </span>
+              </span>
+              <button
+                type="button"
+                class="shrink-0 font-medium text-primary hover:underline"
+                onClick={() => {
+                  props.onClose()
+                  requestSettings()
+                  setSettingsSurfaceTab("models")
+                }}
+              >
+                <T>Settings</T>
+              </button>
+            </div>
+          </Show>
+          <Show when={!resourceBilling.snapshot()}>
+            <p class="text-sm" role="status">
+              <Show
+                when={resourceBilling.query.isError}
+                fallback={<T>Checking model access…</T>}
+              >
+                <T>Could not check model access. Please try again.</T>
+              </Show>
+            </p>
+            <Show when={resourceBilling.query.isError}>
+              <Button
+                variant="outline"
+                class="mt-2"
+                onClick={() => void resourceBilling.query.refetch()}
+              >
+                <T>Retry</T>
+              </Button>
+            </Show>
+          </Show>
+          <Show when={resourceBilling.snapshot() && autoOnly()}>
+            <p class="text-sm">
+              <T>
+                Your plan uses Auto to choose the model. Add your own provider
+                key to pick its models, or upgrade to Pro to pick any model.
+              </T>
+            </p>
+            {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
+                with the setup chat on, a provider key opens there instead,
+                and only while that chat can draw it (agreed, on screen).
+                Before consent there is no action here at all. */}
+            <Show
+              when={setupChat() && settingsHeld()}
+              fallback={
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => {
+                    props.onClose()
+                    requestSettings()
+                    setSettingsSurfaceTab("usage")
+                  }}
+                >
+                  <T>Compare plans</T>
+                </Button>
+              }
+            >
+              <Show when={keysInSetup()}>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  data-testid="model-picker-add-key"
+                  onClick={() => {
+                    props.onClose()
+                    openProviderKeys()
+                  }}
+                >
+                  <T>Add a provider key</T>
+                </Button>
+              </Show>
+            </Show>
+          </Show>
+          <Show when={modelAccess() === "own_keys"}>
+            <p class="mb-2 text-sm text-muted-foreground">
+              <T>
+                Showing the models your own provider keys run, free of credits.
+                Pro unlocks every model.
+              </T>
+            </p>
+          </Show>
+          <Show when={!autoOnly()}>
+            <Show when={!isDrawer()}>
+              <SearchField />
+            </Show>
+            <div
+              class={cn(
+                "model-picker-providers flex gap-1.5 overflow-x-auto pb-0.5",
+                !isDrawer() && "mt-2"
+              )}
+              role="group"
+              aria-label={t(msg("Filter models by provider"))}
+            >
+              <For each={providerFilterOptions()}>
+                {(option) => (
+                  <button
+                    type="button"
+                    aria-pressed={
+                      activeProviderFilter() === option.id ? "true" : "false"
+                    }
+                    onClick={() => {
+                      setActiveProviderFilter(option.id)
+                      setKeyboardHighlightIndex(0)
+                    }}
+                    class={cn(
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      activeProviderFilter() === option.id
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    <span aria-hidden="true" class="h-3.5 w-3.5">
+                      {getModelIcon(option.id, option.id, "h-3.5 w-3.5")}
+                    </span>
+                    <span>{option.label}</span>
+                    <span
+                      class={cn(
+                        "tabular-nums",
+                        activeProviderFilter() === option.id
+                          ? "text-foreground/75"
+                          : "text-muted-foreground/75"
+                      )}
+                    >
+                      {option.count}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <Show when={isDrawer()}>
+              <button
+                type="button"
+                class="model-picker-payment-toggle mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                aria-expanded={paymentOptionsOpen() ? "true" : "false"}
+                aria-controls={paymentOptionsId}
+                // Fusion's switch has to stay reachable while every row is a
+                // checkbox, so the section cannot fold until Fusion is off.
+                // aria-disabled, not disabled, so the reason is still read.
+                aria-disabled={paymentOptionsPinned() ? "true" : undefined}
+                onClick={() => {
+                  if (paymentOptionsPinned()) return
+                  setPaymentOptionsOpen(!paymentOptionsOpen())
+                }}
+              >
+                <span class="min-w-0 truncate">
+                  {paymentOptionsPinned()
+                    ? t(msg("Payment and Fusion · Fusion is on"))
+                    : !teeOnly() && activeProviderFilter() === "openrouter"
+                      ? t(msg("Payment and Fusion"))
+                      : t(msg("Payment"))}
+                </span>
+                <ChevronDown
+                  class={cn(
+                    "size-4 shrink-0 transition-transform",
+                    paymentOptionsOpen() && "rotate-180"
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
+            </Show>
+            <div
+              id={paymentOptionsId}
+              hidden={isDrawer() && !paymentOptionsOpen()}
+            >
+              <ModelBillingSource
+                provider={activeProviderFilter()}
+                class={isDrawer() ? "mt-1" : "mt-3"}
+                onConfigureKey={props.onClose}
+              />
+              <Show
+                when={!teeOnly() && activeProviderFilter() === "openrouter"}
+              >
+                <FusionModeControl
+                  disabled={!canWriteScope() || modelAccess() !== "all"}
+                  disabledReason={
+                    !resourceBilling.snapshot()
+                      ? t(msg("Checking model access…"))
+                      : !activeGraph().ready
+                        ? t(msg("Checking workspace access…"))
+                        : !activeGraph().canWrite
+                          ? t(msg("Read-only workspace"))
+                          : modelAccess() !== "all"
+                            ? t(msg("Fusion requires Pro"))
+                            : undefined
+                  }
+                  class="mt-2"
+                  enabled={fusion.enabled()}
+                  count={fusion.count()}
+                  onToggle={() => {
+                    if (!canWriteScope() || modelAccess() !== "all") return
+                    // Turning Fusion off from inside the folded section must
+                    // not fold it under the switch that still has focus.
+                    if (fusion.enabled()) setPaymentOptionsOpen(true)
+                    fusion.setEnabled(!fusion.enabled())
+                  }}
+                />
+              </Show>
+            </div>
+            <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
+              <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+                <Loader2 class="h-3 w-3 animate-spin" />
+                <span>
+                  <T>Loading more models for search</T>
+                </span>
+              </div>
+            </Show>
+          </Show>
+        </div>
+
+        <Show when={!autoOnly()}>
           <div
-            ref={(el) => (listScrollRef = el)}
-            onScroll={handleListScroll}
-            class="flex-1 overflow-y-auto overscroll-contain"
+            id="model-picker-results"
+            ref={(element) => {
+              if (props.presentation !== "drawer") listScrollRef = element
+            }}
+            onScroll={() => {
+              if (props.presentation !== "drawer") handleListScroll()
+            }}
+            class={cn(
+              "model-picker-results",
+              props.presentation === "drawer"
+                ? "overflow-visible"
+                : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            )}
           >
             <Show
               when={!isLoadingPromptModels()}
@@ -482,7 +1055,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   >
                     <CircleAlert class="h-6 w-6 text-muted-foreground" />
                     <p class="text-sm text-muted-foreground">
-                      Couldn't load models. Check your connection and try again.
+                      <T>
+                        Couldn't load models. Check your connection and try
+                        again.
+                      </T>
                     </p>
                     <Button
                       variant="outline"
@@ -490,7 +1066,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       onClick={() => refetchPromptModels()}
                     >
                       <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                      Retry
+                      <T>Retry</T>
                     </Button>
                   </div>
                 }
@@ -499,22 +1075,45 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   when={pickerSections().length > 0}
                   fallback={
                     <div class="flex items-center justify-center py-12 px-6 text-center text-sm text-muted-foreground">
-                      No matching models.
+                      <Show
+                        when={!isLoadingPromptModels()}
+                        fallback={
+                          <span class="inline-flex items-center gap-2">
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            <T>Loading models...</T>
+                          </span>
+                        }
+                      >
+                        <T>No matching models.</T>
+                      </Show>
                     </div>
                   }
                 >
-                  <div class="py-2 px-2 flex flex-col gap-1">
+                  <div class="model-picker-list py-1.5 px-2 flex flex-col gap-1">
                     <For each={pickerSections()}>
                       {(section) => (
                         <section class="space-y-1">
-                          <div class="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <div class="px-3 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                             {section.title}
                           </div>
                           <For each={section.families}>
                             {(family) => (
-                              <FamilyRow
+                              <ModelFamilyRow
+                                id={
+                                  keyboardIndexForFamily(family) >= 0
+                                    ? keyboardFamilyId(
+                                        keyboardIndexForFamily(family)
+                                      )
+                                    : undefined
+                                }
                                 family={family}
+                                disabled={!canWriteScope()}
+                                keyboardHighlighted={
+                                  keyboardIndexForFamily(family) ===
+                                  keyboardHighlightIndex()
+                                }
                                 currentModelName={currentModelName()}
+                                recommendedModelName={recommendedModelName()}
                                 userTier={accessTier()}
                                 isModelAccessible={isModelAccessible}
                                 isPending={modelPrefs.isPending}
@@ -530,11 +1129,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 isStarred={isModelStarred}
                                 onToggleStar={toggleStar}
                                 onReasoningChange={(effort) => {
+                                  if (!canWriteScope() || autoOnly()) return
                                   modelPrefs.updatePreferences({
                                     reasoningEffort: effort as any,
                                   })
                                 }}
                                 onSelectPill={(name) => {
+                                  if (!canWriteScope() || autoOnly()) return
                                   const model = family.flavors.find(
                                     (f) => f.name === name
                                   )
@@ -547,39 +1148,26 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                     toggleFusionModel(model)
                                     return
                                   }
+                                  // A model from another family is a new
+                                  // choice; a flavor of the one in use is
+                                  // an adjustment, so the sheet stays.
+                                  const close = !family.flavors.some(
+                                    (f) => f.name === currentModelName()
+                                  )
                                   if (isExpensiveModel(model)) {
                                     confirmExpensiveModel(model, () =>
-                                      requestModelSelection(model)
+                                      requestModelSelection(model, { close })
                                     )
                                     return
                                   }
-                                  requestModelSelection(model)
+                                  requestModelSelection(model, { close })
                                 }}
-                                onSelectDefault={() => {
-                                  const best = getBestAccessibleFlavor(
-                                    family,
-                                    accessTier(),
-                                    isModelAccessible
-                                  )
-                                  if (!isModelAccessible(best)) {
-                                    handleLocked()
-                                    return
-                                  }
-                                  if (fusion.enabled()) {
-                                    toggleFusionModel(best)
-                                    return
-                                  }
-                                  if (isExpensiveModel(best)) {
-                                    confirmExpensiveModel(best, () =>
-                                      requestModelSelection(best)
-                                    )
-                                    return
-                                  }
-                                  requestModelSelection(best)
-                                }}
+                                onSelectDefault={() =>
+                                  requestFamilySelection(family)
+                                }
                                 onLongPress={(model, returnFocusTarget) => {
                                   setDetailReturnFocusTo(returnFocusTarget)
-                                  setDetailModel(model)
+                                  setDetailModel(snapshot(model))
                                 }}
                               />
                             )}
@@ -587,29 +1175,37 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         </section>
                       )}
                     </For>
-                    <Show when={isFetchingNextPromptModels()}>
+                    <Show
+                      when={
+                        isFetchingNextPromptModels() && !isEagerLoadingModels()
+                      }
+                    >
                       <div
                         class="mx-1 mt-1 flex items-center justify-center gap-2 px-3 py-2 text-sm text-muted-foreground"
                         role="status"
                         aria-live="polite"
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        <span>Loading more models</span>
+                        <span>
+                          <T>Loading more models</T>
+                        </span>
                       </div>
                     </Show>
                   </div>
                   <Show when={hasLockedModels()}>
                     <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                      Add credits to unlock stronger non-OpenRouter models and
-                      variants.
+                      <T>
+                        Add credits to unlock stronger non-OpenRouter models and
+                        variants.
+                      </T>
                     </div>
                   </Show>
                 </Show>
               </Show>
             </Show>
           </div>
-        </DialogContent>
-      </Dialog>
+        </Show>
+      </PickerSurface>
 
       <ModelDetails
         model={detailModel()}
@@ -625,10 +1221,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function isExpensiveModel(model: LLMModel): boolean {
-  return model.costPerMillionOutputTokens >= EXPENSIVE_OUTPUT_COST_THRESHOLD
-}
-
 function modelMatchesSearch(model: LLMModel, needle: string) {
   return [
     model.name,
@@ -642,6 +1234,11 @@ function modelMatchesSearch(model: LLMModel, needle: string) {
     .join(" ")
     .toLowerCase()
     .includes(needle)
+}
+
+function catalogSourceForModel(model: LLMModel): ProviderCatalogID {
+  if (model.catalogProvider) return model.catalogProvider
+  return "openrouter"
 }
 
 function modelsForIds(modelIds: string[], modelById: Map<string, LLMModel>) {
@@ -688,367 +1285,3 @@ function sortedFamiliesForModels(models: LLMModel[]) {
     return bMax - aMax
   })
 }
-
-function sortedFamiliesByReleaseDate(models: LLMModel[]) {
-  return groupIntoFamilies(models).sort((a, b) => {
-    const aTs = Math.max(...a.flavors.map((f) => f.releaseTimestamp ?? 0))
-    const bTs = Math.max(...b.flavors.map((f) => f.releaseTimestamp ?? 0))
-    if (aTs !== bTs) return bTs - aTs
-    const aP = PROVIDER_ORDER.indexOf(a.provider)
-    const bP = PROVIDER_ORDER.indexOf(b.provider)
-    if (aP !== bP) {
-      return (
-        (aP === -1 ? PROVIDER_ORDER.length : aP) -
-        (bP === -1 ? PROVIDER_ORDER.length : bP)
-      )
-    }
-    const aMax = Math.max(...a.flavors.map((f) => f.intelligenceLevel))
-    const bMax = Math.max(...b.flavors.map((f) => f.intelligenceLevel))
-    return bMax - aMax
-  })
-}
-
-function getBestAccessibleFlavor(
-  family: ModelFamily,
-  userTier: number,
-  isModelAccessible: (model: LLMModel) => boolean
-): LLMModel {
-  const accessible = family.flavors.filter(isModelAccessible)
-  if (accessible.length === 0) return getBestFlavor(family, userTier)
-  const affordable = accessible.filter((f) => !isExpensiveModel(f))
-  if (affordable.length > 0) return affordable[affordable.length - 1]
-  return accessible[0]
-}
-
-// ---------------------------------------------------------------------------
-// FamilyRow
-// ---------------------------------------------------------------------------
-
-interface FamilyRowProps {
-  family: ModelFamily
-  currentModelName: string | undefined
-  userTier: number
-  isModelAccessible: (model: LLMModel) => boolean
-  isPending: boolean
-  pendingModel: string | undefined
-  justSelected: string | null
-  fusionEnabled: boolean
-  isInFusion: (model: LLMModel) => boolean
-  reasoningEffort: string
-  isStarred: (model: LLMModel) => boolean
-  onToggleStar: (model: LLMModel) => void
-  onReasoningChange: (effort: string) => void
-  onSelectPill: (name: string) => void
-  onSelectDefault: () => void
-  onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
-}
-
-function FamilyRow(props: FamilyRowProps) {
-  const provider = () => props.family.provider as Vendor
-  const { isMobile } = getPlatformInfo()
-
-  const isActiveFamily = () =>
-    props.family.flavors.some((f) => f.name === props.currentModelName)
-
-  // In fusion mode the row "header" represents the best/displayed flavor, so it
-  // reads as selected when that flavor is part of the fusion set.
-  const isFusedFamily = () =>
-    props.fusionEnabled && props.isInFusion(displayModel())
-
-  const isHighlighted = () =>
-    props.fusionEnabled ? isFusedFamily() : isActiveFamily()
-
-  const activeFlavor = () =>
-    props.family.flavors.find((f) => f.name === props.currentModelName)
-
-  const hasFlavors = () => props.family.flavors.length > 1
-
-  const displayModel = () =>
-    activeFlavor() ||
-    getBestAccessibleFlavor(
-      props.family,
-      props.userTier,
-      props.isModelAccessible
-    )
-
-  // Long press handling
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null
-  let isLongPress = false
-  let longPressTarget: HTMLButtonElement | null = null
-
-  const handlePointerDown = (event: PointerEvent) => {
-    if (!isMobile) return
-    isLongPress = false
-    longPressTarget = event.currentTarget as HTMLButtonElement
-    longPressTimer = setTimeout(() => {
-      isLongPress = true
-      triggerHaptic(HapticPattern.Medium)
-      props.onLongPress(displayModel(), longPressTarget)
-    }, LONG_PRESS_DURATION)
-  }
-
-  const clearLongPress = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer)
-      longPressTimer = null
-    }
-    longPressTarget = null
-  }
-
-  const handleClick = () => {
-    if (isMobile && isLongPress) {
-      isLongPress = false
-      return
-    }
-    props.onSelectDefault()
-  }
-
-  onCleanup(clearLongPress)
-
-  const isPendingInFamily = () =>
-    props.isPending &&
-    props.family.flavors.some((f) => f.name === props.pendingModel)
-
-  return (
-    <div
-      class={cn(
-        "rounded-lg transition-all",
-        isHighlighted()
-          ? props.fusionEnabled
-            ? "bg-accent ring-1 ring-inset ring-primary/50"
-            : "bg-accent"
-          : "hover:bg-accent/30"
-      )}
-    >
-      {/* Family header — click to select default flavor (or toggle in fusion) */}
-      <div class="flex items-center">
-        <button
-          type="button"
-          onClick={handleClick}
-          onPointerDown={handlePointerDown}
-          onPointerUp={clearLongPress}
-          onPointerLeave={clearLongPress}
-          onPointerCancel={clearLongPress}
-          class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
-          role={props.fusionEnabled ? "checkbox" : undefined}
-          aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
-          aria-label={
-            props.fusionEnabled
-              ? `${isFusedFamily() ? "Remove" : "Add"} ${props.family.name} ${
-                  isFusedFamily() ? "from" : "to"
-                } fusion`
-              : `Select ${props.family.name}`
-          }
-        >
-          {/* Provider icon */}
-          <div
-            class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
-            style={{
-              "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
-            }}
-          >
-            {getModelIcon(
-              props.family.flavors[0].displayName,
-              provider(),
-              "text-primary-foreground"
-            )}
-          </div>
-
-          {/* Family name */}
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="font-medium truncate">{props.family.name}</span>
-            </div>
-
-            <Show
-              when={!hasFlavors() && !props.isModelAccessible(displayModel())}
-            >
-              <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                <KeyRound class="h-3 w-3" />
-                API key required
-              </div>
-            </Show>
-          </div>
-
-          {/* Active indicator */}
-          <div class="flex-shrink-0 w-5 h-5">
-            <Show
-              when={props.fusionEnabled}
-              fallback={
-                <Show when={isActiveFamily()}>
-                  <Show
-                    when={!isPendingInFamily()}
-                    fallback={
-                      <Loader2 class="h-5 w-5 animate-spin text-primary" />
-                    }
-                  >
-                    <Check class="h-5 w-5 text-primary" />
-                  </Show>
-                </Show>
-              }
-            >
-              <span
-                class={cn(
-                  "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
-                  isFusedFamily()
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-muted-foreground/40 text-transparent"
-                )}
-              >
-                <Check class="h-3.5 w-3.5" />
-              </span>
-            </Show>
-          </div>
-        </button>
-        <button
-          type="button"
-          class="mr-2 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          aria-pressed={props.isStarred(displayModel())}
-          aria-label={
-            props.isStarred(displayModel())
-              ? `Remove ${displayModel().displayName} from favorites`
-              : `Add ${displayModel().displayName} to favorites`
-          }
-          onClick={(event) => {
-            event.stopPropagation()
-            props.onToggleStar(displayModel())
-          }}
-        >
-          <Star
-            class={cn(
-              "h-4 w-4",
-              props.isStarred(displayModel()) && "fill-current text-amber-500"
-            )}
-          />
-        </button>
-      </div>
-
-      {/* Flavor pills — always visible for multi-flavor families */}
-      <Show when={hasFlavors()}>
-        <div
-          class="flex flex-wrap items-center gap-2 sm:gap-1.5 px-3 pb-2.5 -mt-0.5"
-          role={props.fusionEnabled ? "group" : "radiogroup"}
-          aria-label={`${props.family.name} variants`}
-        >
-          <For each={props.family.flavors}>
-            {(flavor) => {
-              // In fusion mode a pill reflects membership in the fusion set;
-              // otherwise it reflects the single-selected main model.
-              const isSelected = () =>
-                props.fusionEnabled
-                  ? props.isInFusion(flavor)
-                  : flavor.name === props.currentModelName
-              const isPending = () =>
-                !props.fusionEnabled &&
-                props.isPending &&
-                props.pendingModel === flavor.name
-              const accessible = () => props.isModelAccessible(flavor)
-              const expensive = () => isExpensiveModel(flavor)
-              const isJustSelected = () =>
-                !props.fusionEnabled && props.justSelected === flavor.name
-
-              return (
-                <button
-                  type="button"
-                  role={props.fusionEnabled ? "checkbox" : "radio"}
-                  aria-checked={isSelected()}
-                  aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
-                  title={flavor.displayName}
-                  onClick={(e: MouseEvent) => {
-                    e.stopPropagation()
-                    props.onSelectPill(flavor.name)
-                  }}
-                  class={cn(
-                    "flex items-center rounded-md whitespace-nowrap",
-                    "px-3 py-1.5 text-sm font-medium sm:px-2.5 sm:py-1 sm:text-xs",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    "transition-all duration-200",
-                    isJustSelected() &&
-                      "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
-                    expensive() && !isSelected()
-                      ? accessible()
-                        ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
-                        : "bg-destructive/5 text-destructive/50 border border-destructive/10"
-                      : isSelected()
-                        ? expensive() && !props.fusionEnabled
-                          ? "bg-destructive text-destructive-foreground shadow-sm"
-                          : "bg-primary text-primary-foreground shadow-sm ring-1 ring-primary/60"
-                        : accessible()
-                          ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                          : "bg-muted/50 text-muted-foreground/50"
-                  )}
-                >
-                  <Show when={props.fusionEnabled && isSelected()}>
-                    <Check class="mr-1 h-3 w-3" />
-                  </Show>
-                  <Show when={isPending()}>
-                    <Loader2 class="w-3 h-3 animate-spin mr-1" />
-                  </Show>
-                  {flavor.modelFlavor || flavor.displayName}
-                  <Show when={!accessible()}>
-                    <Lock class="w-2.5 h-2.5 ml-1" />
-                  </Show>
-                </button>
-              )
-            }}
-          </For>
-        </div>
-      </Show>
-
-      {/* Reasoning effort control — shown when active model supports reasoning */}
-      <Show
-        when={
-          !props.fusionEnabled &&
-          isActiveFamily() &&
-          displayModel().maxReasoningLevel > 0
-        }
-      >
-        <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
-          <span class="text-[11px] text-muted-foreground shrink-0">
-            Reasoning
-          </span>
-          <div class="flex gap-1.5 sm:gap-0.5">
-            <For
-              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
-            >
-              {(level) => (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    props.onReasoningChange(
-                      props.reasoningEffort === level.value ? "" : level.value
-                    )
-                  }}
-                  class={cn(
-                    "rounded font-medium transition-all",
-                    "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    props.reasoningEffort === level.value
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:text-foreground hover:bg-muted-foreground/20"
-                  )}
-                  aria-pressed={props.reasoningEffort === level.value}
-                >
-                  {level.label}
-                </button>
-              )}
-            </For>
-          </div>
-        </div>
-      </Show>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const REASONING_LEVELS = [
-  { value: "minimal", label: "Min" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "Max" },
-] as const

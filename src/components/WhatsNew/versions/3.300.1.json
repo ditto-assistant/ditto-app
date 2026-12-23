@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve the scroll position as history changes",
+          "description": "Chat now better preserves the visible message when it loads earlier messages or Ditto collapses a response. This helps prevent the conversation from jumping while its layout changes."
+        }
+      ]
+    }
+  ]
+}

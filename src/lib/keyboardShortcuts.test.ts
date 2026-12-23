@@ -1,0 +1,92 @@
+import { flush } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  findKeyboardShortcutConflict,
+  isKeyboardShortcutCustomized,
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  resetAllKeyboardShortcuts,
+  resetKeyboardShortcut,
+  setKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+  shortcutDisplayParts,
+} from "./keyboardShortcuts"
+
+const platformMock = vi.hoisted(() => ({ isSafari: false }))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => ({ isMac: false, isSafari: platformMock.isSafari }),
+}))
+
+describe("keyboard shortcuts", () => {
+  beforeEach(() => {
+    platformMock.isSafari = false
+    resetAllKeyboardShortcuts()
+    flush()
+  })
+
+  it("uses platform-neutral defaults and persists custom bindings", () => {
+    expect(keyboardShortcut("quick-search")).toBe("Mod+K")
+    expect(keyboardShortcut("search-chats")).toBe("Mod+Shift+F")
+
+    setKeyboardShortcut("quick-search", "Mod+J")
+    flush()
+
+    expect(keyboardShortcut("quick-search")).toBe("Mod+J")
+    expect(isKeyboardShortcutCustomized("quick-search")).toBe(true)
+    expect(
+      JSON.parse(localStorage.getItem("ditto:keyboard-shortcuts:v1") ?? "{}")
+    ).toEqual({ "quick-search": "Mod+J" })
+
+    resetKeyboardShortcut("quick-search")
+    flush()
+    expect(keyboardShortcut("quick-search")).toBe("Mod+K")
+    expect(localStorage.getItem("ditto:keyboard-shortcuts:v1")).toBeNull()
+  })
+
+  it("renders Command on Apple and Ctrl on Windows", () => {
+    expect(shortcutDisplayParts("Mod+Shift+K", true)).toEqual(["⌘", "⇧", "K"])
+    expect(shortcutDisplayParts("Mod+Shift+K", false)).toEqual([
+      "Ctrl",
+      "Shift",
+      "K",
+    ])
+    expect(shortcutAriaKeyShortcuts("Mod+Comma", true)).toBe("Meta+,")
+    expect(shortcutAriaKeyShortcuts("Mod+Comma", false)).toBe("Control+,")
+  })
+
+  it("finds conflicts with another active action", () => {
+    expect(findKeyboardShortcutConflict("quick-search", "Alt+N")?.id).toBe(
+      "new-chat"
+    )
+    expect(
+      findKeyboardShortcutConflict("quick-search", "Mod+J")
+    ).toBeUndefined()
+  })
+
+  it("converts stored punctuation into a registerable hotkey", () => {
+    expect(registerableKeyboardShortcut("open-settings")).toEqual({
+      key: ",",
+      mod: true,
+      ctrl: false,
+      shift: false,
+      alt: false,
+      meta: false,
+    })
+  })
+
+  it("uses Option and comma to open settings in Safari", () => {
+    platformMock.isSafari = true
+
+    expect(keyboardShortcut("open-settings")).toBe("Alt+Comma")
+    expect(registerableKeyboardShortcut("open-settings")).toEqual({
+      key: ",",
+      mod: false,
+      ctrl: false,
+      shift: false,
+      alt: true,
+      meta: false,
+    })
+    expect(isKeyboardShortcutCustomized("open-settings")).toBe(false)
+  })
+})

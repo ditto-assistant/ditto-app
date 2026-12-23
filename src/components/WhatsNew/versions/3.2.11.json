@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep summary drafts within the composer",
+          "description": "The draft area in the mobile summary drawer once again stays within its intended height, keeping longer text from crowding the rest of the screen."
+        }
+      ]
+    }
+  ]
+}

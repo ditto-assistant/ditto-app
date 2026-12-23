@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Follow memory corrections",
+      "features": [
+        {
+          "type": "new",
+          "title": "See when one memory corrects another",
+          "description": "Recalled memories can now show when they correct an earlier note or when a later note corrects them. Follow the link to see exactly which memory the correction addresses."
+        }
+      ]
+    },
+    {
+      "title": "Understand memory checks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer verification summaries",
+          "description": "Memory check summaries now use more specific wording for completeness checks and event updates, making it easier to understand what Ditto verified."
+        }
+      ]
+    }
+  ]
+}

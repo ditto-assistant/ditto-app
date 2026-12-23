@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep decided approvals compact",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand an approval to review its details",
+          "description": "After you approve or decline an action, its card collapses to keep the conversation easier to scan. Expand it whenever you want to review the details of your decision."
+        }
+      ]
+    }
+  ]
+}

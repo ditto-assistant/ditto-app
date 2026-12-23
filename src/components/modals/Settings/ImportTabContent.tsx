@@ -1,45 +1,80 @@
+import { hasConversationArchive } from "@/lib/chatHistoryIntent"
+import {
+  ChatGPTScope,
+  useChatGPTScope,
+} from "@/components/chat-message/ChatGPTScope"
+import { extractPastedJSON } from "@/lib/extractPastedJSON"
+import { toUserFacingError } from "@/lib/errors"
+import { isTerminalPollError } from "@/types/errors"
+import { useAuth } from "@/hooks/useAuth"
+import { useQuery } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
-  Import,
+  ExternalLink,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   UploadCloud,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  deep,
   For,
+  lazy,
+  Loading,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { useSearchParams } from "@solidjs/router"
+import { toast } from "@/lib/toast"
+import { createStore, reconcile } from "solid-js"
 import {
   commitPassportImport,
   getPassportJob,
   listPassportVendors,
+  MAX_PASSPORT_UPLOAD_BYTES,
   PassportJob,
   PassportSample,
   PassportVendor,
   PassportVendorID,
+  PassportVendorIDSchema,
+  unlockPassport,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
+import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphState,
+} from "@/hooks/useActiveGraph"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsSizeBucket } from "@/lib/analyticsLabels"
+import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import {
   filesFromDataTransfer,
@@ -56,12 +91,13 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
-
-// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
-// oversized upload is rejected before the multipart round-trip — and, for the
-// folder/zip path, before zipFilesToFile reads every file into memory (which
-// could OOM the tab on a multi-GB vault).
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
+const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Pre-made prompt users can send to any other LLM to have it export its
 // memory of them in the exact JSON shape the "paste" vendor expects, so they
@@ -78,44 +114,86 @@ Rules:
 - The JSON must be valid: double quotes only, escape any quotes or newlines inside values, and no trailing commas.
 - If your interface forces some formatting, put the JSON in a single \`\`\`json code block and nothing else.`
 
-/**
- * LLMs routinely wrap their reply in a ```json fence or add a sentence of
- * preamble despite being told not to. Pull the JSON object out of whatever the
- * user pasted so an export from any platform still uploads cleanly, instead of
- * failing on a stray code fence or "Here's your export:" line.
- */
-function extractPastedJSON(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ""
-  // Prefer the contents of a fenced code block if one is present.
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const body = (fenced ? fenced[1] : trimmed).trim()
-  // Otherwise fall back to the outermost { ... } span, dropping any prose
-  // before or after it.
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start !== -1 && end > start) {
-    return body.slice(start, end + 1)
-  }
-  return body
-}
-
 export default function ImportTabContent() {
+  const t = useT()
+  const { user: passportUser } = useAuth()
+  const [passportCredential, setPassportCredential] = createSignal("")
   const { showConfirmationDialog } = useConfirmationDialog()
-  const [vendorsResource] = createResource(async () => {
-    const result = await listPassportVendors()
-    if (result.err) {
-      throw result.err
+  // The v5 passport backend resolves ?kg as a FULL kg_id, not the short alias.
+  // ActiveGraphState keeps main distinct from a loading or invalid non-main
+  // alias, so neither upload nor commit can collapse an unknown target to main.
+  const activeGraph = useActiveGraphState()
+  const importBlockedReason = createMemo(() => {
+    const graph = activeGraph()
+    if (graph.status === "loading") {
+      return t(
+        msg(
+          "Loading workspace details. Import stays disabled until the destination is confirmed."
+        )
+      )
     }
-    return result.ok
+    if (graph.status === "missing") {
+      return t(
+        msg(
+          "This workspace is unavailable or you no longer have access. Choose another workspace before importing."
+        )
+      )
+    }
+    if (!graph.canWrite) {
+      return t(
+        msg(
+          "You have read-only access to {{label}}. Choose a writable workspace before importing."
+        ),
+        { label: graph.label }
+      )
+    }
+    return null
   })
+  const vendorsQuery = useQuery(() => ({
+    queryKey: ["passportVendors"],
+    queryFn: async (): Promise<{
+      vendors: PassportVendor[]
+      error: string | null
+    }> => {
+      const result = await listPassportVendors()
+      if (result.err) {
+        return {
+          vendors: [],
+          error: toUserFacingError(result.err, t).message,
+        }
+      }
+      return {
+        vendors: result.ok,
+        error: null,
+      }
+    },
+  }))
+  const vendorsResource = () => queryData(vendorsQuery)
+  const refetchVendors = () => vendorsQuery.refetch()
 
-  const [selectedVendor, setSelectedVendor] =
-    createSignal<PassportVendorID>("paste")
+  // Import source (the vendor) is kept in the URL as `?source=` so it survives a
+  // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
+  // back to "paste". The param is the single source of truth; reading falls back
+  // to "paste" when absent.
+  const [params, setParams] = useSearchParams()
+  // safeParse so a garbage/stale ?source= (deep link, manual edit) can't yield a
+  // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
+  const selectedVendor = (): PassportVendorID => {
+    const parsed = PassportVendorIDSchema.safeParse(params.source)
+    return parsed.success
+      ? parsed.data === "claude_code"
+        ? "claude"
+        : parsed.data
+      : "paste"
+  }
+  const setSelectedVendor = (id: PassportVendorID): void =>
+    setParams({ source: id === "paste" ? undefined : id }, { replace: true })
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null)
+  const local = useChatGPTScope()
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
+  const [jobTarget, setJobTarget] = createSignal<ActiveGraphTarget | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
   const [pasteJSON, setPasteJSON] = createSignal("")
   const [promptCopied, setPromptCopied] = createSignal(false)
@@ -128,14 +206,15 @@ export default function ImportTabContent() {
       clearTimeout(promptCopiedTimeout)
       promptCopiedTimeout = setTimeout(() => setPromptCopied(false), 2000)
     } catch {
-      toast.error("Couldn't copy the prompt — copy it manually instead.")
+      toast.error(
+        t(msg("Couldn't copy the prompt — copy it manually instead."))
+      )
     }
   }
   onCleanup(() => clearTimeout(promptCopiedTimeout))
   // Track in-flight poll requests so we don't pile up requests when the
   // server is slow — the previous setInterval implementation could stack
   // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
-  let pollInFlight = false
 
   // The id of the job we should actively poll: null when there is no job or it
   // has reached a terminal state. Keying the polling effect on THIS (not the
@@ -149,18 +228,45 @@ export default function ImportTabContent() {
     return current.id
   })
 
-  // One-shot completion toast, guarded by job id so a late/duplicate setJob for
-  // an already-finished job cannot re-fire it.
-  let toastedJobId: string | null = null
-  createEffect(() => {
-    const current = job()
-    if (!current || current.status !== "done") return
-    if (toastedJobId === current.id) return
-    toastedJobId = current.id
-    const skippedSuffix = current.skipped
-      ? ` (${current.skipped} already present)`
-      : ""
-    toast.success(`Imported ${current.imported} memories${skippedSuffix}.`)
+  // Passport jobs can finish after a long parse or commit. Keep the milestones
+  // in the notification drawer so the result is still available if the user
+  // has moved to another surface by the time polling sees it.
+  let previewNotifiedJobId: string | null = null
+  let completionNotifiedJobId: string | null = null
+  createEffect(job, (current) => {
+    if (!current) return
+
+    if (
+      current.status === "preview_ready" &&
+      previewNotifiedJobId !== current.id
+    ) {
+      previewNotifiedJobId = current.id
+      notify({
+        id: `passport-preview-${current.id}`,
+        kind: "system",
+        surface: "notification",
+        title: t(msg("Import preview ready")),
+        body: t(msg("Your {{vendor}} export is ready to review."), {
+          vendor: current.vendor,
+        }),
+      })
+    }
+
+    if (current.status === "done" && completionNotifiedJobId !== current.id) {
+      completionNotifiedJobId = current.id
+      notify({
+        id: `passport-import-${current.id}`,
+        kind: "system",
+        surface: "notification",
+        title: t(msg("Memory import finished")),
+        body: current.skipped
+          ? t(msg("Imported {{n}} memories ({{skipped}} already present)."), {
+              n: current.imported,
+              skipped: current.skipped,
+            })
+          : t(msg("Imported {{n}} memories."), { n: current.imported }),
+      })
+    }
   })
 
   /**
@@ -170,49 +276,86 @@ export default function ImportTabContent() {
    * surfaced as a toast so a flaky connection doesn't leave the UI silently
    * stuck on "Parsing…".
    */
-  createEffect(
-    on(activePollId, (id) => {
-      if (!id) return
-      let consecutiveFailures = 0
-      const handle = window.setInterval(async () => {
-        if (pollInFlight) return
-        pollInFlight = true
-        try {
-          const result = await getPassportJob(id)
-          if (result.err) {
-            consecutiveFailures++
-            if (consecutiveFailures === 3) {
-              // Surface only once per streak so we don't spam.
-              toast.error(
-                "Lost connection to passport job — still trying. " +
-                  result.err.message
-              )
-            }
+  createEffect(activePollId, (id) => {
+    if (!id) return
+    let cancelled = false
+    let pollInFlight = false
+    let consecutiveFailures = 0
+    const pollOnce = async () => {
+      if (cancelled || pollInFlight) return
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
+      pollInFlight = true
+      try {
+        const result = await getPassportJob(id)
+        if (cancelled) return
+        if (result.err) {
+          if (isTerminalPollError(result.err)) {
+            cancelled = true
+            window.clearInterval(handle)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
+            setJob((current) =>
+              current && current.id === id
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                  }
+                : current
+            )
             return
           }
-          consecutiveFailures = 0
-          setJob(result.ok)
-        } finally {
-          pollInFlight = false
+          consecutiveFailures++
+          if (consecutiveFailures === 3) {
+            // Surface only once per streak so we don't spam.
+            toast.error(
+              t(msg("Lost connection to passport job — still trying.")) +
+                " " +
+                result.err.message
+            )
+          }
+          return
         }
-      }, POLL_INTERVAL_MS)
-      onCleanup(() => window.clearInterval(handle))
-    })
-  )
+        consecutiveFailures = 0
+        if (!cancelled && activePollId() === id) setJob(result.ok)
+      } finally {
+        pollInFlight = false
+      }
+    }
+    const handle = window.setInterval(() => void pollOnce(), POLL_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
+    }
+  })
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
-    const fromServer = vendorsResource()
+    const fromServer = vendorsResource()?.vendors
     // Default selection is "paste", so the pre-load fallback must include it —
     // otherwise the <select> shows a value with no matching <option>.
     const base =
       fromServer && fromServer.length > 0
         ? fromServer
         : [
-            { id: "paste" as const, label: "Paste into any LLM" },
-            { id: "chatgpt" as const, label: "ChatGPT export (.zip)" },
+            { id: "paste" as const, label: t(msg("Paste into any LLM")) },
+            { id: "chatgpt" as const, label: t(msg("ChatGPT export (.zip)")) },
           ]
     return orderVendors(base)
   })
+  const vendorLoadError = (): string | null => vendorsResource()?.error ?? null
 
   const handleFileSelect = (file: File | null) => {
     if (!file) {
@@ -223,11 +366,29 @@ export default function ImportTabContent() {
     setErrorMessage(null)
   }
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const handleUpload = async () => {
+    if (uploading()) return
+    const actorUID = passportUser()?.uid
+    const graph = activeGraph()
+    if (!graph.ready || !graph.canWrite) {
+      toast.error(
+        importBlockedReason() ?? t(msg("Choose a writable workspace first."))
+      )
+      return
+    }
     const vendor = selectedVendor()
     if (!isVendorEnabled(vendor)) {
       toast.error(
-        `${vendor} import is not available yet. Check back soon — the adapter is in QA.`
+        t(
+          msg(
+            "{{vendor}} import is not available yet. Check back soon — the adapter is in QA."
+          ),
+          { vendor }
+        )
       )
       return
     }
@@ -238,29 +399,93 @@ export default function ImportTabContent() {
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
-        `That file is ${formatBytes(file.size)} — the limit is ${formatBytes(MAX_UPLOAD_BYTES)}. Split the export and try again.`
+        t(
+          msg(
+            "That file is {{size}} — the limit is {{limit}}. Split the export and try again."
+          ),
+          {
+            size: formatBytes(file.size),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
+          }
+        )
       )
       return
     }
     setUploading(true)
     setErrorMessage(null)
-    track("passport", {
-      action: "import_started",
-      vendor,
-      size_bytes: file.size,
-    })
     try {
-      const result = await uploadPassportImport(vendor, file)
+      const target = {
+        alias: graph.alias,
+        kgID: graph.kgID,
+        companyID: graph.companyID,
+        companySlug: graph.companySlug,
+        companyName: graph.companyName,
+        label:
+          graph.status === "main" ? t(msg("your personal Space")) : graph.label,
+      }
+      if (vendor === "ditto" && passportCredential()) {
+        const credential = passportCredential()
+        setPassportCredential("")
+        const unlocked = await unlockPassport(file, credential)
+        if (unlocked.err) {
+          setErrorMessage(toUserFacingError(unlocked.err, t).message)
+          return
+        }
+        file = unlocked.ok
+        if (
+          passportUser()?.uid !== actorUID ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          setErrorMessage(
+            t(
+              msg(
+                "Your account or workspace changed. Choose the passport again to restore it."
+              )
+            )
+          )
+          return
+        }
+      }
+      const stillCurrent = () =>
+        !disposed &&
+        passportUser()?.uid === actorUID &&
+        selectedVendor() === vendor &&
+        activeGraphTargetMatches(target, activeGraph())
+      const needsReview =
+        vendor === "chatgpt" || (await hasConversationArchive(file))
+      if (!stillCurrent()) return
+      if (needsReview) {
+        const subset = await local.choose(file, vendor).catch(() => {
+          if (!stillCurrent()) return
+          setErrorMessage(
+            t(
+              msg(
+                "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations."
+              )
+            )
+          )
+        })
+        if (!subset || !stillCurrent()) return
+        file = subset
+      }
+      track("passport", {
+        action: "import_started",
+        vendor,
+        size_bucket: analyticsSizeBucket(file.size),
+      })
+      const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
-        const msg = result.err?.message ?? "Unknown error"
-        setErrorMessage(msg)
-        toast.error("Upload failed: " + msg)
+        const errText = toUserFacingError(result.err, t).message
+        setErrorMessage(errText)
+        toast.error(t(msg("Upload failed: {{error}}"), { error: errText }))
         return
       }
+      setJobTarget(target)
       setJob(result.ok)
-      toast.success("Passport parsed — review the preview before committing.")
+      // The job panel shows parsing progress and its preview-ready transition
+      // becomes a drawer notification from the polling effect above.
     } finally {
       setUploading(false)
     }
@@ -273,6 +498,24 @@ export default function ImportTabContent() {
   // endpoint + excludeSessions semantics; until then, commit imports
   // everything the user previewed.
   const runCommit = async (current: PassportJob) => {
+    const target = jobTarget()
+    if (!target) {
+      toast.error(
+        t(msg("The import destination was lost. Start the preview again."))
+      )
+      return
+    }
+    if (!activeGraphTargetMatches(target, activeGraph())) {
+      toast.error(
+        t(
+          msg(
+            "This preview belongs to {{label}}. Switch back to that workspace before importing."
+          ),
+          { label: target.label }
+        )
+      )
+      return
+    }
     setCommitting(true)
     setErrorMessage(null)
     track("passport", {
@@ -281,11 +524,11 @@ export default function ImportTabContent() {
       memories: current.counts.memories,
     })
     try {
-      const result = await commitPassportImport(current.id, {})
+      const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
-        const msg = result.err?.message ?? "Unknown error"
-        setErrorMessage(msg)
-        toast.error("Commit failed: " + msg)
+        const errText = toUserFacingError(result.err, t).message
+        setErrorMessage(errText)
+        toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
       setJob(result.ok)
@@ -296,13 +539,32 @@ export default function ImportTabContent() {
 
   const handleCommit = () => {
     const current = job()
-    if (!current) return
+    const target = jobTarget()
+    if (!current || !target) return
+    const graph = activeGraph()
+    if (!activeGraphTargetMatches(target, graph)) {
+      toast.error(
+        t(
+          msg(
+            "This preview belongs to {{label}}. Switch back to that workspace or cancel and preview again."
+          ),
+          { label: target.label }
+        )
+      )
+      return
+    }
     const total = current.counts.memories
+    const graphName = target.label
     showConfirmationDialog({
-      title: "Import into your memory graph?",
-      content: `Ditto will write ${total} memories from this ${current.vendor} export into your live memory graph. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your graph keeps a permanent copy.`,
-      confirmLabel: `Import ${total} memories`,
-      cancelLabel: "Cancel",
+      title: t(msg("Import into {{graph}}?"), { graph: graphName }),
+      content: t(
+        msg(
+          "Ditto will write {{total}} memories from this {{vendor}} export into {{graph}}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your workspace keeps a permanent copy."
+        ),
+        { total, vendor: current.vendor, graph: graphName }
+      ),
+      confirmLabel: t(msg("Import {{total}} memories"), { total }),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         void runCommit(current)
       },
@@ -311,102 +573,240 @@ export default function ImportTabContent() {
 
   const handleReset = () => {
     setJob(null)
+    setJobTarget(null)
     setSelectedFile(null)
     setErrorMessage(null)
     setPasteJSON("")
     setSelectedVendor("paste")
   }
 
+  const credentialScope = createMemo(() =>
+    JSON.stringify([
+      selectedVendor(),
+      activeGraph().alias,
+      activeGraph().kgID,
+      activeGraph().companyID,
+      passportUser()?.uid,
+    ])
+  )
+  createEffect(credentialScope, () => {
+    local.cancel()
+    setPassportCredential("")
+  })
+  createEffect(selectedFile, () => {
+    setPassportCredential("")
+  })
+
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
-    <div class="space-y-4 p-4 sm:p-6">
-      <header class="flex items-start gap-3">
-        <div class="rounded-lg bg-primary/10 p-2 text-primary">
-          <Import class="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">Import</h2>
-          <p class="text-sm text-muted-foreground">
-            Bring your AI memory into Ditto. Drop a ChatGPT export, an Obsidian
-            vault folder, a Joplin export, or any folder of notes, and Ditto
-            indexes everything: searchable, in your graph, and available to
-            every agent over MCP. To download a signed copy of your memory, see
-            the Passport tab.
-          </p>
-        </div>
-      </header>
+    <SettingsPage class="settings-import-page">
+      <Loading fallback={null}>
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
+          <DesktopBrowserImport />
+        </Show>
+      </Loading>
+      <SettingsIntro
+        title={<T>Import memory</T>}
+        description={
+          <>
+            <T>Choose a source, then add its export or files.</T>{" "}
+            <a
+              href={IMPORT_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+            >
+              <T>Import guide</T>
+              <ExternalLink class="size-3.5" aria-hidden="true" />
+            </a>
+          </>
+        }
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Import your memory</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <div class="grid gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
-            <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Source
-              <select
-                value={selectedVendor()}
-                onChange={(e) =>
-                  setSelectedVendor(e.currentTarget.value as PassportVendorID)
-                }
-                disabled={uploading() || !!job()}
-                aria-label="Passport source vendor"
-                class="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
+      <SettingsGroup
+        title={<T>Import your memory</T>}
+        bodyClass="min-w-0 max-w-full space-y-4 p-4"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-muted-foreground" role="status">
+            <T>Importing into</T>
+          </span>
+          <GraphSwitcher />
+        </div>
+        <Show when={importBlockedReason()}>
+          {(reason) => (
+            <p
+              class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              <AlertTriangle
+                class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              {reason()}
+            </p>
+          )}
+        </Show>
+        <Show when={vendorLoadError()}>
+          {(error) => (
+            <div
+              class="flex flex-col gap-3 rounded-md border border-destructive/35 bg-destructive/10 px-3 py-3 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
+              role="alert"
+            >
+              <span>
+                <T>Import sources could not be loaded.</T> {error()}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="min-h-11 shrink-0"
+                onClick={() => void refetchVendors()}
               >
-                <Show
-                  when={!vendorsResource.loading}
-                  fallback={<option>Loading…</option>}
-                >
-                  <For each={vendorOptions()}>
-                    {(v) => (
-                      <option value={v.id} disabled={!isVendorEnabled(v.id)}>
-                        {v.label}
-                        {!isVendorEnabled(v.id) ? " (coming soon)" : ""}
-                      </option>
-                    )}
-                  </For>
-                </Show>
-              </select>
-            </label>
-            <div class="flex flex-col gap-2 text-xs text-muted-foreground">
-              <p class="text-foreground">{currentVendorDetails().hint}</p>
-              <p>{currentVendorDetails().instructions}</p>
+                <RefreshCw class="size-4" aria-hidden="true" />
+                <T>Try again</T>
+              </Button>
             </div>
+          )}
+        </Show>
+        <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
+          <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
+            <T>Source</T>
+            <select
+              value={selectedVendor()}
+              onChange={(e) =>
+                setSelectedVendor(e.currentTarget.value as PassportVendorID)
+              }
+              disabled={
+                vendorsQuery.isPending ||
+                uploading() ||
+                !!job() ||
+                !!importBlockedReason()
+              }
+              aria-label={t(msg("Import source"))}
+              class="h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm text-foreground disabled:opacity-50"
+            >
+              <Show
+                when={!vendorsQuery.isPending}
+                fallback={<option>{t(msg("Loading…"))}</option>}
+              >
+                <For each={vendorOptions()}>
+                  {(v) => (
+                    <option value={v.id} disabled={!isVendorEnabled(v.id)}>
+                      {v.label}
+                      {!isVendorEnabled(v.id)
+                        ? ` ${t(msg("(coming soon)"))}`
+                        : ""}
+                    </option>
+                  )}
+                </For>
+              </Show>
+            </select>
+          </label>
+          <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <p class="text-foreground">{currentVendorDetails().hint}</p>
+            <p>
+              {currentVendorDetails().settingsInstructions ??
+                currentVendorDetails().instructions}
+            </p>
           </div>
+        </div>
 
-          <Show when={!job()}>
-            <Show
-              when={selectedVendor() !== "paste"}
-              fallback={
-                <div class="space-y-2">
-                  <div class="space-y-2 rounded-md border bg-muted/40 p-3">
-                    <div class="flex items-center justify-between gap-2">
-                      <p class="text-xs font-medium text-foreground">
-                        Don't have an export yet? Send this prompt to your other
-                        AI, then paste its reply below.
+        <Show when={!job()}>
+          <Show when={selectedVendor() === "ditto"}>
+            <div class="space-y-2">
+              <label for="passport-credential" class="text-sm font-medium">
+                <T>Vault password or recovery code</T>
+              </label>
+              <input
+                id="passport-credential"
+                type="password"
+                autocomplete="off"
+                class="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={passportCredential()}
+                onInput={(e) => setPassportCredential(e.currentTarget.value)}
+                disabled={uploading()}
+                aria-describedby="passport-credential-hint"
+              />
+              <p
+                id="passport-credential-hint"
+                class="text-xs text-muted-foreground"
+              >
+                <T>
+                  For an encrypted passport, use the vault password or recovery
+                  code from when it was downloaded. Leave blank for an
+                  unencrypted passport.
+                </T>
+              </p>
+            </div>
+          </Show>
+
+          <Show
+            when={selectedVendor() !== "paste"}
+            fallback={
+              <div class="space-y-3">
+                <label
+                  for="passport-paste-json"
+                  class="text-xs font-medium text-muted-foreground"
+                >
+                  <T>Paste JSON</T>
+                </label>
+                <textarea
+                  id="passport-paste-json"
+                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground placeholder:opacity-100"
+                  placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
+                  value={pasteJSON()}
+                  onInput={(e) => setPasteJSON(e.currentTarget.value)}
+                  disabled={uploading() || !!importBlockedReason()}
+                />
+                <details class="group rounded-md border bg-muted/20">
+                  <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span>
+                      <T>Need an export prompt?</T>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      class="text-muted-foreground transition-transform group-open:rotate-180"
+                    >
+                      <ChevronDown class="size-4" />
+                    </span>
+                  </summary>
+                  <div class="space-y-2 border-t p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="text-xs text-muted-foreground">
+                        <T>Ask your other AI to export your memory as JSON.</T>
                       </p>
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
-                        class="shrink-0 gap-1.5"
+                        class="min-h-11 gap-1.5"
                         onClick={copyExportPrompt}
-                        aria-label="Copy export prompt"
+                        aria-label={t(msg("Copy export prompt"))}
                       >
                         <Show
                           when={promptCopied()}
                           fallback={
                             <>
                               <Copy class="size-3.5" />
-                              Copy prompt
+                              <T>Copy prompt</T>
                             </>
                           }
                         >
                           <Check class="size-3.5" />
-                          Copied
+                          <T>Copied</T>
                         </Show>
                       </Button>
                     </div>
@@ -414,50 +814,48 @@ export default function ImportTabContent() {
                       {PASTE_EXPORT_PROMPT}
                     </pre>
                   </div>
-                  <label
-                    for="passport-paste-json"
-                    class="text-xs font-medium text-muted-foreground"
-                  >
-                    Paste JSON
-                  </label>
-                  <textarea
-                    id="passport-paste-json"
-                    class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
-                    value={pasteJSON()}
-                    onInput={(e) => setPasteJSON(e.currentTarget.value)}
-                    disabled={uploading()}
-                  />
-                </div>
+                </details>
+              </div>
+            }
+          >
+            <FileDropzone
+              file={selectedFile()}
+              accept={currentVendorDetails().accept}
+              disabled={
+                uploading() ||
+                !!importBlockedReason() ||
+                !isVendorEnabled(selectedVendor())
               }
+              allowFolder={currentVendorDetails().supportsFolder}
+              folderExtensions={currentVendorDetails().folderExtensions}
+              zipName={`${selectedVendor()}-folder.zip`}
+              onSelect={handleFileSelect}
+            />
+          </Show>
+          <Show when={!isVendorEnabled(selectedVendor())}>
+            <p
+              class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+              role="status"
             >
-              <FileDropzone
-                file={selectedFile()}
-                accept={currentVendorDetails().accept}
-                disabled={uploading() || !isVendorEnabled(selectedVendor())}
-                allowFolder={currentVendorDetails().supportsFolder}
-                zipName={`${selectedVendor()}-folder.zip`}
-                onSelect={handleFileSelect}
-              />
-            </Show>
-            <Show when={!isVendorEnabled(selectedVendor())}>
-              <p
-                class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
-                role="status"
-              >
-                The {selectedVendor()} adapter is still in QA — pick ChatGPT,
-                Ditto, or Paste for now.
-              </p>
-            </Show>
-            <Show when={errorMessage()}>
-              <p
-                class="flex items-center gap-2 text-sm text-destructive"
-                role="alert"
-              >
-                <AlertTriangle class="h-4 w-4" aria-hidden="true" />
-                {errorMessage()}
-              </p>
-            </Show>
+              <T>
+                The <Var>{selectedVendor()}</Var> adapter is still in QA. Pick
+                ChatGPT, Ditto, or Paste for now.
+              </T>
+            </p>
+          </Show>
+          <Show when={errorMessage()}>
+            <p
+              class="flex items-center gap-2 text-sm text-destructive"
+              role="alert"
+            >
+              <AlertTriangle class="h-4 w-4" aria-hidden="true" />
+              {errorMessage()}
+            </p>
+          </Show>
+          <Show when={local.choice()}>
+            {(choice) => <ChatGPTScope choice={choice()} />}
+          </Show>
+          <Show when={!local.choice()}>
             <div class="flex items-center justify-end gap-2">
               <Show when={selectedFile()}>
                 <Button
@@ -466,7 +864,7 @@ export default function ImportTabContent() {
                   onClick={() => handleFileSelect(null)}
                   disabled={uploading()}
                 >
-                  Clear
+                  <T>Clear</T>
                 </Button>
               </Show>
               <Button
@@ -474,6 +872,7 @@ export default function ImportTabContent() {
                 onClick={handleUpload}
                 disabled={
                   uploading() ||
+                  !!importBlockedReason() ||
                   !isVendorEnabled(selectedVendor()) ||
                   (selectedVendor() === "paste"
                     ? !pasteJSON().trim()
@@ -485,58 +884,84 @@ export default function ImportTabContent() {
                   fallback={
                     <span class="inline-flex items-center gap-2">
                       <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                      Upload &amp; preview
+                      <Show
+                        when={selectedVendor() === "chatgpt"}
+                        fallback={<T>Upload &amp; preview</T>}
+                      >
+                        <T>Choose conversations</T>
+                      </Show>
                     </span>
                   }
                 >
                   <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Uploading…
+                  <T>Preparing preview…</T>
                 </Show>
               </Button>
             </div>
           </Show>
+        </Show>
 
-          <Show when={job()}>
-            {(currentJob) => (
-              <JobPanel
-                job={currentJob()}
-                onCommit={handleCommit}
-                onReset={handleReset}
-                committing={committing()}
-              />
-            )}
-          </Show>
-        </CardContent>
-      </Card>
+        <Show when={job()}>
+          {(currentJob) => (
+            <JobPanel
+              job={currentJob()}
+              onCommit={handleCommit}
+              onReset={handleReset}
+              committing={committing()}
+              commitDisabled={
+                !!importBlockedReason() ||
+                !jobTarget() ||
+                !activeGraphTargetMatches(jobTarget()!, activeGraph())
+              }
+              commitDisabledReason={
+                jobTarget() &&
+                !activeGraphTargetMatches(jobTarget()!, activeGraph())
+                  ? t(
+                      msg(
+                        "This preview is locked to {{label}}. Switch back to continue."
+                      ),
+                      { label: jobTarget()?.label ?? "" }
+                    )
+                  : (importBlockedReason() ?? undefined)
+              }
+            />
+          )}
+        </Show>
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">What gets imported?</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-2 text-sm text-muted-foreground">
-          <p>
-            Ditto pairs each user→assistant turn into a memory, runs it through
-            the same embedding + KG sync as your live chats, and tags every
-            imported row with its source ({" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:conversation
-            </code>{" "}
-            or{" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:bio
-            </code>
-            ) so you can audit exactly what landed. Re-importing the same export
-            is safe: each memory carries a stable vendor id and duplicates are
-            skipped, not duplicated.
-          </p>
-          <p>
-            Imports run as a background job: keep using Ditto, and your graph
-            fills in. Subjects are regenerated automatically by the knowledge
-            graph sync once memories are in.
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+      <SettingsGroup title={<T>What gets imported?</T>}>
+        <SettingsRow class="items-start">
+          <div class="space-y-2 text-sm text-muted-foreground">
+            <p>
+              <T>
+                Ditto pairs each user→assistant turn into a memory, runs it
+                through the same embedding + KG sync as your live chats, and
+                tags every imported row with its source (
+              </T>{" "}
+              <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+                import:chatgpt:conversation
+              </code>{" "}
+              <T>or</T>{" "}
+              <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+                import:chatgpt:bio
+              </code>
+              <T>
+                ) so you can audit exactly what landed. Re-importing the same
+                export is safe: each memory carries a stable vendor id and
+                duplicates are skipped, not duplicated.
+              </T>
+            </p>
+            <p>
+              <T>
+                Imports run as a background job: keep using Ditto, and your
+                workspace fills in. Subjects are regenerated automatically by
+                the knowledge graph sync once memories are in.
+              </T>
+            </p>
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 
@@ -547,10 +972,12 @@ function FileDropzone(props: {
   /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
    * is zipped client-side before upload. */
   allowFolder?: boolean
+  folderExtensions?: readonly string[]
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
   onSelect: (file: File | null) => void
 }) {
+  const t = useT()
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | undefined>()
   const [folderRef, setFolderRef] = createSignal<HTMLInputElement | undefined>()
   const [dragOver, setDragOver] = createSignal(false)
@@ -572,17 +999,25 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const notes = filterNoteFiles(files, props.folderExtensions)
     if (notes.length === 0) {
-      toast.error("No .md or .txt notes found in that folder.")
+      toast.error(t(msg("No supported import files found in that folder.")))
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
     // raw notes already exceed the upload cap can only OOM the tab and then 413.
     const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
-    if (totalBytes > MAX_UPLOAD_BYTES) {
+    if (totalBytes > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
-        `That folder is ${formatBytes(totalBytes)} of notes — the limit is ${formatBytes(MAX_UPLOAD_BYTES)}. Import a subset of the vault.`
+        t(
+          msg(
+            "That folder is {{size}} of notes — the limit is {{limit}}. Import a subset of the vault."
+          ),
+          {
+            size: formatBytes(totalBytes),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
+          }
+        )
       )
       return
     }
@@ -597,8 +1032,9 @@ function FileDropzone(props: {
       props.onSelect(zipped)
     } catch (err) {
       toast.error(
-        "Could not zip that folder: " +
-          (err instanceof Error ? err.message : "unknown error")
+        t(msg("Could not zip that folder: {{error}}"), {
+          error: err instanceof Error ? err.message : t(msg("unknown error")),
+        })
       )
     } finally {
       setZipping(false)
@@ -622,7 +1058,12 @@ function FileDropzone(props: {
           const single = files[0]
           if (!fileMatchesAccept(single, props.accept)) {
             toast.error(
-              `That file isn't a supported type. Drop a folder of notes or a ${props.accept} file.`
+              t(
+                msg(
+                  "That file isn't a supported type. Drop a folder of notes or a {{accept}} file."
+                ),
+                { accept: props.accept }
+              )
             )
             return
           }
@@ -640,7 +1081,7 @@ function FileDropzone(props: {
   return (
     <div
       role="region"
-      aria-label="Passport file dropzone"
+      aria-label={t(msg("Passport file dropzone"))}
       class={cn(
         "flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors",
         dragOver()
@@ -662,8 +1103,10 @@ function FileDropzone(props: {
             aria-hidden="true"
           />
           <p class="text-sm font-medium" role="status">
-            Zipping {zipProgress()?.filesRead ?? 0} of{" "}
-            {zipProgress()?.totalFiles ?? 0} notes…
+            <T>
+              Zipping <Var>{zipProgress()?.filesRead ?? 0}</Var> of{" "}
+              <Var>{zipProgress()?.totalFiles ?? 0}</Var> notes…
+            </T>
           </p>
         </Match>
         <Match when={props.file}>
@@ -690,40 +1133,43 @@ function FileDropzone(props: {
               when={props.allowFolder}
               fallback={
                 <>
-                  Drop your export file here, or{" "}
+                  <T>Drop your export file here, or</T>{" "}
                   <button
                     type="button"
-                    class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                    class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                     disabled={busy()}
                     onClick={openPicker}
                   >
-                    choose a file
+                    <T>choose a file</T>
                   </button>
                 </>
               }
             >
-              Drop your folder or export here, or{" "}
+              <T>Drop your folder or export here, or</T>{" "}
               <button
                 type="button"
-                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                 disabled={busy()}
                 onClick={openFolderPicker}
               >
-                choose a folder
+                <T>choose a folder</T>
               </button>{" "}
-              or{" "}
+              <T>or</T>{" "}
               <button
                 type="button"
-                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                class="text-primary underline-offset-2 underline hover:decoration-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                 disabled={busy()}
                 onClick={openPicker}
               >
-                a .zip
+                <T>choose a file</T>
               </button>
             </Show>
           </p>
           <p class="text-xs text-muted-foreground">
-            Files stay on Ditto's servers only during the import.
+            <T>
+              Uploading for preview does not save memories. Importing is
+              permanent.
+            </T>
           </p>
         </Match>
       </Switch>
@@ -772,6 +1218,8 @@ function JobPanel(props: {
   onCommit: () => void
   onReset: () => void
   committing: boolean
+  commitDisabled: boolean
+  commitDisabledReason?: string
 }) {
   return (
     <div class="space-y-4">
@@ -779,19 +1227,31 @@ function JobPanel(props: {
         <Match when={props.job.status === "parsing"}>
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-            Parsing your export…
+            <T>Parsing your export…</T>
           </div>
           <Skeleton class="h-24 w-full" />
         </Match>
 
         <Match when={props.job.status === "preview_ready"}>
           <PreviewSummary job={props.job} />
+          <SecretFindingsNotice job={props.job} />
           <SessionSampleList samples={props.job.sample} />
+          <Show when={props.commitDisabledReason}>
+            {(reason) => (
+              <p class="text-sm text-foreground" role="status">
+                {reason()}
+              </p>
+            )}
+          </Show>
           <div class="flex flex-col gap-2 border-t pt-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span class="text-xs text-muted-foreground">
-              The full import covers {props.job.counts.memories} memories across{" "}
-              {props.job.counts.sessions} sessions. Sample shows{" "}
-              {props.job.sample.length} for context.
+              <T>
+                The full import covers <Var>{props.job.counts.memories}</Var>{" "}
+                memories across <Var>{props.job.counts.sessions}</Var> sessions.
+                Sample shows <Var>{props.job.sample.length}</Var> for context.
+                Cancel closes this preview without importing. It does not delete
+                the upload.
+              </T>
             </span>
             <div class="flex gap-2">
               <Button
@@ -800,24 +1260,26 @@ function JobPanel(props: {
                 onClick={props.onReset}
                 disabled={props.committing}
               >
-                Cancel
+                <T>Cancel</T>
               </Button>
               <Button
                 size="sm"
                 onClick={props.onCommit}
-                disabled={props.committing}
+                disabled={props.committing || props.commitDisabled}
               >
                 <Show
                   when={props.committing}
                   fallback={
                     <span class="inline-flex items-center gap-2">
                       <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                      Import {props.job.counts.memories} memories
+                      <T>
+                        Import <Var>{props.job.counts.memories}</Var> memories
+                      </T>
                     </span>
                   }
                 >
                   <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Starting…
+                  <T>Starting…</T>
                 </Show>
               </Button>
             </div>
@@ -839,9 +1301,11 @@ function JobPanel(props: {
           >
             <div class="flex items-center gap-2 font-medium">
               <AlertTriangle class="h-4 w-4" aria-hidden="true" />
-              Import failed
+              <T>Import failed</T>
             </div>
-            <p class="mt-1 text-sm">{props.job.error || "Unknown error"}</p>
+            <p class="mt-1 text-sm">
+              {props.job.error || <T>Unknown error</T>}
+            </p>
             <Button
               variant="outline"
               size="sm"
@@ -849,7 +1313,7 @@ function JobPanel(props: {
               onClick={props.onReset}
             >
               <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
-              Start over
+              <T>Start over</T>
             </Button>
           </div>
         </Match>
@@ -859,13 +1323,79 @@ function JobPanel(props: {
 }
 
 function PreviewSummary(props: { job: PassportJob }) {
+  const t = useT()
   return (
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <Stat label="Memories" value={props.job.counts.memories} />
-      <Stat label="Sessions" value={props.job.counts.sessions} />
-      <Stat label="Subjects" value={props.job.counts.subjects} />
-      <Stat label="Source" value={props.job.vendor} />
+      <Stat label={t(msg("Memories"))} value={props.job.counts.memories} />
+      <Stat label={t(msg("Sessions"))} value={props.job.counts.sessions} />
+      <Stat label={t(msg("Subjects"))} value={props.job.counts.subjects} />
+      <Stat label={t(msg("Source"))} value={props.job.vendor} />
     </div>
+  )
+}
+
+/**
+ * Reports what the parse redacted.
+ *
+ * This matters most for agent session transcripts (Claude Code), which
+ * routinely capture `.env` reads and printed tokens the user never intended to
+ * store.
+ *
+ * The backend redacts during the parse, before the bundle is staged, so by the
+ * time this renders the matched spans are already `[REDACTED:<rule>]` in both
+ * the text and what gets embedded. So this is a NOTICE, not a decision point —
+ * worded to say what happened rather than to ask a question the UI cannot act
+ * on. It uses a neutral tone rather than a warning colour for the same reason:
+ * the risky state has already been handled.
+ *
+ * The rules are heuristics and do overfire (a security writeup full of example
+ * keys will match), which is why the copy names the escape hatch: the source
+ * file is untouched, so scrub and re-import if a redaction was wrong.
+ */
+function SecretFindingsNotice(props: { job: PassportJob }) {
+  const redacted = () => props.job.counts.flagged
+  return (
+    <Show when={redacted() > 0}>
+      <div
+        class="flex gap-3 rounded-md border bg-muted/50 p-3 text-sm"
+        role="status"
+      >
+        <ShieldCheck
+          class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <div class="space-y-1">
+          <p class="font-medium text-foreground">
+            {redacted() === 1 ? (
+              <T>Redacted possible secrets from 1 memory</T>
+            ) : (
+              <T>
+                Redacted possible secrets from <Var>{redacted()}</Var> memories
+              </T>
+            )}
+          </p>
+          <p class="text-muted-foreground">
+            <T>
+              Ditto found text that looks like API keys, tokens, passwords, or
+              private keys and replaced it before storing anything. Agent
+              transcripts often capture these from
+            </T>{" "}
+            <code class="rounded bg-muted px-1 py-0.5 text-xs">.env</code>{" "}
+            <T>
+              files or command output without meaning to. The rest of each
+              memory is kept.
+            </T>
+          </p>
+          <p class="text-muted-foreground">
+            <T>
+              Ditto errs toward redacting, so it sometimes catches an example
+              key that was worth keeping. Your original file is untouched if you
+              want to edit it and import again.
+            </T>
+          </p>
+        </div>
+      </div>
+    </Show>
   )
 }
 
@@ -879,7 +1409,7 @@ function CommittingSummary(props: { job: PassportJob }) {
       <div class="flex items-center justify-between text-sm">
         <span class="inline-flex items-center gap-2 text-muted-foreground">
           <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-          Importing into your memory graph…
+          <T>Importing into your workspace…</T>
         </span>
         <span class="font-mono text-xs" aria-live="polite">
           {pct()}%
@@ -898,9 +1428,12 @@ function CommittingSummary(props: { job: PassportJob }) {
         />
       </div>
       <p class="text-xs text-muted-foreground">
-        {props.job.imported} imported · {props.job.skipped} already present ·{" "}
-        {props.job.errors} errors · started{" "}
-        {formatRelative(props.job.created_at)}
+        <T>
+          <Var>{props.job.imported}</Var> imported ·{" "}
+          <Var>{props.job.skipped}</Var> already present ·{" "}
+          <Var>{props.job.errors}</Var> errors · started{" "}
+          <Var>{formatRelative(props.job.created_at)}</Var>
+        </T>
       </p>
     </div>
   )
@@ -911,19 +1444,32 @@ function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
     <div class="space-y-4">
       <div class="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
         <CheckCircle2 class="h-5 w-5" aria-hidden="true" />
-        Imported {props.job.imported} memories from {props.job.vendor}.
+        <T>
+          Imported <Var>{props.job.imported}</Var> memories from{" "}
+          <Var>{props.job.vendor}</Var>.
+        </T>
       </div>
       <Show when={props.job.skipped > 0}>
         <p class="text-xs text-muted-foreground">
-          {props.job.skipped}{" "}
-          {props.job.skipped === 1 ? "memory was" : "memories were"} already in
-          your graph from a previous import and skipped automatically.
+          {props.job.skipped === 1 ? (
+            <T>
+              1 memory was already in your workspace from a previous import and
+              skipped automatically.
+            </T>
+          ) : (
+            <T>
+              <Var>{props.job.skipped}</Var> memories were already in your
+              workspace from a previous import and skipped automatically.
+            </T>
+          )}
         </p>
       </Show>
       <Show when={props.job.errors > 0}>
         <p class="text-xs text-amber-600 dark:text-amber-400">
-          {props.job.errors} records were skipped due to errors (most likely
-          empty turns or unsupported content types).
+          <T>
+            <Var>{props.job.errors}</Var> records were skipped due to errors
+            (most likely empty turns or unsupported content types).
+          </T>
         </p>
       </Show>
 
@@ -931,7 +1477,7 @@ function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
 
       <Button variant="outline" size="sm" onClick={props.onReset}>
         <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
-        Import another passport
+        <T>Import another passport</T>
       </Button>
     </div>
   )
@@ -953,7 +1499,7 @@ function ImportInsightPanel() {
           <div class="space-y-2">
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-              Analyzing your memories to build an insight report…
+              <T>Analyzing your memories to build an insight report…</T>
             </div>
             <Button
               variant="ghost"
@@ -966,12 +1512,12 @@ function ImportInsightPanel() {
                 fallback={
                   <>
                     <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
-                    Generate now
+                    <T>Generate now</T>
                   </>
                 }
               >
                 <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                Generating…
+                <T>Generating…</T>
               </Show>
             </Button>
           </div>
@@ -986,7 +1532,7 @@ function ImportInsightPanel() {
             />
             <Button size="sm" onClick={requestMemories}>
               <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
-              Open Insights
+              <T>Open Insights</T>
             </Button>
           </div>
         )}
@@ -1015,16 +1561,34 @@ function Stat(props: { label: string; value: string | number }) {
  * any checkbox. Phase 2 will reintroduce session filtering once the
  * backend exposes either a full session list or `excludeSessions` semantics.
  */
-function SessionSampleList(props: { samples: PassportSample[] }) {
+export function SessionSampleList(props: { samples: PassportSample[] }) {
+  const t = useT()
+  const [sampleStore, setSampleStore] = createStore<{
+    items: PassportSample[]
+  }>({ items: [] })
+  createEffect(
+    () => deep(props.samples),
+    (samples) => {
+      setSampleStore((state) => {
+        reconcile(samples, "session_id")(state.items)
+      })
+    }
+  )
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Preview ({props.samples.length}{" "}
-        {props.samples.length === 1 ? "session" : "sessions"})
+        {props.samples.length === 1 ? (
+          <T>Preview (1 session)</T>
+        ) : (
+          <T>
+            Preview (<Var>{props.samples.length}</Var> sessions)
+          </T>
+        )}
       </p>
-      <For each={props.samples}>
+      <For each={sampleStore.items}>
         {(sample) => (
           <div
+            data-session-id={sample.session_id}
             class={cn(
               "flex items-start gap-3 rounded-md border bg-card px-3 py-2 text-sm"
             )}
@@ -1032,10 +1596,18 @@ function SessionSampleList(props: { samples: PassportSample[] }) {
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
                 <p class="truncate font-medium">
-                  {sample.title || sample.session_id || "Unnamed session"}
+                  {sample.title ||
+                    sample.session_id ||
+                    t(msg("Unnamed session"))}
                 </p>
                 <span class="shrink-0 text-xs text-muted-foreground">
-                  {sample.memories} {sample.memories === 1 ? "turn" : "turns"}
+                  {sample.memories === 1 ? (
+                    <T>1 turn</T>
+                  ) : (
+                    <T>
+                      <Var>{sample.memories}</Var> turns
+                    </T>
+                  )}
                 </span>
               </div>
               <Show when={sample.snippet}>

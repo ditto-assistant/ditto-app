@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review connected-app actions with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep action approvals in sync",
+          "description": "After you approve or reject a connected-app action, its card now keeps the decision instead of returning to pending when the conversation refreshes. If an approved action is still running, Ditto follows it to the result; if it can't confirm the outcome, you can check again without risking a duplicate run."
+        }
+      ]
+    }
+  ]
+}

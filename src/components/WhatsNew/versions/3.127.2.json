@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Update Ditto more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep updates moving while images load",
+          "description": "When you choose Update now, Ditto can finish updating without waiting for slow images to load. Ditto retries interrupted images in your open windows once the new version is ready."
+        }
+      ]
+    }
+  ]
+}

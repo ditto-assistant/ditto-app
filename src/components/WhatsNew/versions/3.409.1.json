@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open files in shared Spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent freezes when switching Spaces",
+          "description": "Opening Files in a shared Space no longer gets stuck while switching between Spaces."
+        }
+      ]
+    }
+  ]
+}

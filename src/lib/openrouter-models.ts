@@ -1,5 +1,7 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
+import { stripProviderNamePrefix } from "@/lib/model-display-names"
+import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function isOpenRouterModelId(modelId: string) {
   const trimmed = modelId.trim()
@@ -22,7 +24,7 @@ export function isOpenRouterRoutedModel(model: LLMModel) {
 
 export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
   const provider = openRouterProviderFromModelId(model.id)
-  const displayName = model.name || model.id
+  const displayName = stripProviderNamePrefix(model.name || model.id)
   return {
     name: model.id,
     openrouterName: model.id,
@@ -46,17 +48,28 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     weaknesses: "Availability and limits depend on OpenRouter",
     avatarStyle: "default",
     minimumTier: 0,
+    catalogProvider: "openrouter",
+    catalogLabel: "OpenRouter",
     supportsTools: supportsToolCalling(model),
     isDateTagged: false,
     isDisabled: false,
+    inputModalities: model.inputModalities,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
+    attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
     costPerMillionInputTokens: openRouterPricePerMillion(model.pricing.prompt),
     costPerMillionOutputTokens: openRouterPricePerMillion(
       model.pricing.completion
     ),
-    maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
+    hasCatalogPricing: model.free || hasOpenRouterPricing(model.pricing),
+    maxReasoningLevel:
+      normalizeCatalogReasoningEfforts(model.reasoning?.supportedEfforts)
+        ?.length ?? (supportsReasoning(model) ? 5 : 0),
+    reasoningEfforts: normalizeCatalogReasoningEfforts(
+      model.reasoning?.supportedEfforts
+    ),
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
+    tee: model.tee === true,
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,
@@ -92,6 +105,13 @@ function supportsToolCalling(model: OpenRouterModel) {
 function openRouterPricePerMillion(raw?: string) {
   const value = Number.parseFloat(raw || "0")
   return Number.isFinite(value) ? value * 1_000_000 : 0
+}
+
+function hasOpenRouterPricing(modelPricing: OpenRouterModel["pricing"]) {
+  return (
+    openRouterPricePerMillion(modelPricing.prompt) > 0 ||
+    openRouterPricePerMillion(modelPricing.completion) > 0
+  )
 }
 
 function formatMillionTokenPrice(raw?: string) {

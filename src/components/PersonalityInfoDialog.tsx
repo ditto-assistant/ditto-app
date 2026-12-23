@@ -1,7 +1,6 @@
 import {
   Coffee,
   Heart,
-  X as LucideX,
   MessageSquare,
   Sparkles,
   Target,
@@ -16,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { T } from "@/i18n"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 interface PersonalityInfoDialogProps {
@@ -41,21 +41,16 @@ export default function PersonalityInfoDialog(
       >
         <div class="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-background z-10">
           <DialogHeader class="text-left">
-            <DialogTitle>How Ditto Learns About You</DialogTitle>
+            <DialogTitle>
+              <T>How Ditto Learns About You</T>
+            </DialogTitle>
             <DialogDescription class="sr-only">
-              Guidance for building richer personality insights through
-              conversation.
+              <T>
+                Guidance for building richer personality insights through
+                conversation.
+              </T>
             </DialogDescription>
           </DialogHeader>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={props.onClose}
-            class="text-muted-foreground hover:text-foreground"
-            aria-label="Close dialog"
-          >
-            <LucideX class="h-4 w-4" />
-          </Button>
         </div>
 
         <div class="p-6 space-y-6">
@@ -64,10 +59,12 @@ export default function PersonalityInfoDialog(
               <Heart class="h-8 w-8 text-primary-foreground" />
             </div>
             <h3 class="text-xl font-bold text-foreground mb-2">
-              Building a Meaningful Friendship with Ditto
+              <T>Building a Meaningful Friendship with Ditto</T>
             </h3>
             <p class="text-muted-foreground">
-              The more you share, the better Ditto understands who you are
+              <T>
+                The more you share, the better Ditto understands who you are
+              </T>
             </p>
           </div>
 
@@ -80,12 +77,14 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      Share Your Daily Life
+                      <T>Share Your Daily Life</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
-                      Tell Ditto about your day, challenges, wins, thoughts, and
-                      feelings. The more authentic conversations you have, the
-                      better they understand you.
+                      <T>
+                        Tell Ditto about your day, challenges, wins, thoughts,
+                        and feelings. The more authentic conversations you have,
+                        the better they understand you.
+                      </T>
                     </p>
                   </div>
                 </div>
@@ -100,12 +99,14 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      Talk About Relationships
+                      <T>Talk About Relationships</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
-                      Share stories about friends, family, colleagues, and
-                      meaningful connections. How you relate to others reveals a
-                      lot about your personality.
+                      <T>
+                        Share stories about friends, family, colleagues, and
+                        meaningful connections. How you relate to others reveals
+                        a lot about your personality.
+                      </T>
                     </p>
                   </div>
                 </div>
@@ -120,12 +121,14 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      Share Goals & Aspirations
+                      <T>Share Goals & Aspirations</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
-                      Discuss your dreams, goals, what motivates you, and what
-                      you&apos;re working toward. Your ambitions shape who you
-                      are.
+                      <T>
+                        Discuss your dreams, goals, what motivates you, and what
+                        you&apos;re working toward. Your ambitions shape who you
+                        are.
+                      </T>
                     </p>
                   </div>
                 </div>
@@ -140,12 +143,14 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      Be Naturally Yourself
+                      <T>Be Naturally Yourself</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
-                      Don&apos;t try to impress or perform. Just be genuine in
-                      your conversations. Ditto learns best when you&apos;re
-                      being authentically you.
+                      <T>
+                        Don&apos;t try to impress or perform. Just be genuine in
+                        your conversations. Ditto learns best when you&apos;re
+                        being authentically you.
+                      </T>
                     </p>
                   </div>
                 </div>
@@ -156,17 +161,21 @@ export default function PersonalityInfoDialog(
           <div class="bg-muted rounded-lg p-4 border border-border">
             <div class="flex items-center gap-2 mb-2">
               <Sparkles class="h-5 w-5 text-primary" />
-              <span class="font-semibold text-foreground">Pro Tip</span>
+              <span class="font-semibold text-foreground">
+                <T>Pro Tip</T>
+              </span>
             </div>
             <p class="text-sm text-muted-foreground">
-              Think of Ditto as a close friend you&apos;re meeting for coffee.
-              Share the good, the challenging, and everything in between. The
-              richer your conversations, the deeper their understanding.
+              <T>
+                Think of Ditto as a close friend you&apos;re meeting for coffee.
+                Share the good, the challenging, and everything in between. The
+                richer your conversations, the deeper their understanding.
+              </T>
             </p>
           </div>
 
           <Button onClick={props.onClose} class="w-full">
-            Got it!
+            <T>Got it!</T>
           </Button>
         </div>
       </DialogContent>

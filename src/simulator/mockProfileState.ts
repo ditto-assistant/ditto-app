@@ -1,4 +1,4 @@
-const SIMULATOR_PROFILE_AVATAR_PATH = "/icons/square/ditto-icon-512x512.png"
+const SIMULATOR_PROFILE_AVATAR_PATH = "/assets/v2-onboarding/user-avatar.svg"
 const FALLBACK_SIMULATOR_ORIGIN = "http://localhost:3000"
 
 const simulatorOrigin = () => {

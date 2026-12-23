@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save website logins in Secrets",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add logins the agent can use",
+          "description": "Website logins now lead the Secrets screen, with a simpler form for saving a site, username, and password. The screen groups API keys and tokens under Other secrets, while vault maintenance options are in Advanced."
+        }
+      ]
+    }
+  ]
+}

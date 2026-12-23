@@ -45,6 +45,7 @@ export const ClusterInfoSchema = z.object({
   id: z.number(),
   label: z.string().default(""),
   size: z.number().default(0),
+  fingerprint: z.string().optional(),
   // Internal-cohesion score in [0,1] from the backend honesty gate. Loose /
   // emerging clusters (low coherence) render tentatively on the map. Defaults to 1
   // so older backends that omit it keep full-strength rendering.
@@ -68,8 +69,72 @@ const KGGraphResponseSchema = z.object({
   // Both omitted when no clustering exists yet.
   clusters: z.array(ClusterInfoSchema).optional(),
   clusterEdges: z.array(ClusterEdgeSchema).optional(),
+  hasMoreSubjects: z.boolean().optional(),
 })
 export type KGGraph = z.infer<typeof KGGraphResponseSchema>
+
+export const KGGraphOverviewSchema = z.object({
+  nodes: z.array(GraphNodeSchema).default([]),
+  edges: z.array(GraphEdgeSchema).default([]),
+  clusters: z
+    .array(ClusterInfoSchema.extend({ fingerprint: z.string() }))
+    .default([]),
+  clusterEdges: z.array(ClusterEdgeSchema).default([]),
+  hasMoreClusters: z.boolean().default(false),
+  // Subjects in no persisted cluster. The overview lists clusters only, so the
+  // UI offers these as one more entry (DITTO-2013). Absent on older backends.
+  unclusteredSubjects: z.number().default(0),
+})
+export type KGGraphOverview = z.infer<typeof KGGraphOverviewSchema>
+
+function graphParams(kg?: string): URLSearchParams {
+  const params = new URLSearchParams()
+  if (kg && kg !== "main") params.set("kg", kg)
+  return params
+}
+
+export function getKGGraphOverview(
+  kg?: string,
+  cache?: RequestCache
+): Promise<Result<KGGraphOverview>> {
+  return fetchDittoAPI(
+    (userId) => {
+      const params = graphParams(kg)
+      params.set("mode", "overview")
+      // Older backends may ignore the mode and return a legacy subject graph.
+      params.set("limit", "80")
+      params.set("maxEdges", "300")
+      return `/api/v4/users/${userId}/kg/graph?${params}`
+    },
+    KGGraphOverviewSchema,
+    { cache }
+  )
+}
+
+export function getKGGraphCluster(
+  kg: string,
+  clusterId: number,
+  fingerprint: string
+): Promise<Result<KGGraph>> {
+  return fetchDittoAPI((userId) => {
+    const params = graphParams(kg)
+    params.set("mode", "cluster")
+    params.set("clusterId", String(clusterId))
+    params.set("fingerprint", fingerprint)
+    params.set("limit", "60")
+    params.set("maxEdges", "300")
+    return `/api/v4/users/${userId}/kg/graph?${params}`
+  }, KGGraphResponseSchema)
+}
+
+// The strongest subjects outside every persisted cluster (at most 60).
+export function getKGGraphUnclustered(kg: string): Promise<Result<KGGraph>> {
+  return fetchDittoAPI((userId) => {
+    const params = graphParams(kg)
+    params.set("mode", "unclustered")
+    return `/api/v4/users/${userId}/kg/graph?${params}`
+  }, KGGraphResponseSchema)
+}
 
 /**
  * Fetch the subject<->subject knowledge graph: top subjects as nodes (with a
@@ -82,6 +147,7 @@ export function getKGGraph({
   maxEdges = 600,
   edgeType,
   kg,
+  reader,
 }: {
   limit?: number
   minWeight?: number
@@ -89,17 +155,24 @@ export function getKGGraph({
   edgeType?: "cooccur" | "semantic"
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  reader?: { uid: string; signal: AbortSignal }
 } = {}): Promise<Result<KGGraph>> {
-  return fetchDittoAPI((userId) => {
-    const params = new URLSearchParams({
-      limit: String(limit),
-      minWeight: String(minWeight),
-      maxEdges: String(maxEdges),
-    })
-    if (edgeType) params.set("edgeType", edgeType)
-    if (kg && kg !== "main") params.set("kg", kg)
-    return `/api/v4/users/${userId}/kg/graph?${params}`
-  }, KGGraphResponseSchema)
+  return fetchDittoAPI(
+    (userId) => {
+      const params = new URLSearchParams({
+        limit: String(limit),
+        minWeight: String(minWeight),
+        maxEdges: String(maxEdges),
+      })
+      if (edgeType) params.set("edgeType", edgeType)
+      if (kg && kg !== "main") params.set("kg", kg)
+      return `/api/v4/users/${userId}/kg/graph?${params}`
+    },
+    KGGraphResponseSchema,
+    reader
+      ? { cache: "no-store", expectedUserID: reader.uid, signal: reader.signal }
+      : undefined
+  )
 }
 
 // --- Atlas ingestion status (chat -> memory -> subject -> edge pipeline) ---
@@ -132,11 +205,12 @@ export type AtlasStatus = z.infer<typeof AtlasStatusSchema>
  * the pending subjects. Polled while pending to drive the pipeline indicator and
  * to know when to refetch the atlas with newly-built edges.
  */
-export function getAtlasStatus(): Promise<Result<AtlasStatus>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/atlas/status`,
-    AtlasStatusSchema
-  )
+export function getAtlasStatus(kg?: string): Promise<Result<AtlasStatus>> {
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/kg/atlas/status`
+    // Scope to the selected KG (a dedicated/app graph); omitted/"main" -> main.
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, AtlasStatusSchema)
 }
 
 const GetTopSubjectsResponseSchema = z.object({
@@ -152,10 +226,13 @@ export function searchSubjects({
   query,
   topK = 5,
   minSimilarity = 0.1,
+  kg,
 }: {
   query: string
   topK?: number
   minSimilarity?: number
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<SubjectSearchResult>> {
   return fetchDittoAPI((userId) => {
     const params = new URLSearchParams({
@@ -163,6 +240,7 @@ export function searchSubjects({
       topK: String(topK),
       minSimilarity: String(minSimilarity),
     })
+    if (kg && kg !== "main") params.set("kg", kg)
     return `/api/v4/users/${userId}/kg/subjects/search?${params}`
   }, SubjectSearchResultSchema)
 }
@@ -171,11 +249,14 @@ export function getTopSubjects({
   limit = 15,
   offset = 0,
   kg,
+  includeHidden = false,
 }: {
   limit?: number
   offset?: number
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  // Also return subjects the viewer hid (locked ones still need an unlock).
+  includeHidden?: boolean
 } = {}) {
   return fetchDittoAPIOrThrow((userId) => {
     const params = new URLSearchParams({
@@ -183,6 +264,7 @@ export function getTopSubjects({
       offset: String(offset),
     })
     if (kg && kg !== "main") params.set("kg", kg)
+    if (includeHidden) params.set("includeHidden", "true")
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
 }
@@ -193,13 +275,16 @@ export function getTopSubjects({
  */
 export function getSubjectById({
   subjectId,
+  kg,
 }: {
   subjectId: string
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<Subject>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-    SubjectSchema
-  )
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/kg/subjects/${subjectId}`
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, SubjectSchema)
 }
 
 interface PatchSubjectRequest {
@@ -222,9 +307,14 @@ export type PatchSubjectResponse = z.infer<typeof PatchSubjectResponseSchema>
 export function patchSubject({
   subjectId,
   updates,
+  kg,
 }: {
   subjectId: string
   updates: PatchSubjectRequest
+  // Knowledge graph alias to scope the write to. Omitted/"main" -> the user's
+  // main KG. Threading this prevents a silent write to main while a dedicated /
+  // app graph is selected.
+  kg?: string
 }): Promise<Result<PatchSubjectResponse>> {
   if (updates.subjectText === undefined && updates.description === undefined) {
     return Promise.resolve({
@@ -235,7 +325,10 @@ export function patchSubject({
   }
 
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+    (userId) => {
+      const base = `/api/v4/users/${userId}/kg/subjects/${subjectId}`
+      return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+    },
     PatchSubjectResponseSchema,
     { method: "PATCH", body: updates }
   )
@@ -305,13 +398,15 @@ const SubjectPairsResponseSchema = z.object({
  * Returns all memories (as pair IDs) associated with the given subject ID.
  */
 export function getPairIdsBySubjectId(
-  subjectId: string
+  subjectId: string,
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 ): Promise<Result<z.infer<typeof SubjectPairsResponseSchema>>> {
-  return fetchDittoAPI(
-    (userId) =>
-      `/api/v4/users/${userId}/kg/subjects/pairs?subjectIds=${subjectId}`,
-    SubjectPairsResponseSchema
-  )
+  return fetchDittoAPI((userId) => {
+    const params = new URLSearchParams({ subjectIds: subjectId })
+    if (kg && kg !== "main") params.set("kg", kg)
+    return `/api/v4/users/${userId}/kg/subjects/pairs?${params}`
+  }, SubjectPairsResponseSchema)
 }
 
 /**
@@ -323,8 +418,11 @@ export function getPairIdsBySubjectId(
  */
 export async function getComprehensivePairDetails({
   pairIDs,
+  kg,
 }: {
   pairIDs: string[]
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<ComprehensivePairDetailsResponse>> {
   if (pairIDs.length === 0) {
     return Promise.resolve({ ok: {} })
@@ -338,10 +436,10 @@ export async function getComprehensivePairDetails({
 
   const results = await Promise.all(
     pairIDChunks.map((pairIDChunk) => {
-      const pairIdsParam = pairIDChunk.join(",")
+      const params = new URLSearchParams({ pairIds: pairIDChunk.join(",") })
+      if (kg && kg !== "main") params.set("kg", kg)
       return fetchDittoAPI(
-        (userId) =>
-          `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
+        (userId) => `/api/v4/users/${userId}/pairs/details?${params}`,
         ComprehensivePairDetailsResponseSchema
       )
     })

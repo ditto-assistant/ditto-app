@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Models",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage provider keys alongside your models",
+          "description": "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup."
+        }
+      ]
+    },
+    {
+      "title": "Developer tools",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Router endpoints in the Developer console",
+          "description": "The Model routing setting now links directly to Router endpoints in the Developer console. Plans & usage points you to Models when you want to manage your own provider keys."
+        }
+      ]
+    }
+  ]
+}

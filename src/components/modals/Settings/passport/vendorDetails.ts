@@ -1,4 +1,10 @@
 import type { PassportVendor, PassportVendorID } from "@/api/passport"
+import { NOTE_EXTENSIONS } from "@/lib/zipFolder"
+
+const pasteExample =
+  'Use this format. {"vendor":"paste","memories":[{"prompt":"Hello","response":"Hi","timestamp":"2026-01-01T12:00:00Z"}]}'
+const zipAccept = ".zip,application/zip,application/x-zip-compressed"
+const noteAccept = [zipAccept, ...NOTE_EXTENSIONS, "text/markdown"].join(",")
 
 /**
  * Per-vendor UI copy + file-input filters. Centralising this means the
@@ -11,13 +17,8 @@ export interface VendorDetail {
   hint: string
   accept: string
   instructions: string
-  /**
-   * Whether the adapter is actually shippable. When false, the dropdown
-   * option appears disabled and the upload button refuses to submit even
-   * if a file is selected. ChatGPT and Ditto are wired end-to-end; the
-   * others are scaffolded but their parsers are best-effort and still
-   * gated behind "coming soon" until QA passes.
-   */
+  settingsInstructions?: string
+  /** A source also has to be advertised by the current Passport API. */
   enabled: boolean
   /**
    * Whether the source is a *folder* of notes (Obsidian vault, Joplin export,
@@ -26,69 +27,88 @@ export interface VendorDetail {
    * pre-made .zip. The single-file vendors (ChatGPT, etc.) leave this false.
    */
   supportsFolder?: boolean
+  /** File types to include when zipping a selected source folder. */
+  folderExtensions?: readonly string[]
 }
 
 export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
   chatgpt: {
     hint: "Drop your ChatGPT data export ZIP.",
-    accept: ".zip,application/zip,application/x-zip-compressed",
+    accept: zipAccept,
     instructions:
-      "Settings → Data Controls → Export data in ChatGPT. You'll get an email with a ZIP — drop it here.",
+      "In ChatGPT, request an export under Settings → Data Controls or use the OpenAI Privacy Portal. Choose the original ZIP. Keep all numbered conversation files together.",
     enabled: true,
   },
   ditto: {
     hint: "Drop a signed Ditto passport.zip.",
-    accept: ".zip,application/zip",
+    accept: zipAccept,
     instructions:
-      "Export your memory from Ditto below, or use a passport.zip you downloaded earlier.",
+      "Choose the original signed passport.zip from Ditto. For an encrypted passport, enter its vault password or recovery key below.",
     enabled: true,
   },
   paste: {
     hint: "Paste JSON with your exported memories.",
     accept: "application/json,.json",
-    instructions:
-      'Use shape: {"vendor":"paste","memories":[{"prompt":"...","response":"...","timestamp":"..."}]}. Save as .json or paste below.',
+    instructions: `Paste JSON or choose a .json file. ${pasteExample}`,
+    settingsInstructions: `Open your .json file and paste the contents below. ${pasteExample}`,
     enabled: true,
   },
+  // Retain the legacy id for existing jobs and links; new uploads use claude.
+  claude_code: {
+    hint: "Drop a Claude Code session transcript (.jsonl) or a ZIP of them.",
+    accept:
+      ".jsonl,application/jsonl,application/x-ndjson,text/plain,.zip,application/zip,application/x-zip-compressed",
+    instructions:
+      "Claude Code writes session transcripts to ~/.claude/projects/. Choose Claude to import either these transcripts or a Claude data export.",
+    enabled: true,
+    supportsFolder: true,
+  },
   claude: {
-    hint: "Drop your Claude data export ZIP.",
+    hint: "Drop your Claude export (.json or .zip), or Claude Code transcripts (.jsonl).",
+    accept:
+      ".json,application/json,.jsonl,application/jsonl,application/x-ndjson,text/plain,.zip,application/zip,application/x-zip-compressed",
+    instructions:
+      "On Claude web or desktop, use Settings → Privacy → Export data. Choose the ZIP or conversations.json. For Claude Code, choose a session .jsonl or its project folder under ~/.claude/projects/.",
+    enabled: true,
+    supportsFolder: true,
+    folderExtensions: [".json", ".jsonl"],
+  },
+  grok: {
+    hint: "Drop your Grok data export ZIP.",
     accept:
       ".zip,application/zip,application/x-zip-compressed,.json,application/json",
     instructions:
-      "Settings → Privacy → Export data in Claude. You'll get an email with a ZIP (conversations + projects) — drop it here.",
+      "On Grok, open Settings → Data Controls and download your data. Choose the ZIP or the extracted prod-grok-backend.json file.",
     enabled: true,
   },
   gemini: {
-    hint: "Drop your Google Takeout (Gemini Apps) ZIP.",
-    accept: ".zip,application/zip,application/x-zip-compressed",
+    hint: "Choose the Gemini Apps activity ZIP or MyActivity.json.",
+    accept: zipAccept + ",.json,application/json",
     instructions:
-      "Google Takeout → deselect all → select 'My Activity', set the Gemini Apps format to JSON, export, and drop the ZIP here.",
+      "In Google Takeout, deselect all. Under My Activity, select only Gemini Apps. Prefer JSON and download a ZIP. The separate Gemini option exports Gems.",
     enabled: true,
   },
   markdown: {
-    hint: "Drop a folder or .zip of your Markdown / text notes.",
-    accept:
-      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    hint: "Choose a Markdown or text file, folder, or ZIP.",
+    accept: noteAccept,
     instructions:
-      "Pick a folder of .md/.txt notes — a Logseq graph, a Notion Markdown export, or plain notes — or drop a .zip of one. Each note becomes a memory.",
+      "For Notion, export Markdown & CSV with subpages. For Logseq, use Markdown files. Only text notes are imported. CSV tables, attachments and database backups are excluded.",
     enabled: true,
     supportsFolder: true,
   },
   obsidian: {
     hint: "Pick your Obsidian vault folder (or a .zip of it).",
-    accept:
-      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    accept: noteAccept,
     instructions:
-      "Choose your vault folder and Ditto zips it in your browser before upload. Frontmatter titles, #tags, and [[wikilinks]] are preserved; the .obsidian config folder is skipped.",
+      "Choose your vault folder, its ZIP or a Markdown note. Ditto keeps note text, tags and wikilinks and skips hidden folders such as .obsidian.",
     enabled: true,
     supportsFolder: true,
   },
   joplin: {
     hint: "Drop a Joplin .jex export, or pick a Markdown export folder.",
-    accept:
-      ".jex,.zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    accept: ".jex," + noteAccept,
     instructions:
-      "In Joplin: File → Export all → JEX (or 'Markdown + Front Matter'). Drop the .jex here, or pick the exported folder. Notebooks become sessions.",
+      "Use File → Export all and choose JEX. You can also choose a Markdown + Front Matter folder. Attachments are skipped.",
     enabled: true,
     supportsFolder: true,
   },
@@ -97,24 +117,23 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     accept:
       ".json,application/json,.zip,application/zip,application/x-zip-compressed",
     instructions:
-      "Export your Perplexity threads or library as JSON (or a .zip of them) and drop it here. Each thread's queries and answers become memories, with citations preserved.",
+      "On the Perplexity website, go to Account details → Export my data. Follow the download link in your email. Choose a ZIP or JSON containing supported threads. For Markdown files, choose Markdown / notes.",
     enabled: true,
   },
   google_keep: {
-    hint: "Drop your Google Takeout (Keep) ZIP, or pick your Keep folder.",
-    accept:
-      ".zip,application/zip,application/x-zip-compressed,.json,application/json",
+    hint: "Choose a Google Keep Takeout ZIP, the extracted Keep folder or a note JSON file.",
+    accept: zipAccept + ",.json,application/json",
     instructions:
-      "Google Takeout → deselect all → select 'Keep', export, and drop the ZIP here — or pick an extracted Takeout/Keep folder of .json notes. Each note becomes a memory.",
+      "In Google Takeout, select only Keep and download a ZIP. Ditto reads note text and lists from JSON. HTML copies and attachments are skipped.",
     enabled: true,
     supportsFolder: true,
+    folderExtensions: [".json"],
   },
   apple_notes: {
-    hint: "Pick your exported Apple Notes folder (or a .zip of it).",
-    accept:
-      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown,.txt,text/plain",
+    hint: "Choose a Markdown or text note, folder or ZIP.",
+    accept: noteAccept + ",text/plain",
     instructions:
-      "Apple ships no structured export — share or save your notes as .txt/.md files into a folder, then pick it (Ditto zips it in your browser) or drop a .zip. Each note becomes a memory.",
+      "In Notes on Mac, select a note and use File → Export To → Markdown. Choose the .md file, or save several notes in one folder and choose it here.",
     enabled: true,
     supportsFolder: true,
   },
@@ -127,7 +146,7 @@ export function isVendorEnabled(id: PassportVendorID): boolean {
 /**
  * Canonical dropdown order. The backend lists vendors in Go map-iteration
  * order, which is randomized per request, so we sort the response against this
- * fixed order client-side. "Paste into any LLM" leads because it's the
+ * fixed order client-side. "Paste memory JSON" leads because it's the
  * universal path — it works with any assistant, not just the ones that ship a
  * dedicated export adapter. Unknown ids (a future backend adapter) sort last,
  * preserving the "Phase 3 vendors appear automatically" behaviour.
@@ -137,6 +156,7 @@ export const VENDOR_ORDER: readonly PassportVendorID[] = [
   "chatgpt",
   "claude",
   "gemini",
+  "grok",
   "perplexity",
   "ditto",
   "obsidian",
@@ -152,7 +172,8 @@ export const VENDOR_ORDER: readonly PassportVendorID[] = [
  */
 export const VENDOR_LABEL_OVERRIDES: Partial<Record<PassportVendorID, string>> =
   {
-    paste: "Paste into any LLM",
+    paste: "Paste memory JSON",
+    claude: "Claude / Claude Code",
   }
 
 /**
@@ -164,7 +185,8 @@ export function orderVendors(vendors: PassportVendor[]): PassportVendor[] {
     const i = VENDOR_ORDER.indexOf(id)
     return i === -1 ? VENDOR_ORDER.length : i
   }
-  return [...vendors]
+  return vendors
+    .filter((v) => v.id !== "claude_code")
     .map((v) => ({ ...v, label: VENDOR_LABEL_OVERRIDES[v.id] ?? v.label }))
     .sort((a, b) => rank(a.id) - rank(b.id))
 }

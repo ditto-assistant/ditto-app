@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a model more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the model drawer from its chip",
+          "description": "The model chip now stays alongside its label instead of spanning the composer toolbar, making it clear where to click to change models. The drawer shows the full model choice, and Escape closes it without interrupting an open dialog."
+        }
+      ]
+    }
+  ]
+}

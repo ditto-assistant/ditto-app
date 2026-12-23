@@ -21,8 +21,13 @@ export interface UpdateServiceState {
 // Add window interfaces
 declare global {
   interface Window {
-    __updateSW?: (reloadPage?: boolean) => void
-    lazyLoadErrorHandler?: (error: Error) => boolean
+    __updateSW?: (reason?: "consent" | "recovery") => void | Promise<void>
+    /** Set once the app has rendered; index.html's boot guard reads it. */
+    __dittoBooted?: boolean
+    /** Receives chunk errors that index.html caught after boot. */
+    __dittoStaleChunk?: (error: unknown) => void
+    /** index.html: drop cached builds, ask the worker for the deploy, reload. */
+    __dittoResetCachedBuild?: () => void
   }
 }
 
@@ -36,6 +41,10 @@ export const SubjectSchema = z.object({
   // True while the subject exists but its graph edges haven't been built yet —
   // it is still "ingesting" into the atlas. Absent/false once edges are built.
   pending: z.boolean().optional(),
+  // The viewer's own mark on a subject the response still includes: "hidden"
+  // (shown because the list asked for hidden subjects) or "locked" (shown
+  // because this tab is unlocked). Absent for ordinary subjects.
+  privacy: z.enum(["hidden", "locked"]).optional(),
 })
 
 export type Subject = z.infer<typeof SubjectSchema>

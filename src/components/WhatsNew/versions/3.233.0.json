@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find Code and computer settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Code and computer settings",
+          "description": "Ditto now gives Ditto Code and desktop settings their own tabs, rather than placing them under Automation. Find code tools in Ditto Code and manage connected computer capabilities in Local Computer."
+        }
+      ]
+    }
+  ]
+}

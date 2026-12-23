@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with Word documents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review and approve document changes more reliably",
+          "description": "DOCX previews and proposed edits now handle more document structures and selection changes reliably. File uploads also explain when Ditto can't add a document."
+        }
+      ]
+    }
+  ]
+}

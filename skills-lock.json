@@ -109,11 +109,23 @@
       "skillPath": "skills/engineering/diagnose/SKILL.md",
       "computedHash": "15939a26f86edec2d4862042b8564e5a062cb81d04e047a0cea6305c8830b5f5"
     },
+    "github": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/github/SKILL.md",
+      "computedHash": "e7585946d9987219d0f8b6a4263b6fe17f1e240b1236f660653ee28418f67e45"
+    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
       "skillPath": "skills/productivity/grill-me/SKILL.md",
       "computedHash": "784f0dbb7403b0f00324bce9a112f715342777a0daee7bbb7385f9c6f0a170ea"
+    },
+    "handle-review-comments": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/handle-review-comments/SKILL.md",
+      "computedHash": "a0336a0c8924b5596583741b26d49c498019391f1dcf9c31da40a09de9c602b1"
     },
     "handoff": {
       "source": "mattpocock/skills",
@@ -125,7 +137,7 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "aac6a8636095cc169ec2841b5b72704bc9414e4b44374dce6e860979ee883800"
+      "computedHash": "2b16bd26632e294094da7e6d2352dce4c1efec66d3b90c88f0e059b28e2d6e04"
     },
     "improve-codebase-architecture": {
       "source": "mattpocock/skills",
@@ -186,6 +198,12 @@
       "sourceType": "github",
       "skillPath": "skills/ionic-vue/SKILL.md",
       "computedHash": "99e57e6a2662e229681808b50975b39beceb561d4a5758e0d8cb46db503550a6"
+    },
+    "jira": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/jira/SKILL.md",
+      "computedHash": "50c50b628f196fffc3474dae1cbae2e37ee9ad64302675bfc49d9c7a0baf1a7f"
     },
     "skill-creator": {
       "source": "capawesome-team/skills",

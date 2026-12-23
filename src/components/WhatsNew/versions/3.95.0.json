@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Archive and restore Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Keep Spaces you aren’t using out of the way",
+          "description": "If you manage a Space, you can archive it from Settings and restore it later from Archived Spaces. If you archive the Space you’re using, Ditto takes you to your personal Space and lets you undo the change."
+        },
+        {
+          "type": "improved",
+          "title": "Know when a manager archives a Space",
+          "description": "When a manager archives a Space, Ditto shows its status when you open it and offers managers a way to restore it. Other members see that they can only read it."
+        }
+      ]
+    }
+  ]
+}

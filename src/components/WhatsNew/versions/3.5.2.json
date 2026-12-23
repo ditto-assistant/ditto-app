@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workspaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover a workspace after a claim link expires",
+          "description": "If a workspace API key claim link expires or someone uses it, the owner can mint a fresh key or manage the workspace in Settings instead of reaching a dead end."
+        }
+      ]
+    }
+  ]
+}

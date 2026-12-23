@@ -1,8 +1,10 @@
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Skeleton(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="skeleton"

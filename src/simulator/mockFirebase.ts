@@ -10,6 +10,15 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import {
+  onSimulatorAuthChange,
+  simulatorSignedIn,
+  simulatorSignOut,
+} from "./simulatorAuthSession"
+import {
+  simulatorAccountBySlot,
+  simulatorAccountUser,
+} from "./simulatorAccounts"
 
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
@@ -37,28 +46,81 @@ const fakeUser = {
   toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
 }
 
+const currentFakeUser = () => (simulatorSignedIn() ? fakeUser : null)
+
+// Report the current user after a short delay, then every later sign-in
+// (`?simSignedOut=1`, see simulatorAuthSession.ts).
+const subscribeFakeUser = (callback: (user: any) => void) => {
+  // Use a small delay to ensure all bundled modules have initialized
+  // (setTimeout(0) can fire before TDZ-sensitive imports are ready)
+  const timer = setTimeout(() => callback(currentFakeUser()), 50)
+  const unsubscribe = onSimulatorAuthChange(() => callback(currentFakeUser()))
+  return () => {
+    clearTimeout(timer)
+    unsubscribe()
+  }
+}
+
 export const auth = {
-  currentUser: fakeUser,
-  onAuthStateChanged: (callback: (user: any) => void) => {
-    // Use a small delay to ensure all bundled modules have initialized
-    // (setTimeout(0) can fire before TDZ-sensitive imports are ready)
-    setTimeout(() => callback(fakeUser), 50)
-    // Return unsubscribe function
-    return () => {}
+  get currentUser() {
+    return currentFakeUser()
   },
-  signOut: async () => {},
+  onAuthStateChanged: subscribeFakeUser,
+  signOut: async () => simulatorSignOut(),
   languageCode: "en",
   tenantId: null,
   settings: { appVerificationDisabledForTesting: true },
   name: "[DEFAULT]",
   config: {},
-  onIdTokenChanged: (callback: (user: any) => void) => {
-    setTimeout(() => callback(fakeUser), 50)
-    return () => {}
-  },
+  onIdTokenChanged: subscribeFakeUser,
   authStateReady: () => Promise.resolve(),
   beforeAuthStateChanged: () => () => {},
   useDeviceLanguage: () => {},
   updateCurrentUser: async () => {},
   setPersistence: async () => {},
 } as any
+
+// Mirrors lib/firebase's multi-account API: the simulator has exactly one
+// fake account, so the active auth is always the mock auth above.
+export function getActiveAuth() {
+  return auth
+}
+
+// The simulator's single fake account always occupies the default slot, so
+// credential operations comparing this before and after a re-authentication
+// never see it change.
+export function getActiveAccountID() {
+  return "default"
+}
+
+// The simulator's single fake account is never "another" account, so the
+// login screen never asks Google for its account chooser here.
+export function listAccountSessions(): Array<{ id: string; uid: string }> {
+  return []
+}
+
+export async function listSignedInUsers(): Promise<
+  Array<{ accountID: string; user: unknown }>
+> {
+  return []
+}
+
+// Mirrors lib/firebase: the single fake account is the only one that restores.
+// `?simAccounts=1` adds secondary accounts (simulatorAccounts.ts); they
+// restore as Firebase-shaped users whose requests the mocks attribute to them.
+export async function restoreAccountSessionUser(
+  accountID: string
+): Promise<unknown> {
+  if (accountID === "default") return currentFakeUser()
+  const account = simulatorAccountBySlot(accountID)
+  return account ? simulatorAccountUser(account) : null
+}
+
+/**
+ * The account switcher (DITTO-2482) records each signed-in account's Ditto
+ * profile so it can show it while another account is active. The simulator
+ * has one account and no registry, so there is nothing to record. Without
+ * this export the switcher's module fails to load and the simulator never
+ * boots ("does not provide an export named 'rememberAccountProfile'").
+ */
+export function rememberAccountProfile(_uid: string, _profile: unknown) {}

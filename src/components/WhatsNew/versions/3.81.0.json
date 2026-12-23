@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose what agents can remember",
+      "features": [
+        {
+          "type": "new",
+          "title": "Control memory saving for connected chats",
+          "description": "Choose whether to save each connected chat to Ditto memories. When you turn saving on, agents can search that chat; when you turn it off, you can still read it, but agents can’t search it."
+        }
+      ]
+    }
+  ]
+}

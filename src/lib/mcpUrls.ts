@@ -5,6 +5,12 @@ export function getMCPURLForAPIBaseURL(apiBaseURL: string): string {
 }
 
 export function getCurrentMCPURL(): string {
+  // The simulator has no real backend — show the URL people will actually
+  // connect instead of the mock's localhost base. The landing-page embed and
+  // the docs screen-render pipeline both capture this surface.
+  if (import.meta.env.VITE_SIMULATOR) {
+    return "https://api.heyditto.ai/mcp"
+  }
   return getMCPURLForAPIBaseURL(getAPIBaseURL())
 }
 

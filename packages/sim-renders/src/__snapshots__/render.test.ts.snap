@@ -1,0 +1,439 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`snapshots > github-pr renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="github-pr" data-brand-service="github" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=github-pr; brand-service=github; brand-assets=none; brand-review=none">
+<title>Bulk-invoice clients from a CSV · Pull request #128 · tidewater/ledger-shop</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.gh-top{display:flex;align-items:center;gap:14px;padding:12px 32px;background:var(--surface-2);border-bottom:1px solid var(--border)}
+.gh-top .crumb{color:var(--muted)}.gh-top .crumb strong{color:var(--text)}
+.gh-wrap{max-width:1180px;margin:0 auto;padding:28px 32px}
+.gh-title{font-size:28px;font-weight:500;margin:0;letter-spacing:-.01em}.gh-title span{color:var(--subtle);font-weight:400}
+.gh-sub{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0 20px;color:var(--muted)}
+.gh-state{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-weight:600;color:var(--surface);font-size:13px}
+.gh-state .glyph{width:15px;height:15px}.gh-state.ok{background:var(--ok)}.gh-state.bad{background:var(--bad)}.gh-state.muted{background:var(--subtle)}.gh-state.merged{background:var(--merged)}
+.gh-ref{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:2px 6px}
+.gh-comment{display:flex;gap:14px;margin-bottom:18px}
+.gh-box{flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.gh-box header{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--border);border-radius:8px 8px 0 0;color:var(--muted);font-size:13px}
+.gh-box header strong{color:var(--text)}.gh-bot{font-size:11px;border:1px solid var(--border);border-radius:999px;padding:0 6px;color:var(--muted)}
+.gh-body{padding:14px 16px}.gh-react{display:flex;gap:6px;padding:0 16px 12px}.gh-react span{border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--muted)}
+.gh-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:24px}
+.gh-tabs span{padding:8px 14px;color:var(--muted);border-bottom:2px solid transparent}.gh-tabs span.on{color:var(--text);font-weight:600;border-color:var(--accent)}
+.gh-tabs b{font-weight:500;background:var(--surface-2);border-radius:999px;padding:0 7px;margin-left:6px;font-size:12px}
+.gh-grid{display:grid;grid-template-columns:1fr 260px;gap:32px}
+.gh-side h4{font-size:12px;color:var(--muted);margin:0 0 8px;font-weight:600}.gh-side section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)}
+.gh-label{display:inline-block;font-size:12px;font-weight:500;border-radius:999px;padding:1px 9px;margin:0 4px 4px 0;background:var(--accent-soft);color:var(--accent)}
+.gh-diff{font-weight:600}.gh-add{color:var(--ok)}.gh-del{color:var(--bad)}
+.gh-checks{border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-left:54px}
+.gh-checks div{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--border);font-size:13px}.gh-checks div:first-child{border-top:0;font-weight:600}
+.gh-dot{width:10px;height:10px;border-radius:50%;flex:none}.gh-dot.success{background:var(--ok)}.gh-dot.failure{background:var(--bad)}.gh-dot.pending{background:var(--warn)}
+@media (max-width: 900px){.gh-grid{grid-template-columns:1fr}.gh-checks{margin-left:0}}</style>
+</head>
+<body>
+<header class="gh-top"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 12l5 8M16 4l5 8-5 8"/></svg><span>Code review</span></span><span class="crumb">tidewater / <strong>ledger-shop</strong></span></header>
+<main class="gh-wrap">
+<h1 class="gh-title">Bulk-invoice clients from a CSV <span>#128</span></h1>
+<div class="gh-sub"><span class="gh-state ok"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-6 4-11 8"/></svg>Open</span><span><strong>mara-quill</strong> wants to merge 4 commits into <span class="gh-ref">main</span> from <span class="gh-ref">feat/bulk-invoices</span></span></div>
+<nav class="gh-tabs" aria-label="Pull request"><span class="on">Conversation<b>1</b></span><span>Commits<b>4</b></span><span>Checks<b>3</b></span><span>Files changed<b>7</b></span></nav>
+<div class="gh-grid"><div>
+<article class="gh-comment"><span class="avatar" style="--h:323;width:40px;height:40px;font-size:16px" aria-hidden="true">MQ</span><div class="gh-box">
+<header><strong>mara-quill</strong><span>commented 3 hours ago</span></header>
+<div class="gh-body"><p>Adds a CSV import to the invoices page.</p><ul><li>Parses name, email and amount columns</li><li>Shows a preview before anything is sent</li><li>Skips rows with a missing email</li></ul></div></div></article>
+<article class="gh-comment"><span class="avatar" style="--h:150;width:40px;height:40px;font-size:16px" aria-hidden="true">JO</span><div class="gh-box">
+<header><strong>jun-okafor</strong><span>commented 2 hours ago</span></header>
+<div class="gh-body"><p>Nice. Could the preview show the <strong>total</strong> across all rows?</p></div></div></article>
+<div class="gh-checks" aria-label="Checks"><div>1 check in progress</div><div><span class="gh-dot success" aria-hidden="true"></span><span>ci / typecheck</span><span style="margin-left:auto;color:var(--muted)">Successful</span></div><div><span class="gh-dot success" aria-hidden="true"></span><span>ci / test</span><span style="margin-left:auto;color:var(--muted)">Successful</span></div><div><span class="gh-dot pending" aria-hidden="true"></span><span>simulator / videos</span><span style="margin-left:auto;color:var(--muted)">In progress</span></div></div>
+</div>
+<aside class="gh-side">
+<section><h4>Reviewers</h4><span style="color:var(--muted)">No reviews yet</span></section>
+<section><h4>Labels</h4><span class="gh-label">feature</span><span class="gh-label">invoices</span></section>
+<section><h4>Changes</h4><span class="gh-diff"><span class="gh-add">+312</span> <span class="gh-del">−41</span></span> <span style="color:var(--muted)">in 7 files</span></section>
+</aside></div></main>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > github-pr-comment renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="github-pr-comment" data-brand-service="github" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=github-pr-comment; brand-service=github; brand-assets=none; brand-review=none">
+<title>Bulk-invoice clients from a CSV · Pull request #128 · tidewater/ledger-shop</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.gh-top{display:flex;align-items:center;gap:14px;padding:12px 32px;background:var(--surface-2);border-bottom:1px solid var(--border)}
+.gh-top .crumb{color:var(--muted)}.gh-top .crumb strong{color:var(--text)}
+.gh-wrap{max-width:1180px;margin:0 auto;padding:28px 32px}
+.gh-title{font-size:28px;font-weight:500;margin:0;letter-spacing:-.01em}.gh-title span{color:var(--subtle);font-weight:400}
+.gh-sub{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0 20px;color:var(--muted)}
+.gh-state{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-weight:600;color:var(--surface);font-size:13px}
+.gh-state .glyph{width:15px;height:15px}.gh-state.ok{background:var(--ok)}.gh-state.bad{background:var(--bad)}.gh-state.muted{background:var(--subtle)}.gh-state.merged{background:var(--merged)}
+.gh-ref{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:2px 6px}
+.gh-comment{display:flex;gap:14px;margin-bottom:18px}
+.gh-box{flex:1;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.gh-box header{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--border);border-radius:8px 8px 0 0;color:var(--muted);font-size:13px}
+.gh-box header strong{color:var(--text)}.gh-bot{font-size:11px;border:1px solid var(--border);border-radius:999px;padding:0 6px;color:var(--muted)}
+.gh-body{padding:14px 16px}.gh-react{display:flex;gap:6px;padding:0 16px 12px}.gh-react span{border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--muted)}
+.gh-focus{max-width:860px;margin:0 auto;padding:40px 32px}.gh-focus .gh-title{font-size:22px}
+.gh-focus .gh-comment{margin-top:24px}.gh-focus .gh-body{font-size:15px;padding:18px 20px}</style>
+</head>
+<body>
+<header class="gh-top"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 12l5 8M16 4l5 8-5 8"/></svg><span>Code review</span></span><span class="crumb">tidewater / <strong>ledger-shop</strong></span></header>
+<main class="gh-focus">
+<h1 class="gh-title">Bulk-invoice clients from a CSV <span>#128</span></h1>
+<div class="gh-sub"><span class="gh-state ok"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-6 4-11 8"/></svg>Open</span></div>
+<article class="gh-comment"><span class="avatar" style="--h:296;width:44px;height:44px;font-size:18px" aria-hidden="true">LB</span><div class="gh-box">
+<header><strong>ledgerly-bot</strong><span class="gh-bot">bot</span><span>commented just now</span></header>
+<div class="gh-body"><p><strong>Simulator check passed.</strong> 6 of 6 demo videos still match the app.</p><ul><li><code>bulk-invoice.mp4</code> re-cut: the Import button moved</li><li>5 videos unchanged</li></ul><p>Preview the new cut before merging.</p></div><div class="gh-react"><span>🎉 2</span></div></div></article>
+</main>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > gmail-inbox renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="gmail-inbox" data-brand-service="gmail" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=gmail-inbox; brand-service=gmail; brand-assets=none; brand-review=none">
+<title>Inbox · rowan@harborlane.example</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.gm{display:grid;grid-template-columns:240px 1fr;grid-template-rows:64px 1fr;height:100vh}
+.gm-top{grid-column:1/3;display:flex;align-items:center;gap:24px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.gm-top .mark{width:216px}.gm-search{flex:1;max-width:720px;display:flex;align-items:center;gap:10px;background:var(--surface-2);border-radius:10px;padding:10px 16px;color:var(--subtle)}
+.gm-acct{margin-left:auto}.gm-side{padding:12px 10px;background:var(--surface)}
+.gm-compose{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);color:var(--accent);border-radius:14px;padding:14px 22px;font-weight:600;margin:4px 0 16px}
+.gm-f{display:flex;align-items:center;gap:14px;padding:6px 14px;border-radius:999px;color:var(--muted)}.gm-f.on{background:var(--accent-soft);color:var(--text);font-weight:600}
+.gm-f b{margin-left:auto;font-size:12px}.gm-main{background:var(--surface);border-left:1px solid var(--border);overflow:hidden}
+@media (max-width: 760px){.gm{grid-template-columns:1fr}.gm-side{display:none}.gm-top{grid-column:1}}
+.gm-bar{display:flex;align-items:center;gap:16px;padding:10px 20px;border-bottom:1px solid var(--border);color:var(--muted);font-size:13px}
+.gm-row{display:grid;grid-template-columns:24px 200px 1fr auto;align-items:center;gap:14px;padding:0 20px;height:48px;border-bottom:1px solid var(--border);color:var(--muted)}
+.gm-row.unread{color:var(--text);font-weight:650;background:var(--surface)}.gm-row:not(.unread){background:var(--surface-2)}
+.gm-row.sel{box-shadow:inset 3px 0 0 var(--accent),0 1px 3px rgba(0,0,0,.12);position:relative}
+.gm-row .glyph{width:17px;height:17px;color:var(--subtle)}.gm-row .on{color:var(--warn);fill:currentColor}
+.gm-from,.gm-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gm-line span{font-weight:400;color:var(--muted)}
+.gm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:2px 10px 2px 6px;font-size:12px;font-weight:500;color:var(--text);background:var(--surface)}
+.gm-chip .glyph{width:14px;height:14px;color:var(--bad)}.gm-time{font-size:12.5px;text-align:right}
+.gm-cell{display:flex;flex-direction:column;justify-content:center;min-width:0;gap:4px}</style>
+</head>
+<body>
+<div class="gm"><header class="gm-top"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg><span>Mail</span></span><div class="gm-search"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search mail</span></div><span class="gm-acct"><span class="avatar" style="--h:333;width:32px;height:32px;font-size:13px" aria-hidden="true">RO</span><span class="sr-only">rowan@harborlane.example</span></span></header>
+<nav class="gm-side" aria-label="Folders"><div class="gm-compose"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Compose</div><div class="gm-f on"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.5 6 5h12l2.5 8.5v5h-17z"/><path d="M3.5 13.5H9a3 3 0 0 0 6 0h5.5"/></svg><span>Inbox</span><b>2</b></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span>Starred</span></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg><span>Sent</span></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg><span>Drafts</span></div></nav>
+<main class="gm-main"><div class="gm-bar"><span>1–4 of 4</span></div><section aria-label="Inbox"><div class="gm-row unread sel"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span class="gm-from">Tidewater Ceramics</span><span class="gm-cell"><span class="gm-line">Invoice INV-0042 from Tidewater Ceramics <span>– Hi Rowan, your invoice for the glaze workshop is attached.</span></span><span><span class="gm-chip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>INV-0042.pdf</span></span></span><span class="gm-time">9:41 AM</span></div><div class="gm-row unread"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span class="gm-from">Tidewater Ceramics</span><span class="gm-cell"><span class="gm-line">Receipt for INV-0042: $1,280.00 paid <span>– Thanks, Rowan. Your card payment was received.</span></span></span><span class="gm-time">9:40 AM</span></div><div class="gm-row"><svg class="glyph on" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span class="gm-from">Mara Quill</span><span class="gm-cell"><span class="gm-line">Kiln schedule for April <span>– Sharing the firing plan before Friday&#39;s open studio.</span></span></span><span class="gm-time">Mar 9</span></div><div class="gm-row"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span class="gm-from">Studio Calendar</span><span class="gm-cell"><span class="gm-line">Reminder: open studio on Friday <span>– Doors open at 6 PM. Bring a mug to glaze.</span></span></span><span class="gm-time">Mar 8</span></div></section></main></div>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > gmail-message renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="gmail-message" data-brand-service="gmail" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=gmail-message; brand-service=gmail; brand-assets=none; brand-review=none">
+<title>Invoice INV-0042 from Tidewater Ceramics · rowan@harborlane.example</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.gm{display:grid;grid-template-columns:240px 1fr;grid-template-rows:64px 1fr;height:100vh}
+.gm-top{grid-column:1/3;display:flex;align-items:center;gap:24px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.gm-top .mark{width:216px}.gm-search{flex:1;max-width:720px;display:flex;align-items:center;gap:10px;background:var(--surface-2);border-radius:10px;padding:10px 16px;color:var(--subtle)}
+.gm-acct{margin-left:auto}.gm-side{padding:12px 10px;background:var(--surface)}
+.gm-compose{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);color:var(--accent);border-radius:14px;padding:14px 22px;font-weight:600;margin:4px 0 16px}
+.gm-f{display:flex;align-items:center;gap:14px;padding:6px 14px;border-radius:999px;color:var(--muted)}.gm-f.on{background:var(--accent-soft);color:var(--text);font-weight:600}
+.gm-f b{margin-left:auto;font-size:12px}.gm-main{background:var(--surface);border-left:1px solid var(--border);overflow:hidden}
+@media (max-width: 760px){.gm{grid-template-columns:1fr}.gm-side{display:none}.gm-top{grid-column:1}}
+.gm-msg{padding:24px 40px;max-width:980px}.gm-msg h1{font-size:22px;font-weight:500;margin:0 0 20px}
+.gm-hdr{display:flex;gap:14px;align-items:flex-start}.gm-who{flex:1}.gm-who strong{font-size:15px}.gm-who span{color:var(--muted);font-size:13px}
+.gm-who div{color:var(--muted);font-size:13px}.gm-when{color:var(--muted);font-size:13px;white-space:nowrap}
+.gm-text{margin:18px 0 0 54px;font-size:15px;line-height:1.6}
+.gm-atts{margin:24px 0 0 54px;padding-top:16px;border-top:1px solid var(--border)}.gm-atts h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 12px}
+.gm-att{display:inline-flex;flex-direction:column;width:200px;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin:0 12px 12px 0;background:var(--surface)}
+.gm-att .pv{height:96px;display:grid;place-items:center;background:var(--surface-2);color:var(--subtle)}.gm-att .pv .glyph{width:36px;height:36px}
+.gm-att .nm{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;font-weight:500}.gm-att .nm .glyph{width:16px;height:16px;color:var(--bad)}
+.gm-att .nm span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gm-att small{color:var(--muted);padding:0 10px 8px}</style>
+</head>
+<body>
+<div class="gm"><header class="gm-top"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg><span>Mail</span></span><div class="gm-search"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search mail</span></div><span class="gm-acct"><span class="avatar" style="--h:333;width:32px;height:32px;font-size:13px" aria-hidden="true">RO</span><span class="sr-only">rowan@harborlane.example</span></span></header>
+<nav class="gm-side" aria-label="Folders"><div class="gm-compose"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>Compose</div><div class="gm-f on"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 13.5 6 5h12l2.5 8.5v5h-17z"/><path d="M3.5 13.5H9a3 3 0 0 0 6 0h5.5"/></svg><span>Inbox</span></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></svg><span>Starred</span></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg><span>Sent</span></div><div class="gm-f"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg><span>Drafts</span></div></nav>
+<main class="gm-main"><article class="gm-msg"><h1>Invoice INV-0042 from Tidewater Ceramics</h1>
+<div class="gm-hdr"><span class="avatar" style="--h:156;width:40px;height:40px;font-size:16px" aria-hidden="true">TC</span><div class="gm-who"><strong>Tidewater Ceramics</strong> <span>&lt;billing@tidewater.example&gt;</span><div>to rowan@harborlane.example</div></div><span class="gm-when">9:41 AM (2 minutes ago)</span></div>
+<div class="gm-text"><p>Hi Rowan,</p><p>Your invoice for the glaze workshop is attached. You can pay it by card from the link in the PDF.</p><p>Thanks,<br>Tidewater Ceramics</p></div>
+<section class="gm-atts" aria-label="Attachments"><h2><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11.5-7.8 7.8a5 5 0 0 1-7.1-7.1l8.2-8.2a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4L15 6.9"/></svg> 1 attachment</h2><div class="gm-att"><div class="pv"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg></div><div class="nm"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg><span>INV-0042.pdf</span></div><small>84 KB</small></div></section>
+</article></main></div>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > slack-message renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="slack-message" data-brand-service="slack" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=slack-message; brand-service=slack; brand-assets=none; brand-review=none">
+<title>#payments · Tidewater Ceramics</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.sl{display:grid;grid-template-columns:260px 1fr;height:100vh}
+.sl-side{background:var(--surface-2);border-right:1px solid var(--border);padding:16px 10px;overflow:hidden}
+.sl-ws{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;font-weight:650;font-size:16px}
+.sl-side h3{font-size:12px;font-weight:600;color:var(--muted);margin:14px 8px 6px;text-transform:uppercase;letter-spacing:.05em}
+.sl-ch{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;color:var(--muted)}.sl-ch .glyph{width:15px;height:15px}
+.sl-ch.on{background:var(--accent);color:var(--accent-text);font-weight:600}
+.sl-main{display:flex;flex-direction:column;min-width:0}
+.sl-head{display:flex;align-items:baseline;gap:12px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--surface)}
+.sl-head strong{font-size:17px}.sl-head span{color:var(--muted);font-size:13px}
+.sl-feed{flex:1;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:12px 0;background:var(--surface)}
+.sl-msg{display:flex;gap:12px;padding:10px 24px}.sl-msg.new{background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn)}
+.sl-meta{display:flex;align-items:baseline;gap:8px}.sl-meta strong{font-size:15px}.sl-meta time{color:var(--subtle);font-size:12px}
+.sl-tag{font-size:10px;font-weight:600;color:var(--muted);background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:0 4px;text-transform:uppercase}
+.sl-body{min-width:0;flex:1}.sl-body p{margin:2px 0}
+.sl-blocks{margin-top:6px;border-left:3px solid var(--accent);padding:4px 0 4px 14px;display:grid;gap:10px;max-width:640px}
+.sl-h{font-size:16px;font-weight:700}.sl-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin-top:8px}
+.sl-fields b{display:block;font-size:13px}.sl-ctx{color:var(--muted);font-size:12.5px}.sl-div{border:0;border-top:1px solid var(--border);margin:2px 0}
+.sl-acts{display:flex;gap:8px}.sl-btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:6px;padding:5px 12px;font-weight:600;font-size:13px}
+.sl-btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}.sl-btn.danger{color:var(--bad)}
+.sl-compose{margin:0 24px 20px;border:1px solid var(--border);border-radius:10px;padding:12px 14px;color:var(--subtle);background:var(--surface)}
+@media (max-width: 760px){.sl{grid-template-columns:1fr}.sl-side{display:none}}</style>
+</head>
+<body>
+<div class="sl"><nav class="sl-side" aria-label="Channels">
+<div class="sl-ws"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4z"/></svg><span>Tidewater Ceramics</span></span></div>
+<h3>Channels</h3><div class="sl-ch"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></svg><span>general</span></div><div class="sl-ch on"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></svg><span>payments</span></div><div class="sl-ch"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></svg><span>studio</span></div><div class="sl-ch"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></svg><span>wholesale</span></div></nav>
+<main class="sl-main"><header class="sl-head"><strong>#payments</strong><span>Payment alerts from Ledgerly</span></header>
+<section class="sl-feed" aria-label="Messages" aria-live="polite"><article class="sl-msg"><span class="avatar" style="--h:216;width:38px;height:38px;font-size:15px" aria-hidden="true">MQ</span><div class="sl-body">
+<div class="sl-meta"><strong>Mara Quill</strong><time>9:12 AM</time></div>
+<p>Morning! Still waiting on the glaze workshop invoice.</p></div></article><article class="sl-msg new"><span class="avatar square" style="--h:134;width:38px;height:38px;font-size:15px" aria-hidden="true">LE</span><div class="sl-body">
+<div class="sl-meta"><strong>Ledgerly</strong><span class="sl-tag">App</span><time>9:41 AM</time></div>
+<div class="sl-blocks"><div class="sl-h">Payment received</div><div><p><strong>Harbor Lane Studio</strong> paid invoice <strong>INV-0042</strong>.</p><div class="sl-fields"><div><b>Amount</b>$1,280.00</div><div><b>Method</b>Card ending 4242</div></div></div><div class="sl-acts"><span class="sl-btn primary">View invoice</span><span class="sl-btn">Send receipt</span></div><div class="sl-ctx">Ledgerly · Glaze workshop, March session</div></div></div></article></section>
+<div class="sl-compose" aria-hidden="true">Message #payments</div></main></div>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > stripe-checkout renders its fictional defaults 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="light" data-ditto-render="stripe-checkout" data-brand-service="stripe" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=stripe-checkout; brand-service=stripe; brand-assets=none; brand-review=none">
+<title>Pay Tidewater Ceramics</title>
+<style>:root{--bg:#f6f6f4;--surface:#ffffff;--surface-2:#f1f1ee;--border:#e3e2de;--text:#1d1d1b;--muted:#6b6a66;--subtle:#8f8e89;--accent:#2f6f62;--accent-text:#ffffff;--accent-soft:#e3efeb;--ok:#2e7d4f;--ok-soft:#e2f2e8;--warn:#9a6212;--warn-soft:#f8ecd8;--bad:#b03a35;--bad-soft:#f7e2e0;--code:#efeeea;--merged:#6e4fae;--shadow:0 1px 2px rgba(20,20,18,.06),0 8px 24px rgba(20,20,18,.06);color-scheme:light;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.co{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+.co-summary{background:var(--surface-2);padding:72px 56px 40px max(56px,calc(50vw - 480px));border-right:1px solid var(--border)}
+.co-pay{padding:72px max(56px,calc(50vw - 480px)) 40px 56px}
+.co-merchant{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--text)}
+.co-label{color:var(--muted);margin:40px 0 4px}.co-amount{font-size:40px;font-weight:650;letter-spacing:-.02em;margin:0}
+.co-line{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border)}
+.co-line small{display:block;color:var(--muted);font-size:13px}.co-total{display:flex;justify-content:space-between;font-weight:600;padding-top:14px}
+.co-pay h2{font-size:18px;margin:0 0 18px}
+.co-field{display:block;margin-bottom:16px;font-size:13px;color:var(--muted)}
+.co-input{display:flex;align-items:center;gap:10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:10px 12px;color:var(--text);font-size:15px}
+.co-input .glyph{color:var(--subtle)}.co-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.co-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:8px;background:var(--accent);color:var(--accent-text);font-size:16px;font-weight:600;padding:13px;cursor:pointer;margin-top:8px}
+.co-btn[disabled]{opacity:.75;cursor:default}.co-spin{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:co-spin .8s linear infinite}
+@keyframes co-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){.co-spin{animation:none}}
+.co-foot{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:18px;color:var(--subtle);font-size:12px}.co-foot .glyph{width:14px;height:14px}
+.co-cancel{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted)}
+.co-done{text-align:center;padding-top:40px}.co-tick{display:inline-grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--ok-soft);color:var(--ok)}
+.co-tick .glyph{width:32px;height:32px;stroke-width:2.2}.co-done h2{font-size:22px;margin:18px 0 6px}.co-done p{color:var(--muted)}
+.co-receipt{margin:28px auto 0;max-width:340px;text-align:left;border:1px solid var(--border);border-radius:10px;padding:4px 16px;background:var(--surface)}
+.co-receipt div{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px}.co-receipt div:last-child{border:0}
+.co-receipt span{color:var(--muted)}
+@media (max-width: 760px){.co{grid-template-columns:1fr}.co-summary,.co-pay{padding:32px 20px}.co-summary{border-right:0;border-bottom:1px solid var(--border)}}</style>
+</head>
+<body>
+<main class="co"><section class="co-summary" aria-label="Order summary">
+<div class="co-merchant"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg><span>Checkout</span></span><span aria-hidden="true">·</span><span>Tidewater Ceramics</span></div>
+<p class="co-label">Pay Tidewater Ceramics</p>
+<p class="co-amount">$1,280.00</p>
+<div style="margin-top:36px">
+<div class="co-line"><div>Invoice INV-0042<small>Glaze workshop, March session</small></div><div>$1,280.00</div></div>
+<div class="co-total"><span>Total due</span><span>$1,280.00</span></div>
+</div>
+</section><section class="co-pay" aria-label="Payment">
+<h2>Pay with card</h2>
+<label class="co-field">Email<span class="co-input"><span>rowan@harborlane.example</span></span></label>
+<label class="co-field">Card number<span class="co-input"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg><span>4242 4242 4242 4242</span></span></label>
+<div class="co-row"><label class="co-field">Expiry<span class="co-input"><span>12 / 34</span></span></label><label class="co-field">CVC<span class="co-input"><span>123</span></span></label></div>
+<label class="co-field">Cardholder name<span class="co-input"><span>Rowan Hale</span></span></label>
+<label class="co-field">Country or region<span class="co-input"><span>United States</span></span></label>
+<form method="get" action=""><input type="hidden" name="state" value="success"><input type="hidden" name="theme" value="light"><button class="co-btn" type="submit"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Pay $1,280.00</button></form>
+
+<p class="co-foot"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>Payments are encrypted</p>
+</section></main>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > stripe-checkout success state 1`] = `
+"<!doctype html>
+<html lang="en" data-theme="dark" data-ditto-render="stripe-checkout" data-brand-service="stripe" data-brand-assets="none" data-brand-review="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="ditto-sim-render" content="ditto-render=stripe-checkout; brand-service=stripe; brand-assets=none; brand-review=none">
+<title>Pay Tidewater Ceramics</title>
+<style>:root{--bg:#151615;--surface:#1d1e1d;--surface-2:#252725;--border:#333532;--text:#ecebe7;--muted:#a3a29c;--subtle:#7d7c77;--accent:#5fb3a1;--accent-text:#0e1513;--accent-soft:#203330;--ok:#62c28a;--ok-soft:#1d3226;--warn:#e0a54b;--warn-soft:#3a2d18;--bad:#e77b74;--bad-soft:#3b201e;--code:#2a2c2a;--merged:#b49be0;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);color-scheme:dark;}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+p{margin:0 0 10px}p:last-child{margin-bottom:0}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--accent)}button{font:inherit}
+.glyph{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.avatar{display:inline-grid;place-items:center;flex:none;border-radius:50%;font-weight:600;letter-spacing:.02em;color:hsl(var(--h) 45% 28%);background:hsl(var(--h) 55% 86%)}
+.avatar.square{border-radius:8px}
+.mark{display:inline-flex;align-items:center;gap:8px;font-weight:600}.mark img{height:22px;width:auto;display:block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ditto-illustration{position:fixed;right:14px;bottom:12px;z-index:2147483647;font:500 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 9px;opacity:.78;pointer-events:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}}[data-theme=dark] .avatar{color:hsl(var(--h) 55% 86%);background:hsl(var(--h) 30% 26%)}
+.co{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+.co-summary{background:var(--surface-2);padding:72px 56px 40px max(56px,calc(50vw - 480px));border-right:1px solid var(--border)}
+.co-pay{padding:72px max(56px,calc(50vw - 480px)) 40px 56px}
+.co-merchant{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--text)}
+.co-label{color:var(--muted);margin:40px 0 4px}.co-amount{font-size:40px;font-weight:650;letter-spacing:-.02em;margin:0}
+.co-line{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border)}
+.co-line small{display:block;color:var(--muted);font-size:13px}.co-total{display:flex;justify-content:space-between;font-weight:600;padding-top:14px}
+.co-pay h2{font-size:18px;margin:0 0 18px}
+.co-field{display:block;margin-bottom:16px;font-size:13px;color:var(--muted)}
+.co-input{display:flex;align-items:center;gap:10px;margin-top:6px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:10px 12px;color:var(--text);font-size:15px}
+.co-input .glyph{color:var(--subtle)}.co-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.co-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:8px;background:var(--accent);color:var(--accent-text);font-size:16px;font-weight:600;padding:13px;cursor:pointer;margin-top:8px}
+.co-btn[disabled]{opacity:.75;cursor:default}.co-spin{width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:co-spin .8s linear infinite}
+@keyframes co-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){.co-spin{animation:none}}
+.co-foot{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:18px;color:var(--subtle);font-size:12px}.co-foot .glyph{width:14px;height:14px}
+.co-cancel{display:block;text-align:center;margin-top:14px;font-size:13px;color:var(--muted)}
+.co-done{text-align:center;padding-top:40px}.co-tick{display:inline-grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--ok-soft);color:var(--ok)}
+.co-tick .glyph{width:32px;height:32px;stroke-width:2.2}.co-done h2{font-size:22px;margin:18px 0 6px}.co-done p{color:var(--muted)}
+.co-receipt{margin:28px auto 0;max-width:340px;text-align:left;border:1px solid var(--border);border-radius:10px;padding:4px 16px;background:var(--surface)}
+.co-receipt div{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px}.co-receipt div:last-child{border:0}
+.co-receipt span{color:var(--muted)}
+@media (max-width: 760px){.co{grid-template-columns:1fr}.co-summary,.co-pay{padding:32px 20px}.co-summary{border-right:0;border-bottom:1px solid var(--border)}}</style>
+</head>
+<body>
+<main class="co"><section class="co-summary" aria-label="Order summary">
+<div class="co-merchant"><span class="mark"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg><span>Checkout</span></span><span aria-hidden="true">·</span><span>Tidewater Ceramics</span></div>
+<p class="co-label">Pay Tidewater Ceramics</p>
+<p class="co-amount">$1,280.00</p>
+<div style="margin-top:36px">
+<div class="co-line"><div>Invoice INV-0042<small>Glaze workshop, March session</small></div><div>$1,280.00</div></div>
+<div class="co-total"><span>Total due</span><span>$1,280.00</span></div>
+</div>
+</section><section class="co-pay" aria-live="polite"><div class="co-done">
+<span class="co-tick"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+<h2>Payment successful</h2>
+<p>A receipt is on its way to rowan@harborlane.example.</p>
+<div class="co-receipt">
+<div><span>Amount paid</span><strong>$1,280.00</strong></div>
+<div><span>Paid with</span><span>Card ending 4242</span></div>
+<div><span>Receipt number</span><span>1042-7781</span></div>
+</div></div></section></main>
+<div class="ditto-illustration" role="note" aria-label="Illustration with fictional data, not a live page">Illustration</div>
+</body>
+</html>
+"
+`;

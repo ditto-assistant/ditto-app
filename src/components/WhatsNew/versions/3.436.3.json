@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get help with browser imports on macOS",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Resolve browser access permissions",
+          "description": "If macOS blocks Ditto Desktop from reading Chrome, Brave, or Edge data during an import, Ditto now explains how to allow access in Files & Folders settings. Open the relevant settings pane and retry the access check when you return."
+        }
+      ]
+    }
+  ]
+}

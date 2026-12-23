@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat replies",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show completed replies as finished",
+          "description": "If a reply finishes while the app reconnects, Ditto now displays it as a completed answer as soon as it restores the reply, rather than leaving it looking unfinished."
+        }
+      ]
+    }
+  ]
+}

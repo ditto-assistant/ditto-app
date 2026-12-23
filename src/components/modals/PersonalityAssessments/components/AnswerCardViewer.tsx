@@ -4,6 +4,7 @@ import { createSignal, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { T, Var } from "@/i18n"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 
 interface AnswerCardViewerProps {
@@ -30,7 +31,9 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
       <Card>
         <CardHeader>
           <div class="flex items-center justify-between">
-            <CardTitle class="text-lg">How Ditto Answered</CardTitle>
+            <CardTitle class="text-lg">
+              <T>How Ditto Answered</T>
+            </CardTitle>
             <span class="text-sm text-muted-foreground">
               {currentAnswerIndex() + 1} / {totalAnswers()}
             </span>
@@ -42,7 +45,9 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
             <div class="p-4 bg-muted/30 rounded-lg space-y-3 h-[250px] overflow-y-auto">
               <div class="flex items-center justify-between">
                 <span class="text-sm font-medium text-muted-foreground">
-                  Question {currentAnswer()!.id}
+                  <T>
+                    Question <Var>{currentAnswer()!.id}</Var>
+                  </T>
                 </span>
                 <Badge variant="outline" class="text-base px-3">
                   {currentAnswer()!.value}/5
@@ -84,7 +89,7 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
               class="flex-1"
             >
               <ChevronLeft class="h-4 w-4 mr-1" />
-              Previous
+              <T>Previous</T>
             </Button>
             <Button
               variant="outline"
@@ -93,7 +98,7 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
               disabled={currentAnswerIndex() >= totalAnswers() - 1}
               class="flex-1"
             >
-              Next
+              <T>Next</T>
               <ChevronRight class="h-4 w-4 ml-1" />
             </Button>
           </div>

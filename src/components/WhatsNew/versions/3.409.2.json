@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open graphs from Memories",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open another Space’s graph in one click",
+          "description": "Selecting a graph card in Memories now switches to its Space and opens the graph in the same step, instead of returning to the Memories list."
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { UserSearchResultsSchema } from "@/api/friends"
 import {
   dismissKnowledgeGraphShare,
@@ -16,6 +16,7 @@ import {
   updateKnowledgeGraphSharingSettings,
   type UpdateKnowledgeGraphSharingSettingsInput,
 } from "@/api/knowledgeGraphs"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
@@ -35,22 +36,46 @@ export const knowledgeGraphSharesToMeQueryKey = [
   "knowledge-graph-shares-to-me",
 ] as const
 
+// The other person can share, subscribe or revoke while Settings is closed.
+// Refresh these lists on return even when the persisted cache is still fresh.
+const refreshSharedAccess = {
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const
+
 export function useKnowledgeGraphSharesToMe() {
   return useDittoQuery({
     queryKey: knowledgeGraphSharesToMeQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
     schema: KnowledgeGraphSharesToMeSchema,
     fallback: [],
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
 
-export function useKnowledgeGraphFriendShares() {
+// kgSuffix builds the optional ?kg=<appID> selector for owner-side hooks. Empty
+// (the default) targets the user's main memory.
+function kgSuffix(kg?: Accessor<string>): string {
+  const v = (kg?.() ?? "").trim()
+  return v ? `?kg=${encodeURIComponent(v)}` : ""
+}
+function kgKey(kg?: Accessor<string>): string {
+  return (kg?.() ?? "").trim()
+}
+
+// Owner-side sharing hooks take an optional `kg` accessor — the appID of a
+// dedicated graph to configure, or "" for the user's main memory. The kg is part
+// of the query key so switching graphs refetches that graph's settings.
+// Friend shares exist only for main memory. The backend refuses the read for a
+// company Space (403), and the sharing panel never shows them for any other
+// Space, so only main memory asks.
+export function useKnowledgeGraphFriendShares(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphFriendSharesQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/friend-shares`,
+    queryKey: () => [...knowledgeGraphFriendSharesQueryKey, kgKey(kg)],
+    url: (userId) => `/api/v4/users/${userId}/kg/friend-shares${kgSuffix(kg)}`,
     schema: KnowledgeGraphFriendSharesSchema,
-    fallback: [],
+    enabled: () => kgKey(kg) === "",
     staleTime: 60 * 1000,
   })
 }
@@ -72,10 +97,11 @@ export function useSubscribableGraphSearch(term: Accessor<string>) {
   })
 }
 
-export function useKnowledgeGraphSharingSettings() {
+export function useKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphSharingSettingsQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/sharing-settings`,
+    queryKey: () => [...knowledgeGraphSharingSettingsQueryKey, kgKey(kg)],
+    url: (userId) =>
+      `/api/v4/users/${userId}/kg/sharing-settings${kgSuffix(kg)}`,
     schema: KnowledgeGraphSharingSettingsSchema,
     staleTime: 60 * 1000,
   })
@@ -86,17 +112,17 @@ export function useKnowledgeGraphSubscriptions() {
     queryKey: knowledgeGraphSubscriptionsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/subscriptions`,
     schema: KnowledgeGraphSubscriptionsSchema,
-    fallback: [],
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
 
-export function useKnowledgeGraphSubscribers() {
+export function useKnowledgeGraphSubscribers(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphSubscribersQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/subscribers`,
+    queryKey: () => [...knowledgeGraphSubscribersQueryKey, kgKey(kg)],
+    url: (userId) => `/api/v4/users/${userId}/kg/subscribers${kgSuffix(kg)}`,
     schema: KnowledgeGraphSubscribersSchema,
-    fallback: [],
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
@@ -124,12 +150,14 @@ function useInvalidateKnowledgeGraphQueries() {
 
 export function useDismissKnowledgeGraphShare() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
-    mutationFn: (username: string) => dismissKnowledgeGraphShare(username),
+  return useMutation(() => ({
+    mutationFn: (share: { graphUsername: string; kgId: string }) =>
+      dismissKnowledgeGraphShare(share.graphUsername, share.kgId),
     onSuccess: () => {
       invalidate()
-      toast.success("Dismissed")
+      toast.success(t(msg("Dismissed")))
     },
     onError: (error) => {
       console.error("Failed to dismiss knowledge graph share:", error)
@@ -138,19 +166,25 @@ export function useDismissKnowledgeGraphShare() {
   }))
 }
 
-export function useShareKnowledgeGraphWithFriend() {
+export function useShareKnowledgeGraphWithFriend(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
-    mutationFn: (username: string) => shareKnowledgeGraphWithFriend(username),
+  return useMutation(() => ({
+    mutationFn: (username: string) =>
+      shareKnowledgeGraphWithFriend(username, kg?.()),
     onSuccess: (share) => {
       invalidate()
-      toast.success(`Shared your graph with @${share.friendUsername}`)
+      toast.success(
+        t(msg("Shared your workspace with @{{username}}"), {
+          username: share.friendUsername,
+        })
+      )
     },
     onError: (error) => {
       console.error("Failed to share knowledge graph with friend:", error)
       if (hasErrorStatus(error, 409)) {
-        toast.error("You can only share with an accepted friend")
+        toast.error(t(msg("You can only share with an accepted friend")))
         return
       }
       toast.error(getErrorMessage(error))
@@ -158,14 +192,16 @@ export function useShareKnowledgeGraphWithFriend() {
   }))
 }
 
-export function useRevokeKnowledgeGraphFriendShare() {
+export function useRevokeKnowledgeGraphFriendShare(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
-    mutationFn: (username: string) => revokeKnowledgeGraphFriendShare(username),
+  return useMutation(() => ({
+    mutationFn: (username: string) =>
+      revokeKnowledgeGraphFriendShare(username, kg?.()),
     onSuccess: () => {
       invalidate()
-      toast.success("Sharing revoked")
+      toast.success(t(msg("Sharing revoked")))
     },
     onError: (error) => {
       console.error("Failed to revoke knowledge graph friend share:", error)
@@ -174,15 +210,16 @@ export function useRevokeKnowledgeGraphFriendShare() {
   }))
 }
 
-export function useUpdateKnowledgeGraphSharingSettings() {
+export function useUpdateKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: UpdateKnowledgeGraphSharingSettingsInput) =>
-      updateKnowledgeGraphSharingSettings(input),
+      updateKnowledgeGraphSharingSettings(input, kg?.()),
     onSuccess: () => {
       invalidate()
-      toast.success("Knowledge graph sharing updated")
+      toast.success(t(msg("Workspace sharing updated")))
     },
     onError: (error) => {
       console.error("Failed to update knowledge graph sharing:", error)
@@ -193,17 +230,27 @@ export function useUpdateKnowledgeGraphSharingSettings() {
 
 export function useSubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
-    mutationFn: (username: string) => subscribeKnowledgeGraph(username),
+  return useMutation(() => ({
+    mutationFn: (target: string | { graphUsername: string; kgId: string }) =>
+      typeof target === "string"
+        ? subscribeKnowledgeGraph(target)
+        : subscribeKnowledgeGraph(target.graphUsername, target.kgId),
     onSuccess: (subscription) => {
       invalidate()
-      toast.success(`Subscribed to @${subscription.graphUsername}`)
+      toast.success(
+        t(msg("Subscribed to @{{username}}"), {
+          username: subscription.graphUsername,
+        })
+      )
     },
     onError: (error) => {
       console.error("Failed to subscribe to knowledge graph:", error)
       if (hasErrorStatus(error, 404)) {
-        toast.error("That graph is not public or the username was not found")
+        toast.error(
+          t(msg("That workspace is not public or the username was not found"))
+        )
         return
       }
       toast.error(getErrorMessage(error))
@@ -213,12 +260,13 @@ export function useSubscribeKnowledgeGraph() {
 
 export function useUnsubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
+  const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (username: string) => unsubscribeKnowledgeGraph(username),
     onSuccess: () => {
       invalidate()
-      toast.success("Unsubscribed from graph")
+      toast.success(t(msg("Unsubscribed from workspace")))
     },
     onError: (error) => {
       console.error("Failed to unsubscribe from knowledge graph:", error)

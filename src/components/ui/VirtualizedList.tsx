@@ -1,5 +1,6 @@
-import { createMemo, createSignal, For, onCleanup, onMount } from "solid-js"
-import type { JSX } from "solid-js"
+import { createMemo, createSignal, For, onSettled } from "solid-js"
+
+import type { JSX } from "@solidjs/web"
 
 interface VirtualizedListProps<T> {
   items: T[]
@@ -7,6 +8,7 @@ interface VirtualizedListProps<T> {
   renderItem: (item: T, index: number) => JSX.Element
   overscan?: number
   class?: string
+  "data-scroll-reset-guard"?: boolean
   onScroll?: (event: Event) => void
 }
 
@@ -52,7 +54,7 @@ export function VirtualizedList<T>(props: VirtualizedListProps<T>) {
     props.onScroll?.(e)
   }
 
-  onMount(() => {
+  onSettled(() => {
     const container = containerRef()
     if (!container) return
 
@@ -67,15 +69,16 @@ export function VirtualizedList<T>(props: VirtualizedListProps<T>) {
     })
     resizeObserver.observe(container)
 
-    onCleanup(() => {
-      resizeObserver.disconnect()
-    })
+    return () => resizeObserver.disconnect()
   })
 
   return (
     <div
       ref={setContainerRef}
       class={props.class}
+      data-scroll-reset-guard={
+        props["data-scroll-reset-guard"] ? "" : undefined
+      }
       style={{
         overflow: "auto",
         position: "relative",

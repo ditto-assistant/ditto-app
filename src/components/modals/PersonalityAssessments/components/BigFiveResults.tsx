@@ -3,6 +3,7 @@ import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { T } from "@/i18n"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
 
@@ -30,7 +31,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
       case "low":
         return "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm"
       case "moderate":
-        return "bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] border-[var(--construction-gold)]/20 shadow-sm"
+        return "bg-[var(--construction-highlight-light)] text-[var(--construction-highlight-text)] border-[var(--construction-highlight)]/20 shadow-sm"
       case "high":
         return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
       default:
@@ -43,7 +44,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
       case "low":
         return "bg-[var(--construction-red)]"
       case "moderate":
-        return "bg-[var(--construction-gold)]"
+        return "bg-[var(--construction-highlight)]"
       case "high":
         return "bg-[var(--construction-green)]"
       default:
@@ -60,11 +61,13 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           class="flex items-center gap-2"
         >
           <ArrowLeft class="h-4 w-4" />
-          Back
+          <T>Back</T>
         </Button>
         <div class="flex items-center gap-2">
           <TrendingUp class="h-5 w-5 text-[var(--construction-red-text)]" />
-          <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
+          <h2 class="text-xl font-semibold">
+            <T>Big Five Personality Results</T>
+          </h2>
         </div>
       </div>
 
@@ -72,7 +75,9 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Summary */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Personality Summary</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Personality Summary</T>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <p class="text-muted-foreground leading-relaxed">
@@ -84,7 +89,9 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Dimension Scores */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Dimension Scores</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Dimension Scores</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">
             <For each={Object.entries(props.results.dimension_scores)}>
@@ -119,7 +126,9 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Detailed Descriptions */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Detailed Analysis</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Detailed Analysis</T>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div class="space-y-3">

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse more desktop conversations",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load conversations in pages",
+          "description": "Desktop connectors can now retrieve conversations in pages, making it possible to continue through longer conversation lists instead of stopping at the first batch."
+        }
+      ]
+    }
+  ]
+}

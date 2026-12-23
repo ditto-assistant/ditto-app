@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect more apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish OAuth sign-in when a connector requires it",
+          "description": "Some connectors require a local redirect during sign-in. Desktop can now complete that redirect automatically, while web and mobile let you paste the address from the sign-in page to finish connecting."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open links from chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open supported website links in your browser",
+          "description": "Ditto Desktop now opens regular website links from chat in your browser, rather than silently blocking links to sites outside a fixed list. Unsafe link formats remain blocked."
+        }
+      ]
+    }
+  ]
+}

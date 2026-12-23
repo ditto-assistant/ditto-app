@@ -1,0 +1,38 @@
+{
+  "baselineHead": "1b454acc42ebebeb8a5b842776c8c22e356abc84",
+  "baseline": {
+    "actionPointerEvents": "auto",
+    "dialogCount": 0,
+    "hitClass": "v2-connection-action-label",
+    "hitRowButton": false,
+    "hitTag": "SPAN",
+    "rows": 1,
+    "width": 390
+  },
+  "controlRowClickOpened": "Manage HubSpot accounts",
+  "fixedMobile": {
+    "actionPointerEvents": "none",
+    "hitClass": "v2-settings-row-open",
+    "hitRowButton": true,
+    "hitTag": "BUTTON",
+    "width": 390,
+    "clickAtSameCoordinatesOpened": "Manage HubSpot accounts"
+  },
+  "fixedDesktop": {
+    "hitClass": "v2-settings-row-open",
+    "hitRowButton": true,
+    "hitTag": "BUTTON",
+    "width": 1280,
+    "x": 1156.546875,
+    "y": 344,
+    "clickOpened": "Manage HubSpot accounts"
+  },
+  "independentNativeButton": {
+    "hitOwnButton": true,
+    "label": "Connect",
+    "pointer": "auto",
+    "width": 390,
+    "clickOpened": "TeamSnap Classic account review"
+  },
+  "scope": "Synthetic simulator only; no provider authorization, connect submission, or disconnect."
+}

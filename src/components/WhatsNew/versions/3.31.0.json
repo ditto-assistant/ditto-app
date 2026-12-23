@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Track workflow saves and retry if needed",
+          "description": "When you create or save a workflow, see the save steps as they happen, including any schedule changes. If something fails, you can review or copy the error details and try again."
+        }
+      ]
+    }
+  ]
+}

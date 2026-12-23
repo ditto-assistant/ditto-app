@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Control your Mac by voice",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use Computer Use during Live conversations",
+          "description": "When available, ask Ditto to interact with your Mac during a Live conversation and approve computer actions aloud. Ditto can access your computer only for that call."
+        }
+      ]
+    }
+  ]
+}

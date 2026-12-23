@@ -7,6 +7,7 @@ export interface PromptModelQueryFilters {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -22,7 +23,8 @@ export interface PromptModelQueryFilters {
 export function usePromptModelsInfinite(
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
-  filters: Accessor<PromptModelQueryFilters> = () => ({})
+  filters: Accessor<PromptModelQueryFilters> = () => ({}),
+  enabled: Accessor<boolean> = () => true
 ) {
   return useInfiniteQuery<PaginatedLLMModels, Error>(() => ({
     queryKey: [
@@ -33,6 +35,7 @@ export function usePromptModelsInfinite(
       filters().search?.trim() ?? "",
       filters().pricing ?? "",
       filters().zdrOnly === true,
+      filters().teeOnly === true,
       filters().minContextLength ?? "",
       filters().inputModality ?? "",
       filters().releaseSort ?? "release_desc",
@@ -48,6 +51,7 @@ export function usePromptModelsInfinite(
         search: activeFilters.search,
         pricing: activeFilters.pricing,
         zdrOnly: activeFilters.zdrOnly,
+        teeOnly: activeFilters.teeOnly,
         minContextLength: activeFilters.minContextLength,
         inputModality: activeFilters.inputModality,
         releaseSort: activeFilters.releaseSort,
@@ -59,7 +63,7 @@ export function usePromptModelsInfinite(
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-    placeholderData: (previousData) => previousData,
+    enabled: enabled(),
     staleTime: 5 * 60 * 1000,
     retry: 3,
     refetchOnMount: "always",

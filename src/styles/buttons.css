@@ -17,7 +17,7 @@
 .icon-button:hover {
   background-color: var(--hover-overlay);
   transform: scale(1.1);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 .icon-button:active {
@@ -93,7 +93,7 @@
 .social-link:hover {
   background: var(--hover-overlay);
   transform: translateY(-2px);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Media queries for responsive design - using standardized breakpoints */

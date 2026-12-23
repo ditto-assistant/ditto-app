@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Find subjects across your memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search beyond the subjects shown on the map",
+          "description": "Find a subject searches your whole graph, including subjects that aren’t currently shown on the Memories map, so you can find and open them from the results."
+        }
+      ]
+    },
+    {
+      "title": "Review account merges with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know what happens before a merge",
+          "description": "Before a merge, Ditto identifies the account the merge will remove. When you request a merge for another account to approve, the confirmation makes clear that both accounts remain intact until they approve. After a merge, Ditto refreshes your chats, agents, memories, and files to show the updated account or Space."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { Component } from "solid-js"
+import { msg } from "@/i18n"
 import ConnectShell, { ConnectBrand } from "@/screens/connect/ConnectShell"
 
 const INSTALL_CLI = `/plugin marketplace add ditto-assistant/ditto-claude-plugins
@@ -13,26 +14,27 @@ Verify with: npx -y @heyditto/cli status`
 
 const CLAUDE_BRAND: ConnectBrand = {
   trackEvent: "connect_claude",
-  heroTitle: "Ditto for Claude Code",
-  heroTagline:
-    "Claude Code signs itself up — no API key to create or paste. You just claim the account.",
+  heroTitle: msg("Ditto for Claude Code"),
+  heroTagline: msg(
+    "Claude Code signs itself up — no API key to create or paste. You just claim the account."
+  ),
   agentName: "Claude Code",
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
   links: [
     {
       href: "https://github.com/ditto-assistant/ditto-claude-plugins",
-      label: "Ditto Claude plugin repo",
+      label: msg("Ditto Claude plugin repo"),
       context: "plugin_repo",
     },
     {
       href: "https://docs.claude.com/en/docs/claude-code/plugins",
-      label: "Claude Code plugin docs",
+      label: msg("Claude Code plugin docs"),
       context: "claude_plugin_docs",
     },
     {
       href: "https://www.npmjs.com/package/@heyditto/cli",
-      label: "Ditto CLI on npm",
+      label: msg("Ditto CLI on npm"),
       context: "cli_npm",
     },
   ],

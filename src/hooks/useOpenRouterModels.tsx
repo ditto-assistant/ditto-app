@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import type { OpenRouterModelsResponse } from "@/api/openRouterModels"
 import { useAuth } from "@/hooks/useAuth"
@@ -9,6 +10,7 @@ export interface OpenRouterModelQueryFilters {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -19,7 +21,8 @@ export interface OpenRouterModelQueryFilters {
 export function useOpenRouterModelsInfinite(
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
-  filters: Accessor<OpenRouterModelQueryFilters> = () => ({})
+  filters: Accessor<OpenRouterModelQueryFilters> = () => ({}),
+  enabled: Accessor<boolean> = () => true
 ) {
   const { user } = useAuth()
 
@@ -35,6 +38,7 @@ export function useOpenRouterModelsInfinite(
         filters().search?.trim() ?? "",
         filters().pricing ?? "",
         filters().zdrOnly === true,
+        filters().teeOnly === true,
         filters().minContextLength ?? "",
         filters().inputModality ?? "",
         filters().releaseSort ?? "release_desc",
@@ -58,6 +62,7 @@ export function useOpenRouterModelsInfinite(
           query.set("pricing", activeFilters.pricing)
         }
         if (activeFilters.zdrOnly) query.set("zdr", "true")
+        if (activeFilters.teeOnly) query.set("tee", "true")
         if (activeFilters.minContextLength) {
           query.set("minContextLength", activeFilters.minContextLength)
         }
@@ -77,9 +82,12 @@ export function useOpenRouterModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      placeholderData: (previousData) => previousData,
-      enabled: !!userId,
+      enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
+      // Plans without manual models are served only what their own keys run,
+      // so a list cached before a key changed elsewhere is stale while fresh.
+      // Ask again whenever a picker mounts; Solid keeps stale rows visible.
+      refetchOnMount: "always",
       retry: 2,
     }
   })
@@ -90,16 +98,16 @@ export function useOpenRouterModels() {
 
   return {
     get data() {
-      if (query.isLoading || query.isPending) return undefined
-      const firstPage = query.data?.pages[0]
+      if (query.isPending) return undefined
+      const firstPage = queryData(query)?.pages[0]
       if (!firstPage) return undefined
       return {
         ...firstPage,
-        models: query.data?.pages.flatMap((page) => page.models) ?? [],
+        models: queryData(query)?.pages.flatMap((page) => page.models) ?? [],
       }
     },
     get isLoading() {
-      return query.isLoading
+      return query.isPending
     },
     get isError() {
       return query.isError

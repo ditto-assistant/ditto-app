@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open PDFs more reliably",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover when a PDF link expires",
+          "description": "When available, Ditto can refresh an expired PDF link and retry loading the file. If that does not work, you can use an authenticated download or open the PDF another way."
+        }
+      ]
+    }
+  ]
+}

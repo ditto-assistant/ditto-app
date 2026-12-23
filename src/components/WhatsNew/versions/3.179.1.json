@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep live computer tabs in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the tab list when a tab has closed",
+          "description": "If a browser tab closes just before you select it in a live computer, the viewer now refreshes the tab list so you can choose an open tab instead of seeing a generic retry message."
+        }
+      ]
+    }
+  ]
+}

@@ -5,9 +5,11 @@ export const SCROLL_CONSTANTS = {
   // Distance thresholds
   DISTANCE_FROM_BOTTOM_TOLERANCE: 150, // px - tolerance for "at bottom" detection (button visibility)
 
-  // Slide-up scroll (ChatGPT-style)
-  USER_MESSAGE_VISIBLE_SLIVER: 80, // px of user message to keep visible after slide-up (enough for ~1 line)
-  // Dynamic spacer uses: window.innerHeight - USER_MESSAGE_VISIBLE_SLIVER as target height
+  // Slide-up scroll (ChatGPT-style): after a send, the prompt row is lifted so
+  // its top sits this far below the top of the feed — fully visible, with the
+  // rest of the viewport free for the reply. The gesture buffer
+  // (expandGestureBuffer) supplies the scrollable room that makes this reachable.
+  USER_MESSAGE_TOP_INSET: 12, // px
 
   // Initial render delays
   MOBILE_RENDER_DELAY: 200, // ms - additional delay for mobile iOS rendering
@@ -20,7 +22,7 @@ export const SCROLL_CONSTANTS = {
 // UI constants
 export const UI_CONSTANTS = {
   // Button positioning
-  KEYBOARD_BUTTON_OFFSET: 20, // px - offset for scroll button when keyboard is visible
+  KEYBOARD_BUTTON_OFFSET: 84, // px - keep scroll button above the composer when keyboard is visible
 
   // Transitions
   BUTTON_TRANSITION_UP: "bottom 0.2s ease-out",

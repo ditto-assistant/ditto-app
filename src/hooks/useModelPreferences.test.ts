@@ -33,9 +33,6 @@ function makeUser(overrides: Partial<User> = {}): User {
         githubTools: false,
         githubReadOnly: false,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
       reasoningEffort: "",
     },
     ...overrides,

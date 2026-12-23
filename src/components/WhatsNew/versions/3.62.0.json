@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Ask Home about more than your data",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get answers to general questions",
+          "description": "Home can now help with explanations, ideas, and plans, as well as searches through your personal data. Home organizes substantive answers into focused cards that you can pin and revisit."
+        }
+      ]
+    }
+  ]
+}

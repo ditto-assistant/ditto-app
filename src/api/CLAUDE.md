@@ -13,9 +13,10 @@
   - Return a union type: `OkayType | Error` for clear error handling
   - Expose hooks in `src/hooks/` directory for components to consume
 - **Pagination Pattern**:
-  - Backend pagination uses `Paginated<T>` with `items`, `page`, `nextPage`, and `pageSize`
-  - Frontend uses React Query's infinite query with `fetchNextPage` and `hasNextPage`
+  - Backend pagination uses `Paginated<T>` with `items`, `page`, `nextPage`, and `pageSize` (and cursor-based `items` + `nextCursor` on the v5 conversation feed)
+  - Frontend uses TanStack Solid Query's infinite query with `fetchNextPage` and `hasNextPage`
   - Flatten paginated data with `data?.pages.flatMap(page => page.items)`
+  - Treat `CancelledError` / `AbortError` (`isRequestCancelledError` from `@/lib/errors`) as a cancelled read rather than a user-facing error; see `docs/architecture/chat-history-pagination.md` for bounded history, cancellation rollback, and retry behavior
 
 ## Creating New API Client Functions
 
@@ -72,10 +73,10 @@ When adding a new backend API endpoint, follow these steps to create a correspon
        }
 
        if (!response.ok) {
-         const errorText = await response.text()
-         return new Error(
-           `Failed to update preferences: HTTP ${response.status} - ${errorText}`
-         )
+         // Typed error carrying status, code, action and the backend `ref`.
+         // Never build a message from the body text: surfaces render errors
+         // through notifyError/toUserFacingError (src/lib/errors).
+         return parseDittoErrorResponse(response, await response.text())
        }
 
        // For endpoints returning 204 No Content

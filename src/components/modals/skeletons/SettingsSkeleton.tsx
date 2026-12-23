@@ -1,14 +1,17 @@
+import { msg, useT } from "@/i18n"
+
 /**
  * Skeleton placeholder for the settings surface while lazy loading.
  * The persistent app sidebar already owns settings navigation, so this
  * fallback intentionally avoids rendering any tab labels or icons.
  */
 export default function SettingsSkeleton() {
+  const t = useT()
   return (
     <div
       class="flex h-full min-h-0 flex-col bg-background text-foreground"
       role="status"
-      aria-label="Loading settings"
+      aria-label={t(msg("Loading settings"))}
     >
       <div class="min-h-0 flex-1 overflow-hidden p-6">
         <div class="mx-auto flex h-full max-w-5xl flex-col gap-8">

@@ -1,0 +1,58 @@
+[
+  {
+    "source": "apps/desktop/renderer/DesktopLiveLauncher.tsx",
+    "disposition": "Superseded: ditto-app already ships LiveModeButton (#3432) with the same test id; it now routes to the aura via liveLauncherState.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "bf4784a9e1af8a086476c7adab6b27cb53356531485f826d4c31de463ce0b85f"
+  },
+  {
+    "source": "apps/desktop/renderer/DesktopHeaderTemporaryChat.tsx",
+    "disposition": "Superseded: ditto-app V2Shell already renders header-temporary-chat.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "950ed5b7140c20d2bab490cc571532088e326745851a0530914faa615dc88e46"
+  },
+  {
+    "source": "apps/desktop/renderer/desktopLiveLauncher.css",
+    "disposition": "Superseded: styles exist in ditto-app (liveDock.css, v2.css); the file only served older bundled apps.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "16fef0b9163e8c959f0b8fcf92bb8ca06ac0fea7f89a6f2e2530ea1c44a590d8"
+  },
+  {
+    "source": "apps/desktop/scripts/desktop-computer-bridge.cjs",
+    "disposition": "Build-time overlay replaced by direct source: DesktopComputerController mounted in FullApp. Its composer/prompt lease injection is not applied (backend#3477 unserved).",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "28a0747739e72a32e72db261e6c99c90a691d399ca37cde1f585c977751ffe8e"
+  },
+  {
+    "source": "apps/desktop/scripts/desktop-live-bridge.cjs",
+    "disposition": "Build-time overlay replaced by direct source in LiveModeContext.startLiveMode, gated on desktop_live_mode.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "c123be5dbb2bb03aba8914028e87d3d656095a62fb3eabd36d84a76d91742486"
+  },
+  {
+    "source": "apps/desktop/scripts/desktop-live-launcher-bridge.cjs",
+    "disposition": "Not applied: it is a no-op for a ditto-app that ships LiveModeButton.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "699b595d899ada7d00fab563cd9aac5fff23c9276c142753b9597b1d68fd9bd3"
+  },
+  {
+    "source": "apps/desktop/scripts/build-computer.cjs",
+    "disposition": "Merged into scripts/desktop/build-computer-sidecar.mjs.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "8db137eccd91138b289bbc50296175ec89be72862c610de65649143649f9af7d"
+  },
+  {
+    "source": "apps/desktop/src/computer-relay.cjs",
+    "disposition": "Previously extracted, still not activated: backend#3477 (relay local computer tools) is open and absent from served API e4da108.",
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "sha256": "15e789f0c98b2c3dc9673a32b07e22bf0efd62bbcadc792d34c94964aa4ad50d"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use the sidebar and notifications sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep controls responsive during refreshes",
+          "description": "The sidebar fold and notifications drawer now respond without waiting for data to refresh after a reload or space switch. Their contents load just after the controls open, so you can use them sooner."
+        }
+      ]
+    }
+  ]
+}

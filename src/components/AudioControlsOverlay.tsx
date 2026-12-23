@@ -1,5 +1,6 @@
 import { FileText, Pause, Play, RotateCcw, RotateCw, X } from "lucide-solid"
 import { Component, Show } from "solid-js"
+import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -14,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useReadAloud } from "@/hooks/useReadAloud"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -24,6 +26,7 @@ import { cn } from "@/lib/utils"
  * Similar to Spotify/Apple Music "Now Playing" mini player
  */
 const AudioControlsOverlay: Component = () => {
+  const t = useT()
   const {
     isSupported,
     currentPairId,
@@ -54,8 +57,9 @@ const AudioControlsOverlay: Component = () => {
   return (
     <Show when={showControls()}>
       <div
+        data-testid="audio-controls-overlay"
         class={cn(
-          "w-full",
+          "audio-controls-overlay w-full",
           "bg-background/95 backdrop-blur-md border-b border-border",
           "px-4 py-3",
           // Animation for appearing
@@ -74,13 +78,15 @@ const AudioControlsOverlay: Component = () => {
                   class="h-10 w-10 p-0 flex flex-col items-center justify-center gap-0"
                   onClick={() => rewind(15)}
                   disabled={isLoading() || duration() === 0}
-                  aria-label="Rewind 15 seconds"
+                  aria-label={t(msg("Rewind 15 seconds"))}
                 >
                   <RotateCcw class="h-5 w-5 shrink-0" />
                   <span class="text-[9px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Rewind 15s</TooltipContent>
+              <TooltipContent side="top">
+                <T>Rewind 15s</T>
+              </TooltipContent>
             </Tooltip>
 
             {/* Play/Pause */}
@@ -100,7 +106,7 @@ const AudioControlsOverlay: Component = () => {
                     }
                   }}
                   disabled={isLoading()}
-                  aria-label={isPlaying() ? "Pause" : "Play"}
+                  aria-label={isPlaying() ? t(msg("Pause")) : t(msg("Play"))}
                 >
                   <Show when={isLoading()}>
                     <div class="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -114,7 +120,7 @@ const AudioControlsOverlay: Component = () => {
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="top">
-                {isPlaying() ? "Pause" : "Play"}
+                {isPlaying() ? <T>Pause</T> : <T>Play</T>}
               </TooltipContent>
             </Tooltip>
 
@@ -127,13 +133,15 @@ const AudioControlsOverlay: Component = () => {
                   class="h-10 w-10 p-0 flex flex-col items-center justify-center gap-0"
                   onClick={() => forward(15)}
                   disabled={isLoading() || duration() === 0}
-                  aria-label="Forward 15 seconds"
+                  aria-label={t(msg("Forward 15 seconds"))}
                 >
                   <RotateCw class="h-5 w-5 shrink-0" />
                   <span class="text-[9px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Forward 15s</TooltipContent>
+              <TooltipContent side="top">
+                <T>Forward 15s</T>
+              </TooltipContent>
             </Tooltip>
 
             {/* Transcript Popover */}
@@ -144,8 +152,8 @@ const AudioControlsOverlay: Component = () => {
                     variant="ghost"
                     size="icon"
                     class="h-9 w-9 p-0"
-                    aria-label="Show transcript"
-                    title="Show transcript"
+                    aria-label={t(msg("Show transcript"))}
+                    title={t(msg("Show transcript"))}
                   >
                     <FileText class="h-5 w-5" />
                   </Button>
@@ -155,7 +163,7 @@ const AudioControlsOverlay: Component = () => {
                     <div class="space-y-2">
                       <h4 class="text-xs font-semibold text-foreground/70 flex items-center gap-1">
                         <FileText class="h-3 w-3" />
-                        Transcript
+                        <T>Transcript</T>
                       </h4>
                       <ScrollArea class="h-48">
                         <p class="text-sm text-foreground/90 whitespace-pre-wrap">
@@ -176,52 +184,60 @@ const AudioControlsOverlay: Component = () => {
                   size="icon"
                   class="h-9 w-9 p-0"
                   onClick={stop}
-                  aria-label="Stop audio"
+                  aria-label={t(msg("Stop audio"))}
                 >
                   <X class="h-5 w-5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Stop</TooltipContent>
+              <TooltipContent side="top">
+                <T>Stop</T>
+              </TooltipContent>
             </Tooltip>
           </div>
 
-          {/* Scrubber Row */}
-          <div class="flex items-center gap-2 w-full">
-            <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem] text-right">
-              {formatMediaTime(currentTime())}
-            </span>
+          {/* Scrubber & Waveform Row */}
+          <div class="flex flex-col gap-1.5 w-full">
+            <AudioPlaybackWaveform
+              isPlaying={isPlaying() && !isLoading()}
+              progressPercent={progressPercent()}
+            />
+            <div class="flex items-center gap-2 w-full">
+              <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem] text-right">
+                {formatMediaTime(currentTime())}
+              </span>
 
-            <div class="flex-1 min-w-0">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={progressPercent()}
-                onInput={handleProgressChange}
-                disabled={isLoading() || duration() === 0}
-                aria-label="Audio progress"
-                class={cn(
-                  "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
-                  "bg-muted",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
-                  "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
-                  "[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
-                  "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
-                  (isLoading() || duration() === 0) &&
-                    "opacity-50 cursor-not-allowed"
-                )}
-                style={{
-                  background:
-                    duration() > 0
-                      ? `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`
-                      : undefined,
-                }}
-              />
+              <div class="flex-1 min-w-0">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={progressPercent()}
+                  onInput={handleProgressChange}
+                  disabled={isLoading() || duration() === 0}
+                  aria-label={t(msg("Audio progress"))}
+                  class={cn(
+                    "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
+                    "bg-muted",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+                    "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
+                    "[&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
+                    "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
+                    (isLoading() || duration() === 0) &&
+                      "opacity-50 cursor-not-allowed"
+                  )}
+                  style={{
+                    background:
+                      duration() > 0
+                        ? `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`
+                        : undefined,
+                  }}
+                />
+              </div>
+
+              <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
+                {formatMediaTime(duration())}
+              </span>
             </div>
-
-            <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
-              {formatMediaTime(duration())}
-            </span>
           </div>
         </div>
       </div>

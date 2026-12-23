@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover connector messages that get stuck",
+          "description": "If a connector message stalls, Ditto can recover its delivery without requiring a reload. Delivery updates are also reconciled if you navigate away and return, while keeping your draft and any newly added files."
+        }
+      ]
+    }
+  ]
+}

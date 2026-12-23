@@ -47,9 +47,6 @@ function makeUser(overrides: Record<string, unknown> = {}) {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
       reasoningEffort: "",
     },
     ...overrides,

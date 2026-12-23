@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Review app sign-in requests",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clearer OAuth consent details",
+          "description": "Verified apps now display a badge on the consent screen, while unverified origins and device-callback redirects include clear cautions. Review where a request comes from and where it will return before approving it."
+        }
+      ]
+    },
+    {
+      "title": "Keep private memory on your device",
+      "features": [
+        {
+          "type": "new",
+          "title": "Import secrets and search memory locally",
+          "description": "When Sovereign Memory is available, import previously saved secrets into your local vault and run approved fact searches on a trusted device. Ditto verifies each copied secret before completing the import and reports when a copy stops before completion."
+        }
+      ]
+    }
+  ]
+}

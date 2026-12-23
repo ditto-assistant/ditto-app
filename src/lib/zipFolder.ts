@@ -40,18 +40,24 @@ function relativePath(file: File): string {
   return rel && rel.length > 0 ? rel : file.name
 }
 
-function hasNoteExtension(name: string): boolean {
+function hasNoteExtension(
+  name: string,
+  extensions: readonly string[]
+): boolean {
   const lower = name.toLowerCase()
-  return NOTE_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  return extensions.some((ext) => lower.endsWith(ext))
 }
 
 /** Filters a folder selection down to note files, skipping hidden paths
  * (`.obsidian/`, `.git/`, `.trash/`) and non-note files. */
-export function filterNoteFiles(files: File[]): File[] {
+export function filterNoteFiles(
+  files: File[],
+  extensions: readonly string[] = NOTE_EXTENSIONS
+): File[] {
   return files.filter((f) => {
     const path = relativePath(f)
     if (path.split("/").some((seg) => seg.startsWith("."))) return false
-    return hasNoteExtension(path)
+    return hasNoteExtension(path, extensions)
   })
 }
 

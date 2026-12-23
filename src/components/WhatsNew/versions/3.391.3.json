@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See which memory subject is open",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show the open subject in the browser tab",
+          "description": "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Copy table cards as Markdown",
+          "description": "Copy a table or comparison card as a Markdown table, ready to paste into a document or message."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import type { AgentJobStatus } from "@/api/agentJobs"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const STATUS_STYLES: Record<
@@ -6,40 +7,40 @@ const STATUS_STYLES: Record<
   { dot: string; text: string; bg: string; label: string }
 > = {
   awaiting_approval: {
-    dot: "bg-blue-400",
-    text: "text-blue-400",
-    bg: "bg-blue-400/10",
-    label: "Awaiting approval",
+    dot: "bg-foreground",
+    text: "text-foreground",
+    bg: "bg-muted",
+    label: msg("Awaiting approval"),
   },
   pending: {
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
     bg: "bg-muted/50",
-    label: "Pending",
+    label: msg("Pending"),
   },
   running: {
-    dot: "bg-amber-400 animate-pulse",
-    text: "text-amber-400",
-    bg: "bg-amber-400/10",
-    label: "Running",
+    dot: "bg-[var(--app-warning,var(--status-warning))] animate-pulse",
+    text: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))]",
+    label: msg("Running"),
   },
   completed: {
-    dot: "bg-emerald-400",
-    text: "text-emerald-400",
-    bg: "bg-emerald-400/10",
-    label: "Completed",
+    dot: "bg-[var(--app-positive,var(--status-positive))]",
+    text: "text-[var(--app-positive,var(--status-positive))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-positive,var(--status-positive))_10%,var(--card))]",
+    label: msg("Completed"),
   },
   failed: {
-    dot: "bg-red-400",
-    text: "text-red-400",
-    bg: "bg-red-400/10",
-    label: "Failed",
+    dot: "bg-[var(--app-danger,var(--status-danger))]",
+    text: "text-[var(--app-danger,var(--status-danger))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))]",
+    label: msg("Failed"),
   },
   cancelled: {
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
     bg: "bg-muted/50",
-    label: "Cancelled",
+    label: msg("Cancelled"),
   },
 }
 
@@ -49,6 +50,7 @@ interface StatusBadgeProps {
 }
 
 export function StatusBadge(props: StatusBadgeProps) {
+  const t = useT()
   const style = () => STATUS_STYLES[props.status]
 
   return (
@@ -61,7 +63,7 @@ export function StatusBadge(props: StatusBadgeProps) {
       )}
     >
       <span class={cn("h-1.5 w-1.5 rounded-full", style().dot)} />
-      {style().label}
+      {t(style().label)}
     </span>
   )
 }

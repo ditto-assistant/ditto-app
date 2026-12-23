@@ -1,9 +1,16 @@
+import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  LOW_CONFIDENCE_RECORDING_WARNING,
+  NO_SPEECH_ERROR,
+  TranscriptionEmptyError,
+} from "@/lib/dictation/transcriptionErrors"
 import type { UseVoiceRecorderReturn } from "./useVoiceRecorder"
 import { useVoiceRecorder } from "./useVoiceRecorder"
 
 const mockTranscribeAudio = vi.fn()
+const mockIsNativePlatform = vi.fn(() => true)
 
 vi.mock("@/api/transcription", () => ({
   transcribeAudio: (...args: unknown[]) => mockTranscribeAudio(...args),
@@ -12,6 +19,10 @@ vi.mock("@/api/transcription", () => ({
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: 10, Medium: 15, Heavy: 20, Success: 25, Error: 30 },
   triggerHaptic: vi.fn(),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mockIsNativePlatform(),
 }))
 
 class MockMediaRecorder {
@@ -36,6 +47,7 @@ class MockMediaRecorder {
 describe("useVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockIsNativePlatform.mockReturnValue(true)
 
     const mockTrack = { stop: vi.fn() }
     const mockStream = {
@@ -97,7 +109,9 @@ describe("useVoiceRecorder", () => {
     await recorder.startRecording()
     recorder.stopRecording()
 
+    flush()
     expect(recorder.phase().state).toBe("post-recording")
+    flush()
     expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     mockTranscribeAudio.mockResolvedValueOnce({
@@ -105,17 +119,107 @@ describe("useVoiceRecorder", () => {
     })
     const failedAttempt = await recorder.transcribe()
 
+    flush()
     expect(failedAttempt).toBeNull()
+    flush()
     expect(recorder.phase().state).toBe("post-recording")
+    flush()
     expect(recorder.error()).toContain("Your audio has been saved")
+    flush()
     expect(recorder.getAudioFile()).toBeInstanceOf(File)
 
     mockTranscribeAudio.mockResolvedValueOnce({ ok: { text: "retry worked" } })
     const success = await recorder.transcribe()
 
+    flush()
     expect(success).toBe("retry worked")
+    flush()
     expect(recorder.phase().state).toBe("idle")
+    flush()
     expect(recorder.error()).toBeNull()
+
+    dispose?.()
+  })
+
+  it("keeps audio and shows a clear error when transcription finds no words", async () => {
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+    recorder.stopRecording()
+    flush()
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      err: new TranscriptionEmptyError(),
+    })
+    const result = await recorder.transcribe()
+    flush()
+
+    expect(result).toBeNull()
+    expect(recorder.phase().state).toBe("post-recording")
+    expect(recorder.error()).toBe(NO_SPEECH_ERROR)
+    expect(recorder.getAudioFile()).toBeInstanceOf(File)
+
+    dispose?.()
+  })
+
+  it("keeps audio instead of inserting a low-confidence transcript", async () => {
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+    recorder.stopRecording()
+    flush()
+
+    mockTranscribeAudio.mockResolvedValueOnce({
+      ok: { text: "a few words", lowConfidence: true },
+    })
+    const result = await recorder.transcribe()
+    flush()
+
+    expect(result).toBeNull()
+    expect(recorder.phase().state).toBe("post-recording")
+    expect(recorder.error()).toBe(LOW_CONFIDENCE_RECORDING_WARNING)
+    expect(recorder.getAudioFile()).toBeInstanceOf(File)
+
+    dispose?.()
+  })
+
+  it("exposes structured recovery after microphone permission is denied", async () => {
+    navigator.mediaDevices.getUserMedia = vi
+      .fn()
+      .mockRejectedValue(new DOMException("Denied", "NotAllowedError"))
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+
+    flush()
+    expect(recorder.phase().state).toBe("idle")
+    flush()
+    expect(recorder.error()).toContain("Microphone access")
+    flush()
+    expect(recorder.permissionError()).toMatchObject({
+      reason: "denied",
+      canOpenSettings: true,
+    })
 
     dispose?.()
   })

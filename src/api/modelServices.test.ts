@@ -84,6 +84,31 @@ describe("getLLMModel", () => {
     expect(url).toBe("/api/v5/models/prompt?modelId=gpt-4o")
   })
 
+  it.each(["ditto/auto", "ditto/auto-balanced", "ditto/auto-thorough"])(
+    "loads Haiku capabilities for %s",
+    async (autoId) => {
+      mockFetchDittoAPIOrThrow.mockResolvedValue(
+        makeLLMModel({
+          name: "anthropic/claude-haiku-5.5" as Model,
+          displayName: "Claude Haiku 5.5",
+          attachableImageCount: 5,
+          contextLength: 1_000_000,
+          reasoningEfforts: ["low", "medium", "high"],
+        })
+      )
+
+      const result = await getLLMModel(autoId as Model)
+
+      expect(mockFetchDittoAPIOrThrow.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt?modelId=anthropic%2Fclaude-haiku-5.5"
+      )
+      expect(result.name).toBe(autoId)
+      expect(result.attachableImageCount).toBe(5)
+      expect(result.contextLength).toBe(1_000_000)
+      expect(result.reasoningEfforts).toEqual([])
+    }
+  )
+
   it("URL-encodes model IDs with special characters", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
 
@@ -150,6 +175,94 @@ describe("getLLMModel", () => {
     expect(mockFetchDittoAPI).toHaveBeenCalledTimes(1)
     const [fallbackUrl] = mockFetchDittoAPI.mock.calls[0]
     expect(fallbackUrl).toBe("/api/v5/models/prompt-catalog")
+  })
+
+  it("falls back to the GM catalog when the detail endpoint misses a GM model", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "gm/zai-org/GLM-5.2-TEE",
+            name: "GLM 5.2 TEE",
+            pricing: { prompt: "0.000001", completion: "0.000004" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+            zeroDataRetentionSupported: true,
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("gm/zai-org/GLM-5.2-TEE" as Model)
+
+    expect(result.name).toBe("gm/zai-org/GLM-5.2-TEE")
+    expect(result.catalogProvider).toBe("gm")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/gm?q=gm%2Fzai-org%2FGLM-5.2-TEE&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to a native provider catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "anthropic/claude-sonnet-4.6",
+            name: "Claude Sonnet 4.6",
+            pricing: { prompt: "0.000003", completion: "0.000015" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("anthropic/claude-sonnet-4.6" as Model)
+
+    expect(result.name).toBe("anthropic/claude-sonnet-4.6")
+    expect(result.catalogProvider).toBe("anthropic")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/anthropic?q=anthropic%2Fclaude-sonnet-4.6&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to the Google AI Studio catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "google-ai/gemini-2.5-flash",
+            name: "Gemini 2.5 Flash",
+            pricing: {},
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools", "reasoning_effort"],
+            inputModalities: ["text", "image", "file"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("google-ai/gemini-2.5-flash" as Model)
+
+    expect(result.name).toBe("google-ai/gemini-2.5-flash")
+    expect(result.catalogProvider).toBe("google-ai")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/google-ai?q=google-ai%2Fgemini-2.5-flash&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
   })
 
   it("throws when fetchDittoAPIOrThrow throws", async () => {

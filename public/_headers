@@ -1,8 +1,17 @@
+# Pinned to the published HeyDitto Chrome Web Store extension ID (DITTO-3656;
+# see docs/ditto-companion-chrome-web-store.md).
+# Do not add X-Frame-Options: it blocks Chrome extension side-panel framing.
+/*
+  Content-Security-Policy: frame-ancestors 'self' chrome-extension://mfomnbkcgpacpknanlcfhbcofpcjjhoh
+
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 
 /workbox-*.js
   Cache-Control: no-cache, no-store, must-revalidate
+
+/.well-known/apple-app-site-association
+  Content-Type: application/json
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

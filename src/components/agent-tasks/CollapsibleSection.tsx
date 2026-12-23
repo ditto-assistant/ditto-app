@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-solid"
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import { T, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 const COLLAPSE_THRESHOLD = 300
 
@@ -20,7 +22,8 @@ export function CollapsibleSection(props: CollapsibleSectionProps) {
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
-        class="flex w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
+        aria-expanded={expanded() ? "true" : "false"}
+        class="flex min-h-11 w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
       >
         <Show when={props.icon}>
           <span class="shrink-0 text-primary/80">{props.icon}</span>
@@ -72,9 +75,13 @@ export function CollapsibleText(props: CollapsibleTextProps) {
               expanded() && "rotate-180"
             )}
           />
-          {expanded()
-            ? "Collapse"
-            : `Show all (${props.text.length.toLocaleString()} chars)`}
+          {expanded() ? (
+            <T>Collapse</T>
+          ) : (
+            <T>
+              Show all (<Var>{props.text.length.toLocaleString()}</Var> chars)
+            </T>
+          )}
         </button>
       </Show>
     </div>

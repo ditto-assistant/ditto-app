@@ -1,0 +1,60 @@
+diff --git a/dist/solid.js b/dist/solid.js
+--- a/dist/solid.js
++++ b/dist/solid.js
+@@ -1531,15 +1531,13 @@
+     equals: (a, b) => !a === !b,
+     sync: true
+   });
+-  let shown = false;
+   return createMemo$1(() => {
+     const c = condition();
+-    shown = c;
+     if (c) {
+       const child = props.children;
+       const fn = typeof child === "function" && child.length > 0;
+       return fn ? keyed ? untrack(() => child(c), IS_DEV) : untrack(() => child(() => {
+-        if (!shown) throw narrowedError("Show");
++        if (!untrack(condition)) throw narrowedError("Show");
+         return conditionValue();
+       }), IS_DEV) : child;
+     }
+diff --git a/dist/solid.dev.js b/dist/solid.dev.js
+--- a/dist/solid.dev.js
++++ b/dist/solid.dev.js
+@@ -1605,15 +1605,13 @@
+     name: "condition",
+     sync: true
+   } );
+-  let shown = false;
+   return createMemo$1(() => {
+     const c = condition();
+-    shown = c;
+     if (c) {
+       const child = props.children;
+       const fn = typeof child === "function" && child.length > 0;
+       return fn ? keyed ? untrack(() => child(c), "<Show>") : untrack(() => child(() => {
+-        if (!shown) throw narrowedError("Show");
++        if (!untrack(condition)) throw narrowedError("Show");
+         return conditionValue();
+       }), "<Show>") : child;
+     }
+diff --git a/dist/solid.observe.js b/dist/solid.observe.js
+--- a/dist/solid.observe.js
++++ b/dist/solid.observe.js
+@@ -1571,15 +1571,13 @@
+     name: "condition",
+     sync: true
+   } );
+-  let shown = false;
+   return createMemo$1(() => {
+     const c = condition();
+-    shown = c;
+     if (c) {
+       const child = props.children;
+       const fn = typeof child === "function" && child.length > 0;
+       return fn ? keyed ? untrack(() => child(c), IS_DEV) : untrack(() => child(() => {
+-        if (!shown) throw narrowedError("Show");
++        if (!untrack(condition)) throw narrowedError("Show");
+         return conditionValue();
+       }), IS_DEV) : child;
+     }
