@@ -7,6 +7,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
+import { markStudioShell } from "@/lib/studioShellMark"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import ComposerFrame from "@/components/shell/ComposerFrame"
 import {
@@ -157,6 +158,7 @@ function CloudFeatureGlyph(props: { icon: IconName | "cloud"; size?: number }) {
  * local engine switcher, and inline Ditto Cloud unlock prompts).
  */
 export default function DesktopLocalShell() {
+  onCleanup(markStudioShell())
   const t = useT()
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
     loadSidebarCollapsed()

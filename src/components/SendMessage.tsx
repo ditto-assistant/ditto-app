@@ -6157,9 +6157,11 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const prev = untrack(composerExpanded)
       const isForced = forced || suggestionForced
-      // A bare trigger fits in the compact slot. Measuring it would force
-      // layout after the editor write and before the first picker paint.
-      if (isDesktopApp && draft === "@" && !prev && !isForced && !ghost) return
+      // One character always fits in the compact slot. Measuring it would
+      // force layout in the middle of the first keypress, when the most styles
+      // are stale. The second character measures a settled page.
+      if (draft.length === 1 && draft !== "\n" && !prev && !isForced && !ghost)
+        return
       const needsWidthMeasure = (value: string, force: boolean) =>
         !force && value.length > 0 && !value.includes("\n")
       const shouldMeasure =
