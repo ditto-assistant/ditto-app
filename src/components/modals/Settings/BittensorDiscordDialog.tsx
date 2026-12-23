@@ -437,6 +437,7 @@ const ConnectedSubnetCard: Component<{
 
   const handleSave = async (e: Event) => {
     e.preventDefault()
+    if (editorAgentsQuery.isPending || !hasSelectedEditorAgent()) return
     setCardError(null)
     const parsedDebounce = Number.parseInt(debounceMs(), 10)
     if (
@@ -816,7 +817,11 @@ const ConnectedSubnetCard: Component<{
             <Button
               type="submit"
               size="sm"
-              disabled={updateMut.isPending || editorAgentsQuery.isPending}
+              disabled={
+                updateMut.isPending ||
+                editorAgentsQuery.isPending ||
+                !hasSelectedEditorAgent()
+              }
             >
               <Show when={updateMut.isPending}>
                 <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -1024,6 +1029,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
   const handleStartChallenge = async (e: Event) => {
     e.preventDefault()
+    if (wizardAgentsQuery.isPending || !hasSelectedWizardAgent()) return
     setWizardError(null)
     const parsedNetuid = Number.parseInt(netuidInput().trim(), 10)
     if (
@@ -1378,7 +1384,11 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
               <div class="flex justify-end">
                 <Button
                   type="submit"
-                  disabled={startMut.isPending || wizardAgentsQuery.isPending}
+                  disabled={
+                    startMut.isPending ||
+                    wizardAgentsQuery.isPending ||
+                    !hasSelectedWizardAgent()
+                  }
                   class="gap-2"
                 >
                   <Show

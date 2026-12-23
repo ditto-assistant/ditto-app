@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     string,
     Array<{ id: string; name: string; kind?: string; status?: string }>
   >,
+  agentQueryErrorsByKg: {} as Record<string, boolean>,
   startChallenge: vi.fn(),
   confirmConnection: vi.fn(),
   updateConnection: vi.fn(),
@@ -110,13 +111,18 @@ vi.mock("@/hooks/useChatAgents", () => ({
     return {
       get data() {
         const kg = resolveKg()
+        if (mocks.agentQueryErrorsByKg[kg]) return undefined
         return {
           agents: mocks.agentsByKg[kg] ?? [],
         }
       },
-      isSuccess: true,
+      get isSuccess() {
+        return !mocks.agentQueryErrorsByKg[resolveKg()]
+      },
       isPending: false,
-      isError: false,
+      get isError() {
+        return Boolean(mocks.agentQueryErrorsByKg[resolveKg()])
+      },
       isRefetchError: false,
     }
   },
@@ -181,6 +187,7 @@ describe("BittensorDiscordDialog", () => {
   beforeEach(() => {
     mocks.connections = []
     mocks.graphs = [personalGraph, companySubnetGraph, readOnlyCompanyGraph]
+    mocks.agentQueryErrorsByKg = {}
     mocks.agentsByKg = {
       "": [
         { id: "main", name: "Main Ditto", kind: "main", status: "active" },
@@ -462,6 +469,65 @@ describe("BittensorDiscordDialog", () => {
         })
       )
     })
+  })
+
+  it("disables Save when switching back to a Space whose agents query errors leaves an invalid agent selected", async () => {
+    mocks.connections = [
+      {
+        id: "conn-118-org",
+        netuid: 118,
+        status: "active",
+        agentId: "1744000123456",
+        kgId: COMPANY_KG_ID,
+        channelName: "118",
+        subnetName: "Omniaura",
+        mentionRoleName: "SN118 Agent",
+        mentionRoleId: "role-118",
+        onlyWhenMentioned: true,
+        ignoreSelf: true,
+        ignoreBots: true,
+        includeThreads: true,
+        debounceMs: 1500,
+        instructions: "",
+        challengeRemark: "",
+        challengeExpiresAt: null,
+        signingCommands: null,
+      },
+    ]
+
+    renderDialog()
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /^Configure$/i })
+    )
+
+    const spaceSelect = (await screen.findByTestId(
+      "bittensor-card-space-conn-118-org"
+    )) as HTMLSelectElement
+    const agentSelect = screen.getByTestId(
+      "bittensor-card-agent-conn-118-org"
+    ) as HTMLSelectElement
+
+    // Switch to Personal Space and pick a personal agent.
+    await fireEvent.change(spaceSelect, { target: { value: "" } })
+    await waitFor(() => {
+      expect(agentSelect.value).toBe("main")
+    })
+    await fireEvent.change(agentSelect, { target: { value: "agent-sn118" } })
+    expect(agentSelect.value).toBe("agent-sn118")
+
+    // Now fail the company Space agents query and switch back to the connection's Space.
+    mocks.agentQueryErrorsByKg[COMPANY_KG_ID] = true
+    await fireEvent.change(spaceSelect, { target: { value: COMPANY_KG_ID } })
+
+    const saveBtn = screen.getByRole("button", {
+      name: /Save & sync webhook/i,
+    }) as HTMLButtonElement
+    await waitFor(() => {
+      expect(saveBtn.disabled).toBe(true)
+    })
+    await fireEvent.click(saveBtn)
+    expect(mocks.updateConnection).not.toHaveBeenCalled()
   })
 
   it("shows an error toast instead of Copied when clipboard write fails", async () => {
