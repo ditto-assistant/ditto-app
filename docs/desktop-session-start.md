@@ -57,6 +57,16 @@ request goes to Ditto for the person to answer), **Edit files without asking**
 Desktop refuses one above this cap with `disabled` before heyditto runs.
 Turning session starts off resets the cap to Ask first.
 
+Under **Project folders**, the active account can approve multiple local
+project folders via **Add project folder** (which opens the native Electron
+directory picker in the main process — the renderer cannot supply arbitrary
+paths) and remove them with **Remove**. These extra folders are stored per
+account under the same one-way account hash in `session-start.json` (up to 32
+absolute paths per account, preserved if session starts are toggled off and
+back on). They are merged and deduplicated with LocalRuntime's active
+workspace (when one is selected). Adding or removing a folder immediately
+re-runs inventory collection and sends `host.inventory` to `/api/v5/hosts/ws`.
+
 The host connection is the Ditto device network connection
 (`devices.cjs`). Turning on the opt-in does not connect the computer by
 itself; Settings says so when the device network is off.
@@ -70,10 +80,12 @@ inventory with:
 heyditto harnesses --json --project <dir> [--project <dir>…]
 ```
 
-`--project` is the project folder chosen in Desktop (LocalRuntime's selected
-workspace). The CLI reports installed harnesses, sign-in state, which harnesses
-it can start headless, inference routes and known models per route, CLIProxy
-status, the profile's default route and Ditto endpoint, and the projects.
+`--project` is passed for LocalRuntime's active workspace (if selected) plus
+each additional approved project folder saved for the active account,
+deduplicated in order. The CLI reports installed harnesses, sign-in state,
+which harnesses it can start headless, inference routes and known models per
+route, CLIProxy status, the profile's default route and Ditto endpoint, and
+the projects.
 
 While opted in, the connection's `hello` carries `capabilities.sessionStart:
 true` and `capabilities.inventory`. When the opt-in is off, or no inventory
@@ -84,8 +96,8 @@ Refresh rules:
 - after each `welcome` (connect or reconnect);
 - every 5 minutes while connected;
 - on window focus, at most every 30 seconds;
-- immediately when the opt-in changes, the active account changes, or the
-  person chooses another project folder.
+- immediately when the opt-in changes, the active account changes, the
+  active workspace changes, or an approved project folder is added or removed.
 
 Each refresh compares the inventory without `collectedAt`. An unchanged
 inventory sends nothing. A changed one sends `host.inventory`. Turning session

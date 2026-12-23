@@ -123,6 +123,7 @@ function makeStatus(
     cliVersion: "3.39.0",
     inventoryState: "off",
     inventory: null,
+    projectPaths: [],
     sessions: [],
     ...patch,
   }
@@ -161,6 +162,22 @@ function setupBridge(initial: DesktopSessionStartStatus) {
         ...current,
         permissionMode:
           permissionMode as DesktopSessionStartStatus["permissionMode"],
+      }
+      return { ok: true as const, value: current }
+    }),
+    addProject: vi.fn(async () => ({ ok: true as const, value: current })),
+    removeProject: vi.fn(async (_uid: string, projectPath: string) => {
+      current = {
+        ...current,
+        projectPaths: current.projectPaths.filter((p) => p !== projectPath),
+        inventory: current.inventory
+          ? {
+              ...current.inventory,
+              projects: current.inventory.projects.filter(
+                (p) => p.path !== projectPath
+              ),
+            }
+          : null,
       }
       return { ok: true as const, value: current }
     }),
@@ -278,9 +295,11 @@ describe("DesktopSessionStart", () => {
         screen.getByTestId("desktop-session-start-connection").textContent
       ).toBe("On. Ditto can start coding sessions on Mac-mini.")
     )
-    expect(
-      screen.getByTestId("desktop-session-start-projects").textContent
-    ).toBe("app")
+    const projects = within(
+      screen.getByTestId("desktop-session-start-projects")
+    )
+    expect(projects.getByText("app")).toBeTruthy()
+    expect(projects.getByText("Active workspace")).toBeTruthy()
     expect(screen.getByTestId("desktop-session-start-route").textContent).toBe(
       "CLIProxy (heyditto profile default)"
     )
@@ -322,8 +341,8 @@ describe("DesktopSessionStart", () => {
     )
     expect(
       screen.getByTestId("desktop-session-start-projects").textContent
-    ).toBe(
-      "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
+    ).toContain(
+      "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions."
     )
     expect(
       screen.getByTestId("desktop-session-start-cliproxy").textContent
@@ -564,5 +583,96 @@ describe("DesktopSessionStart", () => {
     const sessionRow = screen.getByTestId("desktop-session-start-session")
     expect(sessionRow.textContent).toContain("Ditto Chat · Own sign-in")
     expect(sessionRow.textContent).not.toContain("__ditto_chat__")
+  })
+
+  it("adds and removes approved project folders while keeping the active workspace marked", async () => {
+    const initial = makeStatus({
+      enabled: true,
+      inventoryState: "ready",
+      inventory: inventory(),
+      projectPaths: [],
+    })
+    const { api } = setupBridge(initial)
+    api.addProject.mockResolvedValueOnce({
+      ok: true,
+      value: makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory({
+          projects: [
+            { name: "app", path: "/Users/me/code/app", git: true },
+            { name: "backend", path: "/Users/me/code/backend", git: true },
+          ],
+        }),
+        projectPaths: ["/Users/me/code/backend"],
+      }),
+    })
+    mount()
+
+    const addButton = await screen.findByTestId(
+      "desktop-session-start-add-project"
+    )
+    expect(screen.getAllByTestId("desktop-session-start-project")).toHaveLength(
+      1
+    )
+    expect(screen.queryByRole("button", { name: "Remove app" })).toBeNull()
+
+    fireEvent.click(addButton)
+    await waitFor(() => expect(api.addProject).toHaveBeenCalledWith("u-1"))
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("desktop-session-start-project")
+      ).toHaveLength(2)
+    )
+    const rows = screen.getAllByTestId("desktop-session-start-project")
+    expect(rows[0].textContent).toContain("app")
+    expect(rows[0].textContent).toContain("Active workspace")
+    expect(rows[1].textContent).toContain("backend")
+    expect(rows[1].textContent).toContain("/Users/me/code/backend")
+
+    const removeBackend = screen.getByRole("button", { name: "Remove backend" })
+    fireEvent.click(removeBackend)
+    await waitFor(() =>
+      expect(api.removeProject).toHaveBeenCalledWith(
+        "u-1",
+        "/Users/me/code/backend"
+      )
+    )
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("desktop-session-start-project")
+      ).toHaveLength(1)
+    )
+    expect(screen.queryByRole("button", { name: "Remove backend" })).toBeNull()
+  })
+
+  it("ignores cancelled folder picks and reports limit-reached errors", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        projectPaths: [],
+      })
+    )
+    api.addProject
+      .mockResolvedValueOnce({ ok: false, code: "cancelled" } as never)
+      .mockResolvedValueOnce({ ok: false, code: "limit-reached" } as never)
+    mount()
+
+    const addButton = (await screen.findByTestId(
+      "desktop-session-start-add-project"
+    )) as HTMLButtonElement
+    fireEvent.click(addButton)
+    await waitFor(() => expect(api.addProject).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(addButton.disabled).toBe(false))
+    expect(toastError).not.toHaveBeenCalled()
+
+    fireEvent.click(addButton)
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "You can add up to 32 project folders."
+      )
+    )
   })
 })
