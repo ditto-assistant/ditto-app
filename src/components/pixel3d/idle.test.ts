@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { atEase, posedAs, STANCES } from "./idle"
 
-const SPELL = 14
+const SPELL = 21
 /** Every thirtieth of a second for two changes of position. */
 const film = (seed: number) =>
   Array.from({ length: SPELL * 2.5 * 30 }, (_, i) =>
@@ -15,7 +15,8 @@ describe("Pixel at ease", () => {
       let still = 0
       for (let i = 1; i < shots.length; i++) {
         still = shots[i] === shots[i - 1] ? still + 1 : 0
-        expect(still / 30).toBeLessThan(1.5)
+        // It also breathes all the while, which is added when it is drawn.
+        expect(still / 30).toBeLessThan(2.5)
       }
     }
   })
@@ -30,7 +31,9 @@ describe("Pixel at ease", () => {
           turn: 6,
           jump: 3,
           sit: 0.15,
-          squash: 0.05,
+          squash: 0.08,
+          la: 14,
+          ra: 14,
         }))
           expect(Math.abs(shots[i][key] - shots[i - 1][key])).toBeLessThan(most)
     }
@@ -43,6 +46,6 @@ describe("Pixel at ease", () => {
       seen.set(pose, (seen.get(pose) ?? 0) + 1)
     }
     expect(seen.size).toBe(STANCES.length * 2)
-    expect(Math.max(...seen.values())).toBeLessThan(40)
+    expect(Math.max(...seen.values())).toBeLessThan(45)
   })
 })

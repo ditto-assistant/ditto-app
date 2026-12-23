@@ -7,6 +7,9 @@ export type Frame = {
   x: number
   turn: number
   nod: number
+  /** Where the eyes look: how far the face slides across and down. */
+  gx: number
+  gy: number
   lean: number
   jump: number
   squash: number
@@ -53,6 +56,8 @@ const REST: Frame = {
   x: 0,
   turn: 0,
   nod: 0,
+  gx: 0,
+  gy: 0,
   lean: 0,
   jump: 0,
   squash: 0,

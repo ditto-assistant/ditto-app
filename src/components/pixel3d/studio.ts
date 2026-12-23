@@ -403,7 +403,7 @@ class Seat {
 }
 
 /** How long Pixel keeps one position, in seconds. */
-const SPELL = 14
+const SPELL = 21
 /** Pictures from breathing out to breathing in, few enough to all be kept. */
 const BREATHS = 8
 
@@ -427,16 +427,15 @@ function resting(now: number, { posed, seed = 0 }: PixelWish): Resting {
     frame: {
       ...frame,
       squash: frame.squash - 0.025 * a,
-      lean: frame.lean + 1.2 * a,
+      lean: frame.lean + 0.8 * a,
     },
     mood,
   })
-  if (!posed)
-    return {
-      ...breathe(atEase(now, seed, SPELL), air),
-      open: 1 - shut,
-      next: 0,
-    }
+  if (!posed) {
+    const ease = atEase(now, seed, SPELL)
+    const open = 1 - Math.max(shut, ease.shut ?? 0)
+    return { ...breathe(ease, air), open, next: 0 }
+  }
   // Beside older replies it only breathes and blinks, so reading stays easy.
   const step = Math.round((air * BREATHS) / 2) / (BREATHS / 2)
   return {

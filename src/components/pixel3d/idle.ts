@@ -1,12 +1,16 @@
 import * as THREE from "three"
-import { type Frame, frame, hold, mixFrames, reach, wave } from "./frames"
+import { type Frame, frame, hold, mixFrames, reach } from "./frames"
 
 /**
  * What Pixel does with itself when there is nothing to do.
  *
- * Every Pixel has its own favourite ways to stand or sit, picked by its seed,
- * so neighbours rarely look alike. It is never frozen: each position is a loop
- * of small movements, and every so often it takes up another one.
+ * It mostly stands upright, breathing and glancing about, and every few
+ * seconds does one clear, unhurried thing. Four rules keep it natural:
+ *
+ * - The eyes go first and the body follows.
+ * - A movement winds up, happens once and settles. Nothing beats time.
+ * - Weight stays over the feet, so it never hangs at an angle.
+ * - Arms trail a moment behind the body.
  */
 export type Move = {
   seconds: number
@@ -22,7 +26,11 @@ export type Stance = {
   move: Move
 }
 
-const { smoothstep } = THREE.MathUtils
+const { clamp, lerp, smoothstep } = THREE.MathUtils
+
+/** Swings past its mark once or twice after `from`, less each time. */
+const settle = (t: number, from: number) =>
+  t < from ? 0 : Math.exp(-5 * (t - from)) * Math.sin(12 * (t - from))
 
 /** A paw planted on the hip, elbow out to the side. */
 const HIP = {
@@ -31,31 +39,42 @@ const HIP = {
   root: 90,
   bow: 9,
 }
-/** A paw tucked behind the head, elbow out. */
-const BEHIND = {
-  ...reach(92, 76, 1, [0, 0.35, -1]),
-  from: 46,
-  root: 88,
-  bow: 9,
-}
-/** A paw up against the cheek. */
-const CHEEK = { ...reach(40, 30, 13, [0.4, 1, 0.1]), from: 20, root: 70 }
 
 export const STANCES: Stance[] = [
+  {
+    id: "stand",
+    label: "Standing easy",
+    mood: "happy",
+    pose: { turn: 6, la: -60, ra: -56 },
+    // Moves its weight onto one foot, and back again.
+    move: {
+      seconds: 4,
+      at: (t, p) => {
+        const over = hold(t, 0, 0.9, 2.6, 3.6)
+        return {
+          x: p.x + 2.5 * over,
+          lean: p.lean + 3 * over,
+          squash: p.squash + 0.02 * over,
+          fl: 2.5 * over,
+        }
+      },
+    },
+  },
   {
     id: "hips",
     label: "Hands on hips",
     mood: "happy",
-    pose: { lh: HIP, rh: HIP, turn: 8, squash: -0.02, nod: -4 },
-    // Puffs itself up, then rolls its shoulders.
+    pose: { lh: HIP, rh: HIP, turn: 6, nod: -3 },
+    // Fills its chest, then lets it all out.
     move: {
-      seconds: 2.8,
+      seconds: 3.4,
       at: (t, p) => {
-        const up = hold(t, 0.1, 0.5, 0.9, 1.3)
+        const full = hold(t, 0.1, 1.1, 1.6, 2.2)
+        const out = hold(t, 1.7, 2.2, 2.4, 3.3)
         return {
-          squash: p.squash - 0.08 * up,
-          nod: p.nod - 7 * up,
-          lean: 7 * wave(t - 1.2, 1.6) * hold(t, 1.2, 1.3, 2.7, 2.8),
+          squash: p.squash - 0.05 * full + 0.035 * out,
+          nod: p.nod - 5 * full + 3 * out,
+          gy: -1.5 * full,
         }
       },
     },
@@ -63,146 +82,36 @@ export const STANCES: Stance[] = [
   {
     id: "hip",
     label: "One hand on hip",
-    mood: "smirk",
-    pose: { rh: HIP, turn: 10, lean: -8, fr: 5, la: -40 },
-    // Taps a foot, and the rest of it bounces along.
+    mood: "happy",
+    pose: { rh: HIP, turn: 9, la: -58 },
+    // Rocks back on its heels and up on its toes.
     move: {
-      seconds: 2.6,
+      seconds: 3.6,
       at: (t, p) => {
-        const beat = Math.max(0, wave(t, 0.65)) * hold(t, 0, 0.1, 2.4, 2.6)
+        const back = hold(t, 0, 0.7, 0.9, 1.6)
+        const up = hold(t, 1.1, 1.8, 2.2, 3)
         return {
-          fr: p.fr + 9 * beat,
-          lean: p.lean - 4 * beat,
-          squash: 0.05 * beat,
+          nod: p.nod - 6 * back + 4 * up,
+          squash: p.squash + 0.02 * back - 0.04 * up,
         }
-      },
-    },
-  },
-  {
-    id: "scratch",
-    label: "Hand behind head",
-    mood: "bashful",
-    pose: { rh: { ...BEHIND, bow: 5 }, turn: -4, lean: 4, x: -3, la: -62 },
-    // A good scratch.
-    move: {
-      seconds: 2.2,
-      at: (t, p) => {
-        const s = wave(t, 0.44) * hold(t, 0, 0.2, 1.9, 2.2)
-        return {
-          rh: { ...p.rh, y: p.rh.y + 6 * s },
-          lean: p.lean + 3 * hold(t, 0, 0.4, 1.7, 2.2) + 1.5 * s,
-        }
-      },
-    },
-  },
-  {
-    id: "lounge",
-    label: "Both hands behind head",
-    mood: "cozy",
-    pose: { lh: BEHIND, rh: BEHIND, nod: -9, turn: 6 },
-    // Sways, leaning right back.
-    move: {
-      seconds: 3.2,
-      at: (t, p) => ({
-        nod: p.nod - 6 * hold(t, 0.2, 0.8, 2.2, 3),
-        lean: 8 * wave(t, 3.2),
-      }),
-    },
-  },
-  {
-    id: "balance",
-    label: "Arms out, off balance",
-    mood: "smirk",
-    pose: {
-      x: 4,
-      turn: 8,
-      lean: -6,
-      fr: 8,
-      la: -18,
-      ra: -4,
-      lf: 0.05,
-      rf: 0.05,
-    },
-    // Wobbles from side to side, and catches itself.
-    move: {
-      seconds: 2.6,
-      at: (t, p) => {
-        const s = wave(t, 0.87) * hold(t, 0, 0.3, 1.8, 2.6)
-        return { lean: p.lean + 5 * s, la: p.la - 24 * s, ra: p.ra + 24 * s }
       },
     },
   },
   {
     id: "sit",
-    label: "Sitting, propped on one arm",
+    label: "Sitting down",
     mood: "happy",
-    pose: {
-      x: 5,
-      sit: 1,
-      lean: -10,
-      turn: 14,
-      la: -38,
-      lf: -0.1,
-      ra: -62,
-      fr: 4,
-    },
-    // Swings its feet.
-    move: {
-      seconds: 3,
-      at: (t, p) => {
-        const s = wave(t, 1) * hold(t, 0, 0.3, 2.7, 3)
-        return {
-          fl: 13 * Math.max(0, s),
-          fr: p.fr * (1 - Math.abs(s)) + 13 * Math.max(0, -s),
-          lean: p.lean + 4 * s,
-        }
-      },
-    },
-  },
-  {
-    id: "recline",
-    label: "Sitting back",
-    mood: "cozy",
-    pose: {
-      x: -1,
-      sit: 1,
-      nod: -12,
-      turn: -8,
-      la: -30,
-      ra: -30,
-      lf: -0.1,
-      rf: -0.1,
-    },
-    // Rolls from one side to the other, kicking its feet.
+    pose: { sit: 1, turn: 8, nod: -3, la: -40, ra: -40, lf: 0.05, rf: 0.05 },
+    // Swings one foot, then the other.
     move: {
       seconds: 3.4,
-      at: (t, p) => {
-        const s = wave(t, 1.7) * hold(t, 0, 0.3, 3.1, 3.4)
-        return {
-          lean: 8 * s,
-          nod: p.nod - 3 * hold(t, 0.2, 0.8, 2.4, 3.2),
-          fl: 9 * Math.max(0, s),
-          fr: 9 * Math.max(0, -s),
-        }
-      },
-    },
-  },
-  {
-    id: "daydream",
-    label: "Daydreaming",
-    mood: "admire",
-    pose: { sit: 1, lh: CHEEK, rh: CHEEK, turn: 4, lean: 6, nod: 2 },
-    // Tips its head the other way.
-    move: {
-      seconds: 3,
-      at: (t, p) => ({
-        lean: p.lean - 15 * hold(t, 0.1, 0.7, 1.7, 2.4),
-        turn: p.turn - 12 * hold(t, 0.1, 0.7, 1.7, 2.4),
+      at: (t) => ({
+        fl: 11 * hold(t, 0.1, 0.5, 0.6, 1.1) + 11 * hold(t, 1.7, 2.1, 2.2, 2.7),
+        fr: 11 * hold(t, 0.9, 1.3, 1.4, 1.9) + 11 * hold(t, 2.5, 2.9, 2.9, 3.3),
       }),
     },
   },
 ]
-const byId = (id: string) => STANCES.find((s) => s.id === id)!
 
 /** Small things any Pixel does, wherever it is. */
 export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
@@ -210,32 +119,34 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
     {
       id: "look",
       label: "Looks around",
-      mood: "curious",
+      mood: "happy",
       move: {
         seconds: 4.4,
+        // The eyes arrive first and the body turns after them.
         at: (t, p) => ({
+          gx: 5 * hold(t, 0, 0.18, 1.7, 1.95) - 5 * hold(t, 1.8, 2.1, 3.5, 3.8),
           turn:
             p.turn +
-            22 * hold(t, 0.2, 0.7, 1.6, 2.1) -
-            24 * hold(t, 2.1, 2.6, 3.5, 4.1),
+            (16 - p.turn) * hold(t, 0.15, 0.75, 1.8, 2.5) -
+            (16 + p.turn) * hold(t, 1.95, 2.65, 3.6, 4.3),
         }),
       },
     },
     {
       id: "stretch",
       label: "Has a stretch",
-      mood: "sleepy",
+      mood: "cozy",
       move: {
-        seconds: 3,
+        seconds: 3.6,
         at: (t, p) => {
-          const up = hold(t, 0.3, 1, 2, 2.6)
-          const drop = hold(t, 2.4, 2.55, 2.6, 2.9)
+          const dip = hold(t, 0, 0.4, 0.45, 0.9)
+          const up = hold(t, 0.5, 1.2, 2.1, 2.65)
           return {
-            la: p.la + (46 - p.la) * up,
-            ra: p.ra + (46 - p.ra) * up,
+            la: lerp(p.la, 58, up),
+            ra: lerp(p.ra, 58, up),
             lh: { ...p.lh, w: p.lh.w * (1 - up) },
             rh: { ...p.rh, w: p.rh.w * (1 - up) },
-            squash: p.squash - 0.05 * up + 0.05 * drop,
+            squash: p.squash + 0.05 * dip - 0.07 * up + 0.06 * settle(t, 2.5),
             nod: p.nod - 5 * up,
           }
         },
@@ -243,66 +154,88 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
     },
     {
       id: "hop",
-      label: "Little hop",
+      label: "Happy little hops",
       mood: "happy",
       move: {
-        seconds: 1.5,
+        seconds: 2.2,
         at: (t, p) => {
-          const air = Math.max(0, Math.min(1, (t - 0.35) / 0.5))
-          const up = 4 * air * (1 - air) * (1 - p.sit)
-          const dip = hold(t, 0, 0.25, 0.3, 0.45)
-          const land = hold(t, 0.82, 0.92, 0.95, 1.4)
+          const stands = 1 - p.sit
+          const air = (from: number, long: number) => {
+            const k = clamp((t - from) / long, 0, 1)
+            return 4 * k * (1 - k)
+          }
+          const high = air(0.35, 0.42)
+          const low = air(0.87, 0.32)
           return {
-            jump: 9 * up,
-            squash: p.squash + 0.08 * dip - 0.05 * up + 0.09 * land,
+            jump: stands * (9 * high + 5 * low),
+            squash:
+              p.squash +
+              0.08 * hold(t, 0, 0.25, 0.29, 0.4) -
+              0.04 * high +
+              0.08 * hold(t, 0.74, 0.8, 0.82, 0.92) -
+              0.02 * low +
+              0.09 * settle(t, 1.17),
           }
         },
       },
     },
     {
-      id: "bop",
-      label: "Bops along",
-      mood: "content",
+      id: "wave",
+      label: "Gives a little wave",
+      mood: "happy",
       move: {
-        seconds: 3.6,
+        seconds: 3,
         at: (t, p) => {
-          const on = hold(t, 0, 0.3, 3.3, 3.6)
-          const s = wave(t, 1.2) * on
+          const up = hold(t, 0.1, 0.7, 2.1, 2.7)
+          const shake = hold(t, 0.6, 0.8, 1.8, 2.1)
           return {
-            lean: p.lean + 6 * s,
-            nod: p.nod + 3 * on * Math.abs(wave(t, 1.2)),
-            fl: p.fl + 4 * Math.max(0, s),
-            fr: p.fr + 4 * Math.max(0, -s),
+            ra: lerp(p.ra, 38 + 14 * shake * Math.sin((t - 0.6) * 11), up),
+            rh: { ...p.rh, w: p.rh.w * (1 - up) },
+            lean: p.lean - 3 * up,
+            squash: p.squash - 0.02 * up,
+          }
+        },
+      },
+    },
+    {
+      id: "doze",
+      label: "Nods off for a second",
+      mood: "sleepy",
+      move: {
+        seconds: 4.6,
+        at: (t, p) => {
+          const sink = hold(t, 0.2, 2.8, 3.3, 3.5)
+          return {
+            nod: p.nod + 9 * sink,
+            squash: p.squash + 0.045 * sink - 0.07 * settle(t, 3.4),
           }
         },
       },
     },
   ]
 
-/** Which position each seed prefers, sitting and standing mixed. */
-const ORDER = [
-  "hips",
-  "sit",
-  "scratch",
-  "daydream",
-  "balance",
-  "recline",
-  "hip",
-  "lounge",
-].map(byId)
-
 /** Seconds it takes to change position. */
-const CHANGE = 0.8
-/** Seconds between one small movement and the next. */
-const GAP = 0.4
+const CHANGE = 0.9
+/** Seconds of just standing between one thing and the next. */
+const GAP = 1.2
+/** Seconds the arms are behind the body. */
+const TRAIL = 0.09
+/** Seconds between glances. */
+const GLANCE = 1.7
 
-export type AtEase = { frame: Frame; mood: string }
+export type AtEase = {
+  frame: Frame
+  mood: string
+  /** 1 = eyes closed, to change expression behind a blink. */
+  shut?: number
+}
 
 /** The same moment seen in a mirror. */
 const flip = (f: Frame): Frame => ({
   ...f,
   x: -f.x,
   turn: -f.turn,
+  gx: -f.gx,
   lean: -f.lean,
   la: f.ra,
   ra: f.la,
@@ -323,47 +256,102 @@ function scramble(n: number) {
 
 /** The `n`th position that a Pixel takes up. */
 function spellOf(mix: number, n: number) {
-  const stance = ORDER[(mix + n * 3) % ORDER.length]
+  const stance = STANCES[(mix + n) % STANCES.length]
   // Each position faces one way or the other.
   const side = scramble(mix + n) % 2 ? flip : (f: Frame) => f
   const pose = frame(stance.pose)
-  const habit = HABITS[(mix + n) % HABITS.length]
-  // Its own movement twice, then something else, over and over.
-  const loop = [stance, stance, habit]
+  const first = scramble(mix + n * 7)
+  const habit = (i: number) => HABITS[(first + i) % HABITS.length]
+  const loop = [habit(0), stance, habit(1), stance]
   const length = loop.reduce((sum, { move }) => sum + move.seconds + GAP, 0)
+  const doing = (t: number) => {
+    let p = t % length
+    for (const { move, mood } of loop) {
+      if (p < GAP) break
+      p -= GAP
+      if (p < move.seconds) {
+        const edge = mood === stance.mood ? 1 : Math.min(p, move.seconds - p)
+        return {
+          frame: { ...pose, ...move.at(p, pose) },
+          mood,
+          shut: Math.max(0, 1 - edge / 0.1),
+        }
+      }
+      p -= move.seconds
+    }
+    return { frame: pose, mood: stance.mood, shut: 0 }
+  }
   return {
     rest: { frame: side(pose), mood: stance.mood },
     at(t: number): AtEase {
-      let p = t % length
-      for (const { move, mood } of loop) {
-        if (p < move.seconds)
-          return { frame: side({ ...pose, ...move.at(p, pose) }), mood }
-        p -= move.seconds + GAP
-        if (p < 0) break
+      const { frame: now, mood, shut } = doing(t)
+      const { frame: then } = doing(Math.max(0, t - TRAIL))
+      // Arms drop as the body leaves the ground, and float as it comes down.
+      const float =
+        clamp(2 * (then.jump - now.jump), -10, 14) +
+        clamp(80 * (now.squash - then.squash), -7, 7)
+      return {
+        frame: side({
+          ...now,
+          la: then.la + float,
+          ra: then.ra + float,
+          lh: then.lh,
+          rh: then.rh,
+        }),
+        mood,
+        shut,
       }
-      return this.rest
     },
   }
 }
 
 const mixOf = (seed: number) => scramble(Math.round(seed * 10))
 
+/** Where the eyes rest during the `n`th glance. Often straight ahead. */
+function glanceAt(mix: number, n: number): [number, number] {
+  const h = scramble(mix + n * 31)
+  if (h % 5 < 2) return [0, 0]
+  return [((h >>> 4) % 9) - 4, ((h >>> 9) % 4) - 1.5]
+}
+
+/** Lets the eyes wander, with the body turning a little after them. */
+function glancing(f: Frame, clock: number, mix: number): Frame {
+  const n = Math.floor(clock / GLANCE)
+  const t = clock - n * GLANCE
+  const [ax, ay] = glanceAt(mix, n - 1)
+  const [bx, by] = glanceAt(mix, n)
+  const eyes = smoothstep(t, 0, 0.16)
+  const body = smoothstep(t, 0.1, 0.7)
+  // Eyes that are already looking somewhere stay there.
+  const free = 1 - Math.min(1, Math.abs(f.gx) / 3)
+  return {
+    ...f,
+    gx: f.gx + free * lerp(ax, bx, eyes),
+    gy: f.gy + free * lerp(ay, by, eyes),
+    turn: f.turn + free * 1.4 * lerp(ax, bx, body),
+  }
+}
+
 /** Pixel at `now`, changing position every `spell` seconds. */
 export function atEase(now: number, seed: number, spell: number): AtEase {
   const mix = mixOf(seed)
   // Everyone keeps their own time, so a list never moves together.
-  const clock = now + ((mix % 1009) / 1009) * spell * ORDER.length
+  const clock = now + ((mix % 1009) / 1009) * spell * STANCES.length
   const n = Math.floor(clock / spell)
   const t = clock - n * spell
   const next = spellOf(mix, n).at(t)
-  if (t >= CHANGE || n === 0) return next
+  if (t >= CHANGE || n === 0)
+    return { ...next, frame: glancing(next.frame, clock, mix) }
   // It carries on with the last thing while it moves over to the new one.
   const last = spellOf(mix, n - 1).at(spell + t)
   const k = smoothstep(t, 0, CHANGE)
   const between = mixFrames(last.frame, next.frame, k)
   // A little dip on the way makes it a movement rather than a slide.
-  between.squash += 0.07 * Math.sin(Math.PI * k)
-  return { frame: between, mood: k < 0.5 ? last.mood : next.mood }
+  between.squash += 0.05 * Math.sin(Math.PI * k)
+  return {
+    frame: glancing(between, clock, mix),
+    mood: k < 0.5 ? last.mood : next.mood,
+  }
 }
 
 /** One position for good, for a picture of Pixel. */

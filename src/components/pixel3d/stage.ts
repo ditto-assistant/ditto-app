@@ -280,7 +280,7 @@ export class Stage {
     let f = frame({ ...base, ...act.body })
     if (from && k < 1) f = mixFrames(from, f, k)
     const ease = (to?: Touch) => to && { ...to, w: (to.w ?? 1) * k }
-    model.setGaze(...(act.gaze ?? [0, 0]))
+    model.setGaze(...(act.gaze ?? [f.gx, f.gy]))
     model.pose(
       {
         l: { a: f.la, f: f.lf },
