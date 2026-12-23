@@ -81589,6 +81589,18 @@
     "Undo and redo artifact edits as expected": {
       "hash": "34dfa6f26b156d67",
       "source": "Undo and redo artifact edits as expected"
+    },
+    "Hear your to-do search results": {
+      "hash": "5cb05ee9c274baa3",
+      "source": "Hear your to-do search results"
+    },
+    "Screen readers now announce the number of results as you search your to-dos, so you can tell when your search finds matches.": {
+      "hash": "5ccee707baa0ab65",
+      "source": "Screen readers now announce the number of results as you search your to-dos, so you can tell when your search finds matches."
+    },
+    "Search to-dos accessibly": {
+      "hash": "a110f4c608cca5f9",
+      "source": "Search to-dos accessibly"
     }
   }
 }
