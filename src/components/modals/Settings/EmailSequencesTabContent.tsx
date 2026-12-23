@@ -206,7 +206,7 @@ const ApprovalQueue: Component<{ sends: EmailSeqSend[] }> = (props) => {
             role="status"
             description={t(
               msg(
-                "Showing the oldest {{n}}. More are waiting, and they appear here as you approve or reject these."
+                "Showing the oldest {{n}}. Any others appear here as you approve or reject these."
               ),
               { n: PENDING_PAGE }
             )}
