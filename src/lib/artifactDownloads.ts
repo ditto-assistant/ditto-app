@@ -382,30 +382,53 @@ const WIN_ANSI_OVERRIDES: Record<number, number> = {
   0x0178: 0x9f, // Ÿ
 }
 
+// Characters outside WinAnsi whose closest printable form Unicode does not
+// decompose to.
+const WIN_ANSI_FALLBACKS: Record<string, string> = {
+  "\u2010": "-", // hyphen
+  "\u2011": "-", // non-breaking hyphen
+  "\u2212": "-", // minus sign
+  ł: "l",
+  Ł: "L",
+  đ: "d",
+  Đ: "D",
+  ı: "i",
+}
+
+const winAnsiByte = (character: string) => {
+  const code = character.codePointAt(0) ?? 0
+  if (code >= 0x20 && code <= 0x7e) return code
+  // 0xAD is an invisible soft hyphen in Unicode but a visible one in WinAnsi.
+  if (code >= 0xa0 && code <= 0xff && code !== 0xad) return code
+  return WIN_ANSI_OVERRIDES[code]
+}
+
 // Encode text into a WinAnsiEncoding byte string (one byte per character,
-// stored as a JS string of char codes 0–255). Characters that have no WinAnsi
-// glyph are dropped. PDF literal-string delimiters are escaped. Keeping the
-// output to single-byte code units preserves the byte offsets that buildPdf's
-// xref table relies on.
+// stored as a JS string of char codes 0–255), with PDF literal-string
+// delimiters escaped. The built-in PDF fonts have no other glyphs, so a
+// character outside WinAnsi becomes its closest printable form (č -> c), then
+// "?" for a letter or number, so missing text is visible; anything else, such
+// as an emoji, is dropped.
 const escapePdfText = (value: string) => {
   let result = ""
-  for (const character of value) {
-    const code = character.codePointAt(0)
-    if (code === undefined) continue
-
-    let byte: number | undefined
-    if (code >= 0x20 && code <= 0x7e) {
-      byte = code
-    } else if (code >= 0xa0 && code <= 0xff) {
-      byte = code
-    } else if (code in WIN_ANSI_OVERRIDES) {
-      byte = WIN_ANSI_OVERRIDES[code]
-    }
-
-    if (byte === undefined) continue
-
+  const append = (byte: number) => {
     if (byte === 0x5c || byte === 0x28 || byte === 0x29) result += "\\"
     result += String.fromCharCode(byte)
+  }
+  // NFC joins a letter and its combining accent into the one WinAnsi character.
+  for (const character of value.normalize("NFC")) {
+    const byte = winAnsiByte(character)
+    if (byte !== undefined) {
+      append(byte)
+      continue
+    }
+    const fallback =
+      WIN_ANSI_FALLBACKS[character] ?? character.normalize("NFKD")
+    const bytes = [...fallback]
+      .map(winAnsiByte)
+      .filter((candidate) => candidate !== undefined)
+    if (bytes.length) bytes.forEach(append)
+    else if (/[\p{L}\p{N}]/u.test(character)) append(0x3f)
   }
   return result
 }

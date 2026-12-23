@@ -142,6 +142,39 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("/Encoding /WinAnsiEncoding")
   })
 
+  it("degrades characters outside WinAnsi without breaking byte offsets", async () => {
+    const blob = await markdownToPdfBlob(
+      [
+        "De\u0301but \u00e0 10\u202f\u20ac, \u22125 degr\u00e9s", // combining accent, narrow space, minus
+        "\u010capek \u0141\u00f3d\u017a na\u00adme",
+        "\u4f60\u597d \u{1f680}Launch (caf\u00e9)",
+      ].join("\n\n"),
+      "Mixed"
+    )
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const pdf = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")
+
+    expect(pdf).toContain("(D\xe9but \xe0 10 \x80, -5 degr\xe9s)")
+    expect(pdf).toContain("(Capek L\xf3dz name)")
+    expect(pdf).toContain("(?? Launch \\(caf\xe9\\))")
+
+    // Every xref entry and stream length must match the serialized bytes.
+    const xrefOffset = Number(/startxref\n(\d+)/.exec(pdf)?.[1])
+    expect(pdf.slice(xrefOffset, xrefOffset + 4)).toBe("xref")
+    const offsets = [...pdf.slice(xrefOffset).matchAll(/^(\d{10}) 00000 n/gm)]
+    expect(offsets.length).toBeGreaterThan(0)
+    offsets.forEach((entry, index) => {
+      const at = Number(entry[1])
+      expect(pdf.slice(at).startsWith(`${index + 1} 0 obj`)).toBe(true)
+    })
+    const streams = [...pdf.matchAll(/\/Length (\d+) >>\nstream\n/g)]
+    expect(streams.length).toBeGreaterThan(0)
+    for (const stream of streams) {
+      const end = stream.index + stream[0].length + Number(stream[1])
+      expect(pdf.slice(end).startsWith("\nendstream")).toBe(true)
+    }
+  })
+
   it("falls back to image alt text when an image cannot be loaded", async () => {
     const blob = await markdownToPdfBlob(
       "![Missing diagram](https://example.com/missing.png)",
