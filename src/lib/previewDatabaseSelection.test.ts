@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   describeDatabaseMode,
   ignoredDatabaseMarkerNote,
-  parseBackendSelection,
   isTesterDatabaseScope,
+  parseBackendSelection,
 } from "../../scripts/preview-backend"
 
 describe("removed database title markers", () => {
