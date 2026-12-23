@@ -262,4 +262,79 @@ test("afterPack fails fast when app.asar.unpacked modules are missing or broken"
   } finally {
     winFixture.cleanup()
   }
+
+  // Native probe clears ELECTRON_NO_ASAR and rejects mismatched script/version output.
+  const nativeFixture = createFakePackagedApp({
+    platform: "darwin",
+    arch: "arm64",
+    cliVersion: "3.44.0",
+    withAsar: true,
+  })
+  try {
+    const seenEnvs = []
+    const okResult = verifyPackagedUnpackedModules(
+      {
+        electronPlatformName: "darwin",
+        appOutDir: nativeFixture.appOutDir,
+        arch: 3,
+        packager: { appInfo: { productFilename: "Ditto" } },
+      },
+      {
+        env: {
+          DITTO_DESKTOP_EXPECTED_CLI_VERSION: "3.44.0",
+          ELECTRON_NO_ASAR: "1",
+        },
+        hostPlatform: "darwin",
+        hostArch: "arm64",
+        execFileSyncImpl: (_file, argv, opts) => {
+          seenEnvs.push(opts.env)
+          if (argv[1] === "--version") return "3.44.0\n"
+          return JSON.stringify({
+            script: join(
+              nativeFixture.resourcesDir,
+              "app.asar.unpacked",
+              "node_modules",
+              "@heyditto",
+              "cli",
+              "dist",
+              "cli.js"
+            ),
+            version: "3.44.0",
+          })
+        },
+      }
+    )
+    assert.equal(okResult.executed, true)
+    assert.equal(seenEnvs.length, 2)
+    for (const childEnv of seenEnvs) {
+      assert.equal(childEnv.ELECTRON_RUN_AS_NODE, "1")
+      assert.equal("ELECTRON_NO_ASAR" in childEnv, false)
+    }
+
+    assert.throws(
+      () =>
+        verifyPackagedUnpackedModules(
+          {
+            electronPlatformName: "darwin",
+            appOutDir: nativeFixture.appOutDir,
+            arch: 3,
+            packager: { appInfo: { productFilename: "Ditto" } },
+          },
+          {
+            hostPlatform: "darwin",
+            hostArch: "arm64",
+            execFileSyncImpl: (_file, argv) => {
+              if (argv[1] === "--version") return "3.44.0\n"
+              return JSON.stringify({
+                script: "/wrong/path/cli.js",
+                version: "3.44.0",
+              })
+            },
+          }
+        ),
+      /resolved "\/wrong\/path\/cli\.js"/
+    )
+  } finally {
+    nativeFixture.cleanup()
+  }
 })

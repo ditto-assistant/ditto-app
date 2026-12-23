@@ -17,6 +17,7 @@ import test from "node:test"
 import {
   HEYDITTO_CLI_PACKAGE,
   heydittoCliClosure,
+  resolveStagedCliVersion,
   stageHeydittoCli,
 } from "../desktop-heyditto-cli.mjs"
 
@@ -100,9 +101,29 @@ test("the packaged Ditto CLI runs with its own dependency closure, beside the ru
   }
 })
 
+test("resolveStagedCliVersion refuses missing or empty CLI version metadata", () => {
+  assert.equal(
+    resolveStagedCliVersion([
+      { name: "other-pkg", version: "1.0.0" },
+      { name: HEYDITTO_CLI_PACKAGE, version: pinned },
+    ]),
+    pinned
+  )
+  assert.throws(
+    () => resolveStagedCliVersion([{ name: "other-pkg", version: "1.0.0" }]),
+    /has no version/
+  )
+  assert.throws(
+    () =>
+      resolveStagedCliVersion([{ name: HEYDITTO_CLI_PACKAGE, version: "   " }]),
+    /has no version/
+  )
+})
+
 test("packaging unpacks the staged CLI so harnesses can run its scripts", () => {
   const stage = readFileSync("scripts/stage-desktop-package.mjs", "utf8")
   assert.match(stage, /stageHeydittoCli\(/)
+  assert.match(stage, /resolveStagedCliVersion\(/)
   // electron-builder's default AppFileWalker skips a root node_modules entry;
   // selecting { from: "node_modules", to: "node_modules" } walks our staged
   // closure and asarUnpack places every file under app.asar.unpacked.
@@ -266,6 +287,53 @@ test("electron-builder file matching + AsarPackager unpacks staged node_modules 
     })
     assert.equal(run.status, 0, run.stderr)
     assert.equal(run.stdout.trim(), pinned)
+
+    // When a real Electron binary is available locally (e.g. after desktop:pack
+    // or electron install), also exercise the non-mocked ASAR + ELECTRON_RUN_AS_NODE
+    // probe in after-pack-update.cjs directly against the AsarPackager output.
+    const candidateElectrons = [
+      join(
+        process.cwd(),
+        "release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto"
+      ),
+      join(process.cwd(), "release/desktop/mac/Ditto.app/Contents/MacOS/Ditto"),
+      join(process.cwd(), "release/desktop/win-unpacked/Ditto.exe"),
+      join(process.cwd(), "release/desktop/linux-unpacked/Ditto"),
+    ]
+    const electronBin = candidateElectrons.find((candidate) =>
+      existsSync(candidate)
+    )
+    if (electronBin) {
+      const asarPath = join(resourcesDir, "app.asar")
+      const probe = spawnSync(
+        electronBin,
+        [
+          "-e",
+          [
+            "const cli = require(process.argv[1]);",
+            "if (!cli.cliAvailable()) throw new Error('cliAvailable() returned false');",
+            "const pty = require(process.argv[2]);",
+            "if (typeof pty.spawn !== 'function') throw new Error('missing pty.spawn');",
+            "console.log(JSON.stringify({ script: cli.cliScript(), version: cli.cliVersion() }));",
+          ].join(" "),
+          join(asarPath, "desktop", "runtime", "src", "heyditto-cli.cjs"),
+          join(asarPath, "node_modules", "@lydell", "node-pty"),
+        ],
+        {
+          cwd: sandbox,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: sandbox,
+            ELECTRON_RUN_AS_NODE: "1",
+          },
+        }
+      )
+      assert.equal(probe.status, 0, probe.stderr)
+      const parsed = JSON.parse(probe.stdout.trim())
+      assert.equal(parsed.version, pinned)
+      assert.equal(realpathSync(parsed.script), realpathSync(unpackedCli))
+    }
   } finally {
     rmSync(sandbox, { recursive: true, force: true })
   }

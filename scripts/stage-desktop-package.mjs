@@ -20,7 +20,7 @@ import {
 } from "./desktop-native-runtime.mjs"
 import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
 import {
-  HEYDITTO_CLI_PACKAGE,
+  resolveStagedCliVersion,
   stageHeydittoCli,
 } from "./desktop-heyditto-cli.mjs"
 
@@ -251,9 +251,7 @@ const stagedCliPackages = stageHeydittoCli({
   app,
   licenses: join(resources, "licenses", "heyditto-cli"),
 })
-const stagedCliVersion =
-  stagedCliPackages.find((entry) => entry.name === HEYDITTO_CLI_PACKAGE)
-    ?.version ?? ""
+const stagedCliVersion = resolveStagedCliVersion(stagedCliPackages)
 for (const dependency of [
   "ws",
   "qrcode",

@@ -25,10 +25,11 @@ function resolveTargetArch(arch, platform, hostPlatform, hostArch) {
 
 function resolvePackagedPaths(context) {
   const platform = context?.electronPlatformName || process.platform
-  const appOutDir = context?.appOutDir
-  if (!appOutDir) {
+  const rawAppOutDir = context?.appOutDir
+  if (!rawAppOutDir) {
     throw new Error("afterPack context is missing appOutDir")
   }
+  const appOutDir = resolve(rawAppOutDir)
   const productFilename = context?.packager?.appInfo?.productFilename || "Ditto"
   const executableName = context?.packager?.executableName || productFilename
 
@@ -160,6 +161,10 @@ function verifyPackagedUnpackedModules(
 
   const tempHome = mkdtempSync(join(os.tmpdir(), "ditto-after-pack-"))
   try {
+    // Electron's node_init still registers the ASAR fs/Module patch under
+    // ELECTRON_RUN_AS_NODE=1 unless ELECTRON_NO_ASAR is set (verified on
+    // packaged macOS arm64 and Windows x64 Castlabs Electron builds). Clear
+    // ELECTRON_NO_ASAR so a caller's shell cannot disable ASAR resolution here.
     const runEnv = {
       ...env,
       ELECTRON_RUN_AS_NODE: "1",
@@ -167,6 +172,7 @@ function verifyPackagedUnpackedModules(
       USERPROFILE: tempHome,
       DITTO_CONFIG_DIR: join(tempHome, "config"),
     }
+    delete runEnv.ELECTRON_NO_ASAR
     const versionOut = execFileSyncImpl(
       executablePath,
       [cliEntry, "--version"],

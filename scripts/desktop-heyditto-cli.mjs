@@ -95,6 +95,22 @@ export function heydittoCliClosure(root) {
 }
 
 /**
+ * Returns the staged `@heyditto/cli` version or throws if the package metadata
+ * is missing or empty, so packaging can never silently bypass the afterPack
+ * version gate.
+ */
+export function resolveStagedCliVersion(packages) {
+  const entry = packages.find((pkg) => pkg.name === HEYDITTO_CLI_PACKAGE)
+  const version = typeof entry?.version === "string" ? entry.version.trim() : ""
+  if (!version) {
+    throw new Error(
+      `Staged ${HEYDITTO_CLI_PACKAGE} package has no version; refusing to package without the version gate.`
+    )
+  }
+  return version
+}
+
+/**
  * Copies the closure to `<app>/<same relative path>` and each package's
  * notices to `<licenses>/<name>@<version>/`. Returns the staged packages.
  */
