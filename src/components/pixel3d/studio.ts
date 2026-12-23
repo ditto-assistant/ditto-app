@@ -2,7 +2,7 @@ import * as THREE from "three"
 import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { faceFor } from "./faces"
-import type { Frame } from "./frames"
+import { type Frame, travel } from "./frames"
 import { type AtEase, atEase, posedAs } from "./idle"
 import { addLights, PixelModel } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
@@ -15,6 +15,8 @@ import { Stage } from "./stage"
  * and each Pixel on the page is a plain canvas that gets a copy.
  *
  * - Every Pixel on screen is animated, at up to 30 frames a second.
+ * - Idle ones in a list are only redrawn once they have visibly moved, which
+ *   is about half as often.
  * - The ones beside older replies only breathe, through a handful of pictures
  *   kept for reuse, so a long chat costs little.
  */
@@ -30,6 +32,8 @@ export type PixelWish = {
   activity?: string
   /** Keeps one position at ease, and only breathes and blinks. */
   posed?: boolean
+  /** Idle in a list, not the one being talked to: only drawn when it has moved. */
+  background?: boolean
   /** Picks the positions and the rhythm, so a list is never in step. */
   seed?: number
   /** The whole figure, standing free, as on the composer. */
@@ -67,6 +71,10 @@ const MIDDLE = 3
 const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 const BLEND = 0.35
 const FRAME = 0.03
+/** How far a Pixel in the background moves before it is redrawn, in CSS pixels. */
+const NOTICEABLE = 0.5
+/** It is redrawn after this many seconds however little it has moved. */
+const LINGER = 0.1
 /** On slow devices, drawing takes up at most one part in this many. */
 const SHARE = 5
 /** A figure with nothing going on stops moving after this many seconds. */
@@ -311,6 +319,8 @@ class Seat {
   visible = true
   stale = true
   private shown?: HTMLCanvasElement
+  /** How it was last drawn at ease, and when. */
+  private drawn?: Resting & { at: number }
   private player?: Player
   private body?: Body
   /** Drops the player once Pixel has put its things away. */
@@ -366,15 +376,18 @@ class Seat {
     if (this.player) {
       if (now < this.until && !(calm?.matches && this.until < Infinity)) {
         this.shown = undefined
+        this.drawn = undefined
         return this.player.step(now, dt, wish, canvas, this.refresh())
       }
       this.player.dispose()
       this.player = undefined
       this.until = Infinity
     }
-    this.stale = false
     const ease = resting(now, wish)
     const { next } = ease
+    if (wish.background && !this.stale && !this.hasMoved(ease, now)) return next
+    this.stale = false
+    this.drawn = { ...ease, at: now }
     if (!ease.key) {
       this.shown = undefined
       studio.rest(wish, ease, ease.open, canvas)
@@ -388,6 +401,15 @@ class Seat {
       ctx?.drawImage(picture, 0, 0)
     }
     return next
+  }
+
+  /** Whether anyone could tell this moment from the one on show. */
+  private hasMoved(ease: Resting, now: number) {
+    const { drawn, wish } = this
+    if (!drawn || now - drawn.at >= LINGER) return true
+    if (ease.mood !== drawn.mood || ease.open !== drawn.open) return true
+    const px = wish.width / CLOSE
+    return travel(drawn.frame, ease.frame) * px >= NOTICEABLE
   }
 
   private refresh() {

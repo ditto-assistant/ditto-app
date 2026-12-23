@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { travel } from "./frames"
 import { atEase, posedAs, STANCES } from "./idle"
 
 const SPELL = 21
@@ -40,6 +41,25 @@ describe("Pixel at ease", () => {
         }))
           expect(Math.abs(shots[i][key] - shots[i - 1][key])).toBeLessThan(most)
     }
+  })
+
+  it("mostly moves too little to need every picture", () => {
+    // Half a CSS pixel on a Pixel 36 of them wide, as in the sidebar.
+    const noticeable = (0.5 * 133) / 36
+    let drawn = 0
+    let all = 0
+    for (let seed = 0; seed < 20; seed++) {
+      const shots = film(seed / 10).map((s) => JSON.parse(s))
+      let last = shots[0]
+      for (const shot of shots) {
+        all++
+        if (travel(last, shot) < noticeable) continue
+        drawn++
+        last = shot
+      }
+    }
+    expect(drawn / all).toBeGreaterThan(0.1)
+    expect(drawn / all).toBeLessThan(0.45)
   })
 
   it("gives a list of Pixels a good mix", () => {
