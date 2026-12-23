@@ -81565,6 +81565,30 @@
     "Use the QwenCloud provider preset": {
       "hash": "6f3df47e6dea4df5",
       "source": "Use the QwenCloud provider preset"
+    },
+    "Choose a Space for each subnet connection": {
+      "source": "Choose a Space for each subnet connection",
+      "hash": "79a7bd5966144ed2"
+    },
+    "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space.": {
+      "source": "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space.",
+      "hash": "23af9a4a259354f9"
+    },
+    "Connect Bittensor Discord to a Space": {
+      "source": "Connect Bittensor Discord to a Space",
+      "hash": "165b97189e3536ea"
+    },
+    "Artifact editing no longer duplicates the current change in its history, so undo and redo move through your edits correctly.": {
+      "hash": "219c2ad4a9f2c85b",
+      "source": "Artifact editing no longer duplicates the current change in its history, so undo and redo move through your edits correctly."
+    },
+    "Keep artifact editing history reliable": {
+      "hash": "4d6c04b65f495b19",
+      "source": "Keep artifact editing history reliable"
+    },
+    "Undo and redo artifact edits as expected": {
+      "hash": "34dfa6f26b156d67",
+      "source": "Undo and redo artifact edits as expected"
     }
   }
 }
