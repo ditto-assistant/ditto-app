@@ -464,6 +464,14 @@ class LocalChannels {
             onEvent: liHooks.onEvent,
           })
         : null);
+    this.messagesFile = path.join(stateDir, "messages-consent.json");
+    this.messagesConsent = { read: false, send: false };
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.messagesFile, "utf8"));
+      if (saved.read === true) this.messagesConsent = { read: true, send: saved.send === true };
+    } catch {
+      // A missing or unreadable preference grants no access.
+    }
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     const envSlackDownloadDirs =
       typeof process.env.DITTO_LOCAL_SLACK_DOWNLOAD_DIRS === "string"
@@ -599,7 +607,27 @@ class LocalChannels {
     return this.mux.listConnected(service, status);
   }
 
+  setMessagesPermission(kind, enabled) {
+    if (!["read", "send"].includes(kind) || typeof enabled !== "boolean")
+      throw new Error("Invalid Messages permission.");
+    if (kind === "send" && enabled && !this.messagesConsent.read)
+      throw new Error("Enable reading first.");
+    const next = { ...this.messagesConsent, [kind]: enabled };
+    if (!next.read) next.send = false;
+    const temporary = this.messagesFile + "." + crypto.randomUUID();
+    fs.writeFileSync(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 });
+    fs.renameSync(temporary, this.messagesFile);
+    this.messagesConsent = next;
+    this.invalidateConversations("imessage");
+  }
+
+  requireMessagesAccess(send = false) {
+    if (!this.messagesConsent.read || (send && !this.messagesConsent.send))
+      throw new Error("Messages access is disabled.");
+  }
+
   async status(service) {
+    if (service === "imessage") return this.readStatus(service);
     if (this.statusRequests.has(service)) return this.statusRequests.get(service);
     const request = this.readStatus(service).then(async (result) => {
       if (result.loginPending) {
@@ -721,12 +749,18 @@ class LocalChannels {
       return this.linkedin.status();
     }
     if (service === "imessage") {
+      const consent = this.messagesConsent;
+      if (!consent.read)
+        return { connected: false, messagesRead: false, readOnly: true, detail: "Turn on Read texts to see conversations on this Mac." };
       try {
         await sqliteRows(this.imessageDatabase, "SELECT COUNT(*) AS count FROM chat LIMIT 1");
-        return { connected: true, detail: "Messages on this Mac is available." };
+        if (consent !== this.messagesConsent) return this.readStatus(service);
+        return { connected: true, messagesRead: true, readOnly: !consent.send, detail: "Messages on this Mac is available." };
       } catch {
         return {
           connected: false,
+          messagesRead: true,
+          readOnly: !this.messagesConsent.send,
           detail: "Give Ditto Desktop Full Disk Access to read Messages history.",
         };
       }
@@ -1007,6 +1041,7 @@ class LocalChannels {
   }
 
   async conversations(service, accountId = "") {
+    if (service === "imessage") this.requireMessagesAccess();
     const safeAccountId = validateAccountId(accountId);
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
@@ -1092,6 +1127,8 @@ class LocalChannels {
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
+      this.requireMessagesAccess();
+      const consent = this.messagesConsent;
       const rows = await sqliteRows(
         this.imessageDatabase,
         `SELECT m.ROWID AS id,m.text,m.is_from_me,h.id AS handle,
@@ -1101,6 +1138,7 @@ class LocalChannels {
         LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE cmj.chat_id=${conversationId}
         ORDER BY m.date DESC LIMIT ${safeLimit}`,
       );
+      if (consent !== this.messagesConsent) throw new Error("Messages access was disabled or changed.");
       return rows.reverse().map((row) => ({
         id: String(row.id),
         channelId: conversationId,
@@ -1218,6 +1256,8 @@ class LocalChannels {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       // Recheck the database rather than trusting a renderer's cached recipient.
       // Group chats and ambiguous recipients must stay read-only at the IPC boundary.
+      this.requireMessagesAccess(true);
+      const consent = this.messagesConsent;
       const [destination] = await sqliteRows(
         this.imessageDatabase,
         `SELECT c.style, COUNT(DISTINCT h.id) AS recipient_count, MAX(h.id) AS handle
@@ -1234,6 +1274,7 @@ class LocalChannels {
         throw new Error("This iMessage chat needs a verified phone number or email to send.");
       const script =
         'on run argv\nset targetHandle to item 1 of argv\nset messageText to item 2 of argv\ntell application "Messages"\nset targetService to first service whose service type = iMessage\nset targetBuddy to buddy targetHandle of targetService\nsend messageText to targetBuddy\nend tell\nend run';
+      if (consent !== this.messagesConsent) throw new Error("Messages access was disabled or changed.");
       await execFileAsync("/usr/bin/osascript", ["-e", script, "--", handle, text], {
         timeout: 30000,
       });

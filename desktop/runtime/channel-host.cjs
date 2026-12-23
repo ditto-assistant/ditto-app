@@ -583,6 +583,11 @@ class ChannelRuntime {
       this.readStatusGen.set(key, (this.readStatusGen.get(key) || 0) + 1)
     }
   }
+  setMessagesPermission(kind, enabled) {
+    this.channels.setMessagesPermission(kind, enabled)
+    this.invalidateReadStatus("imessage")
+    this.renderEmit({ service: "imessage", event: "access.changed" })
+  }
   onAccessChanged() {
     this.invalidateReadStatus()
     this.refreshAllPresence()
