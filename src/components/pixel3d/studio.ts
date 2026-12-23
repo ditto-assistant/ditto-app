@@ -4,7 +4,7 @@ import { type Activity, activityById, calmClock } from "./activities"
 import { faceFor } from "./faces"
 import type { Frame } from "./frames"
 import { type AtEase, atEase, posedAs } from "./idle"
-import { addLights, PixelModel } from "./model"
+import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Stage } from "./stage"
 
@@ -81,6 +81,18 @@ const SETTLES = 20
 const KEEP = 400
 /** The sheet everything is drawn on, in device pixels. It grows if it has to. */
 const SHEET = { width: 512, height: 512 }
+/** The shadow of one Pixel and its props: its size, and half its width. */
+const TILE = { px: 768, reach: 86.25 }
+/** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
+const ACROSS = 3
+const TOGETHER = ACROSS * ACROSS
+
+/** One Pixel waiting to be drawn. It reaches `canvas` in handOver. */
+type Shot = {
+  model: PixelModel
+  canvas: HTMLCanvasElement
+  camera: THREE.PerspectiveCamera
+}
 
 /** Seconds until something wants drawing again, 0 for the next frame. */
 type Next = number
@@ -129,8 +141,21 @@ class Studio {
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 50, 2000)
   private readonly seats = new Set<Seat>()
   private readonly stills = new Map<string, HTMLCanvasElement>()
-  private readonly model = new PixelModel(512)
-  private readonly stage = new Stage(this.model)
+  /** Models that play whichever Pixels are at ease, in turn. */
+  private readonly extras: { model: PixelModel; stage: Stage }[] = []
+  private readonly rings = new SharedRings(TOGETHER)
+  /** Casts the shadow of anything big, of one Pixel, or of several. */
+  private readonly suns: Record<"big" | "one" | "many", THREE.DirectionalLight>
+  /** How far apart Pixels stand to have shadows of their own. */
+  private readonly apart: THREE.Vector3[] = []
+  /** Sees nothing, for when only the shadows are needed. */
+  private readonly nowhere = new THREE.PerspectiveCamera(1, 1, 1, 2)
+  private readonly shots: Shot[] = []
+  /** Cameras to use again. */
+  private readonly cameras = Array.from(
+    { length: TOGETHER },
+    () => new THREE.PerspectiveCamera()
+  )
   private frame = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private last = 0
@@ -151,8 +176,40 @@ class Studio {
     renderer.shadowMap.autoUpdate = false
     renderer.setPixelRatio(1)
     renderer.setSize(SHEET.width, SHEET.height, false)
-    addLights(this.scene, 1024)
-    this.add(this.model)
+    renderer.autoClear = false
+    const { scene } = this
+    this.suns = {
+      big: addLights(scene, 1024),
+      one: addSun(scene, TILE.px, TILE.reach),
+      many: addSun(scene, TILE.px * ACROSS, TILE.reach * ACROSS),
+    }
+    this.shine("one")
+    // Nothing but the Pixels ever moves, and `flush` takes care of those.
+    scene.updateMatrixWorld()
+    scene.matrixWorldAutoUpdate = false
+    // The sun sees Pixels standing in rows, and each one straight on.
+    const { shadow } = this.suns.many
+    shadow.updateMatrices(this.suns.many)
+    const right = new THREE.Vector3().setFromMatrixColumn(
+      shadow.camera.matrixWorld,
+      0
+    )
+    const up = new THREE.Vector3().setFromMatrixColumn(
+      shadow.camera.matrixWorld,
+      1
+    )
+    const middle = (ACROSS - 1) / 2
+    for (let i = 0; i < TOGETHER; i++)
+      this.apart.push(
+        new THREE.Vector3()
+          .addScaledVector(right, ((i % ACROSS) - middle) * 2 * TILE.reach)
+          .addScaledVector(
+            up,
+            (Math.floor(i / ACROSS) - middle) * 2 * TILE.reach
+          )
+      )
+    this.nowhere.position.set(0, 1e5, 0)
+    this.nowhere.lookAt(0, 2e5, 1)
     new MutationObserver(() => {
       if (this.dark === isDark()) return
       this.dark = isDark()
@@ -173,6 +230,7 @@ class Studio {
     model.setFace(faceFor("happy"), 1)
     stage.play(scene, 1, 0, {})
     this.scene.add(model.root)
+    model.root.updateMatrixWorld()
     model.setDark(true)
     await this.renderer.compileAsync(this.scene, this.camera)
     this.scene.remove(model.root)
@@ -286,7 +344,7 @@ class Studio {
       free.row = 0
     }
     if (free.y + h > sheet.height || w > sheet.width) {
-      this.handOver()
+      this.copyOut()
       // Room for everything on the page next time, so it is one sheet again.
       const height = Math.max(h, Math.min(2048, sheet.height * 2))
       if (w > sheet.width || height > sheet.height)
@@ -302,8 +360,13 @@ class Studio {
     free.row = Math.max(free.row, h + (h % 2))
     return at
   }
-  /** Copies what is on the sheet to the page, and starts a clean one. */
+  /** Finishes every picture and puts it on the page. */
   private handOver() {
+    this.flush()
+    this.copyOut()
+  }
+  /** Copies what is on the sheet to the page, and starts a clean one. */
+  private copyOut() {
     const sheet = this.renderer.domElement
     for (const { canvas, x, y } of this.drawn) {
       const { width: w, height: h } = canvas
@@ -316,25 +379,78 @@ class Studio {
     Object.assign(this.free, { x: 0, y: 0, row: 0 })
   }
 
-  /** Draws one Pixel as the camera stands. It reaches `canvas` in handOver. */
-  shoot(model: PixelModel, canvas: HTMLCanvasElement) {
-    const { renderer } = this
-    const { width: w, height: h } = canvas
-    const { x, y } = this.room(w, h)
-    model.root.visible = true
+  /** Leaves one sun up. All three shine alike. */
+  private shine(name: keyof Studio["suns"]) {
+    for (const [key, sun] of Object.entries(this.suns))
+      sun.visible = key === name
+  }
+
+  /**
+   * Has one Pixel drawn as the camera stands. It keeps this pose until then.
+   * `big` ones need more room for their shadow than others do.
+   */
+  shoot(model: PixelModel, canvas: HTMLCanvasElement, big = false) {
+    if (big) this.flush()
+    const camera = this.cameras[this.shots.length].copy(this.camera)
+    this.shots.push({ model, canvas, camera })
+    if (big || this.shots.length === TOGETHER) this.flush(big)
+  }
+
+  /**
+   * Draws everyone who is waiting. The graphics card is slow to go back and
+   * forth between shadows and pictures, so all of the shadows come first.
+   */
+  private flush(big = false) {
+    const { renderer, scene, shots } = this
+    if (!shots.length) return
+    const together = shots.length > 1
+    this.shine(big ? "big" : together ? "many" : "one")
     renderer.shadowMap.needsUpdate = true
-    renderer.setViewport(x, y, w, h)
-    renderer.setScissor(x, y, w, h)
+    shots.forEach(({ model, camera }, i) => {
+      const { root, limbs } = model
+      if (together) {
+        this.rings.add(limbs, i)
+        root.position.add(this.apart[i])
+        camera.position.add(this.apart[i])
+      }
+      root.updateMatrixWorld()
+      root.visible = together
+    })
     renderer.setScissorTest(true)
-    renderer.clear()
-    renderer.render(this.scene, this.camera)
-    model.root.visible = false
-    this.drawn.push({ canvas, x, y })
+    if (together) {
+      renderer.render(scene, this.nowhere)
+      for (const { model } of shots) model.root.visible = false
+    }
+    shots.forEach(({ model, canvas, camera }, i) => {
+      const { width: w, height: h } = canvas
+      const { x, y } = this.room(w, h)
+      const { root } = model
+      root.visible = true
+      renderer.setViewport(x, y, w, h)
+      renderer.setScissor(x, y, w, h)
+      renderer.clear()
+      renderer.render(scene, camera)
+      root.visible = false
+      if (together) root.position.sub(this.apart[i])
+      this.drawn.push({ canvas, x, y })
+    })
+    shots.length = 0
+  }
+
+  /** A model that isn't waiting to be drawn. */
+  private extra() {
+    const nth = this.shots.length
+    if (!this.extras[nth]) {
+      const model = new PixelModel(512)
+      this.add(model)
+      this.extras[nth] = { model, stage: new Stage(model) }
+    }
+    return this.extras[nth]
   }
 
   /** Draws Pixel at ease, standing still or part-way through a movement. */
   rest(wish: PixelWish, ease: AtEase, open: number, canvas: HTMLCanvasElement) {
-    const { model, stage } = this
+    const { model, stage } = this.extra()
     model.setLook(wish.path, wish.color)
     model.setFace(faceFor(moodAtEase(wish, ease)), open)
     model.settle()
@@ -718,7 +834,7 @@ class Body {
       (figure.ground - height / 2) / figure.scale
     )
     studio.aspect(width / height)
-    studio.shoot(model, canvas)
+    studio.shoot(model, canvas, true)
     return still ? NEVER : 0
   }
 

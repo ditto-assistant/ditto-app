@@ -40,6 +40,9 @@ type Detail = { rows: number; seg: number }
 const FINE: Detail = { rows: 34, seg: 28 }
 const COARSE: Detail = { rows: 22, seg: 18 }
 
+/** Two arms and two legs. */
+const LIMBS = 4
+
 /** The body as an ellipsoid, close enough to borrow its surface direction. */
 type BodyShape = { centre: number; half: number; tall: number }
 
@@ -208,6 +211,7 @@ const LIMB_VARIABLES = `
   attribute vec4 turns;
   uniform highp sampler2D rings;
   uniform vec2 limbBody;
+  uniform int firstLimb;
   struct Ring { vec4 middle; vec4 across; vec4 other; };
   Ring ringAt(int row, int limb) {
     ivec2 at = ivec2(row * 3, limb);
@@ -226,7 +230,7 @@ const LIMB_VARIABLES = `
 /** Only the place, for the shadow. */
 const LIMB_PLACE = `
   int row = int(position.x);
-  int limb = int(position.y);
+  int limb = firstLimb + int(position.y);
   int rows = textureSize(rings, 0).x / 3;
   Ring ring = ringAt(clamp(row, 0, rows - 1), limb);
   bool closing = row < 0 || row == rows;
@@ -310,6 +314,8 @@ function limbNet(limbs: number, { rows, seg }: Detail) {
   net.setAttribute("turns", new THREE.Float32BufferAttribute(turns, 4))
   net.setAttribute("normal", new THREE.Float32BufferAttribute(nextTurn, 3))
   net.setIndex(index)
+  // Only the graphics card knows where the points are, so allow for any pose.
+  net.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 50, 0), 200)
   nets.set(key, net)
   return net
 }
@@ -319,6 +325,38 @@ type LimbUniforms = {
   rings: { value: THREE.DataTexture }
   /** Middle of the body, and how round it is, to borrow its shading. */
   limbBody: { value: THREE.Vector2 }
+  /** Where this Pixel's limbs start in the list. */
+  firstLimb: { value: number }
+}
+
+/** A list of rings, one line for each limb. */
+function ringList(numbers: Float32Array<ArrayBuffer>, limbs: number) {
+  return new THREE.DataTexture(
+    numbers,
+    numbers.length / 4 / limbs,
+    limbs,
+    THREE.RGBAFormat,
+    THREE.FloatType
+  )
+}
+
+/** The limbs of several Pixels in one list, which reaches the card in one go. */
+export class SharedRings {
+  private readonly numbers: Float32Array<ArrayBuffer>
+  private readonly list: THREE.DataTexture
+
+  constructor(pixels: number) {
+    this.numbers = new Float32Array(pixels * LIMBS * COARSE.rows * PER_ROW)
+    this.list = ringList(this.numbers, pixels * LIMBS)
+  }
+
+  /** Adds the `nth` Pixel as it stands now. */
+  add(limbs: Limbs, nth: number) {
+    this.numbers.set(limbs.numbers, nth * limbs.numbers.length)
+    limbs.uniforms.rings.value = this.list
+    limbs.uniforms.firstLimb.value = nth * LIMBS
+    this.list.needsUpdate = true
+  }
 }
 
 /** Makes one of three.js's own materials draw limbs. */
@@ -358,38 +396,37 @@ class Limbs {
   readonly geometry: THREE.BufferGeometry
   readonly tubes: LimbTube[]
   readonly uniforms: LimbUniforms
+  readonly numbers: Float32Array<ArrayBuffer>
+  private readonly own: THREE.DataTexture
 
   constructor(specs: TubeSpec[], detail: Detail) {
     const { rows } = detail
     const size = rows * PER_ROW
-    const numbers = new Float32Array(specs.length * size)
+    const numbers = (this.numbers = new Float32Array(specs.length * size))
     this.geometry = limbNet(specs.length, detail)
     this.tubes = specs.map(
       (spec, i) =>
         new LimbTube(spec, rows, numbers.subarray(i * size, (i + 1) * size))
     )
-    const rings = new THREE.DataTexture(
-      numbers,
-      size / 4,
-      specs.length,
-      THREE.RGBAFormat,
-      THREE.FloatType
-    )
+    this.own = ringList(numbers, specs.length)
     this.uniforms = {
-      rings: { value: rings },
+      rings: { value: this.own },
       limbBody: { value: new THREE.Vector2() },
+      firstLimb: { value: 0 },
     }
   }
 
   /** Call once every limb has moved. */
   moved(body: BodyShape) {
-    const { rings, limbBody } = this.uniforms
+    const { rings, limbBody, firstLimb } = this.uniforms
     limbBody.value.set(body.centre, (body.half / body.tall) ** 2)
-    rings.value.needsUpdate = true
+    rings.value = this.own
+    firstLimb.value = 0
+    this.own.needsUpdate = true
   }
 
   dispose() {
-    this.uniforms.rings.value.dispose()
+    this.own.dispose()
   }
 }
 
@@ -722,12 +759,16 @@ function openFace(vals: PixelRenderVals, px: number) {
 }
 
 // ── Lighting ─────────────────────────────────────────────────────────────
+const SHADE = new THREE.Color().setRGB(0.56, 0.6, 0.67)
 /** Ambient is the shadow tone; ambient plus sun is the exact body colour. */
 export function addLights(scene: THREE.Scene, shadowSize = 2048) {
-  const shade = new THREE.Color().setRGB(0.56, 0.6, 0.67)
-  scene.add(new THREE.AmbientLight(shade, Math.PI))
+  scene.add(new THREE.AmbientLight(SHADE, Math.PI))
+  return addSun(scene, shadowSize)
+}
+/** `reach` is how far from the middle shadows are drawn, in model units. */
+export function addSun(scene: THREE.Scene, shadowSize: number, reach = 115) {
   const sun = new THREE.DirectionalLight(
-    new THREE.Color().setRGB(1 - shade.r, 1 - shade.g, 1 - shade.b),
+    new THREE.Color().setRGB(1 - SHADE.r, 1 - SHADE.g, 1 - SHADE.b),
     Math.PI
   )
   sun.position.set(-95, 190, 175)
@@ -737,10 +778,10 @@ export function addLights(scene: THREE.Scene, shadowSize = 2048) {
   sun.shadow.normalBias = 1.2
   sun.shadow.radius = 1.5
   Object.assign(sun.shadow.camera, {
-    left: -115,
-    right: 115,
-    top: 115,
-    bottom: -115,
+    left: -reach,
+    right: reach,
+    top: reach,
+    bottom: -reach,
     near: 20,
     far: 560,
   })
@@ -801,7 +842,7 @@ export class PixelModel {
   private readonly heads = new Map<string, THREE.Group>()
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
-  private readonly limbs: Limbs
+  readonly limbs: Limbs
   private readonly limbSkins: THREE.Material[]
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
@@ -814,8 +855,10 @@ export class PixelModel {
   private readonly rim = { value: new THREE.Color() }
   private readonly ramp = toonRamp()
   /** This Pixel's own face, for blinks. Open eyes use a shared one. */
-  private readonly face: ReturnType<typeof faceTexture>
-  private readonly faceMap: { value: THREE.CanvasTexture }
+  private face?: ReturnType<typeof faceTexture>
+  private readonly faceMap: { value: THREE.CanvasTexture | null } = {
+    value: null,
+  }
   /** Where the painted face sits: left, top and size, in figure space. */
   private readonly faceBox = { value: new THREE.Vector4(0, 0, FACE_UNITS, 0) }
   private readonly gaze = new THREE.Vector2()
@@ -835,9 +878,7 @@ export class PixelModel {
   centre = 50
 
   /** `facePx` is the face texture's size; small Pixels need far less. */
-  constructor(facePx = 1024) {
-    this.face = faceTexture(facePx)
-    this.faceMap = { value: this.face.map }
+  constructor(private readonly facePx = 1024) {
     this.skin = this.toon(false)
     this.bodySkin = this.toon(true)
     this.shell = shellMaterial(this.ink, OUTLINE)
@@ -875,15 +916,11 @@ export class PixelModel {
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.customDepthMaterial = limbShadow(uniforms)
-    for (const part of [
+    this.figure.add(
       mesh,
       new THREE.Mesh(geometry, shell),
-      new THREE.Mesh(geometry, this.limbGlow),
-    ]) {
-      // Only the graphics card knows where the points are.
-      part.frustumCulled = false
-      this.figure.add(part)
-    }
+      new THREE.Mesh(geometry, this.limbGlow)
+    )
     this.limbSkins = [skin, shell, this.limbGlow, mesh.customDepthMaterial]
   }
 
@@ -1067,11 +1104,11 @@ export class PixelModel {
 
   setFace(vals: PixelRenderVals, open: number) {
     const o = Math.round(open * 6) / 6
-    const { ctx, map } = this.face
     if (o === 1) {
-      this.faceMap.value = openFace(vals, ctx.canvas.width)
+      this.faceMap.value = openFace(vals, this.facePx)
       return
     }
+    const { ctx, map } = (this.face ??= faceTexture(this.facePx))
     this.faceMap.value = map
     if (this.painted.vals === vals && this.painted.open === o) return
     this.painted = { vals, open: o }
@@ -1318,7 +1355,7 @@ export class PixelModel {
     this.shell.dispose()
     this.glow.dispose()
     this.ramp.dispose()
-    this.face.map.dispose()
+    this.face?.map.dispose()
   }
 }
 
