@@ -1,7 +1,13 @@
-import type { AutoTopUp } from "@/api/autoTopUp"
+import { type AutoTopUp, validAutoTopUpLimits } from "@/api/autoTopUp"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import catalog from "./billingCatalog.json"
-import { failure, route, type SimulatorRoute } from "./router"
+import { isCardAskScenario } from "../simulatorScenario"
+import {
+  failure,
+  route,
+  type RouteContext,
+  type SimulatorRoute,
+} from "./router"
 
 /** Auto-top-up is unavailable in the simulator, matching the default-off backend. */
 const unavailableAutoTopUp = (): AutoTopUp => ({
@@ -18,6 +24,63 @@ const unavailableAutoTopUp = (): AutoTopUp => ({
 
 const unavailablePayment = () =>
   failure(503, "Billing mutations are unavailable in the simulator")
+
+/**
+ * `?scenario=new-user&cardAsk` can save a card and turn on auto top-up, so the
+ * card ask can be walked end to end: the card is saved the moment setup starts
+ * (Stripe's hosted page cannot run here) and nothing is ever charged. Every
+ * other account keeps the unavailable answer.
+ */
+const freshCardAskAutoTopUp = (): AutoTopUp => ({
+  ...unavailableAutoTopUp(),
+  status: "disabled",
+})
+let cardAskAutoTopUp = freshCardAskAutoTopUp()
+/** Test-only: forget the simulated card and setting. */
+export function resetSimulatorCardAskBilling(): void {
+  cardAskAutoTopUp = freshCardAskAutoTopUp()
+}
+const personalAutoTopUp = () =>
+  isCardAskScenario() ? cardAskAutoTopUp : unavailableAutoTopUp()
+const setupPersonalAutoTopUp = () => {
+  if (!isCardAskScenario()) return unavailablePayment()
+  cardAskAutoTopUp = { ...cardAskAutoTopUp, paymentMethodReady: true }
+  return { url: "https://checkout.stripe.com/c/setup/simulator" }
+}
+const updatePersonalAutoTopUp = ({ body }: RouteContext) => {
+  if (!isCardAskScenario()) return unavailablePayment()
+  const cents = (value: unknown, fallback: number) =>
+    typeof value === "number" ? value : fallback
+  const next: AutoTopUp = {
+    ...cardAskAutoTopUp,
+    enabled:
+      typeof body.enabled === "boolean"
+        ? body.enabled
+        : cardAskAutoTopUp.enabled,
+    amountCents: cents(body.amountCents, cardAskAutoTopUp.amountCents),
+    thresholdCents: cents(body.thresholdCents, cardAskAutoTopUp.thresholdCents),
+    monthlyBudgetCents: cents(
+      body.monthlyBudgetCents,
+      cardAskAutoTopUp.monthlyBudgetCents
+    ),
+  }
+  if (
+    next.enabled &&
+    (!next.paymentMethodReady ||
+      !validAutoTopUpLimits(
+        next.amountCents,
+        next.thresholdCents,
+        next.monthlyBudgetCents
+      ))
+  )
+    return failure(
+      400,
+      "save a payment method and set a monthly budget before enabling auto-top-up"
+    )
+  next.status = next.enabled ? "ready" : "disabled"
+  cardAskAutoTopUp = next
+  return next
+}
 
 const unavailableSubscription = () => ({
   available: false,
@@ -215,12 +278,16 @@ export const billingRoutes: SimulatorRoute[] = [
     "/api/v5/companies/:companyId/billing/funding/setup",
     unavailablePayment
   ),
-  route("GET", "/api/v5/users/:userId/billing/autotopup", unavailableAutoTopUp),
-  route("PATCH", "/api/v5/users/:userId/billing/autotopup", unavailablePayment),
+  route("GET", "/api/v5/users/:userId/billing/autotopup", personalAutoTopUp),
+  route(
+    "PATCH",
+    "/api/v5/users/:userId/billing/autotopup",
+    updatePersonalAutoTopUp
+  ),
   route(
     "POST",
     "/api/v5/users/:userId/billing/autotopup/setup",
-    unavailablePayment
+    setupPersonalAutoTopUp
   ),
   route(
     "GET",

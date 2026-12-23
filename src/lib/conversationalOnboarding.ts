@@ -51,6 +51,13 @@ export const SETUP_NAME_STEP = "name"
 export const SETUP_EMAIL_STEP = "email"
 
 /**
+ * The answer to the card ask that follows setup (OnboardingBillingCard,
+ * DITTO-2144): "completed" with auto top-up on, "skipped" for Not now. Gates
+ * no chrome and is never part of setup itself.
+ */
+export const SETUP_BILLING_STEP = "billing"
+
+/**
  * Whether an account belongs in conversational onboarding.
  *
  * - An account that has never accepted any Terms version is new, and is in.
