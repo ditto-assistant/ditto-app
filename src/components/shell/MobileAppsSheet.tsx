@@ -37,6 +37,7 @@ export default function MobileAppsSheet(props: {
         ref={sheet}
         role="dialog"
         data-modal-root="true"
+        data-modal-z-index="130"
         aria-modal="true"
         aria-label={t(msg("Apps and tools"))}
         tabindex={-1}

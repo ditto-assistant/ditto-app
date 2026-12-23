@@ -44,9 +44,14 @@ describe("filterMobileHomeResults", () => {
       name: "#launch-week",
       provider: "slack",
       detail: "Slack",
-      unread: 0,
+      unread: 2,
     }
     const rows = [...ROWS, chat]
+    expect(names(filterMobileHomeResults(rows, "", "unread"))).toEqual([
+      "Ops agent",
+      "Telegram",
+      "#launch-week",
+    ])
     expect(filterMobileHomeResults(rows, "", "all")).toEqual(ROWS)
     expect(filterMobileHomeResults(rows, "Launch", "apps")).toEqual([chat])
     expect(filterMobileHomeResults(rows, "Launch", "agents")).toEqual([])

@@ -164,10 +164,8 @@ export default function MobileHomeSearch(props: {
   const results = createMemo(() =>
     filterMobileHomeResults(rows(), query(), filter())
   )
-  const unreadTotal = createMemo(() =>
-    rows()
-      .filter((row) => row.kind !== "app" || !row.threadId)
-      .reduce((total, row) => total + (row.unread > 0 ? 1 : 0), 0)
+  const unreadTotal = createMemo(
+    () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
   const open = (row: MobileHomeSearchResult): void => {

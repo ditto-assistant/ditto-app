@@ -141,7 +141,7 @@ try {
     })
     await page.waitForTimeout(500)
 
-    // 1. Mobile Home Launcher + Account menus clear the bottom search dock.
+    // 1. The Apps sheet fits the viewport. Account clears the search dock.
     const launcherTrigger = page.locator("#mobile-sidebar .launcher__trigger")
     assert.equal(
       await launcherTrigger.isVisible(),
@@ -150,28 +150,25 @@ try {
     )
     await launcherTrigger.tap()
     await page.waitForTimeout(250)
-    const launcherGeom = await page.evaluate(() => {
-      const menu = document
-        .querySelector(".launcher.floating-menu")
-        ?.getBoundingClientRect()
-      const dock = document
-        .querySelector(".mobile-home__search-dock")
-        ?.getBoundingClientRect()
-      return {
-        menuBottom: menu ? Math.round(menu.bottom) : null,
-        dockTop: dock ? Math.round(dock.top) : null,
-      }
-    })
+    const sheet = page.getByRole("dialog", { name: "Apps and tools" })
+    await sheet.getByRole("button", { name: "Library" }).waitFor()
+    const box = await sheet.boundingBox()
+    const viewport = page.viewportSize()
     assert.ok(
-      launcherGeom.menuBottom !== null && launcherGeom.dockTop !== null,
-      `${vp.name}: launcher and search dock rects must exist`
-    )
-    assert.ok(
-      launcherGeom.menuBottom <= launcherGeom.dockTop,
-      `${vp.name}: launcher menu bottom (${launcherGeom.menuBottom}) must not overlap mobile search dock top (${launcherGeom.dockTop})`
+      box &&
+        viewport &&
+        box.y >= 0 &&
+        box.x >= 0 &&
+        box.y + box.height <= viewport.height + 1 &&
+        box.x + box.width <= viewport.width + 1,
+      `${vp.name}: the apps sheet must fit the viewport`
     )
     await page.keyboard.press("Escape")
-    await page.waitForTimeout(200)
+    await sheet.waitFor({ state: "detached" })
+    assert.ok(
+      await launcherTrigger.isVisible(),
+      `${vp.name}: Escape should leave Home open`
+    )
 
     const accountTrigger = page.locator(
       "#mobile-sidebar .studio-account.is-compact"
@@ -202,7 +199,10 @@ try {
     await page.waitForTimeout(200)
 
     // Enter Main Ditto chat from Mobile Home.
-    await page.locator("#mobile-sidebar .bot-primary__card").first().tap()
+    await page
+      .locator('#mobile-sidebar .home-pin[data-pin-index="0"]')
+      .first()
+      .tap()
     await page.waitForTimeout(450)
 
     // 2. MobileAgentMenu opens on first tap with pressed/expanded feedback and
