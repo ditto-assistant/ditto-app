@@ -20,6 +20,7 @@ import {
   SiOpenai,
   SiOpenrouter,
   SiQwen,
+  SiQwenCloud,
   SiX,
   SiZhipu,
 } from "@/lib/brand-icons"
@@ -40,6 +41,8 @@ export const VENDOR_COLORS: Record<string, string> = {
   xai: "#7A7A7A",
   moonshotai: "#2E5A8F",
   qwen: "#6F3AFA",
+  // Official QwenCloud brand violet from the qwencloud.com header SVG.
+  qwencloud: "#4F21FF",
   deepseek: "#4D6BFE",
   nvidia: "#76B900",
   bytedance: "#325AB4",
@@ -75,6 +78,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
     cerebras: (p) => <Microchip {...p} />,
     moonshotai: (p) => <SiMoonshot {...p} />,
     qwen: (p) => <SiQwen {...p} />,
+    qwencloud: (p) => <SiQwenCloud {...p} />,
     deepseek: (p) => <SiDeepseek {...p} />,
     nvidia: (p) => <SiNvidia {...p} />,
     bytedance: (p) => <SiBytedance {...p} />,
@@ -106,6 +110,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["voxtral", "mistral"],
   ["codestral", "mistral"],
   ["llama", "meta"],
+  ["qwencloud/", "qwencloud"],
   ["qwen", "qwen"],
   ["deepseek", "deepseek"],
   ["nemotron", "nvidia"],

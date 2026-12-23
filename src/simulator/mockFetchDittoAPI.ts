@@ -1466,6 +1466,14 @@ const simulatorKeyStorageProviders = [
     docsUrl: "https://aistudio.google.com/app/apikey",
   },
   {
+    id: "qwencloud",
+    displayName: "QwenCloud",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://home.qwencloud.com/api-keys",
+    acceptsBaseUrl: true,
+  },
+  {
     id: "desearch",
     displayName: "Desearch",
     category: "search",
