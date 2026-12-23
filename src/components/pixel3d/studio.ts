@@ -3,7 +3,7 @@ import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { faceFor } from "./faces"
 import type { Frame } from "./frames"
-import { type AtEase, atEase } from "./idle"
+import { type AtEase, atEase, posedAs } from "./idle"
 import { addLights, PixelModel } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Stage } from "./stage"
@@ -14,10 +14,9 @@ import { Stage } from "./stage"
  * Browsers only allow a handful of 3D canvases, so there is one, off screen,
  * and each Pixel on the page is a plain canvas that gets a copy.
  *
- * - A Pixel at ease is a still picture, kept for reuse. Now and then it moves
- *   for a second or two, so a long agent list costs next to nothing.
- * - A Pixel at work, or on the composer, is animated at 30 frames a second,
- *   and only while it is on screen.
+ * - Every Pixel on screen is animated, at up to 30 frames a second.
+ * - The ones beside older replies only breathe, through a handful of pictures
+ *   kept for reuse, so a long chat costs little.
  */
 export type PixelWish = {
   /** Head outline in the companion's 120-unit artwork space. */
@@ -29,9 +28,7 @@ export type PixelWish = {
   mood: string
   /** Something to act out, from activities.ts. */
   activity?: string
-  /** Blinks and moves about more while at ease. */
-  awake?: boolean
-  /** Holds one position at ease and never moves, like a photograph. */
+  /** Keeps one position at ease, and only breathes and blinks. */
   posed?: boolean
   /** Picks the positions and the rhythm, so a list is never in step. */
   seed?: number
@@ -75,7 +72,7 @@ const SHARE = 8
 /** A figure with nothing going on stops moving after this many seconds. */
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
-const KEEP = 240
+const KEEP = 400
 
 /** Seconds until something wants drawing again, 0 for the next frame. */
 type Next = number
@@ -286,7 +283,8 @@ class Studio {
     this.shoot(model, canvas)
   }
   /** Pixel holding still. Each picture is only ever drawn once. */
-  still(wish: PixelWish, ease: AtEase, open: number, px: number) {
+  still(wish: PixelWish, ease: Resting, px: number) {
+    const { open } = ease
     const { path, color } = wish
     const mood = moodAtEase(wish, ease)
     const key = [path, color, mood, px, ease.key, open, this.dark].join("|")
@@ -375,13 +373,14 @@ class Seat {
       this.until = Infinity
     }
     this.stale = false
-    const { open, next, ...ease } = resting(now, wish)
+    const ease = resting(now, wish)
+    const { next } = ease
     if (!ease.key) {
       this.shown = undefined
-      studio.rest(wish, { ...ease, next }, open, canvas)
+      studio.rest(wish, ease, ease.open, canvas)
       return next
     }
-    const picture = studio.still(wish, { ...ease, next }, open, canvas.width)
+    const picture = studio.still(wish, ease, canvas.width)
     if (picture !== this.shown) {
       this.shown = picture
       const ctx = canvas.getContext("2d")
@@ -404,28 +403,48 @@ class Seat {
 }
 
 /** How long Pixel keeps one position, in seconds. */
-const SPELL = 24
-/** Pixels in a list, where any movement adds up, take their time. */
-const LONG_SPELL = 80
+const SPELL = 14
+/** Pictures from breathing out to breathing in, few enough to all be kept. */
+const BREATHS = 8
+
+type Resting = AtEase & {
+  /** How far the eyes are open. */
+  open: number
+  /** Set when this picture will be needed again. */
+  key?: string
+  next: Next
+}
 
 /** How Pixel is resting right now, and when that next changes. */
-function resting(now: number, { awake, posed, seed = 0 }: PixelWish) {
-  const frozen = posed || calm?.matches
-  const ease = atEase(now, seed, frozen ? Infinity : awake ? SPELL : LONG_SPELL)
-  if (!awake || frozen) return { ...ease, open: 1 }
+function resting(now: number, { posed, seed = 0 }: PixelWish): Resting {
+  if (calm?.matches)
+    return { ...posedAs(seed), open: 1, key: "calm" + seed, next: NEVER }
   const b = (now + seed) % 5.8
   const shut = Math.max(0, 1 - Math.abs(b - 5.2) / 0.1)
+  // Everyone breathes at their own pace, swaying a touch as they do.
+  const air = Math.sin(((now + seed) / (3.2 + (seed % 1))) * 2 * Math.PI)
+  const breathe = ({ frame, mood }: AtEase, a: number): AtEase => ({
+    frame: {
+      ...frame,
+      squash: frame.squash - 0.025 * a,
+      lean: frame.lean + 1.2 * a,
+    },
+    mood,
+  })
+  if (!posed)
+    return {
+      ...breathe(atEase(now, seed, SPELL), air),
+      open: 1 - shut,
+      next: 0,
+    }
+  // Beside older replies it only breathes and blinks, so reading stays easy.
+  const step = Math.round((air * BREATHS) / 2) / (BREATHS / 2)
   return {
-    ...ease,
+    ...breathe(posedAs(seed), step),
+    key: `${seed}|${step}`,
     // In few enough steps that every picture is reused.
     open: Math.round((1 - shut) * 3) / 3,
-    next:
-      shut > 0
-        ? 0
-        : Math.max(
-            ease.next && 0.05,
-            Math.min(ease.next, (5.1 - b + 5.8) % 5.8)
-          ),
+    next: shut > 0 ? 0 : 0.08,
   }
 }
 /** A mood that was asked for wins over the one that suits the position. */

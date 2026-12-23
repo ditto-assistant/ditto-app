@@ -814,7 +814,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
             activity: props.working
               ? (props.activity ?? "thinking")
               : undefined,
-            awake: !!props.active,
             posed: props.pose !== undefined && !props.active,
             seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
           }}
