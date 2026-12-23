@@ -1034,24 +1034,13 @@ const createdPendingThreads = new WeakMap<
   }
 >()
 
-// Which mode the composer's attachments belong to, and the saved chat's
-// attachments set aside while Temporary mode borrows the composer. Module
-// level so a composer remount (the mobile/desktop layout swap) neither loses
-// the set-aside attachments nor mistakes the remount for entering a mode.
-let composerAttachmentMode: {
-  temporary: boolean
-  chatID: string | null
-} | null = null
-let savedChatAttachments: TemporaryChatAttachments | null = null
 // The newest restore a composer has seen, applied or not. Module level so a
 // restore published while the composer was unmounted (a layout swap) still
 // lands on remount, and one already seen never lands twice.
 let seenAttachmentRestoreSeq = 0
 
-/** Test hook: forget the composer's attachment mode between tests. */
+/** Test hook: forget observed attachment restores between tests. */
 export function resetComposerAttachmentModeForTests(): void {
-  composerAttachmentMode = null
-  savedChatAttachments = null
   seenAttachmentRestoreSeq = temporaryChatAttachmentRestore().seq
 }
 
@@ -2090,6 +2079,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    captureDocumentAttachmentTarget,
+    isValidatingDocuments,
+    beginDocumentValidation,
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
@@ -2103,60 +2095,9 @@ export default function SendMessage(props: SendMessageProps) {
     registerComposerSocketHandler,
     setDepartingPrompt,
   } = useComposeContext()
-  // Temporary Chat attachments belong to one temporary chat (DITTO-834,
-  // DITTO-2661). The attachment lists live in ComposeContext, shared by every
-  // surface, so a chip picked in a temporary chat used to stay after Send and
-  // follow the person into the next temporary chat, or into a saved chat's
-  // composer. Entering Temporary mode sets the saved chat's attachments
-  // aside and leaving gives them back; leaving a temporary chat (New, another
-  // chat) drops its unsent ones, which were never uploaded.
-  const takeComposerAttachments = (): TemporaryChatAttachments => {
-    const taken = untrack(() => ({
-      images: [...images()],
-      documents: [...documents()],
-      audios: [...audios()],
-    }))
-    setImages([])
-    setDocuments([])
-    setAudios([])
-    return taken
-  }
-  createEffect(
-    () => ({
-      temporary: temporaryComposerActive(),
-      chatID: activeTemporaryChatID(),
-    }),
-    (current) => {
-      const previous = composerAttachmentMode
-      composerAttachmentMode = current
-      const wasTemporary = previous?.temporary ?? false
-      if (current.temporary && !wasTemporary) {
-        savedChatAttachments = takeComposerAttachments()
-        return
-      }
-      if (!current.temporary && wasTemporary) {
-        takeComposerAttachments()
-        const saved = savedChatAttachments
-        savedChatAttachments = null
-        if (saved) {
-          setImages([...saved.images])
-          setDocuments([...saved.documents])
-          setAudios([...saved.audios])
-        }
-        return
-      }
-      // Any change of temporary chat drops unsent chips: New, another chat,
-      // or opening a chat from the empty state. A send from the empty state
-      // creates its chat after the composer already cleared.
-      if (
-        current.temporary &&
-        previous?.temporary &&
-        previous.chatID !== current.chatID
-      ) {
-        takeComposerAttachments()
-      }
-    }
-  )
+  const validatingDocuments = () =>
+    !codeComposerActive() && isValidatingDocuments()
+  // Attachment draft ownership (including Temporary mode) lives in ComposeProvider.
   // A temporary turn that could not upload hands its files back, in front of
   // anything attached since — only into the chat it came from.
   createEffect(temporaryChatAttachmentRestore, (restore) => {
@@ -4250,6 +4191,7 @@ export default function SendMessage(props: SendMessageProps) {
   const composerHasText = createMemo(() => composerText().trim().length > 0)
   const composerHasSendableInput = createMemo(
     () =>
+      validatingDocuments() ||
       composerHasText() ||
       promptComposing() ||
       (!codeComposerActive() &&
@@ -4257,6 +4199,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const composerHasContent = createMemo(
     () =>
+      validatingDocuments() ||
       composerHasText() ||
       (!temporaryComposerActive() &&
         !codeComposerActive() &&
@@ -6020,7 +5963,10 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const hasComposerAttachments = () =>
     !accountTransitionMasked() &&
-    (images().length > 0 || documents().length > 0 || audios().length > 0)
+    (validatingDocuments() ||
+      images().length > 0 ||
+      documents().length > 0 ||
+      audios().length > 0)
   const visibleArtifactMentions = createMemo(() => {
     if (accountTransitionMasked()) return EMPTY_VISIBLE_MENTIONS
     const committed = composerMentions()
@@ -6458,6 +6404,11 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return { status: "blocked", reason: "The account is still switching." }
     if (codeComposerActive()) return submitCodeTask()
+    if (validatingDocuments())
+      return {
+        status: "blocked",
+        reason: t(msg("Files are still being checked.")),
+      }
     const codeReplyBlocked = codeThreadReplyBlockedReason()
     if (codeReplyBlocked) {
       toast.info(codeReplyBlocked)
@@ -7856,18 +7807,29 @@ export default function SendMessage(props: SendMessageProps) {
             beforeActivation
           )
           const typedSince = opensCreatedThread ? message() : ""
+          const attachedSince = opensCreatedThread
+            ? { images: images(), documents: documents(), audios: audios() }
+            : null
           const draftScopeBefore = actionDraftScope()
           if (typedSince) setMessage("")
+          if (attachedSince) {
+            setImages([])
+            setDocuments([])
+            setAudios([])
+          }
           setActiveThreadId(targetThreadId, { invalidateConversations: false })
           // Opened from Home (a placed message, a new agent thread): leave Home
           // in the same step, or ChatFeed does it on the next flush when it
           // sees this turn's row, after the lease was taken (DITTO-2159).
           if (mainSurface() === "new-chat") requestMainAgent()
           flush()
-          if (typedSince) {
-            setMessage(typedSince)
-            flush()
+          if (attachedSince) {
+            setImages(attachedSince.images)
+            setDocuments(attachedSince.documents)
+            setAudios(attachedSince.audios)
           }
+          if (typedSince) setMessage(typedSince)
+          flush()
           if (mayTransferDraft) {
             submissionRevision = observeComposerRevision()
             ownedSubmission.revision = submissionRevision
@@ -9279,32 +9241,40 @@ export default function SendMessage(props: SendMessageProps) {
     source: "picker" | "drop"
   ) => {
     if (accountTransitionMasked() || !isCurrentPrincipal()) return
-    const owner = authUser()?.uid
-    const suffix = source === "drop" ? "_drop" : ""
-    if (routing.images.length > 0) {
-      track("compose", { action: "attach", context: `image${suffix}` })
-      setImages((prev) => [...prev, ...routing.images])
-    }
-    if (routing.audios.length > 0) {
-      track("compose", { action: "attach", context: `audio${suffix}` })
-      setAudios((prev) => [...prev, ...routing.audios])
-    }
-    reportAttachmentRoutingRejections(routing)
+    const owner = activeComposerAccountScope()
+    const ownsAccount = () =>
+      !accountTransitionMasked() &&
+      isCurrentPrincipal() &&
+      owner === activeComposerAccountScope()
+    const appendDocuments = routing.documents.length
+      ? captureDocumentAttachmentTarget()
+      : null
+    const needsValidation = needsDocxValidation(routing.documents)
+    const finishValidation = needsValidation ? beginDocumentValidation() : null
+    try {
+      const suffix = source === "drop" ? "_drop" : ""
+      if (routing.images.length > 0) {
+        track("compose", { action: "attach", context: `image${suffix}` })
+        setImages((prev) => [...prev, ...routing.images])
+      }
+      if (routing.audios.length > 0) {
+        track("compose", { action: "attach", context: `audio${suffix}` })
+        setAudios((prev) => [...prev, ...routing.audios])
+      }
+      reportAttachmentRoutingRejections(routing)
 
-    const documents = needsDocxValidation(routing.documents)
-      ? await validateDocxDocuments(routing.documents, (message) =>
-          toast.error(message)
-        )
-      : routing.documents
-    if (
-      accountTransitionMasked() ||
-      !isCurrentPrincipal() ||
-      owner !== authUser()?.uid
-    )
-      return
-    if (documents.length > 0) {
-      track("compose", { action: "attach", context: `document${suffix}` })
-      setDocuments((prev) => [...prev, ...documents])
+      const documents = needsValidation
+        ? await validateDocxDocuments(routing.documents, (message) =>
+            ownsAccount() ? toast.error(message) : undefined
+          )
+        : routing.documents
+      if (!ownsAccount()) return
+      if (documents.length > 0) {
+        track("compose", { action: "attach", context: `document${suffix}` })
+        appendDocuments?.(documents)
+      }
+    } finally {
+      finishValidation?.()
     }
   }
 
@@ -10400,6 +10370,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!editingMessage() ||
       mentionActive() ||
       isVoiceRecording() ||
+      validatingDocuments() ||
       images().length > 0 ||
       documents().length > 0 ||
       audios().length > 0 ||
@@ -12028,6 +11999,19 @@ export default function SendMessage(props: SendMessageProps) {
                       </div>
                     )}
                   </For>
+                  <Show when={validatingDocuments()}>
+                    <div
+                      role="status"
+                      data-testid="document-validation-status"
+                      class="flex items-center gap-1.5 text-xs text-muted-foreground"
+                    >
+                      <Loader2
+                        class="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      {t(msg("Checking files..."))}
+                    </div>
+                  </Show>
                 </div>
               </Show>
               <Show when={visibleSpaceScope()}>
@@ -13344,9 +13328,11 @@ export default function SendMessage(props: SendMessageProps) {
                                 placement="composer"
                                 class="composer-primary-action-button"
                                 disabledReason={
-                                  isUploading()
-                                    ? t(msg("Uploading files..."))
-                                    : undefined
+                                  validatingDocuments()
+                                    ? t(msg("Checking files..."))
+                                    : isUploading()
+                                      ? t(msg("Uploading files..."))
+                                      : undefined
                                 }
                               />
                             </Show>
@@ -13368,6 +13354,7 @@ export default function SendMessage(props: SendMessageProps) {
                                         !composerHasSendableInput()) ||
                                         showSalesPitch() ||
                                         isUploading() ||
+                                        validatingDocuments() ||
                                         isAuthLoading() ||
                                         sendLatchBlocks() ||
                                         codeTaskStartPending() ||
@@ -13381,13 +13368,15 @@ export default function SendMessage(props: SendMessageProps) {
                                         ? "Signing in..."
                                         : codeTaskStartPending()
                                           ? "Starting task..."
-                                          : isUploading()
-                                            ? "Uploading files..."
-                                            : composerWriteBlockedReason()
-                                              ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                              : editingMessage()
-                                                ? "Save message edit"
-                                                : t(msg("Send message"))
+                                          : validatingDocuments()
+                                            ? t(msg("Checking files..."))
+                                            : isUploading()
+                                              ? "Uploading files..."
+                                              : composerWriteBlockedReason()
+                                                ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                                : editingMessage()
+                                                  ? "Save message edit"
+                                                  : t(msg("Send message"))
                                   }
                                   class={cn(
                                     "composer-submit-button composer-primary-action-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -13407,7 +13396,10 @@ export default function SendMessage(props: SendMessageProps) {
                                     when={showStopInSendSlot()}
                                     fallback={
                                       <Show
-                                        when={codeTaskStartPending()}
+                                        when={
+                                          codeTaskStartPending() ||
+                                          validatingDocuments()
+                                        }
                                         fallback={
                                           <svg
                                             class="brand-icon composer-send-arrow"

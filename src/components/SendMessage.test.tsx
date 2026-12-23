@@ -47,6 +47,7 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { BillingResources } from "@/api/billingResources"
+import * as attachmentRouting from "@/lib/attachmentRouting"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { runAccountTransition } from "@/lib/accountTransition"
 import { clearTransitionInputs } from "@/lib/draftSessionRetention"
@@ -121,6 +122,7 @@ const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
 }))
+const wordAttachments = vi.hoisted(() => ({ enabled: false }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
@@ -138,7 +140,8 @@ const resolveMockFeature = (key: string) =>
     ? walletCheckout.enabled
     : key === "code_task_followups"
       ? localCards.codeFollowups
-      : (key === "chat_placement" && homePlacement.enabled) ||
+      : (key === "docx_artifacts" && wordAttachments.enabled) ||
+        (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
         (key === "space_mentions" && spaceMentionsFeature.enabled) ||
@@ -441,6 +444,20 @@ const socketEventListeners = new Set<SocketEventListener>()
 // enqueue echoes a `message` frame with the caller's clientMessageID so the
 // composer's ack listener resolves (queueFollowupMessage awaits it before the
 // success toast). Tests can override the return via mockSocketEnqueue.
+const mockCaptureDocumentTarget = vi.fn(
+  () => (files: readonly File[]) =>
+    mockDocuments[1]((current) => [...current, ...files])
+)
+const mockDocumentValidations = createSignal(0)
+const mockBeginDocumentValidation = vi.fn(() => {
+  mockDocumentValidations[1]((count) => count + 1)
+  let finished = false
+  return () => {
+    if (finished) return
+    finished = true
+    mockDocumentValidations[1]((count) => count - 1)
+  }
+})
 const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
@@ -671,6 +688,9 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    captureDocumentAttachmentTarget: () => mockCaptureDocumentTarget(),
+    beginDocumentValidation: () => mockBeginDocumentValidation(),
+    isValidatingDocuments: () => mockDocumentValidations[0]() > 0,
     editingMessage: mockEditingMessage[0],
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
@@ -2025,6 +2045,10 @@ beforeEach(() => {
   clearTransitionInputs()
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
+  mockCaptureDocumentTarget.mockClear()
+  mockDocumentValidations[1](0)
+  mockBeginDocumentValidation.mockClear()
+  wordAttachments.enabled = false
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -15531,6 +15555,174 @@ describe("SendMessage", () => {
   // File Upload Handlers
   // --------------------------------------------------------------------------
   describe("file upload handlers", () => {
+    it.each(["button", "keyboard", "programmatic"])(
+      "holds %s sending until a selected Word file is checked",
+      async (submit) => {
+        wordAttachments.enabled = true
+        mockMessage[1]("Read the selected document")
+        const validation = createDeferred<File[]>()
+        const validate = vi
+          .spyOn(attachmentRouting, "validateDocxDocuments")
+          .mockImplementationOnce(() => validation.promise)
+        const word = createTestFile(
+          "selected.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        try {
+          const { container } = renderSendMessage()
+          const input = container.querySelector(
+            "#pdf-upload"
+          ) as HTMLInputElement
+          Object.defineProperty(input, "files", {
+            value: createMockFileList([word]),
+            configurable: true,
+          })
+          fireEvent.input(input)
+          await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+          expect(
+            screen.getByTestId("document-validation-status")
+          ).toHaveTextContent("Checking files...")
+          const button = screen.getByRole("button", {
+            name: "Checking files...",
+          })
+          expect(button).toBeDisabled()
+          if (submit === "button") fireEvent.click(button)
+          else if (submit === "keyboard")
+            fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+              key: "Enter",
+            })
+          else
+            await expect(
+              mockRegisterSubmitCallback.mock.calls.at(-1)![0]()
+            ).resolves.toMatchObject({ status: "blocked" })
+          expect(mockPrompt).not.toHaveBeenCalled()
+          expect(mockMessage[0]()).toBe("Read the selected document")
+          validation.resolve([word])
+          await waitFor(() =>
+            expect(
+              screen.queryByTestId("document-validation-status")
+            ).not.toBeInTheDocument()
+          )
+          fireEvent.click(screen.getByRole("button", { name: "Send message" }))
+          await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+          expect(mockPrompt.mock.calls[0]![0].input).toContainEqual(
+            expect.objectContaining({
+              type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            })
+          )
+        } finally {
+          validate.mockRestore()
+        }
+      }
+    )
+
+    it("settles the checking state when validation rejects every file", async () => {
+      wordAttachments.enabled = true
+      mockMessage[1]("Keep this text")
+      const validation = createDeferred<File[]>()
+      const validate = vi
+        .spyOn(attachmentRouting, "validateDocxDocuments")
+        .mockImplementationOnce(() => validation.promise)
+      try {
+        const { container } = renderSendMessage()
+        const input = container.querySelector("#pdf-upload") as HTMLInputElement
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([createTestFile("invalid.docx", "")]),
+          configurable: true,
+        })
+        fireEvent.input(input)
+        await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+        expect(
+          screen.getByRole("button", { name: "Checking files..." })
+        ).toBeDisabled()
+        validation.resolve([])
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Send message" })
+          ).toBeEnabled()
+        )
+        expect(mockMessage[0]()).toBe("Keep this text")
+        expect(mockDocuments[0]()).toEqual([])
+      } finally {
+        validate.mockRestore()
+      }
+    })
+
+    it.each(["picker", "drop"])(
+      "returns delayed Word validation from %s to its captured draft",
+      async (source) => {
+        wordAttachments.enabled = true
+        const validation = createDeferred<File[]>()
+        const validate = vi
+          .spyOn(attachmentRouting, "validateDocxDocuments")
+          .mockImplementationOnce(() => validation.promise)
+        const appendToOrigin = vi.fn()
+        mockCaptureDocumentTarget.mockReturnValueOnce(appendToOrigin)
+        const word = createTestFile(
+          "selected.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        try {
+          const { container } = renderSendMessage()
+          if (source === "drop") {
+            fireEvent(window, createMockDragEvent("drop", [word]))
+          } else {
+            const input = container.querySelector(
+              "#pdf-upload"
+            ) as HTMLInputElement
+            Object.defineProperty(input, "files", {
+              value: createMockFileList([word]),
+              configurable: true,
+            })
+            fireEvent.input(input)
+          }
+          await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+          const current = createTestFile("current.pdf", "application/pdf")
+          mockActiveThreadId[1]("another-chat")
+          mockDocuments[1]([current])
+          flush()
+          validation.resolve([word])
+          await waitFor(() =>
+            expect(appendToOrigin).toHaveBeenCalledWith([word])
+          )
+          expect(mockDocuments[0]()).toEqual([current])
+          expect(mockCaptureDocumentTarget).toHaveBeenCalledOnce()
+        } finally {
+          validate.mockRestore()
+        }
+      }
+    )
+
+    it("does not report delayed Word validation errors in another account lifecycle", async () => {
+      wordAttachments.enabled = true
+      const validation = createDeferred<File[]>()
+      const validate = vi
+        .spyOn(attachmentRouting, "validateDocxDocuments")
+        .mockImplementationOnce(async (_files, onError) => {
+          await validation.promise
+          onError("Owned invalid Word fixture")
+          return []
+        })
+      try {
+        renderSendMessage()
+        fireEvent(
+          window,
+          createMockDragEvent("drop", [createTestFile("bad.docx", "")])
+        )
+        await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+        mockAccountStateVersion[1]((version) => version + 1)
+        flush()
+        validation.resolve([])
+        await validation.promise
+        await Promise.resolve()
+        expect(toast.error).not.toHaveBeenCalledWith(
+          "Owned invalid Word fixture"
+        )
+      } finally {
+        validate.mockRestore()
+      }
+    })
+
     it("handles image upload via file input", () => {
       const { container } = renderSendMessage()
 
@@ -17530,36 +17722,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(mockDocuments[0]()).toEqual([docx])
   })
 
-  // DITTO-834/DITTO-2661: clicking New carried the old chip into the empty
-  // next temporary chat.
-  it("does not carry a chip into the next temporary chat", () => {
-    setActiveTemporaryChatID("chat-a")
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID(null)
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
-  // Opening an existing temporary chat from the empty state is a change of
-  // chat too: chips picked there must not ride into that chat's next send.
-  it("does not carry an empty-state chip into a temporary chat opened next", () => {
-    setActiveTemporaryChatID(null)
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID("chat-a")
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
   // The composer remounts on a layout swap; a failed upload's files handed
   // back meanwhile must still land in the same chat.
   it("puts files back after a failed upload that finished while remounting", () => {
@@ -17579,25 +17741,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     flush()
 
     expect(mockImages[0]()).toEqual([image])
-  })
-
-  it("keeps a saved chat's attachments apart from Temporary mode", () => {
-    const surfaces = useSurfaceCoordinator()
-    surfaces.openNewChat()
-    renderSendMessage()
-    flush()
-    const saved = new File(["%PDF"], "saved.pdf", { type: "application/pdf" })
-    mockDocuments[1]([saved])
-
-    surfaces.openTemporaryChats()
-    flush()
-    expect(mockDocuments[0]()).toEqual([])
-    mockDocuments[1]([md()])
-
-    surfaces.openNewChat()
-    flush()
-    // The temporary file never reaches the saved chat; the saved one is back.
-    expect(mockDocuments[0]()).toEqual([saved])
   })
 
   it("puts files back after a failed upload, only into the same chat", () => {
@@ -18086,6 +18229,33 @@ describe("local card submission", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
     expect(mockSetActiveThreadId).toHaveBeenCalled()
     expect(mockMessage[0]()).toBe("and another thing")
+  })
+
+  it("takes files attached during the send into the thread it opens", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    const next = createTestFile("next.pdf", "application/pdf")
+    mockDocuments[1]([next])
+    flush()
+    // ComposeProvider swaps in the opened chat's own files, here none.
+    let leftBehind: File[] | undefined
+    mockSetActiveThreadId.mockImplementationOnce((id) => {
+      flush()
+      leftBehind = mockDocuments[0]()
+      mockDocuments[1]([])
+      mockActiveThreadId[1](id)
+      return id
+    })
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(leftBehind).toEqual([])
+    expect(mockDocuments[0]()).toEqual([next])
   })
 
   // Why its draft is not Main's: an explicit New Thread on Main is another
