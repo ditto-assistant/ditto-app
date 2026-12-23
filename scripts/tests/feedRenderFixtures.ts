@@ -158,12 +158,13 @@ const orphan = (id: string, name: string, output: unknown): Part[] => [
 ]
 
 const media = (name: string) => `/qa-media/${name}.svg`
-/** Audio types the content union allows but the renderer has no case for. */
-const UNPLAYED_AUDIO = [
+/** Less common audio types that share the same player as wav and mp3. */
+const UNCOMMON_AUDIO = [
   "audio/aac",
   "audio/flac",
   "audio/m4a",
   "audio/mpga",
+  "audio/opus",
   "audio/pcm",
   "audio/x-aac",
   "audio/x-m4a",
@@ -465,33 +466,40 @@ export const FEED_FIXTURES: FeedFixture[] = [
     },
   },
   {
-    id: "unsupported-media-types",
+    id: "word-and-uncommon-audio",
     covers: [
-      "part:default",
       "type:application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      ...UNPLAYED_AUDIO.map((type) => `type:${type}`),
+      ...UNCOMMON_AUDIO.map((type) => `type:${type}`),
     ],
-    note: "The supported Word attachment stays downloadable; legacy audio tags do not crash the feed.",
+    note: "A Word attachment stays downloadable and every uncommon audio type keeps its player.",
     items: [
       pair(
-        "qa-unsupported-1",
+        "qa-word-audio-1",
         [
-          text("QA unsupported attachments"),
+          text("QA Word and audio attachments"),
           {
             type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             content: media("doc"),
             originalFilename: "qa-letter.docx",
           },
-          ...UNPLAYED_AUDIO.map((type, index) => ({
+          ...UNCOMMON_AUDIO.map((type, index) => ({
             type,
-            content: media(`voice-unplayed-${index}`),
-            originalFilename: `qa-unplayed-${index}`,
+            content: media(`voice-uncommon-${index}`),
+            originalFilename: `qa-uncommon-${index}`,
           })),
         ],
         "Received."
       ),
     ],
-    expect: { text: ["QA unsupported attachments", "qa-letter.docx"] },
+    expect: {
+      text: [
+        "QA Word and audio attachments",
+        "qa-letter.docx",
+        "qa-uncommon-0",
+        "qa-uncommon-8",
+      ],
+      selector: ["audio"],
+    },
   },
   {
     id: "unknown-part-type",
