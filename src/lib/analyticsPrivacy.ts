@@ -324,6 +324,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "ditto-mcp",
   "dittos",
   "docs",
+  "email-sequences",
   "encryption",
   "endpoints",
   "facts",
