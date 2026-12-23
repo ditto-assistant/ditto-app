@@ -82053,6 +82053,22 @@
     "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop.": {
       "hash": "2947181f0688f90f",
       "source": "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop."
+    },
+    "Keep your favorite agents close by pinning them and arranging them in the order that works for you. Unread counts are easier to scan, and dismissing Apps keeps you on your home screen.": {
+      "hash": "e6084726f4da6a84",
+      "source": "Keep your favorite agents close by pinning them and arranging them in the order that works for you. Unread counts are easier to scan, and dismissing Apps keeps you on your home screen."
+    },
+    "Organize agents on mobile": {
+      "hash": "10c6b96f18dd5e20",
+      "source": "Organize agents on mobile"
+    },
+    "Pin and rearrange agents on your home screen": {
+      "hash": "7b43d25b5b29668c",
+      "source": "Pin and rearrange agents on your home screen"
+    },
+    "Pinned agents": {
+      "hash": "2a0ebee8d98a6151",
+      "source": "Pinned agents"
     }
   }
 }
