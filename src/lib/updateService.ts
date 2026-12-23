@@ -343,12 +343,30 @@ const workerStateForLog = (registration: ServiceWorkerRegistration) => ({
   controlled: Boolean(navigator.serviceWorker?.controller),
 })
 
+const announceWaitingUpdate = () => {
+  state.status = "update-ready"
+  state.needsRefresh = true
+  logger.info("Update ready to install")
+  window.dispatchEvent(createUpdateEvent(UPDATE_READY, state))
+}
+
 // Attempt to check for updates with retry logic
 const checkForUpdatesWithRetry = (
   registration: ServiceWorkerRegistration,
   onError?: (error: Error) => void
 ) => {
   const executeCheck = async () => {
+    // A page opened while another tab's update was installing never hears
+    // `updatefound` for it, so onNeedRefresh does not fire once it is waiting,
+    // and update() finds nothing newer. Offer it from here instead.
+    if (
+      registration.waiting &&
+      navigator.serviceWorker?.controller &&
+      state.status === "idle" &&
+      !state.needsRefresh
+    ) {
+      announceWaitingUpdate()
+    }
     // A worker that is still installing is itself the newest build being
     // fetched, so a check now has nothing to find. It also cannot answer in
     // time: `update()` schedules a job on the registration's job queue, and
@@ -356,8 +374,7 @@ const checkForUpdatesWithRetry = (
     // install event (the whole precache download) settles. On a cold first
     // load that routinely outlasts UPDATE_TIMEOUT_MS, so every first visit
     // logged "Update check timeout" against a healthy install (#2726). The
-    // install reports itself through onNeedRefresh; the next periodic or
-    // visibility check covers anything deployed after it.
+    // next periodic or visibility check covers anything deployed after it.
     if (registration.installing) {
       logger.info("Update check skipped while a worker is installing")
       return
@@ -672,10 +689,7 @@ export const initUpdateService = () => {
         window.dispatchEvent(createUpdateEvent(UPDATE_READY, { ...state }))
       },
       onNeedRefresh() {
-        state.status = "update-ready"
-        state.needsRefresh = true
-        logger.info("Update ready to install")
-        window.dispatchEvent(createUpdateEvent(UPDATE_READY, state))
+        announceWaitingUpdate()
       },
       onOfflineReady() {
         logger.info("App ready to work offline")

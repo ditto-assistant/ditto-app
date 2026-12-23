@@ -640,6 +640,45 @@ describe("updateService", () => {
       expect(registration.update).toHaveBeenCalledTimes(1)
     })
 
+    // A page opened mid-install gets no `updatefound`, so the plugin never
+    // calls onNeedRefresh for the worker that then waits.
+    it("offers a waiting update the plugin never reported", async () => {
+      Object.defineProperty(navigator, "serviceWorker", {
+        value: { controller: {} },
+        configurable: true,
+      })
+      try {
+        const registration = {
+          installing: { state: "installing" } as unknown,
+          waiting: null as unknown,
+          active: { state: "activated" },
+          update: vi.fn(() => Promise.resolve()),
+        }
+        const { getUpdateState, initUpdateService, UPDATE_READY } =
+          await freshImport()
+        initUpdateService()
+        swCallbacks.onRegistered?.(
+          registration as unknown as ServiceWorkerRegistration
+        )
+        expect(getUpdateState().needsRefresh).toBe(false)
+
+        registration.waiting = { state: "installed" }
+        registration.installing = null
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+
+        expect(getUpdateState()).toMatchObject({
+          status: "update-ready",
+          needsRefresh: true,
+        })
+        const offers = vi
+          .mocked(window.dispatchEvent)
+          .mock.calls.filter(([event]) => event.type === UPDATE_READY)
+        expect(offers).toHaveLength(1)
+      } finally {
+        Reflect.deleteProperty(navigator, "serviceWorker")
+      }
+    })
+
     it("logs the elapsed time and worker state with a timed-out check", async () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
       const registration = {
