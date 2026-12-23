@@ -2912,22 +2912,25 @@ describe("history imports in the composer", () => {
     expect(mockUploadFile).not.toHaveBeenCalled()
   })
 
-  it("attaches ordinary JSON as readable text after excluding history exports", async () => {
-    const { chat, container } = setup()
-    const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
-    const data = '{"code":"SAMPLE-42","count":18}'
-    const file = new File([data], "data.json", { type: "application/json" })
-    Object.defineProperty(picker, "files", {
-      value: createMockFileList([file]),
-    })
-    fireEvent.input(picker)
-    await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
-    const uploaded = mockDocuments[0]()[0]!
-    expect(uploaded.name).toBe("data.json.md")
-    expect(uploaded.type).toBe("text/markdown")
-    expect(await uploaded.text()).toBe(data)
-    expect(chat.current()).toBeUndefined()
-  })
+  it.each(["application/json", "text/plain", "application/octet-stream", ""])(
+    "attaches ordinary JSON natively after excluding history exports (%s)",
+    async (type) => {
+      const { chat, container } = setup()
+      const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+      const data = '{"code":"SAMPLE-42","count":18}'
+      const file = new File([data], "data.json", { type })
+      Object.defineProperty(picker, "files", {
+        value: createMockFileList([file]),
+      })
+      fireEvent.input(picker)
+      await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      const uploaded = mockDocuments[0]()[0]!
+      expect(uploaded.name).toBe("data.json")
+      expect(uploaded.type).toBe("application/json")
+      expect(await uploaded.text()).toBe(data)
+      expect(chat.current()).toBeUndefined()
+    }
+  )
 
   it("queues only the ordinary files in a mixed picker selection", async () => {
     const { chat, container } = setup()

@@ -52,7 +52,14 @@ import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
 import type { JSX } from "@solidjs/web"
 
-type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
+type MediaType =
+  | "image"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "markdown"
+  | "csv"
+  | "json"
 
 interface MediaViewerProps {
   url: string
@@ -92,6 +99,11 @@ export default function ImageViewer() {
     const mime = mediaMetadata().contentType?.split(";")[0].trim().toLowerCase()
     if (mime === "text/markdown" || mime === "text/x-markdown")
       return "markdown"
+    if (
+      mime === "application/json" &&
+      /[.]json$/i.test(mediaMetadata().filename ?? "")
+    )
+      return "json"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
     if (mime?.startsWith("audio/")) return "audio"
@@ -836,6 +848,7 @@ function MediaViewer(props: MediaViewerProps) {
   const renderMediaContent = () => {
     switch (props.type) {
       case "markdown":
+      case "json":
       case "csv":
         return <TextAttachmentPreview url={props.url} kind={props.type} />
       case "pdf":
