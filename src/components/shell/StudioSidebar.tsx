@@ -154,6 +154,7 @@ export default function StudioSidebar(props: {
         <div class="mobile-home__actions">
           <Launcher
             mobileHome
+            showApps={onAgentsList() && !isStudent()}
             onNavigate={props.onNavigate}
             placement="bottom-end"
           />
@@ -232,11 +233,6 @@ export default function StudioSidebar(props: {
               <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
             </Loading>
           </Errored>
-        </Show>
-        <Show when={chrome.shows("settings") && !codeActive() && !isStudent()}>
-          <div class="mobile-home__connect">
-            <ConnectAppsCard onNavigate={props.onNavigate} />
-          </div>
         </Show>
       </div>
       <Show when={chrome.shows("navigation")}>

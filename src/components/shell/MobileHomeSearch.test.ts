@@ -36,6 +36,22 @@ const ROWS = [
 const names = (rows: MobileHomeSearchResult[]) => rows.map((row) => row.name)
 
 describe("filterMobileHomeResults", () => {
+  it("finds a connected chat by name without duplicating it on the empty search screen", () => {
+    const chat: MobileHomeSearchResult = {
+      kind: "app",
+      key: "thread:1",
+      threadId: "1",
+      name: "#launch-week",
+      provider: "slack",
+      detail: "Slack",
+      unread: 0,
+    }
+    const rows = [...ROWS, chat]
+    expect(filterMobileHomeResults(rows, "", "all")).toEqual(ROWS)
+    expect(filterMobileHomeResults(rows, "Launch", "apps")).toEqual([chat])
+    expect(filterMobileHomeResults(rows, "Launch", "agents")).toEqual([])
+  })
+
   it("lists everything for an empty term on All", () => {
     expect(names(filterMobileHomeResults(ROWS, "  ", "all"))).toEqual([
       "Ditto",

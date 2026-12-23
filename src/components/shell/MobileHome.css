@@ -182,8 +182,8 @@
 
 /* Agent and chat app rows: a messaging app's chat list. */
 .studio-sidebar.is-mobile-home .bot-row__open {
-  min-height: 68px;
-  padding: 10px 14px;
+  min-height: 76px;
+  padding: 10px 8px;
   gap: 12px;
   border-radius: 0;
 }
@@ -217,7 +217,7 @@
   .bot-apps-grid[data-labels="shown"]
   .bot-app-tile {
   width: 100%;
-  min-height: 68px;
+  min-height: 76px;
 }
 .studio-sidebar.is-mobile-home .bot-app-tile__edit-badge {
   box-shadow: 0 0 0 2px var(--app-canvas);
@@ -249,7 +249,7 @@
 }
 .studio-sidebar.is-mobile-home .bot-row__name {
   overflow: hidden;
-  font-size: 16.5px;
+  font-size: 18px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -258,7 +258,7 @@
   display: block;
   overflow: hidden;
   color: var(--app-muted);
-  font-size: 14px;
+  font-size: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -509,5 +509,129 @@
 @media (prefers-reduced-motion: reduce) {
   .mobile-home-search {
     animation: none;
+  }
+}
+
+.home-pins {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 16px;
+  padding: 10px 0 4px;
+}
+.home-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: start;
+  gap: 6px;
+  min-width: 0;
+  width: 33.333%;
+  padding: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--app-ink);
+  border-radius: 14px;
+}
+.home-pin,
+.home-pin * {
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
+.home-pin__caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.home-pin__name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-pin[data-long-pressing],
+[data-lifted] {
+  opacity: 0.6;
+}
+.home-pins[data-dragging] {
+  outline: 2px dashed var(--app-action);
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+.home-pin[data-drop] {
+  background: var(--app-raised);
+}
+.home-pin-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 150;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 75vw;
+  border-radius: 24px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  padding: 4px 16px 4px 6px;
+  box-shadow: 0 6px 18px #0003;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.home-apps-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: #0007;
+  display: flex;
+  align-items: end;
+}
+.home-apps-sheet {
+  width: 100%;
+  max-height: calc(90dvh - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--app-canvas);
+  color: var(--app-ink);
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+}
+.home-apps-done,
+.home-connect {
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--app-action);
+  font-weight: 600;
+}
+.home-apps-done {
+  display: block;
+  margin-inline-start: auto;
+}
+.home-apps-sheet .launcher__cell {
+  font-size: 14px;
+}
+.launcher__trigger:has(.home-apps-unread) {
+  position: relative;
+}
+.home-apps-unread {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--app-action);
+}
+/* Pixel's canvas includes space for props and motion. Scale the face
+   inside its cell so the full three-column layout fits at 320px. */
+.home-pin .agent-avatar[data-pixel] {
+  scale: 1.42;
+}
+.studio-sidebar.is-mobile-home .bot-row__open .agent-avatar[data-pixel] {
+  scale: 1.3;
+}
+@media (max-width: 360px) {
+  .home-pin .agent-avatar[data-pixel] {
+    scale: 1.22;
   }
 }

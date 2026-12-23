@@ -9,7 +9,16 @@ import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
-import { APP_LABELS, setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import {
+  APP_LABELS,
+  isOtherAppsContainer,
+  MESSAGING_APPS,
+  setSidebarDrill,
+  sidebarAppDisplayName,
+  sidebarAppLogoKey,
+  useAgentPaneDirectory,
+} from "./agentPane"
 import { useShellNavigation } from "./ShellNavigationContext"
 
 export type MobileHomeSearchFilter = "all" | "unread" | "agents" | "apps"
@@ -26,6 +35,8 @@ interface AppResult {
   kind: "app"
   key: string
   provider: string
+  appAgent?: ChatAgent
+  threadId?: string
   name: string
   detail: string
   unread: number
@@ -47,7 +58,7 @@ export function filterMobileHomeResults(
     if (filter === "agents" && row.kind !== "agent") return false
     if (filter === "apps" && row.kind !== "app") return false
     if (filter === "unread" && row.unread <= 0) return false
-    if (!term) return true
+    if (!term) return row.kind !== "app" || !row.threadId || filter === "unread"
     return (
       row.name.toLocaleLowerCase().includes(term) ||
       row.detail.toLocaleLowerCase().includes(term)
@@ -107,24 +118,77 @@ export default function MobileHomeSearch(props: {
       detail: "",
       unread: app.unread ?? 0,
     }))
+    const clients = pane.aiApps()
+    const byId = new Map(clients.map((a) => [a.id, a]))
+    for (const appAgent of clients) {
+      apps.push({
+        kind: "app",
+        appAgent,
+        key: "client:" + appAgent.id,
+        provider: sidebarAppLogoKey(appAgent),
+        name: isOtherAppsContainer(appAgent)
+          ? t(msg("Other apps"))
+          : sidebarAppDisplayName(appAgent) || appAgent.name,
+        detail: appAgent.lastMessage?.text ?? "",
+        unread: appAgent.unreadMessages ?? 0,
+      })
+    }
+    // Match individual loaded conversations too. Full search below still
+    // covers older messages outside the current session pages.
+    for (const session of threads.sessions()) {
+      if (
+        session.status === "deleted" ||
+        session.status === "archived" ||
+        !session.title
+      )
+        continue
+      const client = byId.get(session.agentId ?? "")
+      const provider = client
+        ? sidebarAppLogoKey(client)
+        : normalizeChatSidebarProvider(session.metadata?.provider)
+      if (!client && !MESSAGING_APPS.has(provider)) continue
+      apps.push({
+        kind: "app",
+        key: "thread:" + session.id,
+        threadId: session.id,
+        provider,
+        name: session.title,
+        detail: client
+          ? sidebarAppDisplayName(client) || client.name
+          : (APP_LABELS[provider] ?? provider),
+        unread: session.unreadMessages ?? Number(!!session.unread),
+      })
+    }
     return [...agents, ...apps]
   })
   const results = createMemo(() =>
     filterMobileHomeResults(rows(), query(), filter())
   )
   const unreadTotal = createMemo(() =>
-    rows().reduce((total, row) => total + (row.unread > 0 ? 1 : 0), 0)
+    rows()
+      .filter((row) => row.kind !== "app" || !row.threadId)
+      .reduce((total, row) => total + (row.unread > 0 ? 1 : 0), 0)
   )
 
   const open = (row: MobileHomeSearchResult): void => {
     if (row.kind === "app") {
+      if (row.threadId) {
+        surfaces.openThread(row.threadId)
+        props.onClose()
+        props.onNavigate?.()
+        return
+      }
       // The app's chat list replaces the agents list on home; open it at its
       // header, not at the offset home was scrolled to (as ChatAppsSection).
       const scroller = document.querySelector<HTMLElement>(
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
-      setSidebarDrill({ kind: "app", provider: row.provider })
+      setSidebarDrill(
+        row.appAgent
+          ? { kind: "agent", agent: row.appAgent }
+          : { kind: "app", provider: row.provider }
+      )
       props.onClose()
       return
     }

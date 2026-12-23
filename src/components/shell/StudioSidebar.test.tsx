@@ -431,12 +431,19 @@ describe("Studio sidebar: the agents pane", () => {
       const onNavigate = vi.fn()
       render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
       expect(screen.queryByText("To-dos")).toBeNull()
-      await fireEvent.pointerDown(
-        screen.getByRole("button", { name: "Tools" }),
-        { pointerType: "mouse", button: 0 }
-      )
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      else
+        await fireEvent.pointerDown(
+          screen.getByRole("button", { name: "Tools" }),
+          { pointerType: "mouse", button: 0 }
+        )
       flush()
-      const item = await screen.findByRole("menuitem", { name: "To-dos" })
+      const item = await screen.findByRole(mobile ? "button" : "menuitem", {
+        name: "To-dos",
+      })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
@@ -497,7 +504,13 @@ describe("Studio sidebar: the agents pane", () => {
     async (mobile) => {
       mocks.connectedApps = false
       render(() => <StudioSidebar mobile={mobile} />)
-      const prompt = screen.getByRole("button", { name: /^Connect apps/ })
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      const prompt = await screen.findByRole("button", {
+        name: /^Connect apps/,
+      })
       expect(prompt).toBeVisible()
       await fireEvent.click(prompt)
       expect(mocks.openSettings).toHaveBeenCalledWith("apps")
@@ -1077,7 +1090,9 @@ describe("mobile pane omits deprecated Home row", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
-      await openMenu(screen.getByRole("button", { name: "Tools" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Apps and tools" })
+      )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
       unmountMobile()
 
