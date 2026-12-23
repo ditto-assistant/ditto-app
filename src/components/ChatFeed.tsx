@@ -4008,6 +4008,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}
+      isLatestMessagePair={isLatestEditablePair()}
       imagePartial={live()?.generatedImagePartial}
       // Ditto tuning the request shows only while the reply starts; a
       // finished reply keeps the details in its ⋯ menu instead.
