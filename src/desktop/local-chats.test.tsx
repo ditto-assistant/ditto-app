@@ -1915,6 +1915,28 @@ describe("Local Discord organized directory UI", () => {
     expect(surface.queryByText(/Transient sibling listing error/i)).toBeNull()
   })
 
+  it("explains Discord 40333 without exposing the login response", async () => {
+    initializeLocalChannels()
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      detail:
+        'exchange remote-auth ticket: HTTP 403 Forbidden, {"message":"PRIVATE","code":40333}',
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Discord blocked this request.*40333/)
+      ).toBeTruthy()
+    })
+    expect(surface.queryByText(/PRIVATE/)).toBeNull()
+  })
+
   it("does not loop refreshChannel on connection.error during restore, formats 401 cleanly, and keeps Connect Discord account (QR code) clickable while loading", async () => {
     initializeLocalChannels()
     channelStatus.mockClear()

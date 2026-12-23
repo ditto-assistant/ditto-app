@@ -1,3 +1,4 @@
+import { discordBlocked, discordHealth } from "./discord-health"
 import {
   bridge,
   channels,
@@ -183,6 +184,9 @@ function formatLocalStatusDetail(
   service: LocalService,
   rawDetail: string
 ): string {
+  if (service === "discord" && discordBlocked(rawDetail)) {
+    return "Discord blocked this request (Cloudflare 40333). Wait before trying again. You can still check your account in the Discord app."
+  }
   if (
     service === "discord" &&
     /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(rawDetail)
@@ -3240,6 +3244,7 @@ function LocalChatSurfaceInner(props: {
           : addAccount
             ? { addAccount: true }
             : undefined
+      if (provider === "discord") discordHealth("qr", "started")
       const result = loginOptions
         ? await bridge().channelLogin(provider, loginOptions)
         : await bridge().channelLogin(provider)
@@ -3265,7 +3270,9 @@ function LocalChatSurfaceInner(props: {
       )
     } catch (failure) {
       if (generation === loginGeneration) {
-        setError(localError(failure))
+        const message = localError(failure)
+        if (provider === "discord") discordHealth("qr", "failed", message)
+        setError(formatLocalStatusDetail(provider, message))
         setBusy(false)
         setAddingAccount(false)
       }

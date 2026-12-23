@@ -3,6 +3,17 @@ import { classifyChannelError } from "./channelErrors"
 import { GoogleMessagesSidecarError } from "./googleMessagesSidecar"
 
 describe("classifyChannelError", () => {
+  it("distinguishes Discord blocks from channel permission errors", () => {
+    const result = classifyChannelError(
+      new Error('HTTP 403 {"code":40333,"message":"PRIVATE"}')
+    )
+    expect(result.code).toBe("discord_blocked_40333")
+    expect(result.message).not.toContain("PRIVATE")
+    expect(classifyChannelError(new Error("HTTP 403 Forbidden")).code).toBe(
+      "permission_denied"
+    )
+  })
+
   it("shows safe phone recovery instructions without exposing arbitrary provider text", () => {
     const safe = "Pairing expired. Sign in again."
     expect(

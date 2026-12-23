@@ -509,9 +509,15 @@ function getChannelRuntime() {
         }),
       },
       emit: (event: unknown) => {
-        for (const window of BrowserWindow.getAllWindows())
-          if (desktopAppWebContents.has(window.webContents))
-            window.webContents.send("desktop:channel-event", event)
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!desktopAppWebContents.has(window.webContents)) continue
+          window.webContents.send("desktop:channel-event", event)
+          // A restore result is diagnostic only. Count it in one renderer.
+          if (
+            (event as { event?: string })?.event === "connection.restore_result"
+          )
+            break
+        }
       },
       connectorAccess: {
         enabled: () => machineChatConnectorsEnabled(),

@@ -57,6 +57,13 @@ export function classifyChannelError(error: unknown): {
       message: "This attachment expired or is no longer available.",
     }
   }
+  if (/"code"\s*:\s*40333\b/.test(raw)) {
+    return {
+      code: "discord_blocked_40333",
+      message:
+        "Discord blocked this request (Cloudflare 40333). Wait before trying again.",
+    }
+  }
   const isSidecarHttpError =
     errorCode === "download_failed" || errorCode === "request_failed"
   if (
