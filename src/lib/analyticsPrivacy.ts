@@ -6,6 +6,7 @@
  */
 export const ANALYTICS_PROP_KEYS = [
   "action",
+  "amount_usd",
   "agent",
   "app",
   "attempt",
