@@ -82337,6 +82337,22 @@
     "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps.": {
       "hash": "5876ad149a2e647e",
       "source": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
+    },
+    "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.": {
+      "hash": "857d6d5bafe526fc",
+      "source": "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind."
+    },
+    "See when a reply used many input tokens": {
+      "hash": "b2b8ce95410701e0",
+      "source": "See when a reply used many input tokens"
+    },
+    "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.": {
+      "hash": "ea6fb777bceb4e99",
+      "source": "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind."
+    },
+    "Understand long-chat costs": {
+      "hash": "74bb90fe39db0e41",
+      "source": "Understand long-chat costs"
     }
   }
 }
