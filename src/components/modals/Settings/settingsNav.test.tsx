@@ -173,6 +173,7 @@ describe("settingsNavItems", () => {
         "groups",
         "apps",
         "agents",
+        "email-sequences",
         "workflows",
         "ditto-code",
         "local-computer",
@@ -202,8 +203,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // The registry includes gated destinations and keeps their IDs unique.
-    expect(items).toHaveLength(34)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 34)
+    expect(items).toHaveLength(35)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 35)
   })
 
   it("exposes On this computer in Ditto Desktop or with local computers enabled", () => {
@@ -227,7 +228,7 @@ describe("settingsNavItems", () => {
       pageTitle: "On this computer",
       section: "Ditto",
     })
-    expect(items).toHaveLength(34)
+    expect(items).toHaveLength(35)
     expect(localPage(false)).toMatchObject({
       id: "local-computer",
       tabs: ["local-computer"],
@@ -640,6 +641,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ["On this computer", "Ditto", ["local-computer"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Workflows", "Ditto", ["workflows"]],
+    ["Email sequences", "Ditto", ["email-sequences"]],
     ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
     ["Developer", "More", ["consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],

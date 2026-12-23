@@ -55,30 +55,51 @@ vi.mock("@/components/AIDataConsentDetails", () => ({
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
-// The card has its own tests; here it reports what it was given and draws
-// the footer with the apps the test calls connected.
 const card = vi.hoisted(() => ({
   connected: (() => []) as () => unknown[],
-  rendered: [] as string[],
-  flag: undefined as string | undefined,
-  title: undefined as string | undefined,
+  returned: vi.fn(),
+  stale: false,
+  pendingId: "googlesuper",
+  pending: (() => false) as () => boolean,
 }))
-vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
-  ChatAppConnectionsCard: (props: {
-    apps: { slug: string }[]
-    flag?: string
-    title?: string
-    footer?: (connected: () => unknown[]) => unknown
-  }) => {
-    card.rendered = props.apps.map((app) => app.slug)
-    card.flag = props.flag
-    card.title = props.title
-    return (
-      <section data-testid="chat-app-connections">
-        {props.footer?.(() => card.connected()) as never}
-      </section>
-    )
-  },
+vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
+  useGoogleWorkspaceBundle: () => ({
+    isPending: () => false,
+    isError: () => false,
+    summary: () => ({
+      apps: ["googlesuper", "gmail", "googlecalendar", "googledrive"].map(
+        (slug, i) => ({
+          slug,
+          name: ["Google Super", "Gmail", "Google Calendar", "Google Drive"][i],
+          iconUrl: "",
+          connections: [
+            { id: slug, status: "ACTIVE", needsReconnect: card.stale },
+          ],
+          connectionStatus: card
+            .connected()
+            .some((a) => (a as { slug: string }).slug === slug)
+            ? "connected"
+            : "available",
+        })
+      ),
+    }),
+  }),
+}))
+vi.mock("@/components/chat-message/ChatComposioConnectButton", () => ({
+  ChatComposioConnectButton: (props: {
+    slug: string
+    reply: boolean
+    onStart: () => void
+    children: never
+  }) => (
+    <button
+      onClick={props.onStart}
+      data-testid={"connect-" + props.slug}
+      data-reply={String(props.reply)}
+    >
+      {props.children}
+    </button>
+  ),
 }))
 const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
@@ -106,6 +127,11 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   useComposioConnectionCompletion: vi.fn(),
+  markComposioAuthorizationReturned: card.returned,
+  pendingComposioAppConnect: (_uid: string, slug: string) =>
+    card.pending() && slug === "googlesuper"
+      ? { id: card.pendingId, authorizing: false, notFinished: true }
+      : undefined,
 }))
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
@@ -128,6 +154,9 @@ describe("inbox-first setup (DITTO-2777)", () => {
     resetSetupFollowUps()
     setTestFlags({ inbox_first_setup: true })
     card.connected = () => []
+    card.pending = () => false
+    card.pendingId = "googlesuper"
+    card.stale = false
     patch.mutate.mockImplementation(async (body) => {
       setup.publish({
         ...setup.steps,
@@ -143,22 +172,27 @@ describe("inbox-first setup (DITTO-2777)", () => {
     }))
   })
 
-  it("asks about email and calendar first and offers both Gmail and Google Calendar", () => {
+  it("offers one optional Google services action", () => {
     startSetup()
     renderSetup()
     expect(
-      screen.getByText("Thanks! Can I help with your email or calendar?")
+      screen.getByText(
+        "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
+      )
     ).toBeInTheDocument()
     expect(
       screen
         .getByTestId("setup-inbox")
         .querySelectorAll(".ditto-welcome__bubble")
     ).toHaveLength(1)
-    expect(card.rendered).toEqual(["googlesuper", "gmail", "googlecalendar"])
-    expect(card.flag).toBe("inbox_first_setup")
-    expect(card.title).toBe("Email & calendar")
+    expect(screen.queryByText("Google Super")).toBeNull()
+    expect(screen.queryByRole("switch")).toBeNull()
+    expect(screen.getByTestId("connect-googlesuper")).toHaveAttribute(
+      "data-reply",
+      "false"
+    )
     expect(
-      screen.getByRole("button", { name: "No, I'm good" })
+      screen.getByRole("button", { name: "Maybe later" })
     ).toBeInTheDocument()
     // No static starter line on this path.
     expect(document.body.textContent).not.toContain("Ask me anything")
@@ -181,7 +215,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
   it("closes setup on decline without requesting another setup card", async () => {
     startSetup()
     renderSetup()
-    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Maybe later" }))
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
       completed: true,
@@ -189,7 +223,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     })
     expect(mocks.post).not.toHaveBeenCalled()
     expect(screen.getByTestId("setup-inbox-answer")).toHaveTextContent(
-      "No, I'm good"
+      "Maybe later"
     )
     expect(screen.queryByTestId("chat-app-connections")).toBeNull()
     expect(mocks.notifyError).not.toHaveBeenCalled()
@@ -199,7 +233,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     startSetup()
     patch.mutate.mockRejectedValueOnce(new Error("offline"))
     renderSetup()
-    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Maybe later" }))
     await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
       operation: "Couldn't save your answer",
@@ -214,7 +248,67 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(mocks.post).not.toHaveBeenCalled()
   })
 
-  it("takes a Google Super connection as the answer, without an encryption request", async () => {
+  it("expands the service names without changing access", async () => {
+    startSetup()
+    renderSetup()
+    const toggle = screen.getByRole("button", {
+      name: /Google services, Gmail/,
+    })
+    await fireEvent.click(toggle)
+    expect(screen.getByText("Meet")).toBeVisible()
+    expect(screen.getByText(/full permission list/)).toBeVisible()
+    expect(screen.queryByRole("switch")).toBeNull()
+    await fireEvent.click(toggle)
+    expect(screen.queryByText("Meet")).toBeNull()
+    expect(patch.mutate).not.toHaveBeenCalled()
+  })
+  it("distinguishes an empty eligible catalog from a failed load", () => {
+    startSetup()
+    card.stale = true
+    card.connected = () => ["googlesuper"].map((slug) => ({ slug }))
+    renderSetup()
+    expect(screen.getByText("Unavailable for this account")).toBeInTheDocument()
+    expect(screen.getByTestId("setup-inbox-decline")).toBeInTheDocument()
+    expect(patch.mutate).not.toHaveBeenCalled()
+  })
+  it("does not finish setup on a stale connected catalog row", async () => {
+    startSetup()
+    card.stale = true
+    card.connected = () => [{ slug: "googlesuper" }]
+    renderSetup()
+    await Promise.resolve()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    expect(screen.queryByText("Done")).toBeNull()
+    expect(screen.queryByTestId("connect-googlesuper")).toBeNull()
+  })
+  it("does not consume a different active account after an unfinished attempt", async () => {
+    startSetup()
+    card.pendingId = "new-account"
+    card.pending = () => true
+    card.connected = () => [{ slug: "googlesuper" }]
+    renderSetup()
+    await Promise.resolve()
+    expect(card.returned).not.toHaveBeenCalled()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    expect(screen.getByTestId("connect-googlesuper")).toBeVisible()
+  })
+  it("keeps setup mounted until connection verification settles", async () => {
+    startSetup()
+    const [pending, setPending] = createSignal(true)
+    card.pending = pending
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "googlesuper" }])
+    await Promise.resolve()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(card.returned).toHaveBeenCalledWith("u1", "googlesuper")
+    )
+    setPending(false)
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+  })
+  it("takes a bundle connection as the answer, without an encryption request", async () => {
     startSetup()
     const [connected, setConnected] = createSignal<unknown[]>([])
     card.connected = connected as Accessor<unknown[]>
@@ -232,55 +326,21 @@ describe("inbox-first setup (DITTO-2777)", () => {
     })
     expect(mocks.post).not.toHaveBeenCalled()
     expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Google Super is connected."
+      "Google services are connected."
     )
   })
 
-  it("takes a Gmail connection as the answer, without an encryption request", async () => {
+  it("does not infer bundle access from standalone connections", async () => {
     startSetup()
-    const [connected, setConnected] = createSignal<unknown[]>([])
-    card.connected = connected as Accessor<unknown[]>
+    card.connected = () => [{ slug: "gmail" }, { slug: "googlecalendar" }]
     renderSetup()
+    await Promise.resolve()
+    expect(screen.getByTestId("connect-googlesuper")).toBeVisible()
     expect(patch.mutate).not.toHaveBeenCalled()
-    setConnected([{ slug: "gmail" }])
-    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
-      completed: true,
-      steps: {
-        apps: "completed",
-        inbox: "completed",
-        "inbox-gmail": "completed",
-      },
-    })
-    expect(mocks.post).not.toHaveBeenCalled()
-    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Gmail is connected."
-    )
   })
-
-  it("takes a Google Calendar connection as the answer too", async () => {
+  it("answers the inbox question once when Google connects during a no", async () => {
     startSetup()
-    const [connected, setConnected] = createSignal<unknown[]>([])
-    card.connected = connected as Accessor<unknown[]>
-    renderSetup()
-    setConnected([{ slug: "googlecalendar" }])
-    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
-      completed: true,
-      steps: {
-        apps: "completed",
-        inbox: "completed",
-        "inbox-calendar": "completed",
-      },
-    })
-    expect(mocks.post).not.toHaveBeenCalled()
-    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Google Calendar is connected."
-    )
-  })
-
-  it("persists a second starter app connected after the first while completing setup once", async () => {
-    startSetup()
+    // The no is still saving when Google reports connected.
     let release!: () => void
     patch.mutate.mockImplementationOnce(
       (body) =>
@@ -297,85 +357,13 @@ describe("inbox-first setup (DITTO-2777)", () => {
     const [connected, setConnected] = createSignal<unknown[]>([])
     card.connected = connected as Accessor<unknown[]>
     renderSetup()
-    setConnected([{ slug: "gmail" }])
-    await waitFor(() => expect(patch.mutate).toHaveBeenCalledOnce())
-    setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
-    await waitFor(() => expect(patch.mutate).toHaveBeenCalledTimes(2))
-    release()
-    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
-      {
-        completed: true,
-        steps: {
-          apps: "completed",
-          inbox: "completed",
-          "inbox-gmail": "completed",
-        },
-      },
-      { steps: { "inbox-calendar": "completed" } },
-    ])
-    expect(mocks.post).not.toHaveBeenCalled()
-  })
-
-  it("reports a failed second starter-app step write with a retry", async () => {
-    startSetup()
-    let releaseFirst!: () => void
-    patch.mutate.mockImplementationOnce(
-      (body) =>
-        new Promise((resolve) => {
-          releaseFirst = () => {
-            setup.publish({
-              ...setup.steps,
-              ...(body.steps as Record<string, "completed" | "skipped">),
-            })
-            resolve({})
-          }
-        })
-    )
-    patch.mutate.mockRejectedValueOnce(new Error("offline"))
-    const [connected, setConnected] = createSignal<unknown[]>([])
-    card.connected = connected as Accessor<unknown[]>
-    renderSetup()
-    setConnected([{ slug: "gmail" }])
-    await waitFor(() => expect(patch.mutate).toHaveBeenCalledOnce())
-    setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
-    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
-    expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
-      operation: "Couldn't save your answer",
-      where: "Setup chat › Email & calendar",
-      onRetry: expect.any(Function),
-    })
-    releaseFirst()
-    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-  })
-
-  it("answers the inbox question once when Gmail connects during a no", async () => {
-    startSetup()
-    // The no is still saving when Gmail reports connected.
-    let release!: () => void
-    patch.mutate.mockImplementationOnce(
-      (body) =>
-        new Promise((resolve) => {
-          release = () => {
-            setup.publish({
-              ...setup.steps,
-              ...(body.steps as Record<string, "completed" | "skipped">),
-            })
-            resolve({})
-          }
-        })
-    )
-    const [connected, setConnected] = createSignal<unknown[]>([])
-    card.connected = connected as Accessor<unknown[]>
-    renderSetup()
-    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
-    setConnected([{ slug: "gmail" }])
-    await waitFor(() => expect(patch.mutate).toHaveBeenCalledTimes(2))
+    await fireEvent.click(screen.getByRole("button", { name: "Maybe later" }))
+    setConnected([{ slug: "googlesuper" }])
+    await Promise.resolve()
     release()
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
       { completed: true, steps: { inbox: "skipped" } },
-      { steps: { "inbox-gmail": "completed" } },
     ])
     expect(mocks.post).not.toHaveBeenCalled()
   })

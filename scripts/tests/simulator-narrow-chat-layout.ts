@@ -428,7 +428,7 @@ export async function runNarrowChatLayout(
       // items are the narrow navigation targets now.
       await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
       const launcher = menu.getByRole("button", {
-        name: /^Tools/,
+        name: "Apps and tools",
       })
       assert(
         (await launcher.count()) === 1 &&
@@ -439,9 +439,13 @@ export async function runNarrowChatLayout(
       )
       const trigger = await launcher.boundingBox()
       await launcher.click()
-      const items = page.getByRole("menuitem")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      const sheet = page.getByRole("dialog", {
+        name: "Apps and tools",
+        exact: true,
+      })
+      const items = sheet.locator(".launcher__cell")
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor()
       const itemBoxes = (
         await Promise.all((await items.all()).map((item) => item.boundingBox()))
@@ -461,8 +465,8 @@ export async function runNarrowChatLayout(
         ).length,
       }
       await page.keyboard.press("Escape")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor({ state: "detached" })
       assert(
         layout.left >= -1 &&
@@ -1236,7 +1240,7 @@ export async function runNarrowChatLayout(
       name: "Search Ditto",
       exact: true,
     })
-    const input = search.getByRole("textbox", {
+    const input = search.getByRole("combobox", {
       name: "Search Ditto",
       exact: true,
     })

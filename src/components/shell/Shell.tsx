@@ -62,7 +62,7 @@ import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useCourseHomeLanding } from "@/hooks/useCourseHomeLanding"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
@@ -1583,7 +1583,17 @@ function ShellHeader(props: {
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const directory = useFilesDirectory()
   const shellNavigation = useShellNavigation()
-  const activeKgID = useActiveGraphKgID()
+  const graph = useActiveGraphState()
+  const activeKgID = createMemo(() =>
+    graph().ready ? graph().kgID : undefined
+  )
+  const chatSpace = createMemo(() => {
+    if (mainSurface() !== "chat" && mainSurface() !== "new-chat") return ""
+    const space = graph()
+    return space.status === "resolved"
+      ? t(msg("Space: {{name}}"), { name: space.label })
+      : ""
+  })
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   let agentMenuTrigger: HTMLButtonElement | undefined
@@ -2043,9 +2053,9 @@ function ShellHeader(props: {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
-    // The memory list and graph live under /files but are what the Launcher
-    // calls Memory (DITTO-1789).
-    if (surface === "files" && filesMemoryView() !== "closed") return "Memory"
+    // The memory list and graph live under /files, but the Launcher and the
+    // page itself call them Memories (DITTO-1789, DITTO-4209).
+    if (surface === "files" && filesMemoryView() !== "closed") return "Memories"
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
@@ -2186,6 +2196,16 @@ function ShellHeader(props: {
     }
   })
 
+  const titleText = () => (
+    <span class="studio-header-title">
+      {headerTitle()}
+      <Show when={chatSpace()}>
+        <span class="chat-space-label" title={chatSpace()}>
+          {chatSpace()}
+        </span>
+      </Show>
+    </span>
+  )
   const titleLogo = () => (
     <Show when={isThread() || localHeaderSession()}>
       <span class="studio-chat-logo" aria-hidden="true">
@@ -2388,7 +2408,7 @@ function ShellHeader(props: {
                     when={props.isDesktop && configurationSpace()}
                     fallback={
                       <>
-                        <span class="studio-header-title">{headerTitle()}</span>
+                        {titleText()}
                         <Show
                           when={
                             localHeaderSession() &&
@@ -2418,7 +2438,9 @@ function ShellHeader(props: {
                 aria-label={
                   headerTitle()
                     ? t(msg("{{title}}, chat details"), {
-                        title: headerTitle(),
+                        title: [headerTitle(), chatSpace()]
+                          .filter(Boolean)
+                          .join(", "),
                       })
                     : t(msg("Chat details"))
                 }
@@ -2428,7 +2450,7 @@ function ShellHeader(props: {
                 onClick={toggleDetails}
               >
                 {titleLogo()}
-                <span class="studio-header-title">{headerTitle()}</span>
+                {titleText()}
                 <Show
                   when={
                     localHeaderSession() &&

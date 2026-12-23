@@ -48,6 +48,7 @@ import InstructionExtensionsSection from "@/components/modals/Settings/Instructi
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
+import EmailSequencesTabContent from "@/components/modals/Settings/EmailSequencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -266,6 +267,8 @@ function useSettingsContent(
         return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
+      case "email-sequences":
+        return <EmailSequencesTabContent />
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
@@ -679,6 +682,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}
+                    </Match>
+                    <Match when={activeTab() === "email-sequences"}>
+                      {content.tabContent("email-sequences")}
                     </Match>
                     <Match when={activeTab() === "feedback"}>
                       {content.tabContent("feedback")}

@@ -730,6 +730,7 @@ describe("pageview path redaction covers every route (DITTO-2772)", () => {
     expect(redactAnalyticsPath("/settings/security-keys")).toBe(
       "/settings/security-keys"
     )
+    expect(redactAnalyticsPath("/build/security-keys")).toBe("/build/:id")
     expect(redactAnalyticsPath("/chat/security-keys")).toBe("/chat/:id")
     expect(redactAnalyticsPath("/settings/apps/approvals")).toBe(
       "/settings/apps/:app"

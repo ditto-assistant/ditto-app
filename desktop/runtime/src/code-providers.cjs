@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnLocalTask, wasLocalTaskCancelled } = require("./local-task.cjs");
+const { cliProxyEnvForProvider } = require("./cliproxy.cjs");
 
 const names = { codex: "Codex", claude: "Claude Code", cursor: "Cursor Agent", grok: "Grok" };
 const MAX_RESPONSE_CHARS = 200000;
@@ -104,15 +105,23 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
           path.join(os.homedir(), ".bun", "bin"),
         ].filter(Boolean)
       : [path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  const childEnv = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: "1",
+    PATH: [...extraPathDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
+  };
+  if (options.route !== "native" && options.cliProxy) {
+    const override = cliProxyEnvForProvider(provider, options.cliProxy, childEnv);
+    if (override) {
+      for (const key of override.unset || []) delete childEnv[key];
+      Object.assign(childEnv, override.env);
+    }
+  }
   const child = spawnLocalTask(process.execPath, [worker], {
     onCancel: () => send({ type: "cancel" }),
     cwd: workspace,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      PATH: [...extraPathDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
-    },
+    env: childEnv,
   });
   let answer = "";
   let response;

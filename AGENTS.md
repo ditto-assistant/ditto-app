@@ -35,7 +35,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 ## PR Previews & Releases (summary)
 
-- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with trimmed snapshot & minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
+- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with a synthetic-only database, 72-hour expiry and minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
 - **Inference host:** API-key inference targets `https://router.heyditto.ai` (from `GET /api/v5/inference/endpoints` `baseUrl`, fallback `INFERENCE_BASE_URL_FALLBACK`).
 - **Releases:** conventional PR titles (`<type>(<scope>)?: <subject> [DITTO-123]`) drive `semantic-release` on `main`. Android & iOS versions are derived automatically — never hand-edit literal `versionCode`/`versionName`. See [docs/versioning-and-releases.md](docs/versioning-and-releases.md).
 

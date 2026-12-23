@@ -649,6 +649,12 @@ export function useComposioConnectionCompletion(
             )
           )
             continue
+          // Observers may leave setup synchronously when the queue empties.
+          // Publish the question first so Main sees it on its initial render.
+          const offered =
+            !result.ok.reused &&
+            result.ok.status === "active" &&
+            offerScan(uid, pending)
           write(
             uid,
             read(uid).filter((row) => row.id !== pending.id)
@@ -659,7 +665,7 @@ export function useComposioConnectionCompletion(
               "This account is already connected. Use the existing account."
             )
           else if (result.ok.status === "active") {
-            if (!offerScan(uid, pending))
+            if (!offered)
               toast.success(
                 t(msg("{{appName}} connected."), {
                   appName: pending.name ?? pending.slug,

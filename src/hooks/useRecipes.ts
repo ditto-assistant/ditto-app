@@ -46,6 +46,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
 import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
+import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -139,20 +140,6 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
 }
 
 /** A single recipe with its steps + edges + input schema (the detail view). */
-/**
- * Retry a failed lookup, but not one the backend answered "not found", "not
- * yours" or "signed out": asking again cannot change that, and each retry is
- * another 404 in the logs before the person is told (DITTO-1227).
- */
-export function retryUnlessGone(failureCount: number, error: Error): boolean {
-  if (
-    error instanceof DittoHTTPError &&
-    (error.status === 401 || error.status === 403 || error.status === 404)
-  )
-    return false
-  return failureCount < 3
-}
-
 export function useRecipe(recipeId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["recipe", recipeId() ?? ""],

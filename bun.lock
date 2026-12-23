@@ -27,7 +27,7 @@
         "@codemirror/view": "^6.44.3",
         "@earendil-works/pi-coding-agent": "1.0.0",
         "@effect/platform-node": "4.0.5",
-        "@heyditto/cli": "3.44.0",
+        "@heyditto/cli": "3.74.0",
         "@hugeicons/core-free-icons": "4.5.0",
         "@kobalte/core": "2.0.0-alpha.4",
         "@levischuck/tiny-cbor": "0.4.2",
@@ -98,7 +98,6 @@
         "onnxruntime-web": "1.26.0",
         "pdf-lib": "^1.17.1",
         "pdfjs-dist": "6.2.108",
-        "pele": "1.13.0",
         "perfect-debounce": "^2.1.0",
         "prettier": "3.10.3",
         "qrcode": "^1.5.4",
@@ -788,7 +787,7 @@
 
     "@grpc/proto-loader": ["@grpc/proto-loader@0.7.15", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.2.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ=="],
 
-    "@heyditto/cli": ["@heyditto/cli@3.44.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "@polkadot/keyring": "14.0.3", "@polkadot/util": "14.0.3", "@polkadot/util-crypto": "14.0.3", "commander": "^15.0.0", "semver": "^7.8.5", "smol-toml": "^1.8.0", "tar": "^7.5.22" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "heyditto": "dist/entry.js" } }, "sha512-0GO6UsmG6l9qPQHXeSl52WvcQOi64dV1RX2uoVpArmU8igUXGTAe/GItaCcl1GBHQGRUCP3d5/LCEcrNLOYXKQ=="],
+    "@heyditto/cli": ["@heyditto/cli@3.74.0", "", { "dependencies": { "@modelcontextprotocol/sdk": "^1.29.0", "@polkadot/api": "17.0.2", "@polkadot/keyring": "14.0.3", "@polkadot/util": "14.0.3", "@polkadot/util-crypto": "14.0.3", "commander": "^15.0.0", "semver": "^7.8.5", "smol-toml": "^1.8.0", "tar": "^7.5.22" }, "optionalDependencies": { "@lydell/node-pty": "^1.2.0-beta.15" }, "bin": { "heyditto": "dist/entry.js" } }, "sha512-CFZOsXXPkWJZ5SaHAi2RLdCWbMkvosPdZR7LC3QGDONcPisMH/xd8tpto8ztHf/KAMyUDuyHNq0dn78BBN0IpA=="],
 
     "@heyditto/sim-renders": ["@heyditto/sim-renders@workspace:packages/sim-renders"],
 
@@ -2795,8 +2794,6 @@
     "pdfjs-dist": ["pdfjs-dist@6.2.108", "", { "optionalDependencies": { "@napi-rs/canvas": "^1.0.0" } }, "sha512-YxFb+SQcodN2rnX9Tn3dHYlqfb7NjlzzfONPpJd+AKoKtUjEdevTfbC07d5TcczzOK6261auRkP/M8OBHs9vFQ=="],
 
     "pe-library": ["pe-library@0.4.1", "", {}, "sha512-eRWB5LBz7PpDu4PUlwT0PhnQfTQJlDDdPa35urV4Osrm0t0AqQFGn+UIkU3klZvwJ8KPO3VbBFsXquA6p6kqZw=="],
-
-    "pele": ["pele@1.13.0", "", {}, "sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw=="],
 
     "pend": ["pend@1.2.0", "", {}, "sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg=="],
 

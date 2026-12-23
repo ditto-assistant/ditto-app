@@ -35,8 +35,6 @@ import {
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
-import { useFeature } from "@/hooks/useFeatures"
-import { activeTodoRoute } from "@/lib/todoRoute"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { useCourseHomeShowing } from "@/hooks/useSpaceCourse"
@@ -79,37 +77,6 @@ const CodeSidebarPanel = lazy(() =>
     default: module.CodeSidebarPanel,
   }))
 )
-
-function SidebarTodos(props: { onNavigate?: () => void }) {
-  const surfaces = useSurfaceCoordinator()
-  const enabled = useFeature("todo_boards")
-  const graph = useActiveGraphState()
-  return (
-    <Show when={enabled() && activeTodoRoute(graph())}>
-      <a
-        class="studio-sidebar-todos"
-        href={activeTodoRoute(graph())}
-        aria-current={mainSurface() === "todos" ? "page" : undefined}
-        onClick={(event) => {
-          if (
-            event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey
-          )
-            return
-          event.preventDefault()
-          surfaces.openTodoBoard()
-          props.onNavigate?.()
-        }}
-      >
-        <BrandIcon name="card-stack-check" aria-hidden="true" />
-        <T>To-dos</T>
-      </a>
-    </Show>
-  )
-}
 
 /**
  * Chat owns Apps and Agents. Code owns Router history. The account menu
@@ -187,6 +154,7 @@ export default function StudioSidebar(props: {
         <div class="mobile-home__actions">
           <Launcher
             mobileHome
+            showApps={onAgentsList() && !isStudent()}
             onNavigate={props.onNavigate}
             placement="bottom-end"
           />
@@ -199,19 +167,6 @@ export default function StudioSidebar(props: {
           </Loading>
         </div>
       </header>
-      <Show
-        when={
-          chrome.shows("navigation") &&
-          chrome.shows("workspace") &&
-          !isStudent() &&
-          !codeActive() &&
-          destination() !== "friends"
-        }
-      >
-        <Loading fallback={null}>
-          <SidebarTodos onNavigate={props.onNavigate} />
-        </Loading>
-      </Show>
       {/* Code lives in the Tools launcher; only a student space keeps the
           Chat/Lessons switch. */}
       <Show
@@ -278,11 +233,6 @@ export default function StudioSidebar(props: {
               <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
             </Loading>
           </Errored>
-        </Show>
-        <Show when={chrome.shows("settings") && !codeActive() && !isStudent()}>
-          <div class="mobile-home__connect">
-            <ConnectAppsCard onNavigate={props.onNavigate} />
-          </div>
         </Show>
       </div>
       <Show when={chrome.shows("navigation")}>
@@ -399,19 +349,6 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        <Show
-          when={
-            chrome.shows("navigation") &&
-            chrome.shows("workspace") &&
-            !isStudent() &&
-            agentsActive() &&
-            destination() !== "friends"
-          }
-        >
-          <Loading fallback={null}>
-            <SidebarTodos onNavigate={props.onNavigate} />
-          </Loading>
-        </Show>
         <Show
           when={
             isStudent() &&

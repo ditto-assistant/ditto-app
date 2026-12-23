@@ -112,15 +112,6 @@ vi.mock("@/components/apps/useOfficialMcpApps", async () => {
     }),
   }
 })
-vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
   GitHubLinkedAccounts: () => null,
 }))
@@ -198,6 +189,16 @@ vi.mock("@/hooks/useDiscord", () => ({
     error: null,
   }),
 }))
+vi.mock("@/hooks/useBittensorDiscord", () => ({
+  useBittensorDiscordConnections: () => ({
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    data: { connections: [] },
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isSuccess: true,
@@ -215,13 +216,6 @@ vi.mock("@/hooks/useAppStore", () => ({
   }),
   useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
   useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
-}))
-vi.mock("@/hooks/useCodeModePreference", () => ({
-  useCodeModePreference: () => ({
-    codeMode: () => false,
-    setCodeMode: vi.fn(),
-    isPending: () => false,
-  }),
 }))
 // V2-only surfaces the Apps tab mounts unconditionally.
 vi.mock("./useChatApps", () => ({

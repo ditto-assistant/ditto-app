@@ -10,9 +10,8 @@ default. `[backend:prod]` explicitly selects the same behavior.
 For backend changes or isolated test data, add `[backend:main]` or
 `[backend:feature/my-branch]`. The workflow deploys that backend branch at
 `https://pr-N-api.heyditto.ai` with a tester database, links it to the Firebase
-preview, and publishes a Backroom link for staff test logins. If no fresh
-allowlisted template is available, the backend starts from a clean database
-with synthetic test accounts. Rerun the preview after a backend push. Retrying
+preview, and publishes a Backroom link for staff test logins. The database starts empty with migrations and synthetic test accounts.
+Rerun the preview after a backend push. Retrying
 the same backend commit preserves its healthy database. Closing the owning
 frontend PR removes the backend and database.
 
@@ -37,30 +36,17 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 
 ### Preview database contents
 
-Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
-snapshot: only allowlisted tester accounts (every `@omniaura.ai` user, Backroom
-staff, and any other address staff list in Backroom as an explained exception
-that expires within 30 days) and their data. `[db:full]` / `[database:full]`
-and `DATABASE_MODE=full` no longer select full clones. Stale database title
-markers are ignored and noted in the summary and sticky account comment. For
-full production data, use the backend's **Migration rehearsal** workflow
-(`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
-uses the newest certified production-replica snapshot without a preview login.
-
-**The QA lane (`staging-api`) may still hold a full production clone.**
-DITTO-2772 trims it like every preview, but only once the backend coordinator
-change is installed on preview-1 (infra `preview-controller.yml`) _and_ the
-lane is then redeployed; until both have happened, treat its data as real user
-data. Do not infer the lane's state from this paragraph: the workflow reads
-the scope the lane's last deploy recorded (a read-only coordinator `status`),
-and the job summary and sticky account comment report it as `trimmed`, `full`
-or `unknown`; treat `unknown` like `full`. Merging app code alone is not
-enforcement.
+Isolated PR environments start with an empty database and migrations. First
+sign-in with a real identity creates local application state without importing
+production records. Test accounts use synthetic fixtures. Reusing the same
+generation retains changes. Sharing a preview shares that generation and its
+expiry. A new generation starts fresh. The host checks for expiry every minute
+after 72 hours, even for open PRs. The database timer does not delete Firebase
+identities or hosting channels. Database title markers cannot select imports.
 
 ### Preview test accounts
 
-Every preview on a non-production backend — the default QA lane, an explicit
-staging lane, or a branch preview — mints deterministic QA logins so an agent
+An isolated preview mints deterministic QA logins so an agent
 can sign in with email + password and test the PR itself. The roster is maintained in
 Backroom (Preview accounts) and served by every preview-mode backend at
 `GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
@@ -135,7 +121,7 @@ backend branch without the endpoint still gets Firebase logins but reports
 "backend lacks endpoint" in the comment.
 
 On the shared QA lane the Firebase identities are per-PR but the database is
-not: redeploying the lane restores a fresh snapshot, which drops the plan tier,
+not: redeploying the lane creates an empty migrated database, which drops the plan tier,
 balance and seeded memories and leaves plain free users behind. Edit the PR
 title to retrigger the preview and they are provisioned again — minting is
 idempotent. The sticky comment names the lane and the backend commit it was
@@ -169,7 +155,7 @@ removes them.
 ### Backend-only previews
 
 A backend PR with no frontend PR of its own gets a `be-<backend PR>` lane on
-prod-2 — the same coordinator, snapshot-restored database and Terraform DNS as
+prod-2 — the same coordinator, synthetic database and Terraform DNS as
 a `pr-N` preview, minus the Firebase build. Hosts are
 `https://be-N-api.heyditto.ai` and `https://be-N-share.heyditto.ai`; nothing is
 linked, because there is no frontend to link.
@@ -216,10 +202,10 @@ its database, as with `pr-N`.
 
 ### Backroom-only previews
 
-A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
+A `ditto-assistant/backroom` PR with an explicit backend marker gets a `br-<Backroom PR>` lane on prod-2 and
 its own first-party hostname without any ditto-app PR: the coordinator builds
 the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
-restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
+initializes a synthetic database, and `link` routes that PR's immutable Cloudflare
 Worker version at `https://br-N-backroom.heyditto.ai` (API
 `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
 staging app, exactly as for `be-N`.

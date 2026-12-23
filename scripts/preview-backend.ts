@@ -38,13 +38,13 @@ export function parseBackendSelection(title: string): BackendSelection {
 export type DatabaseMode = "trimmed" | "synthetic" | "full"
 
 export function isTesterDatabaseScope(scope: unknown): boolean {
-  return scope === "trimmed" || scope === "synthetic"
+  return scope === "synthetic"
 }
 
 /** Stale database markers are inert, including malformed or duplicate ones. */
 export function ignoredDatabaseMarkerNote(title: string): string | null {
   return /\[(?:db|database)[=:]/i.test(title)
-    ? "Database title markers are ignored. Named PR previews always use trimmed tester data, and the summary reports the database each backend actually has."
+    ? "Database title markers are ignored. Named PR previews always use synthetic tester data, and the summary reports the database each backend actually has."
     : null
 }
 

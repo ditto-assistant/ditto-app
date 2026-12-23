@@ -421,7 +421,7 @@ export function useSidebarContextMenus() {
       {
         kind: "item",
         id: "open-memory",
-        label: t(msg("Memory")),
+        label: t(msg("Memories")),
         icon: () => <BrandIcon name="memory-settings" />,
         onSelect: () => {
           deps.surfaces.openMemories()
@@ -552,6 +552,7 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
+      onTogglePin?: () => void
       onShowHistory?: () => void
       onHide?: () => void
       onArchive?: () => void
@@ -728,6 +729,17 @@ export function useSidebarContextMenus() {
                 deps.surfaces.openNewChat({ agentId, agentName: name })
                 options?.onNavigate?.()
               },
+            },
+          ]
+        : []),
+      ...(options?.onTogglePin
+        ? [
+            {
+              kind: "item" as const,
+              id: "toggle-agent-pin",
+              label: agent.pinned ? t(msg("Unpin")) : t(msg("Pin")),
+              icon: () => <BrandIcon name="pin" />,
+              onSelect: options.onTogglePin,
             },
           ]
         : []),

@@ -37,6 +37,7 @@ export function ChatComposioConnectButton(props: {
    * would land in another chat and leave the person a way out of setup.
    */
   reply?: boolean
+  onStart?: () => void
   /**
    * Flag-gated recovery for Google Search Console: uses Desktop system browser
    * (so OS passkey prompts appear) and lets the user cancel/retry a pending
@@ -210,6 +211,7 @@ export function ChatComposioConnectButton(props: {
       }
       // Await the mutation itself: per-call mutate callbacks disappear when
       // their observer unmounts, which could otherwise strand a blank window.
+      props.onStart?.()
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         ...(replyTarget ? { replyTarget } : {}),

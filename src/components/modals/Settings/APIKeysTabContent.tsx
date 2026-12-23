@@ -42,6 +42,10 @@ import {
 } from "@/hooks/useKeyStorage"
 import { validateProviderBaseURLDraft } from "@/lib/provider-url-validation"
 import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
+import {
+  normalizeProviderBaseURL,
+  providerPresetsFor,
+} from "@/lib/provider-presets"
 import { notifyError } from "@/lib/errors/notifyError"
 import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
@@ -237,6 +241,14 @@ const APIKeysTabContent: Component<{
   const selectedProvider = createMemo(() =>
     providers().find((provider) => provider.id === selectedProviderID())
   )
+  const selectedPresets = createMemo(() =>
+    providerPresetsFor(selectedProviderID())
+  )
+  const providerAcceptsBaseUrl = (provider?: KeyStorageProvider) =>
+    Boolean(
+      provider &&
+      (provider.acceptsBaseUrl || providerPresetsFor(provider.id).length > 0)
+    )
   const selectedStatus = createMemo(() =>
     statusesByProvider().get(selectedProviderID())
   )
@@ -329,7 +341,7 @@ const APIKeysTabContent: Component<{
     return errors
   })
   const overrideURLError = createMemo(() =>
-    selectedProvider()?.acceptsBaseUrl
+    providerAcceptsBaseUrl(selectedProvider())
       ? validateProviderBaseURLDraft(baseUrlDraft())
       : null
   )
@@ -349,8 +361,8 @@ const APIKeysTabContent: Component<{
       }
       extras.templateParams = params
     }
-    if (provider?.acceptsBaseUrl && baseUrlDraft().trim()) {
-      extras.baseUrlOverride = baseUrlDraft().trim().replace(/\/+$/, "")
+    if (providerAcceptsBaseUrl(provider) && baseUrlDraft().trim()) {
+      extras.baseUrlOverride = normalizeProviderBaseURL(baseUrlDraft())
     }
     return extras
   }
@@ -358,11 +370,10 @@ const APIKeysTabContent: Component<{
     const provider = selectedProvider()
     const status = connectionBaseline()
     if (!provider || !selectedStatus()?.configured) return false
-    const normalizeURL = (value: string) => value.trim().replace(/\/+$/, "")
     return (
-      (provider.acceptsBaseUrl &&
-        normalizeURL(baseUrlDraft()) !==
-          normalizeURL(status.baseUrlOverride ?? "")) ||
+      (providerAcceptsBaseUrl(provider) &&
+        normalizeProviderBaseURL(baseUrlDraft()) !==
+          normalizeProviderBaseURL(status.baseUrlOverride ?? "")) ||
       provider.params.some(
         (param) =>
           (paramsDraft()[param.name] ?? "").trim() !==
@@ -824,7 +835,7 @@ const APIKeysTabContent: Component<{
                     <Show
                       when={
                         provider().params.length > 0 ||
-                        provider().acceptsBaseUrl
+                        providerAcceptsBaseUrl(provider())
                       }
                     >
                       <div
@@ -834,6 +845,137 @@ const APIKeysTabContent: Component<{
                         <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
                           <T>Connection</T>
                         </label>
+                        <Show when={selectedPresets().length > 0}>
+                          <div
+                            class="space-y-3"
+                            data-testid="provider-region-presets"
+                          >
+                            <For each={selectedPresets()}>
+                              {(preset) => {
+                                const isPresetApplied = () =>
+                                  normalizeProviderBaseURL(baseUrlDraft()) ===
+                                  normalizeProviderBaseURL(preset.baseUrl)
+                                return (
+                                  <div class="space-y-2.5 rounded-md border bg-muted/30 p-3">
+                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                      <div class="min-w-0">
+                                        <div class="text-xs font-semibold text-foreground">
+                                          <T>
+                                            <Var>{t(preset.label)}</Var> preset
+                                            (optional)
+                                          </T>
+                                        </div>
+                                        <div class="text-xs text-muted-foreground">
+                                          {preset.region}
+                                        </div>
+                                      </div>
+                                      <Button
+                                        type="button"
+                                        variant={
+                                          isPresetApplied()
+                                            ? "secondary"
+                                            : "outline"
+                                        }
+                                        size="sm"
+                                        class="w-full sm:w-auto"
+                                        aria-pressed={
+                                          isPresetApplied() ? "true" : "false"
+                                        }
+                                        onClick={() => {
+                                          setConnectionDraftDirty(true)
+                                          setBaseUrlDraft(preset.baseUrl)
+                                        }}
+                                      >
+                                        <Show
+                                          when={isPresetApplied()}
+                                          fallback={
+                                            <T>
+                                              Use <Var>{t(preset.label)}</Var>{" "}
+                                              preset
+                                            </T>
+                                          }
+                                        >
+                                          <T>
+                                            <Var>{t(preset.label)}</Var> preset
+                                            applied
+                                          </T>
+                                        </Show>
+                                      </Button>
+                                    </div>
+                                    <p class="text-xs text-muted-foreground">
+                                      {t(preset.keyNote)}
+                                    </p>
+                                    <div class="space-y-1.5">
+                                      <div class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                        <T>Suggested Qwen models</T>
+                                      </div>
+                                      <ul class="space-y-1 text-xs">
+                                        <For each={preset.suggestedModels}>
+                                          {(model) => (
+                                            <li class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                              <code class="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground border">
+                                                {model.id}
+                                              </code>
+                                              <span class="text-muted-foreground">
+                                                {t(model.summary)}
+                                              </span>
+                                            </li>
+                                          )}
+                                        </For>
+                                      </ul>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs">
+                                      <a
+                                        href={preset.apiKeysUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Get API key</T>
+                                      </a>
+                                      <a
+                                        href={preset.docsUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Docs</T>
+                                      </a>
+                                      <a
+                                        href={preset.modelsUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Model catalog</T>
+                                      </a>
+                                      <span class="text-muted-foreground">
+                                        <T>Platform:</T>{" "}
+                                        <a
+                                          href={preset.internationalUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          class="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                        >
+                                          <T>International</T>
+                                        </a>
+                                        {" · "}
+                                        <a
+                                          href={preset.chinaUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          class="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                        >
+                                          <T>China</T>
+                                        </a>
+                                      </span>
+                                    </div>
+                                  </div>
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </Show>
                         <For each={provider().params}>
                           {(param) => (
                             <div class="space-y-1">
@@ -887,7 +1029,7 @@ const APIKeysTabContent: Component<{
                             </div>
                           )}
                         </For>
-                        <Show when={provider().acceptsBaseUrl}>
+                        <Show when={providerAcceptsBaseUrl(provider())}>
                           <div class="space-y-1">
                             <label class="text-sm" for="provider-base-url">
                               <T>Base URL</T>
@@ -906,7 +1048,10 @@ const APIKeysTabContent: Component<{
                               autocomplete="off"
                               spellcheck={false}
                               value={baseUrlDraft()}
-                              placeholder="https://gateway.example.com/v1"
+                              placeholder={
+                                selectedPresets()[0]?.baseUrl ||
+                                "https://gateway.example.com/v1"
+                              }
                               onInput={(event) => (
                                 setConnectionDraftDirty(true),
                                 setBaseUrlDraft(event.currentTarget.value)
@@ -924,11 +1069,24 @@ const APIKeysTabContent: Component<{
                               )}
                             </Show>
                             <p class="text-xs text-muted-foreground">
-                              <T>
-                                Any public host that speaks the OpenAI
-                                chat-completions API, including another Ditto
-                                endpoint.
-                              </T>
+                              <Show
+                                when={selectedPresets().length > 0}
+                                fallback={
+                                  <T>
+                                    Any public host that speaks the OpenAI
+                                    chat-completions API, including another
+                                    Ditto endpoint.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  Optional. Leave blank to use the default
+                                  Singapore OpenAI-compatible endpoint when
+                                  configuring a key, or enter another regional
+                                  base URL. To stop using a saved custom URL,
+                                  remove this key first.
+                                </T>
+                              </Show>
                             </p>
                           </div>
                         </Show>

@@ -425,56 +425,33 @@ const openMenu = async (trigger: HTMLElement) => {
 
 describe("Studio sidebar: the agents pane", () => {
   it.each([false, true])(
-    "links directly to boards without extraction (mobile=%s)",
-    (mobile) => {
-      mocks.featureFlags.todo_boards = true
-      render(() => <StudioSidebar mobile={mobile} />)
-      expect(screen.getByRole("link", { name: "To-dos" })).toHaveAttribute(
-        "href",
-        "/todos"
-      )
-    }
-  )
-
-  it.each([false, true])(
-    "opens To-dos inside the shell and closes the drawer (mobile=%s)",
+    "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
     async (mobile) => {
       mocks.featureFlags.todo_boards = true
       const onNavigate = vi.fn()
       render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
-      const link = screen.getByRole("link", { name: "To-dos" })
-      expect(link).not.toHaveAttribute("aria-current")
-      expect(await fireEvent.click(link)).toBe(false)
+      expect(screen.queryByText("To-dos")).toBeNull()
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      else
+        await fireEvent.pointerDown(
+          screen.getByRole("button", { name: "Tools" }),
+          { pointerType: "mouse", button: 0 }
+        )
+      flush()
+      const item = await screen.findByRole(mobile ? "button" : "menuitem", {
+        name: "To-dos",
+      })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+      flush()
       expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
       expect(onNavigate).toHaveBeenCalledOnce()
     }
   )
-
-  it("marks To-dos as the current page", () => {
-    mocks.featureFlags.todo_boards = true
-    mocks.surface = "todos"
-    render(() => <StudioSidebar />)
-    expect(screen.getByRole("link", { name: "To-dos" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
-  })
-
-  it.each([false, true])(
-    "keeps To-dos out of Friends (mobile=%s)",
-    (mobile) => {
-      mocks.featureFlags.todo_boards = true
-      mocks.surface = "friends"
-      render(() => <StudioSidebar mobile={mobile} />)
-      expect(screen.queryByRole("link", { name: "To-dos" })).toBeNull()
-    }
-  )
-
-  it("keeps the board link hidden with only extraction enabled", () => {
-    mocks.featureFlags.todo_extraction = true
-    render(() => <StudioSidebar />)
-    expect(screen.queryByRole("link", { name: "To-dos" })).toBeNull()
-  })
 
   it("shows agents with Search and the launcher in the header and the account at the bottom", async () => {
     render(() => <StudioSidebar />)
@@ -527,7 +504,13 @@ describe("Studio sidebar: the agents pane", () => {
     async (mobile) => {
       mocks.connectedApps = false
       render(() => <StudioSidebar mobile={mobile} />)
-      const prompt = screen.getByRole("button", { name: /^Connect apps/ })
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      const prompt = await screen.findByRole("button", {
+        name: /^Connect apps/,
+      })
       expect(prompt).toBeVisible()
       await fireEvent.click(prompt)
       expect(mocks.openSettings).toHaveBeenCalledWith("apps")
@@ -646,7 +629,7 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     await openMenu(screen.getByRole("button", { name: "Tools" }))
     const menu = await screen.findByRole("menu")
-    for (const name of ["Library", "Temporary chat", "Memory", "Archive"])
+    for (const name of ["Library", "Temporary chat", "Memories", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
       expect(within(menu).queryByRole("menuitem", { name })).toBeNull()
@@ -1107,7 +1090,9 @@ describe("mobile pane omits deprecated Home row", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
-      await openMenu(screen.getByRole("button", { name: "Tools" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Apps and tools" })
+      )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
       unmountMobile()
 

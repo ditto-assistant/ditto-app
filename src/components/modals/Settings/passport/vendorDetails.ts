@@ -1,6 +1,8 @@
 import type { PassportVendor, PassportVendorID } from "@/api/passport"
 import { NOTE_EXTENSIONS } from "@/lib/zipFolder"
 
+const pasteExample =
+  'Use this format. {"vendor":"paste","memories":[{"prompt":"Hello","response":"Hi","timestamp":"2026-01-01T12:00:00Z"}]}'
 const zipAccept = ".zip,application/zip,application/x-zip-compressed"
 const noteAccept = [zipAccept, ...NOTE_EXTENSIONS, "text/markdown"].join(",")
 
@@ -15,6 +17,7 @@ export interface VendorDetail {
   hint: string
   accept: string
   instructions: string
+  settingsInstructions?: string
   /** A source also has to be advertised by the current Passport API. */
   enabled: boolean
   /**
@@ -46,8 +49,8 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
   paste: {
     hint: "Paste JSON with your exported memories.",
     accept: "application/json,.json",
-    instructions:
-      'Paste JSON or choose a .json file. Use this format. {"vendor":"paste","memories":[{"prompt":"Hello","response":"Hi","timestamp":"2026-01-01T12:00:00Z"}]}',
+    instructions: `Paste JSON or choose a .json file. ${pasteExample}`,
+    settingsInstructions: `Open your .json file and paste the contents below. ${pasteExample}`,
     enabled: true,
   },
   // Retain the legacy id for existing jobs and links; new uploads use claude.

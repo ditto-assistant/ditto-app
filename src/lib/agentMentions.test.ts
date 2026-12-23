@@ -14,7 +14,6 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { mentionAllowedByPolicy } from "@/lib/mentionToolPolicy"
-import { splitSerializedContextMentions } from "@/components/ContextMentionText"
 import {
   findExactOwningCompanyId,
   toMentionablePerson,
@@ -130,18 +129,7 @@ describe("agent and user mentions", () => {
     expect(serialized).toBe(`Ask ${tokenShort} and ${tokenLong}`)
   })
 
-  it("splits and decorates serialized agent/user mentions for chips and markdown", () => {
-    const text =
-      "Ask @agent:research-assistant--agent-1 and @user:alice--uid-2 to review"
-    const segments = splitSerializedContextMentions(text)
-    const mentionKinds = segments
-      .filter((s) => s.mention)
-      .map((s) => ({ kind: s.mention?.kind, label: s.mention?.label }))
-    expect(mentionKinds).toEqual([
-      { kind: "agent", label: "@Research Assistant" },
-      { kind: "user", label: "@alice" },
-    ])
-
+  it("decorates serialized agent/user mentions for markdown", () => {
     const md = decorateContextMentionsForMarkdown(
       "Ask @agent:researcher--agent-1 and `@agent:ignored--id`"
     )
@@ -154,20 +142,12 @@ describe("agent and user mentions", () => {
     expect(display.label).toBe("@Researcher")
     expect(display.accessibleLabel).toBe("Agent: Researcher")
 
-    const withColons = splitSerializedContextMentions(
-      "@agent:main-agent--main:app_123: check @agent:ns--org/team+ops. and @user:alice--u-42. plus @app:github:status"
-    )
-    const colonMentions = withColons
-      .filter((s) => s.mention)
-      .map((s) => ({ kind: s.mention?.kind, id: s.mention?.id }))
-    expect(colonMentions).toEqual([
-      { kind: "agent", id: "main-agent--main:app_123" },
-      { kind: "agent", id: "ns--org/team+ops" },
-      { kind: "user", id: "alice--u-42" },
-      { kind: "app", id: "github" },
-    ])
-    expect(withColons.map((s) => s.text).join("")).toBe(
-      "@agent:main-agent--main:app_123: check @agent:ns--org/team+ops. and @user:alice--u-42. plus @app:github:status"
+    expect(
+      decorateContextMentionsForMarkdown(
+        "@agent:main-agent--main:app_123: check @agent:ns--org/team+ops. and @user:alice--u-42. plus @app:github:status"
+      )
+    ).toBe(
+      "[main-agent--main:app_123](ditto-context://agent/main-agent--main:app_123): check [ns--org/team+ops](ditto-context://agent/ns--org/team+ops). and [alice--u-42](ditto-context://user/alice--u-42). plus [github](ditto-context://app/github):status"
     )
   })
 

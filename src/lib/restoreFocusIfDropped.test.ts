@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  holdFocusWhileDropped,
   isFocusDropped,
   restoreFocusIfDropped,
   scheduleRestoreFocusIfDropped,
@@ -78,5 +79,54 @@ describe("restoreFocusIfDropped", () => {
     expect(document.activeElement).toBe(document.body)
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     expect(document.activeElement).toBe(fallback)
+  })
+})
+
+describe("holdFocusWhileDropped", () => {
+  const frames = async (count = 3) => {
+    for (let i = 0; i < count; i++)
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+  }
+  const mount = () => {
+    const button = document.createElement("button")
+    document.body.append(button)
+    return button
+  }
+
+  it("waits for the target, and follows it through a remount", async () => {
+    let target: HTMLElement | undefined
+    const stop = holdFocusWhileDropped(() => target)
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(target)
+
+    target.remove()
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(target)
+    stop()
+  })
+
+  it.each(["keydown", "pointerdown"])("ends at the next %s", async (type) => {
+    let target: HTMLElement | undefined
+    holdFocusWhileDropped(() => target)
+    document.body.dispatchEvent(new Event(type, { bubbles: true }))
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("ends when its window runs out", async () => {
+    let target: HTMLElement | undefined
+    holdFocusWhileDropped(() => target, { windowMs: 0 })
+    await frames()
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
   })
 })

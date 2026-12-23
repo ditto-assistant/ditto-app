@@ -459,7 +459,7 @@ describe("useSidebarContextMenus", () => {
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
     expect(screen.queryByRole("menuitem", { name: "Projects…" })).toBeNull()
     expect(screen.queryByRole("menuitem", { name: "Skills…" })).toBeNull()
-    expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
     expect(
       screen.getByRole("menuitem", { name: "Edit Ditto" })
     ).toBeInTheDocument()

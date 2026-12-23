@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Hide summary": {
+      "hash": "4cf94a81638f765d",
+      "source": "Hide summary"
+    },
     "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": {
       "hash": "506ef0f2908f5cd9",
       "source": "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory."
@@ -50662,6 +50666,10 @@
       "source": "No skills Ditto can import yet",
       "hash": "ffb48451b45c374e"
     },
+    "No skills or workflows ready to use": {
+      "hash": "41983465e8cdbb18",
+      "source": "No skills or workflows ready to use"
+    },
     "No skills to import": {
       "source": "No skills to import",
       "hash": "b59db4dd0f0e1c92"
@@ -54821,6 +54829,10 @@
     "Add one when a tool needs a key, like an API key or a Discord bot token.": {
       "hash": "e7d1030956ebf934",
       "source": "Add one when a tool needs a key, like an API key or a Discord bot token."
+    },
+    "Add or turn them on in Settings › Skills or Settings › Workflows.": {
+      "hash": "1330ccad53c68c1e",
+      "source": "Add or turn them on in Settings › Skills or Settings › Workflows."
     },
     "Add passkey": {
       "hash": "ffc92f64f0e41371",
@@ -80641,6 +80653,1422 @@
     "Connect Google Super or choose individual services": {
       "hash": "45a042f808125763",
       "source": "Connect Google Super or choose individual services"
+    },
+    "A quicker-loading app": {
+      "source": "A quicker-loading app",
+      "hash": "7bed5f49ccbca0d2"
+    },
+    "Get started faster": {
+      "source": "Get started faster",
+      "hash": "5e08804037150e70"
+    },
+    "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available.": {
+      "source": "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available.",
+      "hash": "abe35f074211393d"
+    },
+    "Add Google Super": {
+      "hash": "598ce9f2b96d0d3a",
+      "source": "Add Google Super"
+    },
+    "Choose Google Super or individual services": {
+      "hash": "adc929a2cc4e98df",
+      "source": "Choose Google Super or individual services"
+    },
+    "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step.": {
+      "hash": "1979b9d43a0876c9",
+      "source": "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step."
+    },
+    "Google Super is connected.": {
+      "hash": "7c708e6733e06f75",
+      "source": "Google Super is connected."
+    },
+    "Keep individual services": {
+      "hash": "48912aa2226d501c",
+      "source": "Keep individual services"
+    },
+    "Set up Google during onboarding": {
+      "hash": "d96f0e8d78a11d45",
+      "source": "Set up Google during onboarding"
+    },
+    "Show Google Super": {
+      "hash": "e7769d3e22e98de0",
+      "source": "Show Google Super"
+    },
+    "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional.": {
+      "hash": "d254568d67a5cf62",
+      "source": "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional."
+    },
+    "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use.": {
+      "hash": "78e10e13365ee803",
+      "source": "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use."
+    },
+    "Find ready-to-use skills and workflows": {
+      "hash": "68de5de79e92eb27",
+      "source": "Find ready-to-use skills and workflows"
+    },
+    "Get clearer guidance when the menu is empty": {
+      "hash": "25df4123eac04366",
+      "source": "Get clearer guidance when the menu is empty"
+    },
+    "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results.": {
+      "hash": "faa4a3638d266bba",
+      "source": "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results."
+    },
+    "Follow workflow progress in chat": {
+      "hash": "77af4719823cbe3b",
+      "source": "Follow workflow progress in chat"
+    },
+    "See the active step as a workflow runs": {
+      "hash": "b9e5b59e9b791dcc",
+      "source": "See the active step as a workflow runs"
+    },
+    "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls.": {
+      "hash": "e6671af0e9e52806",
+      "source": "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls."
+    },
+    "Hear search results as you navigate": {
+      "source": "Hear search results as you navigate",
+      "hash": "8d5dc6e005002829"
+    },
+    "Search more accessibly": {
+      "source": "Search more accessibly",
+      "hash": "6bb4cec87c1d7c04"
+    },
+    "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": {
+      "source": "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.",
+      "hash": "ab8bf0e38eb4e3be"
+    },
+    "Consistent memory labels": {
+      "hash": "4e05645651b196b0",
+      "source": "Consistent memory labels"
+    },
+    "Find Memories under one name": {
+      "hash": "00237736b05c3939",
+      "source": "Find Memories under one name"
+    },
+    "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab.": {
+      "hash": "9c4092b59be03cda",
+      "source": "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab."
+    },
+    "Clearer navigation": {
+      "hash": "1f11ed8bf545bcdf",
+      "source": "Clearer navigation"
+    },
+    "Opening an unrecognized Settings tab or Library folder now shows a Page not found message instead of taking you to a different page. Older tab links continue to redirect to their updated destinations.": {
+      "hash": "a6a80b0caf8bdca1",
+      "source": "Opening an unrecognized Settings tab or Library folder now shows a Page not found message instead of taking you to a different page. Older tab links continue to redirect to their updated destinations."
+    },
+    "Unknown pages show a not-found message": {
+      "hash": "88537dff879a0f8c",
+      "source": "Unknown pages show a not-found message"
+    },
+    "Agent list headings are easier to identify": {
+      "source": "Agent list headings are easier to identify",
+      "hash": "9b7e934e035c0fe5"
+    },
+    "Browse spaces in a full-screen view": {
+      "source": "Browse spaces in a full-screen view",
+      "hash": "63d5e9b6c6142458"
+    },
+    "Clearer screen reader navigation": {
+      "source": "Clearer screen reader navigation",
+      "hash": "d07f4b9290a0c7c6"
+    },
+    "Easier space switching on phones": {
+      "source": "Easier space switching on phones",
+      "hash": "c18ea2ec604d8989"
+    },
+    "On phones, the space switcher now opens as a full-screen sheet with a dedicated header, close button, and roomier rows. The compact dropdown remains on larger screens.": {
+      "source": "On phones, the space switcher now opens as a full-screen sheet with a dedicated header, close button, and roomier rows. The compact dropdown remains on larger screens.",
+      "hash": "bb14d469e3be4358"
+    },
+    "Screen readers now announce agent list headings using their label alone, without including nearby action buttons.": {
+      "source": "Screen readers now announce agent list headings using their label alone, without including nearby action buttons.",
+      "hash": "6e80b139d70a104d"
+    },
+    "Rename sections more easily": {
+      "hash": "025660e8838283a4",
+      "source": "Rename sections more easily"
+    },
+    "The name field is ready when you open it": {
+      "hash": "5a817d23467e7097",
+      "source": "The name field is ready when you open it"
+    },
+    "The section name field now receives focus every time you open it, so you can start typing your new name right away.": {
+      "hash": "58a6f3feaffd5820",
+      "source": "The section name field now receives focus every time you open it, so you can start typing your new name right away."
+    },
+    "Keep your place when leaving a new workflow": {
+      "hash": "b66c5ae8c7f6d2d5",
+      "source": "Keep your place when leaving a new workflow"
+    },
+    "Press Escape in the inline workflow editor to return to the Workflows page instead of leaving Settings. Your description stays available when you reopen New workflow, and another Escape takes you out of Settings.": {
+      "hash": "959fa68f231038df",
+      "source": "Press Escape in the inline workflow editor to return to the Workflows page instead of leaving Settings. Your description stays available when you reopen New workflow, and another Escape takes you out of Settings."
+    },
+    "Return to workflows with Escape": {
+      "hash": "579367dfbab7e990",
+      "source": "Return to workflows with Escape"
+    },
+    "Choose Google services during setup": {
+      "source": "Choose Google services during setup",
+      "hash": "10f0d3d917657841"
+    },
+    "Customize your Google connection": {
+      "source": "Customize your Google connection",
+      "hash": "5b40c6adfbbea91f"
+    },
+    "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup.": {
+      "source": "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup.",
+      "hash": "e760eab370479a1c"
+    },
+    "Ditto loads the essential app shell first, then downloads and caches other parts of the app when you use them. This reduces what needs to load before you can get started, while tabs opened before a release can still load features during the update.": {
+      "hash": "3446957a4e7dbcbe",
+      "source": "Ditto loads the essential app shell first, then downloads and caches other parts of the app when you use them. This reduces what needs to load before you can get started, while tabs opened before a release can still load features during the update."
+    },
+    "Get started with less loading": {
+      "hash": "9ced41db46269a11",
+      "source": "Get started with less loading"
+    },
+    "Load app features as you need them": {
+      "hash": "8b3b797d4d63fb2a",
+      "source": "Load app features as you need them"
+    },
+    "{{amount}} credits this week, resets {{resetDay}}": {
+      "source": "{{amount}} credits this week, resets {{resetDay}}",
+      "hash": "b1bed19a8271307b"
+    },
+    "All channel messages": {
+      "source": "All channel messages",
+      "hash": "4c1b11518ac1fb6d"
+    },
+    "btcli --proxy-for reference": {
+      "source": "btcli --proxy-for reference",
+      "hash": "17ba6ad92604b5ac"
+    },
+    "Challenge expired before finalization. Generate a fresh challenge to continue.": {
+      "source": "Challenge expired before finalization. Generate a fresh challenge to continue.",
+      "hash": "67440267f207cd8f"
+    },
+    "Challenge expired or signing commands unavailable. Generate a fresh challenge to continue.": {
+      "source": "Challenge expired or signing commands unavailable. Generate a fresh challenge to continue.",
+      "hash": "1d6d4b630cdd5ef1"
+    },
+    "Challenge remark string": {
+      "source": "Challenge remark string",
+      "hash": "c74560ba84454f5a"
+    },
+    "Check now": {
+      "source": "Check now",
+      "hash": "2937cffb37abce97"
+    },
+    "check(s)": {
+      "source": "check(s)",
+      "hash": "49e70b4fc8322e32"
+    },
+    "Connect a Ditto agent directly to your official Bittensor Discord subnet channel via the OpenTensor Subnet Discord Gateway — with live signed webhooks, @Agent mention role, and read access to #owners and all public channels.": {
+      "source": "Connect a Ditto agent directly to your official Bittensor Discord subnet channel via the OpenTensor Subnet Discord Gateway — with live signed webhooks, @Agent mention role, and read access to #owners and all public channels.",
+      "hash": "19eb9625b2c40d0d"
+    },
+    "Connect a Ditto agent to an official Bittensor subnet Discord channel through the OpenTensor gateway. Guided setup verifies subnet ownership, configures the connection, and tests it; you can also review and manage connected subnets in Settings.": {
+      "source": "Connect a Ditto agent to an official Bittensor subnet Discord channel through the OpenTensor gateway. Guided setup verifies subnet ownership, configures the connection, and tests it; you can also review and manage connected subnets in Settings.",
+      "hash": "2fa123f70a607de0"
+    },
+    "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway.": {
+      "source": "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway.",
+      "hash": "7dba12a1f719c42f"
+    },
+    "Connect Bittensor subnet Discord channels": {
+      "source": "Connect Bittensor subnet Discord channels",
+      "hash": "08e960cdef853c45"
+    },
+    "Connect subnet": {
+      "source": "Connect subnet",
+      "hash": "91f7eda01c674939"
+    },
+    "Connected subnets": {
+      "source": "Connected subnets",
+      "hash": "9dc9d2da5008c024"
+    },
+    "Debounce": {
+      "source": "Debounce",
+      "hash": "539c9cb8300d84c5"
+    },
+    "Debounce (ms)": {
+      "source": "Debounce (ms)",
+      "hash": "a31c59cec84d4a4e"
+    },
+    "Debounce must be between 0 and 10000 ms.": {
+      "source": "Debounce must be between 0 and 10000 ms.",
+      "hash": "579c271bca372b57"
+    },
+    "Direct owner coldkey remark (btcli)": {
+      "source": "Direct owner coldkey remark (btcli)",
+      "hash": "d9e6de6bbce320cf"
+    },
+    "Direct owner SubtensorModule.subnet_owner_remark (Python SDK)": {
+      "source": "Direct owner SubtensorModule.subnet_owner_remark (Python SDK)",
+      "hash": "e1b9c83f966a5b36"
+    },
+    "Disconnect & revoke": {
+      "source": "Disconnect & revoke",
+      "hash": "daaf4ea528a467d2"
+    },
+    "Disconnect SN{{netuid}} Discord Gateway?": {
+      "source": "Disconnect SN{{netuid}} Discord Gateway?",
+      "hash": "8d06fb9f3cd6297b"
+    },
+    "Disconnect subnet": {
+      "source": "Disconnect subnet",
+      "hash": "dfa86ac0c4614347"
+    },
+    "Discord @mention role name": {
+      "source": "Discord @mention role name",
+      "hash": "ef67ce800842244a"
+    },
+    "Ditto Agent to drive this channel": {
+      "source": "Ditto Agent to drive this channel",
+      "hash": "cac0969fc4532b4d"
+    },
+    "Ditto will delete the subnet webhook, remove the auto-created mention role, and revoke the gateway bearer token. You can reconnect at any time with a new Finney remark.": {
+      "source": "Ditto will delete the subnet webhook, remove the auto-created mention role, and revoke the gateway bearer token. You can reconnect at any time with a new Finney remark.",
+      "hash": "2e2052b20acd6e38"
+    },
+    "Enter a valid subnet netuid between 0 and 65535.": {
+      "source": "Enter a valid subnet netuid between 0 and 65535.",
+      "hash": "0d98e7ebb890cc45"
+    },
+    "Example: Answer miner and validator questions concisely, link docs, and open Ditto coding tasks for reproducible bug reports.": {
+      "source": "Example: Answer miner and validator questions concisely, link docs, and open Ditto coding tasks for reproducible bug reports.",
+      "hash": "23eca4382a06e7d5"
+    },
+    "Finish Finney remark verification for SN{{netuid}}.": {
+      "source": "Finish Finney remark verification for SN{{netuid}}.",
+      "hash": "e20b5be3d5c1df16"
+    },
+    "Generate Finney challenge": {
+      "source": "Generate Finney challenge",
+      "hash": "de6a0da433373207"
+    },
+    "Generate fresh challenge": {
+      "source": "Generate fresh challenge",
+      "hash": "d05c28d126071b2a"
+    },
+    "Guided Subnet Setup": {
+      "source": "Guided Subnet Setup",
+      "hash": "1241dd67187eafb7"
+    },
+    "Hardware Wallet": {
+      "source": "Hardware Wallet",
+      "hash": "0d7d2a9a29d2fc86"
+    },
+    "Hear activity updates more clearly": {
+      "source": "Hear activity updates more clearly",
+      "hash": "6d8d99d25b83aebc"
+    },
+    "I submitted the remark — verify & connect": {
+      "source": "I submitted the remark — verify & connect",
+      "hash": "0a352d8bb8c1b1ad"
+    },
+    "Inbound messages arrive via HMAC-signed webhooks and wake your assigned Ditto agent in real time.": {
+      "source": "Inbound messages arrive via HMAC-signed webhooks and wake your assigned Ditto agent in real time.",
+      "hash": "1389b9d033495967"
+    },
+    "Include threads": {
+      "source": "Include threads",
+      "hash": "b74994baadad0635"
+    },
+    "Includes {0} in one-week bonus credits for this week.": {
+      "source": "Includes {0} in one-week bonus credits for this week.",
+      "hash": "a5be5159832af7a9"
+    },
+    "is live and connected to Ditto!": {
+      "source": "is live and connected to Ditto!",
+      "hash": "7dd92a9630176b8e"
+    },
+    "Last delivery": {
+      "source": "Last delivery",
+      "hash": "c9f13a73f2743b69"
+    },
+    "Ledger hardware wallet": {
+      "source": "Ledger hardware wallet",
+      "hash": "2cc93e5ab100a019"
+    },
+    "Live on {{subnets}} · Signed gateway webhooks": {
+      "source": "Live on {{subnets}} · Signed gateway webhooks",
+      "hash": "e69dba9db7803d06"
+    },
+    "Mentions & replies only": {
+      "source": "Mentions & replies only",
+      "hash": "ed48632ae61c39dc"
+    },
+    "Message batch debounce (ms)": {
+      "source": "Message batch debounce (ms)",
+      "hash": "f27880b01cb2157e"
+    },
+    "On-chain ownership confirmed & bearer token encrypted at rest": {
+      "source": "On-chain ownership confirmed & bearer token encrypted at rest",
+      "hash": "9d2bfff09a6514ea"
+    },
+    "Only when mentioned": {
+      "source": "Only when mentioned",
+      "hash": "463ea6962d4aeec2"
+    },
+    "Owner Coldkey (btcli)": {
+      "source": "Owner Coldkey (btcli)",
+      "hash": "cd84a75171936ece"
+    },
+    "Owner Proxy (ProxyType::Owner)": {
+      "source": "Owner Proxy (ProxyType::Owner)",
+      "hash": "cac44c24befe890d"
+    },
+    "ownership challenge": {
+      "source": "ownership challenge",
+      "hash": "578bd923dec906ca"
+    },
+    "Polkadot browser extension signer": {
+      "source": "Polkadot browser extension signer",
+      "hash": "35f43923febb0608"
+    },
+    "ProxyType::Owner via SubtensorModule.subnet_owner_remark (Python SDK — recommended)": {
+      "source": "ProxyType::Owner via SubtensorModule.subnet_owner_remark (Python SDK — recommended)",
+      "hash": "58dfc723ef196c1b"
+    },
+    "Python SDK": {
+      "source": "Python SDK",
+      "hash": "bc23eff0f817e53b"
+    },
+    "Receive and reply inside channel threads": {
+      "source": "Receive and reply inside channel threads",
+      "hash": "6de260d351c41821"
+    },
+    "remaining": {
+      "source": "remaining",
+      "hash": "43e3ece73ff8f4eb"
+    },
+    "Replace <wallet_name> with your subnet owner coldkey wallet name on Finney.": {
+      "source": "Replace <wallet_name> with your subnet owner coldkey wallet name on Finney.",
+      "hash": "f45c903377369fd7"
+    },
+    "Resets {0}": {
+      "source": "Resets {0}",
+      "hash": "59ef028919242ee9"
+    },
+    "Resets {0} ({1})": {
+      "source": "Resets {0} ({1})",
+      "hash": "4536302efb4dc2aa"
+    },
+    "Resume verification": {
+      "source": "Resume verification",
+      "hash": "cef3f67685f665ad"
+    },
+    "Review your weekly credit limit": {
+      "source": "Review your weekly credit limit",
+      "hash": "462c5d12bdee1504"
+    },
+    "Save & sync webhook": {
+      "source": "Save & sync webhook",
+      "hash": "4cd845b75c413782"
+    },
+    "Screen readers now announce saved-memory and cross-agent activity with cleaner punctuation. Ditto omits decorative attachment icons from spoken share notifications.": {
+      "source": "Screen readers now announce saved-memory and cross-agent activity with cleaner punctuation. Ditto omits decorative attachment icons from spoken share notifications.",
+      "hash": "25e43b481214af19"
+    },
+    "See subscription credit limits": {
+      "source": "See subscription credit limits",
+      "hash": "60c31aef7adceeae"
+    },
+    "Set up a subnet gateway in Settings": {
+      "source": "Set up a subnet gateway in Settings",
+      "hash": "d6b012f5cd67845f"
+    },
+    "Sign Finney Remark": {
+      "source": "Sign Finney Remark",
+      "hash": "663f2bf4e5d1228e"
+    },
+    "Signed HTTPS webhook active": {
+      "source": "Signed HTTPS webhook active",
+      "hash": "043b90a6835828a2"
+    },
+    "SN{{netuid}} connected to Ditto!": {
+      "source": "SN{{netuid}} connected to Ditto!",
+      "hash": "85a347a0b224fa80"
+    },
+    "SN{{netuid}} disconnected and token revoked.": {
+      "source": "SN{{netuid}} disconnected and token revoked.",
+      "hash": "549c84f23f3e1672"
+    },
+    "SN{{netuid}} webhook settings synced.": {
+      "source": "SN{{netuid}} webhook settings synced.",
+      "hash": "0e51e6ea8ea0d621"
+    },
+    "Standing agent instructions (optional)": {
+      "source": "Standing agent instructions (optional)",
+      "hash": "85c28f4f4640dae7"
+    },
+    "Subnet & Agent": {
+      "source": "Subnet & Agent",
+      "hash": "c6f46836412fe662"
+    },
+    "Subnet Netuid": {
+      "source": "Subnet Netuid",
+      "hash": "c264bf16b01f7af4"
+    },
+    "Synthetic webhook test ping verified": {
+      "source": "Synthetic webhook test ping verified",
+      "hash": "40523b795cfc1070"
+    },
+    "Target Ditto agent": {
+      "source": "Target Ditto agent",
+      "hash": "76cf0c756681d5d9"
+    },
+    "Test ping": {
+      "source": "Test ping",
+      "hash": "db823d65413fb295"
+    },
+    "Verify & Webhook Ping": {
+      "source": "Verify & Webhook Ping",
+      "hash": "94629097947c84af"
+    },
+    "Verify on-chain subnet ownership once with a 15-minute Finney remark. Ditto auto-configures your signed webhook, @Agent role, and runs a live test ping.": {
+      "source": "Verify on-chain subnet ownership once with a 15-minute Finney remark. Ditto auto-configures your signed webhook, @Agent role, and runs a live test ping.",
+      "hash": "676e345462bf8bd5"
+    },
+    "View command": {
+      "source": "View command",
+      "hash": "e4bedd4ec5d2a99f"
+    },
+    "Voice, boundaries, when to stay silent, and when to kick off coding or ops tasks.": {
+      "source": "Voice, boundaries, when to stay silent, and when to kick off coding or ops tasks.",
+      "hash": "b1a78de2ba84f1f5"
+    },
+    "Waiting for Finney block finalization...": {
+      "source": "Waiting for Finney block finalization...",
+      "hash": "0f4061819cbdce46"
+    },
+    "Wake agent only on @role mentions or replies": {
+      "source": "Wake agent only on @role mentions or replies",
+      "hash": "bd52c970513a149b"
+    },
+    "Webhook ping passed (HTTP {{code}} · {{ms}} ms)": {
+      "source": "Webhook ping passed (HTTP {{code}} · {{ms}} ms)",
+      "hash": "3ca9822791e2c5e4"
+    },
+    "Webhook test returned HTTP {{code}}.": {
+      "source": "Webhook test returned HTTP {{code}}.",
+      "hash": "0422366d5d6ff06e"
+    },
+    "Weekly credit limit": {
+      "source": "Weekly credit limit",
+      "hash": "d8c5af02b0a691d2"
+    },
+    "Weekly credits cover inference, workflows, image generation, web search and connected-app actions. Unused weekly credits expire on reset; top-up credits stay in your balance.": {
+      "source": "Weekly credits cover inference, workflows, image generation, web search and connected-app actions. Unused weekly credits expire on reset; top-up credits stay in your balance.",
+      "hash": "9526a6469bdcce37"
+    },
+    "Weekly limit temporarily lifted": {
+      "source": "Weekly limit temporarily lifted",
+      "hash": "15b3b6dd33a5e987"
+    },
+    "Weekly limit temporarily lifted until {0}.": {
+      "source": "Weekly limit temporarily lifted until {0}.",
+      "hash": "5a9137b5388bb5b3"
+    },
+    "Weekly plan credits are used first, then your top-up credit balance. Purchase limits apply only to automatic refills.": {
+      "source": "Weekly plan credits are used first, then your top-up credit balance. Purchase limits apply only to automatic refills.",
+      "hash": "fb25ceafe5229c8d"
+    },
+    "When weekly subscription limits are available for your account, Usage & resource limits in Settings shows your weekly allowance, usage, remaining credits, and reset time. It also explains when a temporary limit lift is active.": {
+      "source": "When weekly subscription limits are available for your account, Usage & resource limits in Settings shows your weekly allowance, usage, remaining credits, and reset time. It also explains when a temporary limit lift is active.",
+      "hash": "620edb91c49bb6b7"
+    },
+    "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added {1} in one-time grace credits so you keep full value from your prior billing cycle.": {
+      "source": "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added {1} in one-time grace credits so you keep full value from your prior billing cycle.",
+      "hash": "256a9a0fdd334ac9"
+    },
+    "Your plan now refreshes on a weekly schedule every {0} at 00:00 UTC.": {
+      "source": "Your plan now refreshes on a weekly schedule every {0} at 00:00 UTC.",
+      "hash": "def85fb1a20efd14"
+    },
+    "Your weekly credit limit is temporarily lifted while an override is active.": {
+      "source": "Your weekly credit limit is temporarily lifted while an override is active.",
+      "hash": "bfa8707104e374a3"
+    },
+    "Manage your away summary": {
+      "hash": "e35ee76bf06e1a94",
+      "source": "Manage your away summary"
+    },
+    "Show or hide the summary with a compact toggle": {
+      "hash": "9bc7cedd519b3f0f",
+      "source": "Show or hide the summary with a compact toggle"
+    },
+    "When there are no actions to review, hide or show the while-you-were-away summary with a small labeled toggle beneath the reply. When actions are available, the same toggle appears in the summary card.": {
+      "hash": "bd7dcb4e7df4f794",
+      "source": "When there are no actions to review, hide or show the while-you-were-away summary with a small labeled toggle beneath the reply. When actions are available, the same toggle appears in the summary card."
+    },
+    "{{seats}} seats included (extra seats {{price}}/mo each). Custom domains & manual models.": {
+      "hash": "05be73dad89fa155",
+      "source": "{{seats}} seats included (extra seats {{price}}/mo each). Custom domains & manual models."
+    },
+    "{0} · {1} seat": {
+      "hash": "c45ba785bef83fa1",
+      "source": "{0} · {1} seat"
+    },
+    "{0} · {1} seats": {
+      "hash": "ec79a5a0adce6742",
+      "source": "{0} · {1} seats"
+    },
+    "{0} remaining": {
+      "hash": "dc8d32fc49e1e099",
+      "source": "{0} remaining"
+    },
+    "{0} used · {1} reserved": {
+      "hash": "e6e818bd29405d2a",
+      "source": "{0} used · {1} reserved"
+    },
+    "{0} used · {1} reserved · {2} remaining": {
+      "hash": "f25793c19146473e",
+      "source": "{0} used · {1} reserved · {2} remaining"
+    },
+    "6× the monthly usage of Plus": {
+      "hash": "e205d279ecba45a9",
+      "source": "6× the monthly usage of Plus"
+    },
+    "6× the weekly usage of Plus": {
+      "hash": "d260d35bee22a803",
+      "source": "6× the weekly usage of Plus"
+    },
+    "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
+      "hash": "83ef3436edfd184f",
+      "source": "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used."
+    },
+    "Extra usage is included this week.": {
+      "hash": "0751732cc14b589f",
+      "source": "Extra usage is included this week."
+    },
+    "Included usage": {
+      "hash": "17926825b8adb89d",
+      "source": "Included usage"
+    },
+    "Included usage is shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge.": {
+      "hash": "608bfb4df6b10af4",
+      "source": "Included usage is shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge."
+    },
+    "Monthly usage": {
+      "hash": "8525c1d2c395d578",
+      "source": "Monthly usage"
+    },
+    "Monthly usage included": {
+      "hash": "58e17cc1d11e4baa",
+      "source": "Monthly usage included"
+    },
+    "Monthly usage is applied first, then your credit balance. Purchase limits apply only to automatic refills.": {
+      "hash": "f618b76ff6c56de3",
+      "source": "Monthly usage is applied first, then your credit balance. Purchase limits apply only to automatic refills."
+    },
+    "Resets Monday at 00:00 UTC. Unused allowance expires. Purchased credits carry over.": {
+      "hash": "7b749fcfc69fa7d8",
+      "source": "Resets Monday at 00:00 UTC. Unused allowance expires. Purchased credits carry over."
+    },
+    "See resource usage as a percentage": {
+      "hash": "51c0e095b0829bd2",
+      "source": "See resource usage as a percentage"
+    },
+    "Shared monthly usage": {
+      "hash": "9313eecbcb2e0eb1",
+      "source": "Shared monthly usage"
+    },
+    "Shared weekly usage": {
+      "hash": "d91107ee33951f03",
+      "source": "Shared weekly usage"
+    },
+    "Start Pro from your personal billing, then authorize this org to use your shared usage. An unbound org cannot purchase a separate wallet subscription.": {
+      "hash": "f02c1815e37e15eb",
+      "source": "Start Pro from your personal billing, then authorize this org to use your shared usage. An unbound org cannot purchase a separate wallet subscription."
+    },
+    "Understand your included usage": {
+      "hash": "0c4dc4054ed905c2",
+      "source": "Understand your included usage"
+    },
+    "Usage varies by task and model. Overages use your existing purchased credits. Auto-refill is optional.": {
+      "hash": "d1ef5572d287028b",
+      "source": "Usage varies by task and model. Overages use your existing purchased credits. Auto-refill is optional."
+    },
+    "Weekly usage": {
+      "hash": "8f794d34f4851df0",
+      "source": "Weekly usage"
+    },
+    "Weekly usage included": {
+      "hash": "aef7fb667a10c324",
+      "source": "Weekly usage included"
+    },
+    "Weekly usage is applied first, then your top-up credit balance. Purchase limits apply only to automatic refills.": {
+      "hash": "c789fa2b1b40859f",
+      "source": "Weekly usage is applied first, then your top-up credit balance. Purchase limits apply only to automatic refills."
+    },
+    "Your plan covers AI replies, workflows, images, searches and connected apps. Unused allowance expires every Monday at 00:00 UTC. Purchased credits carry over.": {
+      "hash": "0710516dca191754",
+      "source": "Your plan covers AI replies, workflows, images, searches and connected apps. Unused allowance expires every Monday at 00:00 UTC. Purchased credits carry over."
+    },
+    "Your plan covers usage across resources.": {
+      "hash": "10bb0e0ebcac1ee1",
+      "source": "Your plan covers usage across resources."
+    },
+    "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added extra usage this week to preserve your remaining allowance.": {
+      "hash": "184f2fe9590b1a3b",
+      "source": "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added extra usage this week to preserve your remaining allowance."
+    },
+    "Your weekly limit is temporarily lifted while an override is active.": {
+      "hash": "a53f1a2e5b559b97",
+      "source": "Your weekly limit is temporarily lifted while an override is active."
+    },
+    "Find To-dos in Tools": {
+      "hash": "57d47e1db985f6eb",
+      "source": "Find To-dos in Tools"
+    },
+    "Open To-dos from the Tools launcher": {
+      "hash": "b59007b7098917c9",
+      "source": "Open To-dos from the Tools launcher"
+    },
+    "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace.": {
+      "hash": "d28eb38275e4d7d0",
+      "source": "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace."
+    },
+    "Get clearer instructions for JSON imports": {
+      "source": "Get clearer instructions for JSON imports",
+      "hash": "8b827ff1ec3c7eed"
+    },
+    "Import memories from JSON": {
+      "source": "Import memories from JSON",
+      "hash": "70e6248096712044"
+    },
+    "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": {
+      "source": "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.",
+      "hash": "87cab0a00c8ece64"
+    },
+    "Attach JSON files to chat": {
+      "source": "Attach JSON files to chat",
+      "hash": "7318ff87da4e0fc9"
+    },
+    "Connect Google services": {
+      "source": "Connect Google services",
+      "hash": "230d871f4db0caae"
+    },
+    "Ditto checks JSON files for supported chat history formats first. If a file isn't recognized as an export, you can still attach it to your message as text.": {
+      "source": "Ditto checks JSON files for supported chat history formats first. If a file isn't recognized as an export, you can still attach it to your message as text.",
+      "hash": "6924420c3c870841"
+    },
+    "Google services": {
+      "source": "Google services",
+      "hash": "f431a2975da3a4b8"
+    },
+    "Google services are connected.": {
+      "source": "Google services are connected.",
+      "hash": "8b9f0e882ca2171f"
+    },
+    "Google shows the full permission list. Ditto can only use the access you approve.": {
+      "source": "Google shows the full permission list. Ditto can only use the access you approve.",
+      "hash": "6ddc882d6a002be1"
+    },
+    "I can help with your inbox, schedule, and files. You choose what I can access when Google asks.": {
+      "source": "I can help with your inbox, schedule, and files. You choose what I can access when Google asks.",
+      "hash": "9034a9716bde13c8"
+    },
+    "Maybe later": {
+      "source": "Maybe later",
+      "hash": "2ac741e6203af759"
+    },
+    "Send regular JSON files as attachments": {
+      "source": "Send regular JSON files as attachments",
+      "hash": "f8d253f520ac5b72"
+    },
+    "During setup, decide whether to connect Google services with one optional sign-in step. You can skip it and continue to Main.": {
+      "hash": "c7ecc3d30186c6d3",
+      "source": "During setup, decide whether to connect Google services with one optional sign-in step. You can skip it and continue to Main."
+    },
+    "Make one optional Google sign-in choice": {
+      "hash": "8c6f660d40312ea9",
+      "source": "Make one optional Google sign-in choice"
+    },
+    "Simpler Google setup": {
+      "hash": "cbb6dead7f98e633",
+      "source": "Simpler Google setup"
+    },
+    "Keep your document in view": {
+      "hash": "baefea361e3d44a1",
+      "source": "Keep your document in view"
+    },
+    "Return to an open document while chatting": {
+      "hash": "967bce97a41b10c9",
+      "source": "Return to an open document while chatting"
+    },
+    "When you resume a chat, a document you already opened stays visible instead of the conversation covering it.": {
+      "hash": "e7a96661d2697b4a",
+      "source": "When you resume a chat, a document you already opened stays visible instead of the conversation covering it."
+    },
+    "Project folder missing. Publishing is unavailable.": {
+      "hash": "28996bb8513a1748",
+      "source": "Project folder missing. Publishing is unavailable."
+    },
+    "Run details now distinguish the scheduled time from the latest source check, helping you tell when a workflow's source may need attention. Recipe results also show bounded repeat batches.": {
+      "hash": "f470441fb4ca499a",
+      "source": "Run details now distinguish the scheduled time from the latest source check, helping you tell when a workflow's source may need attention. Recipe results also show bounded repeat batches."
+    },
+    "See when workflow sources may be out of date": {
+      "hash": "67a15eaba59fcd12",
+      "source": "See when workflow sources may be out of date"
+    },
+    "Source freshness unverified. Check when the source was last updated before relying on this result.": {
+      "hash": "8e72a5a1df19e179",
+      "source": "Source freshness unverified. Check when the source was last updated before relying on this result."
+    },
+    "Understand workflow run details": {
+      "hash": "17624cefc59784e4",
+      "source": "Understand workflow run details"
+    },
+    "Space: {{name}}": {
+      "source": "Space: {{name}}",
+      "hash": "8bcece8d1ee95374"
+    },
+    "Understand publishing in previews": {
+      "source": "Understand publishing in previews",
+      "hash": "baeab2f3e0ad30e0"
+    },
+    "Understand publishing limits in live previews": {
+      "source": "Understand publishing limits in live previews",
+      "hash": "3694bf9e7d227dd7"
+    },
+    "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type.": {
+      "source": "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type.",
+      "hash": "a53b62f2fbcf365e"
+    },
+    "See which Space you're chatting in": {
+      "hash": "3288b268bfacae1b",
+      "source": "See which Space you're chatting in"
+    },
+    "The chat header now shows the active Space beneath its title, making it easier to see where a conversation belongs. Space names remain visible on narrow phones.": {
+      "hash": "98a95d95a7efa33c",
+      "source": "The chat header now shows the active Space beneath its title, making it easier to see where a conversation belongs. Space names remain visible on narrow phones."
+    },
+    "View the active Space in chat": {
+      "hash": "044f3e2395b42d79",
+      "source": "View the active Space in chat"
+    },
+    "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing.": {
+      "hash": "82c5996cb7f38cb5",
+      "source": "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing."
+    },
+    "JSON file": {
+      "hash": "125829d7b5018f2f",
+      "source": "JSON file"
+    },
+    "JSON File": {
+      "hash": "e3dfb4e0daff18f4",
+      "source": "JSON File"
+    },
+    "Keep JSON files intact in chat": {
+      "hash": "bae5853c2eac5ae4",
+      "source": "Keep JSON files intact in chat"
+    },
+    "Open JSON attachments from signed links": {
+      "hash": "299ff43238ce8868",
+      "source": "Open JSON attachments from signed links"
+    },
+    "Find unavailable workflows": {
+      "hash": "7b5b45e50482f914",
+      "source": "Find unavailable workflows"
+    },
+    "Get a clear message when a workflow link is unavailable": {
+      "hash": "6d61f85a82077bdc",
+      "source": "Get a clear message when a workflow link is unavailable"
+    },
+    "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice.": {
+      "hash": "80f45cb137c6a7da",
+      "source": "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice."
+    },
+    "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again.": {
+      "hash": "33e35170c2fde2ff",
+      "source": "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again."
+    },
+    "Keep your place in workflows": {
+      "hash": "ddbd1b4fa888eefc",
+      "source": "Keep your place in workflows"
+    },
+    "Return focus after leaving a workflow": {
+      "hash": "85de585d99099f7b",
+      "source": "Return focus after leaving a workflow"
+    },
+    "{0} preset (optional)": {
+      "hash": "fa2343d1f4e08c2a",
+      "source": "{0} preset (optional)"
+    },
+    "{0} preset applied": {
+      "hash": "5fa118d9c9c10a33",
+      "source": "{0} preset applied"
+    },
+    "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed.": {
+      "hash": "bde5fe41fe304d24",
+      "source": "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed."
+    },
+    "Balanced performance, speed, and cost": {
+      "hash": "f2e369ee964161f0",
+      "source": "Balanced performance, speed, and cost"
+    },
+    "China": {
+      "hash": "10436829032f361a",
+      "source": "China"
+    },
+    "Complex reasoning and coding": {
+      "hash": "aaf22fe5d3dee95f",
+      "source": "Complex reasoning and coding"
+    },
+    "Connect QwenCloud with your own key": {
+      "hash": "6b7186ccdc3fe7dc",
+      "source": "Connect QwenCloud with your own key"
+    },
+    "Fast and cost-effective": {
+      "hash": "12e312a705155bf4",
+      "source": "Fast and cost-effective"
+    },
+    "Get API key": {
+      "hash": "90f754bf8d332be5",
+      "source": "Get API key"
+    },
+    "International": {
+      "hash": "93202df2ec7081b2",
+      "source": "International"
+    },
+    "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first.": {
+      "hash": "00f1d65436ddac42",
+      "source": "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first."
+    },
+    "Platform:": {
+      "hash": "dcff04119612cad2",
+      "source": "Platform:"
+    },
+    "Singapore": {
+      "hash": "c96dd81db196cca5",
+      "source": "Singapore"
+    },
+    "Suggested Qwen models": {
+      "hash": "7e1b84e8f042eb3f",
+      "source": "Suggested Qwen models"
+    },
+    "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint.": {
+      "hash": "5f74e5ef207ad1c7",
+      "source": "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint."
+    },
+    "Use {0} preset": {
+      "hash": "2150eeb7adc73517",
+      "source": "Use {0} preset"
+    },
+    "Use the QwenCloud provider preset": {
+      "hash": "6f3df47e6dea4df5",
+      "source": "Use the QwenCloud provider preset"
+    },
+    "Choose a Space for each subnet connection": {
+      "source": "Choose a Space for each subnet connection",
+      "hash": "79a7bd5966144ed2"
+    },
+    "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space.": {
+      "source": "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space.",
+      "hash": "23af9a4a259354f9"
+    },
+    "Connect Bittensor Discord to a Space": {
+      "source": "Connect Bittensor Discord to a Space",
+      "hash": "165b97189e3536ea"
+    },
+    "Artifact editing no longer duplicates the current change in its history, so undo and redo move through your edits correctly.": {
+      "hash": "219c2ad4a9f2c85b",
+      "source": "Artifact editing no longer duplicates the current change in its history, so undo and redo move through your edits correctly."
+    },
+    "Keep artifact editing history reliable": {
+      "hash": "4d6c04b65f495b19",
+      "source": "Keep artifact editing history reliable"
+    },
+    "Undo and redo artifact edits as expected": {
+      "hash": "34dfa6f26b156d67",
+      "source": "Undo and redo artifact edits as expected"
+    },
+    "Hear your to-do search results": {
+      "hash": "5cb05ee9c274baa3",
+      "source": "Hear your to-do search results"
+    },
+    "Screen readers now announce the number of results as you search your to-dos, so you can tell when your search finds matches.": {
+      "hash": "5ccee707baa0ab65",
+      "source": "Screen readers now announce the number of results as you search your to-dos, so you can tell when your search finds matches."
+    },
+    "Search to-dos accessibly": {
+      "hash": "a110f4c608cca5f9",
+      "source": "Search to-dos accessibly"
+    },
+    "{{n}} approved": {
+      "hash": "a364d6ace26b68fd",
+      "source": "{{n}} approved"
+    },
+    "{{n}} recipients added": {
+      "hash": "56d20d72c7bc1f95",
+      "source": "{{n}} recipients added"
+    },
+    "{{n}} rejected": {
+      "hash": "a7c04da0539adbf0",
+      "source": "{{n}} rejected"
+    },
+    "{{n}} would be added": {
+      "hash": "e0b0e42dd5e79d1f",
+      "source": "{{n}} would be added"
+    },
+    "{{n}} would be left out:": {
+      "hash": "cf1490a9fa12454b",
+      "source": "{{n}} would be left out:"
+    },
+    "{{sent}} of {{cap}} sent today · {{start}}–{{end}} {{tz}}": {
+      "hash": "a02434531c16fe18",
+      "source": "{{sent}} of {{cap}} sent today · {{start}}–{{end}} {{tz}}"
+    },
+    "A sequence is a first email and up to nine follow-ups. Put a column from your recipient list in a subject or body, like {{example}}.": {
+      "hash": "756242ffc5266a08",
+      "source": "A sequence is a first email and up to nine follow-ups. Put a column from your recipient list in a subject or body, like {{example}}."
+    },
+    "Add {{n}} recipients": {
+      "hash": "ef47b55687c36f57",
+      "source": "Add {{n}} recipients"
+    },
+    "Add a follow-up": {
+      "hash": "79b0534204745d84",
+      "source": "Add a follow-up"
+    },
+    "Add at most {{n}} recipients at a time.": {
+      "hash": "d73e2eae0a2ea4f0",
+      "source": "Add at most {{n}} recipients at a time."
+    },
+    "Add inbox": {
+      "hash": "8dff8c0800fd45a0",
+      "source": "Add inbox"
+    },
+    "Add recipients": {
+      "hash": "964af9bc41c46257",
+      "source": "Add recipients"
+    },
+    "Added to every email, above the unsubscribe link. Anti-spam laws usually require a postal address.": {
+      "hash": "2b6aaf5fbb0112cc",
+      "source": "Added to every email, above the unsubscribe link. Anti-spam laws usually require a postal address."
+    },
+    "Already contacted by an earlier sequence": {
+      "hash": "afbea97df9f5699b",
+      "source": "Already contacted by an earlier sequence"
+    },
+    "Already in a running sequence": {
+      "hash": "53fecaad87c39ba6",
+      "source": "Already in a running sequence"
+    },
+    "Approve all {{n}}": {
+      "hash": "a1cccad071f576ef",
+      "source": "Approve all {{n}}"
+    },
+    "Approve every email": {
+      "hash": "f9150a919cc72ba1",
+      "source": "Approve every email"
+    },
+    "Approve the first email only": {
+      "hash": "4c564172654ec1a9",
+      "source": "Approve the first email only"
+    },
+    "Body": {
+      "hash": "6ccaa6415b5ee449",
+      "source": "Body"
+    },
+    "Check the list": {
+      "hash": "9cff0a4a99653cf1",
+      "source": "Check the list"
+    },
+    "Choose a sequence": {
+      "hash": "44b44dceb38086c5",
+      "source": "Choose a sequence"
+    },
+    "Connect this Google account in Settings → Connectors first, with permission to send email.": {
+      "hash": "6b0ff86a2a4dbc08",
+      "source": "Connect this Google account in Settings → Connectors first, with permission to send email."
+    },
+    "Couldn't add the inbox": {
+      "hash": "634227ff8db54f0a",
+      "source": "Couldn't add the inbox"
+    },
+    "Couldn't add the recipients": {
+      "hash": "49f4723c91945153",
+      "source": "Couldn't add the recipients"
+    },
+    "Couldn't save the email": {
+      "hash": "233e3ddf2335db10",
+      "source": "Couldn't save the email"
+    },
+    "Couldn't save the sequence": {
+      "hash": "e384dafba8e7db3a",
+      "source": "Couldn't save the sequence"
+    },
+    "Couldn't update the approval queue": {
+      "hash": "2c22956aebc00b11",
+      "source": "Couldn't update the approval queue"
+    },
+    "Couldn't update the inbox": {
+      "hash": "743931e3a818fe98",
+      "source": "Couldn't update the inbox"
+    },
+    "Create and review email sequences": {
+      "hash": "4785c4e6b780a859",
+      "source": "Create and review email sequences"
+    },
+    "Days after the previous email": {
+      "hash": "415f8e1500a7e12b",
+      "source": "Days after the previous email"
+    },
+    "Ditto couldn't load your sequences right now.": {
+      "hash": "fa7235719312fad1",
+      "source": "Ditto couldn't load your sequences right now."
+    },
+    "Email saved": {
+      "hash": "4a0e521d3d05cd45",
+      "source": "Email saved"
+    },
+    "Email sequences": {
+      "hash": "ac0847f7bc84eb52",
+      "source": "Email sequences"
+    },
+    "Email sequences aren't enabled for your account": {
+      "hash": "ca193aa4c6750527",
+      "source": "Email sequences aren't enabled for your account"
+    },
+    "Email sequences didn't load": {
+      "hash": "237f038c46c52ead",
+      "source": "Email sequences didn't load"
+    },
+    "First email": {
+      "hash": "cfc0414c39e50482",
+      "source": "First email"
+    },
+    "Follow-up {{n}}": {
+      "hash": "aee5bb9a269cd9dd",
+      "source": "Follow-up {{n}}"
+    },
+    "Footer": {
+      "hash": "26c87bb51e6978fe",
+      "source": "Footer"
+    },
+    "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them.": {
+      "hash": "76455ebf91bd1474",
+      "source": "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them."
+    },
+    "Google account": {
+      "hash": "7da2bcb6bb6b5537",
+      "source": "Google account"
+    },
+    "Inbox added": {
+      "hash": "b259e64cb0d7aba4",
+      "source": "Inbox added"
+    },
+    "Listed twice": {
+      "hash": "316ec9909cd8d809",
+      "source": "Listed twice"
+    },
+    "Manage email sequences": {
+      "hash": "c1b2105d74537b0d",
+      "source": "Manage email sequences"
+    },
+    "Missing a value the emails use": {
+      "hash": "994802eb794f14c6",
+      "source": "Missing a value the emails use"
+    },
+    "New sequence": {
+      "hash": "630f1840f21b0248",
+      "source": "New sequence"
+    },
+    "No emails are waiting.": {
+      "hash": "b96c8b37552c7657",
+      "source": "No emails are waiting."
+    },
+    "No inboxes yet.": {
+      "hash": "062f361960899af9",
+      "source": "No inboxes yet."
+    },
+    "No sequences yet.": {
+      "hash": "7358351fe5ecb24c",
+      "source": "No sequences yet."
+    },
+    "Not a valid email address": {
+      "hash": "d14a3dec725d63ff",
+      "source": "Not a valid email address"
+    },
+    "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours.": {
+      "hash": "a2bf40b26c0caeb3",
+      "source": "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours."
+    },
+    "Paste a list with a header row, for example email,first_name,company. A range copied from a spreadsheet works too. Check the list first: Ditto shows who would be added and why anyone would be left out.": {
+      "hash": "fe4af49f1a435e04",
+      "source": "Paste a list with a header row, for example email,first_name,company. A range copied from a spreadsheet works too. Check the list first: Ditto shows who would be added and why anyone would be left out."
+    },
+    "Paused: {{reason}}": {
+      "hash": "27f2fcd37c192fb0",
+      "source": "Paused: {{reason}}"
+    },
+    "Recipients": {
+      "hash": "1e8568a82c2620ce",
+      "source": "Recipients"
+    },
+    "Save sequence": {
+      "hash": "550eca70f8b0a5c9",
+      "source": "Save sequence"
+    },
+    "Send multi-step outreach from your own Google inboxes. Ditto keeps each inbox under its daily limit and inside its sending hours, adds an unsubscribe link to every email, and never writes to an address that unsubscribed.": {
+      "hash": "376f8ef5cbc420cf",
+      "source": "Send multi-step outreach from your own Google inboxes. Ditto keeps each inbox under its daily limit and inside its sending hours, adds an unsubscribe link to every email, and never writes to an address that unsubscribed."
+    },
+    "Send without approval": {
+      "hash": "3a6b10dfe293af53",
+      "source": "Send without approval"
+    },
+    "Sender name": {
+      "hash": "e1a2eeab992170c0",
+      "source": "Sender name"
+    },
+    "Sending inboxes": {
+      "hash": "d3d05c833c159a02",
+      "source": "Sending inboxes"
+    },
+    "Sending isn't switched on yet": {
+      "hash": "e6b098c55de62200",
+      "source": "Sending isn't switched on yet"
+    },
+    "Sends from": {
+      "hash": "70824cb91c045dc2",
+      "source": "Sends from"
+    },
+    "Sequence": {
+      "hash": "0740f4bade2a0a5b",
+      "source": "Sequence"
+    },
+    "Sequence saved": {
+      "hash": "280f132dc769e78b",
+      "source": "Sequence saved"
+    },
+    "Sequences": {
+      "hash": "ff4eaa5e6020142c",
+      "source": "Sequences"
+    },
+    "Set a sequence to Active to add recipients to it.": {
+      "hash": "0bb76a8850ee7c3a",
+      "source": "Set a sequence to Active to add recipients to it."
+    },
+    "Showing the oldest {{n}}. Any others appear here as you approve or reject these.": {
+      "hash": "f6e1801f1ac720aa",
+      "source": "Showing the oldest {{n}}. Any others appear here as you approve or reject these."
+    },
+    "Spread across active inboxes": {
+      "hash": "21d3e028bc7a0e1a",
+      "source": "Spread across active inboxes"
+    },
+    "Subject (leave empty to reply in the same thread)": {
+      "hash": "03463d1a856e5209",
+      "source": "Subject (leave empty to reply in the same thread)"
+    },
+    "The email would be too long": {
+      "hash": "a55e8accc7c1dbf4",
+      "source": "The email would be too long"
+    },
+    "The first line must name the columns, and one of them must be email.": {
+      "hash": "1edfc09e13632009",
+      "source": "The first line must name the columns, and one of them must be email."
+    },
+    "The footer and unsubscribe link are added again when you save.": {
+      "hash": "d188ae34b1831994",
+      "source": "The footer and unsubscribe link are added again when you save."
+    },
+    "Time zone": {
+      "hash": "b9fe1464783e1c0d",
+      "source": "Time zone"
+    },
+    "Unsubscribed or blocked": {
+      "hash": "429bb5f1f2451a89",
+      "source": "Unsubscribed or blocked"
+    },
+    "Until": {
+      "hash": "7caf856e8015823f",
+      "source": "Until"
+    },
+    "Use a separate domain for cold email so your main address keeps its reputation. A new inbox starts with a low daily limit that rises each day.": {
+      "hash": "e2f54fa1a2a79065",
+      "source": "Use a separate domain for cold email so your main address keeps its reputation. A new inbox starts with a low daily limit that rises each day."
+    },
+    "You can set up inboxes and sequences now. Nothing is sent until sending is switched on for Ditto.": {
+      "hash": "d78dc4121eb9dd47",
+      "source": "You can set up inboxes and sequences now. Nothing is sent until sending is switched on for Ditto."
+    },
+    "Your name, company and postal address": {
+      "hash": "8cdf4a1a4577e94e",
+      "source": "Your name, company and postal address"
+    },
+    "Active workspace": {
+      "hash": "68971a708371db85",
+      "source": "Active workspace"
+    },
+    "Add project folder": {
+      "hash": "4fa14a13d888270e",
+      "source": "Add project folder"
+    },
+    "Approved project folders": {
+      "hash": "69ff2e4534026f50",
+      "source": "Approved project folders"
+    },
+    "Choose project folders for remote sessions": {
+      "hash": "b48f08993a780449",
+      "source": "Choose project folders for remote sessions"
+    },
+    "Couldn't add that project folder. Try again.": {
+      "hash": "4fc2bafec290c682",
+      "source": "Couldn't add that project folder. Try again."
+    },
+    "Couldn't remove that project folder. Try again.": {
+      "hash": "9bdc92c0b4ecbfb8",
+      "source": "Couldn't remove that project folder. Try again."
+    },
+    "For accounts with remote coding sessions available, select multiple approved project folders when starting a session, so it can work across related projects.": {
+      "hash": "c51b87f2ecbfd195",
+      "source": "For accounts with remote coding sessions available, select multiple approved project folders when starting a session, so it can work across related projects."
+    },
+    "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions.": {
+      "hash": "ec8d45f17712af97",
+      "source": "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions."
+    },
+    "Work across multiple project folders": {
+      "hash": "c999b9353af7fe03",
+      "source": "Work across multiple project folders"
+    },
+    "You can add up to 32 project folders.": {
+      "hash": "e8144df6084c4e3d",
+      "source": "You can add up to 32 project folders."
+    },
+    "Clearer share notifications": {
+      "hash": "6c8eb91b4c28ad9e",
+      "source": "Clearer share notifications"
+    },
+    "Screen readers skip the attachment icon": {
+      "hash": "8622573d602b19c0",
+      "source": "Screen readers skip the attachment icon"
+    },
+    "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”": {
+      "hash": "90b43ebaeb7be156",
+      "source": "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”"
+    },
+    "Allow Ditto to read {{browser}}": {
+      "hash": "69953af89ef2b947",
+      "source": "Allow Ditto to read {{browser}}"
+    },
+    "Come back here to continue your import.": {
+      "hash": "a97db88853223727",
+      "source": "Come back here to continue your import."
+    },
+    "Could not open System Settings. Open Privacy & Security › Files & Folders manually.": {
+      "hash": "4768ded2389848a8",
+      "source": "Could not open System Settings. Open Privacy & Security › Files & Folders manually."
+    },
+    "Ditto still can't read {{browser}}. If the switch is already on, quit and reopen Ditto, then check again.": {
+      "hash": "a97ef78b4b60c2e5",
+      "source": "Ditto still can't read {{browser}}. If the switch is already on, quit and reopen Ditto, then check again."
+    },
+    "Find Ditto in the list and turn on {{browser}}.": {
+      "hash": "824b4c9b926d5151",
+      "source": "Find Ditto in the list and turn on {{browser}}."
+    },
+    "Get help with browser imports on macOS": {
+      "hash": "e4e4c72015bf1292",
+      "source": "Get help with browser imports on macOS"
+    },
+    "If macOS blocks Ditto Desktop from reading Chrome, Brave, or Edge data during an import, Ditto now explains how to allow access in Files & Folders settings. Open the relevant settings pane and retry the access check when you return.": {
+      "hash": "9d566caf1c46b080",
+      "source": "If macOS blocks Ditto Desktop from reading Chrome, Brave, or Edge data during an import, Ditto now explains how to allow access in Files & Folders settings. Open the relevant settings pane and retry the access check when you return."
+    },
+    "macOS protects {{browser}} data and needs your permission before Ditto can import it. Your data stays on this Mac.": {
+      "hash": "6cae36135c59ef29",
+      "source": "macOS protects {{browser}} data and needs your permission before Ditto can import it. Your data stays on this Mac."
+    },
+    "Open System Settings": {
+      "hash": "18196b39b44de54a",
+      "source": "Open System Settings"
+    },
+    "Open System Settings › Privacy & Security › Files & Folders.": {
+      "hash": "64e40a46fb0eb50a",
+      "source": "Open System Settings › Privacy & Security › Files & Folders."
+    },
+    "Resolve browser access permissions": {
+      "hash": "d8014728a3ee7e0b",
+      "source": "Resolve browser access permissions"
+    },
+    "{{count}} models": {
+      "hash": "b8da2febc493927a",
+      "source": "{{count}} models"
+    },
+    "CLIProxy detected on localhost:{{port}}": {
+      "hash": "afd82b16499e205f",
+      "source": "CLIProxy detected on localhost:{{port}}"
+    },
+    "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file.": {
+      "hash": "1dca0f390c0095d6",
+      "source": "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file."
+    },
+    "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal.": {
+      "hash": "7ee8767c320eb007",
+      "source": "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal."
+    },
+    "Providers: {{providers}}": {
+      "hash": "a444bd58115f0b0d",
+      "source": "Providers: {{providers}}"
+    },
+    "Ready via CLIProxy": {
+      "hash": "160fbc1401f1b8c5",
+      "source": "Ready via CLIProxy"
+    },
+    "Ready via CLIProxy ({{count}} models)": {
+      "hash": "611509e00ec64fa4",
+      "source": "Ready via CLIProxy ({{count}} models)"
+    },
+    "Route coding tasks through CLIProxy": {
+      "hash": "a044bcc7ceecd7cd",
+      "source": "Route coding tasks through CLIProxy"
+    },
+    "Use your local coding setup": {
+      "hash": "ea5f4e6d4bdb3deb",
+      "source": "Use your local coding setup"
+    },
+    "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy.": {
+      "hash": "5fa548ca92bbe8ad",
+      "source": "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy."
+    },
+    "Bundle the command line and terminal support together": {
+      "hash": "b18250be70b6805b",
+      "source": "Bundle the command line and terminal support together"
+    },
+    "Keep Desktop command-line tools working": {
+      "hash": "345195e4598f2231",
+      "source": "Keep Desktop command-line tools working"
+    },
+    "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop.": {
+      "hash": "2947181f0688f90f",
+      "source": "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop."
+    },
+    "Keep your favorite agents close by pinning them and arranging them in the order that works for you. Unread counts are easier to scan, and dismissing Apps keeps you on your home screen.": {
+      "hash": "e6084726f4da6a84",
+      "source": "Keep your favorite agents close by pinning them and arranging them in the order that works for you. Unread counts are easier to scan, and dismissing Apps keeps you on your home screen."
+    },
+    "Organize agents on mobile": {
+      "hash": "10c6b96f18dd5e20",
+      "source": "Organize agents on mobile"
+    },
+    "Pin and rearrange agents on your home screen": {
+      "hash": "7b43d25b5b29668c",
+      "source": "Pin and rearrange agents on your home screen"
+    },
+    "Pinned agents": {
+      "hash": "2a0ebee8d98a6151",
+      "source": "Pinned agents"
     }
   }
 }

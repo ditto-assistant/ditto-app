@@ -1016,6 +1016,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.studio-header-title:has(.chat-space-label) {
+  line-height: 16px;
+}
+.chat-space-label {
+  display: block;
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 13px;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
+}
 /* Settings / Customize: "Space › Section ⌄" in the bar's title slot, the
    same in both sidebar states. The section is the switcher. */
 .settings-header-switcher {
@@ -1645,6 +1658,17 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .header-memory-drawer-body {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+}
+/* Keep the Space name readable beside the phone bar actions. */
+@media (max-width: 359px) {
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill:has(.chat-space-label) {
+    padding-inline: 5px;
+  }
+  .header-title-pill:has(.chat-space-label) .studio-chat-logo {
+    display: none;
   }
 }
 @media (max-width: 360px) {

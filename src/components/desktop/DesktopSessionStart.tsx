@@ -69,10 +69,17 @@ function cliproxyCopy(
 
 function harnessState(
   harness: DesktopSessionStartHarness,
-  t: Translate
+  t: Translate,
+  cliProxyAvailable: boolean
 ): string {
   if (!harness.installed) return t(msg("Not installed"))
   if (!harness.startable) return t(msg("Ditto can't start it yet"))
+  if (
+    harness.signedIn === false &&
+    cliProxyAvailable &&
+    harness.inference.includes("cliproxy")
+  )
+    return t(msg("Ready via CLIProxy"))
   if (harness.signedIn === false) return t(msg("Not signed in"))
   if (harness.signedIn === true) return t(msg("Signed in · Ready"))
   return t(msg("Ready"))
@@ -103,6 +110,18 @@ function sessionState(
   if (session.status === "stopping") return t(msg("Stopping…"))
   if (session.status === "started") return t(msg("Started"))
   return t(msg("Ended"))
+}
+
+function folderName(projectPath: string): string {
+  const parts = projectPath.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? projectPath
+}
+
+interface ExposedProjectFolder {
+  readonly path: string
+  readonly name: string
+  readonly saved: boolean
+  readonly workspaceOnly: boolean
 }
 
 /**
@@ -275,11 +294,91 @@ export default function DesktopSessionStart() {
     }
   }
 
+  const addProject = async () => {
+    const account = uid()
+    if (!api?.addProject || !account || busy()) return
+    setBusy(true)
+    setFailed(null)
+    try {
+      const result = await api.addProject(account)
+      if (uid() !== account) return
+      if (result?.ok) {
+        setStatus(result.value)
+      } else if (result?.code === "limit-reached") {
+        toast.error(t(msg("You can add up to 32 project folders.")))
+      } else if (result?.code === "account-mismatch") {
+        setFailed("account")
+      } else if (result?.code !== "cancelled") {
+        toast.error(t(msg("Couldn't add that project folder. Try again.")))
+      }
+    } catch {
+      if (uid() === account)
+        toast.error(t(msg("Couldn't add that project folder. Try again.")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeProject = async (projectPath: string) => {
+    const account = uid()
+    if (!api?.removeProject || !account || busy()) return
+    setBusy(true)
+    setFailed(null)
+    try {
+      const result = await api.removeProject(account, projectPath)
+      if (uid() !== account) return
+      if (result?.ok) {
+        setStatus(result.value)
+      } else if (result?.code === "account-mismatch") {
+        setFailed("account")
+      } else {
+        toast.error(t(msg("Couldn't remove that project folder. Try again.")))
+      }
+    } catch {
+      if (uid() === account)
+        toast.error(t(msg("Couldn't remove that project folder. Try again.")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const modeLabel = () =>
     t(msg("What sessions started by Ditto may do without asking"))
 
   const inventory = () => status()?.inventory ?? null
   const sessions = () => status()?.sessions ?? []
+
+  const projectFolders = (): ExposedProjectFolder[] => {
+    const savedPaths = status()?.projectPaths ?? []
+    const savedSet = new Set(savedPaths)
+    const entries: ExposedProjectFolder[] = []
+    const seen = new Set<string>()
+
+    for (const item of inventory()?.projects ?? []) {
+      if (seen.has(item.path)) continue
+      seen.add(item.path)
+      const saved = savedSet.has(item.path)
+      entries.push({
+        path: item.path,
+        name: item.name || folderName(item.path),
+        saved,
+        workspaceOnly: !saved,
+      })
+    }
+
+    for (const path of savedPaths) {
+      if (seen.has(path)) continue
+      seen.add(path)
+      entries.push({
+        path,
+        name: folderName(path),
+        saved: true,
+        workspaceOnly: false,
+      })
+    }
+
+    return entries
+  }
 
   const connection = () => {
     const current = status()
@@ -374,6 +473,81 @@ export default function DesktopSessionStart() {
                 </select>
               }
             />
+            <div class="space-y-2" data-testid="desktop-session-start-projects">
+              <div class="flex items-center justify-between gap-2">
+                <h4 class="text-sm font-medium">
+                  <T>Project folders</T>
+                </h4>
+                <Show when={api?.addProject}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!uid() || busy()}
+                    data-testid="desktop-session-start-add-project"
+                    onClick={() => void addProject()}
+                  >
+                    <T>Add project folder</T>
+                  </Button>
+                </Show>
+              </div>
+              <Show
+                when={projectFolders().length > 0}
+                fallback={
+                  <p class="text-sm text-muted-foreground">
+                    <T>
+                      None yet. Chat sessions work now; add a project folder
+                      here or choose one under Local project & coding engine for
+                      coding sessions.
+                    </T>
+                  </p>
+                }
+              >
+                <ul
+                  class="divide-y divide-border/70 rounded-lg border border-border/70"
+                  aria-label={t(msg("Approved project folders"))}
+                >
+                  <For each={projectFolders()} keyed={(folder) => folder.path}>
+                    {(folder) => (
+                      <li
+                        class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                        data-testid="desktop-session-start-project"
+                      >
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2">
+                            <p class="truncate font-medium">{folder().name}</p>
+                            <Show when={folder().workspaceOnly}>
+                              <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                                <T>Active workspace</T>
+                              </span>
+                            </Show>
+                          </div>
+                          <p
+                            class="truncate text-xs text-muted-foreground"
+                            title={folder().path}
+                          >
+                            {folder().path}
+                          </p>
+                        </div>
+                        <Show when={folder().saved && api?.removeProject}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="shrink-0"
+                            disabled={busy()}
+                            aria-label={t(msg("Remove {{name}}"), {
+                              name: folder().name,
+                            })}
+                            onClick={() => void removeProject(folder().path)}
+                          >
+                            <T>Remove</T>
+                          </Button>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+            </div>
             <Show when={api?.setFleetGrant}>
               <details class="space-y-2 text-sm">
                 <summary class="cursor-pointer font-medium">
@@ -539,23 +713,6 @@ export default function DesktopSessionStart() {
                   {(machine) => (
                     <>
                       <dt class="text-muted-foreground">
-                        <T>Project folders</T>
-                      </dt>
-                      <dd
-                        class="min-w-0 truncate"
-                        data-testid="desktop-session-start-projects"
-                      >
-                        {machine().projects.length
-                          ? machine()
-                              .projects.map((project) => project.name)
-                              .join(", ")
-                          : t(
-                              msg(
-                                "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
-                              )
-                            )}
-                      </dd>
-                      <dt class="text-muted-foreground">
                         <T>Default route</T>
                       </dt>
                       <dd
@@ -611,7 +768,11 @@ export default function DesktopSessionStart() {
                       </Show>
                     </div>
                     <span class="shrink-0 text-xs text-muted-foreground">
-                      {harnessState(harness(), t)}
+                      {harnessState(
+                        harness(),
+                        t,
+                        Boolean(status()?.inventory?.cliproxy?.available)
+                      )}
                     </span>
                   </li>
                 )}

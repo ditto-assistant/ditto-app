@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get started with less loading",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load app features as you need them",
+          "description": "Ditto loads the essential app shell first, then downloads and caches other parts of the app when you use them. This reduces what needs to load before you can get started, while tabs opened before a release can still load features during the update."
+        }
+      ]
+    }
+  ]
+}

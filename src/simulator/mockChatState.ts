@@ -1938,14 +1938,19 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     "main",
     [
       ...(typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("awayDigest") ===
-        "actions"
+      ["actions", "empty"].includes(
+        new URLSearchParams(window.location.search).get("awayDigest") ?? ""
+      )
         ? [
             {
               ...makeSimulatorMemory(
                 "sim-away-digest-1",
                 "While you were away",
-                "Two jobs needed your approval and a Telegram conversation was waiting for a reply.",
+                new URLSearchParams(window.location.search).get(
+                  "awayDigest"
+                ) === "empty"
+                  ? "While you were away, one message was sent on your behalf through Telegram. Nothing is waiting on you."
+                  : "Two jobs needed your approval and a Telegram conversation was waiting for a reply.",
                 new Date().toISOString()
               ),
               messageOrigin: "away_digest" as const,
@@ -1954,21 +1959,26 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   awaySince: new Date(Date.now() - 3600000).toISOString(),
                   dismissed:
                     sessionStorage.getItem("sim-away-summary") === "dismiss",
-                  actions: [
-                    { kind: "approval", id: "sim-away-1" },
-                    { kind: "approval", id: "sim-away-2" },
-                    {
-                      kind: "reply",
-                      id: "external:telegram-sim-1",
-                      provider: "Telegram",
-                      label: "Launch crew",
-                    },
-                    {
-                      kind: "job",
-                      id: "sim-job-001",
-                      label: "Agent task updates",
-                    },
-                  ].map((item, i) => ({
+                  actions: (new URLSearchParams(window.location.search).get(
+                    "awayDigest"
+                  ) === "empty"
+                    ? []
+                    : [
+                        { kind: "approval", id: "sim-away-1" },
+                        { kind: "approval", id: "sim-away-2" },
+                        {
+                          kind: "reply",
+                          id: "external:telegram-sim-1",
+                          provider: "Telegram",
+                          label: "Launch crew",
+                        },
+                        {
+                          kind: "job",
+                          id: "sim-job-001",
+                          label: "Agent task updates",
+                        },
+                      ]
+                  ).map((item, i) => ({
                     ...item,
                     state:
                       sessionStorage.getItem("sim-away-" + i) === "skip"

@@ -31,6 +31,7 @@ export type PromptContentType =
   | "text"
   | "text/markdown"
   | "text/csv"
+  | "application/json"
   | "image"
   | "application/pdf"
   | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

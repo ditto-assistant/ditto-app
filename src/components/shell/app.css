@@ -1261,6 +1261,117 @@ main#main-content:focus:not(:focus-visible) {
   color: var(--app-muted);
 }
 
+/* The sheet header only exists on phones, where the menu fills the screen. */
+.workspace-menu-header {
+  display: none;
+}
+
+/* Phones: the space switcher opens as a full-screen sheet with roomy rows
+   instead of a cramped dropdown under the trigger. */
+@media (max-width: 719px) {
+  [data-popper-positioner]:has(> .workspace-menu) {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 180 !important;
+    min-width: 0 !important;
+    transform: none !important;
+  }
+
+  .workspace-menu.workspace-menu {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    min-width: 0;
+    border: 0 !important;
+    border-radius: 0;
+    box-shadow: none !important;
+    padding: env(safe-area-inset-top, 0px) 12px
+      calc(12px + env(safe-area-inset-bottom, 0px));
+    animation: none;
+  }
+
+  .workspace-menu .workspace-menu-header {
+    display: flex;
+    flex: 0 0 auto;
+    min-height: 56px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 4px 4px 12px;
+  }
+
+  .workspace-menu .workspace-menu-title {
+    color: var(--app-ink);
+    font-size: 20px;
+    font-weight: 680;
+  }
+
+  .workspace-menu .workspace-menu-close {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--app-radius-pill);
+    background: transparent;
+    color: var(--app-muted);
+    cursor: pointer;
+  }
+
+  .workspace-menu .workspace-menu-close:focus-visible {
+    outline: none;
+    box-shadow: var(--app-focus-ring);
+  }
+
+  .workspace-menu .workspace-menu-close > .brand-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .workspace-menu .workspace-menu-list {
+    overscroll-behavior: contain;
+  }
+
+  .workspace-menu .workspace-menu-label {
+    padding: 14px 12px 6px;
+    font-size: 12px;
+  }
+
+  .workspace-menu .workspace-menu-item,
+  .workspace-menu .workspace-menu-action {
+    min-height: 56px;
+    gap: 14px;
+    border-radius: 12px;
+    padding-block: 10px;
+  }
+
+  .workspace-menu .workspace-menu-action {
+    padding-inline: 12px;
+    font-size: 16px;
+  }
+
+  .workspace-menu .workspace-menu-item > .brand-icon,
+  .workspace-menu .workspace-menu-action > .brand-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .workspace-menu.workspace-menu .workspace-menu-name {
+    font-size: 16px;
+  }
+
+  .workspace-menu.workspace-menu .workspace-menu-text small {
+    font-size: 13px;
+  }
+
+  .workspace-menu .workspace-menu-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+}
+
 /* The drawer stays inert until the later header-card rules establish its
    attached geometry. Sidebar selectors still use their compact dropdown. */
 :is(.header-memory-drawer, .header-notifications-drawer) {
@@ -21707,7 +21818,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .top-drawer-history .notification-copy strong {
   padding-inline-end: var(--app-feedback-text-inset);
 }
-.top-drawer-history .notification-copy span,
+.top-drawer-history .notification-copy > span,
 .top-drawer-history .notification-meta {
   grid-column: 2;
   padding-inline-end: var(--app-feedback-text-inset);

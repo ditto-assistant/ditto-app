@@ -89,6 +89,14 @@ export const SessionHostSchema = z.object({
         })
         .optional()
         .catch(undefined),
+      /** Local CLIProxy readiness and discovered model IDs. */
+      cliproxy: z
+        .object({
+          available: z.boolean().catch(false),
+          models: z.array(z.string()).optional(),
+        })
+        .optional()
+        .catch(undefined),
       stale: z.boolean().optional(),
     })
     .nullish()

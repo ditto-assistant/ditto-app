@@ -793,7 +793,10 @@ export interface RunFailure {
 const STEP_ERROR = /^step (\d+) \((.*?)\) failed:\s*/
 
 /** The step's place in the workflow as the editor lists it, from 1. */
-function stepNumber(sr: RecipeStepRun, recipe: Recipe | undefined): number {
+export function stepNumber(
+  sr: RecipeStepRun,
+  recipe: Recipe | undefined
+): number {
   if (recipe && sr.stepId) {
     const i = [...recipe.steps]
       .sort((a, b) => a.position - b.position)

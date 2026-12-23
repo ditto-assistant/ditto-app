@@ -26,6 +26,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   onCleanup,
   Show,
 } from "solid-js"
@@ -108,7 +110,15 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
+import { useBittensorDiscordConnections } from "@/hooks/useBittensorDiscord"
+import { Radio } from "lucide-solid"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
+
+const LazyBittensorDiscordDialog = lazy(() =>
+  import("./BittensorDiscordDialog").then((m) => ({
+    default: m.BittensorDiscordDialog,
+  }))
+)
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_APP_PAGE_URLS } from "@/api/features"
@@ -155,6 +165,47 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
+  const bittensorDiscordQuery = useBittensorDiscordConnections()
+  const bittensorDiscordData = useRetainedQueryData(bittensorDiscordQuery)
+  const bittensorDiscordConnections = createMemo(
+    () => bittensorDiscordData()?.connections ?? []
+  )
+  const bittensorDiscordActiveCount = createMemo(
+    () =>
+      bittensorDiscordConnections().filter((c) => c.status === "active").length
+  )
+  const bittensorDiscordStatus = (): SettingsAppStatus => {
+    if (bittensorDiscordQuery.isError) return "attention"
+    if (bittensorDiscordConnections().some((c) => Boolean(c.lastError)))
+      return "attention"
+    return bittensorDiscordActiveCount() > 0 ? "connected" : "available"
+  }
+  const bittensorDiscordSummary = (): string => {
+    if (bittensorDiscordQuery.isError)
+      return t(msg("Ditto couldn't check this connection. Open to retry."))
+    const active = bittensorDiscordConnections().filter(
+      (c) => c.status === "active"
+    )
+    if (active.length > 0) {
+      const labels = active.map((c) => `SN${c.netuid}`).join(", ")
+      return t(msg("Live on {{subnets}} · Signed gateway webhooks"), {
+        subnets: labels,
+      })
+    }
+    const pending = bittensorDiscordConnections().filter(
+      (c) => c.status === "pending_challenge"
+    )
+    if (pending.length > 0) {
+      return t(msg("Finish Finney remark verification for SN{{netuid}}."), {
+        netuid: String(pending[0].netuid),
+      })
+    }
+    return t(
+      msg(
+        "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway."
+      )
+    )
+  }
   const youtube = useGoogleOAuth("youtube")
   const publishYouTube = useGoogleOAuth("youtube-publish")
 
@@ -600,6 +651,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       },
     }))
     // Unknown initial status is not evidence of a disconnected account.
+    apps.push({
+      slug: BITTENSOR_DISCORD_APP_ID,
+      recommendationSlugs: ["bittensor-discord", "bittensor"],
+      name: "Bittensor Subnet Discord",
+      description: bittensorDiscordSummary(),
+      categories: ["Communication", "Developer tools"],
+      icon: <AppRowIcon icon={<Radio class="h-4 w-4 text-cyan-500" />} />,
+      connected: bittensorDiscordActiveCount() > 0,
+      status: bittensorDiscordStatus(),
+      onManage: () => setOpenAppId(BITTENSOR_DISCORD_APP_ID),
+    })
     if (githubStatusData() !== undefined)
       apps.push({
         slug: GITHUB_APP_ID,
@@ -859,6 +921,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         if (githubReady) setOpenAppIdRaw(GITHUB_APP_ID)
         return
       }
+      if (builtIn === BITTENSOR_DISCORD_APP_ID) {
+        setOpenAppIdRaw(BITTENSOR_DISCORD_APP_ID)
+        return
+      }
       if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
         if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
         return
@@ -1088,6 +1154,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           if (app) void officialMcp.disconnect(app, server)
         }}
       />
+
+      <Show when={openAppId() === BITTENSOR_DISCORD_APP_ID}>
+        <Loading fallback={null}>
+          <LazyBittensorDiscordDialog
+            open={openAppId() === BITTENSOR_DISCORD_APP_ID}
+            onOpenChange={(open) => {
+              if (!open) setOpenAppId(null)
+            }}
+          />
+        </Loading>
+      </Show>
 
       <SettingsAppDialog
         open={openAppId() === GITHUB_APP_ID}
@@ -1369,6 +1446,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 // Reserved dialog ids for the two first-party integrations. Chat apps key off
 // their provider id, and the connector catalog never advertises these.
 const GITHUB_APP_ID = "__github"
+const BITTENSOR_DISCORD_APP_ID = "__bittensor_discord"
 const YouTubeGlyph: Component = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
     <rect x="1" y="4" width="22" height="16" rx="5" fill="#f03" />

@@ -86,7 +86,12 @@ afterEach(() => {
 })
 
 describe("ShellRoute (DITTO-1771)", () => {
-  it.each(["/nope", "/nonexistent-xyz"])(
+  it.each([
+    "/nope",
+    "/nonexistent-xyz",
+    "/settings/nope-tab",
+    "/files/nope-folder",
+  ])(
     "shows not-found for %s without mounting the URL sync that redirects home",
     (path) => {
       setPathname(path)

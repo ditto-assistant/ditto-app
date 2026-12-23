@@ -27,6 +27,7 @@ const REWARD_CATALOG = [
   { group: "default", amount: 1_000_000_000 },
 ]
 const GOOGLE_SLUGS = new Set([
+  "googlesuper",
   "gmail",
   "googlecalendar",
   "googledrive",

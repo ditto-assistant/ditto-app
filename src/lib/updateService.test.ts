@@ -160,6 +160,20 @@ describe("updateService", () => {
   // ==========================================================================
 
   describe("handleLazyLoadError", () => {
+    it("does not call the build outdated when the browser is offline", async () => {
+      const { handleLazyLoadError, getUpdateState } = await freshImport()
+      const chunkError = new Error(
+        "Failed to fetch dynamically imported module: /assets/Settings-a.js"
+      )
+      const onLine = vi.spyOn(navigator, "onLine", "get")
+      onLine.mockReturnValue(false)
+      expect(handleLazyLoadError(chunkError)).toBe(false)
+      expect(getUpdateState().needsRefresh).toBe(false)
+      onLine.mockReturnValue(true)
+      expect(handleLazyLoadError(chunkError)).toBe(true)
+      onLine.mockRestore()
+    })
+
     it("should detect 'Loading chunk' errors as chunk errors", async () => {
       const { handleLazyLoadError } = await freshImport()
 

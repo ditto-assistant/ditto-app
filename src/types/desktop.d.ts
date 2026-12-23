@@ -506,6 +506,8 @@ export interface DesktopSessionStartStatus {
   cliVersion: string | null
   inventoryState: "off" | "loading" | "ready" | "outdated" | "unavailable"
   inventory: DesktopSessionStartInventory | null
+  /** Additional approved project folders saved for this account. */
+  projectPaths: readonly string[]
   sessions: DesktopSessionStartSession[]
 }
 
@@ -531,6 +533,13 @@ export interface DittoDesktopSessionStartAPI {
   setPermissionMode(
     uid: string,
     mode: DesktopSessionStartPermissionMode
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  addProject?(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  removeProject?(
+    uid: string,
+    projectPath: string
   ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
   stop(
     uid: string,
@@ -1380,6 +1389,8 @@ export interface DesktopBrowserImportProfile {
   avatarDataUrl: string | null
   available: DesktopBrowserImportCategories
   requiresFullDiskAccess?: boolean
+  /** macOS 27+ is blocking reads until the browser is allowed in Files & Folders. */
+  requiresBrowserDataAccess?: boolean
 }
 
 export interface DesktopBrowserImportDiscovery {
@@ -1688,6 +1699,9 @@ export interface DittoDesktopLocalBrowserAPI {
     }>
   >
   openFullDiskAccessSettings?(): Promise<
+    DesktopLocalBrowserResult<{ opened: boolean }>
+  >
+  openFilesAndFoldersSettings?(): Promise<
     DesktopLocalBrowserResult<{ opened: boolean }>
   >
   companionStatus?(): Promise<

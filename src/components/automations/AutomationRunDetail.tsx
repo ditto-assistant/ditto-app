@@ -1,3 +1,4 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { ScheduledRecall } from "./ScheduledRecall"
 import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -10,6 +11,7 @@ import { AgentTurnEvent } from "./AgentTurnEvent"
 import { resolveDispatchedRunId } from "./dispatchedRunId"
 import { Button } from "@/components/ui/button"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
+import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import Spinner from "@/components/ui/Spinner"
 import {
   useAutomationRunDetail,
@@ -92,17 +94,13 @@ export const AutomationRunDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>
-                <T>Couldn't load this run.</T>
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => detail.refetch()}
-              >
-                <T>Retry</T>
-              </Button>
+            <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <RunUnavailable
+                error={detail.error}
+                subject="run"
+                where="Workflows › scheduled run"
+                onRetry={() => void detail.refetch()}
+              />
             </div>
           </Show>
         }
@@ -215,6 +213,9 @@ export const AutomationRunDetail: Component<{
                 <h4 class="mb-1 text-sm font-medium">
                   <T>Output</T>
                 </h4>
+                <Show when={run()!.trigger === "scheduled"}>
+                  <ScheduledSourceNotice />
+                </Show>
                 <div class="text-base leading-relaxed wrap-anywhere">
                   <MarkdownRenderer>{run()!.output}</MarkdownRenderer>
                 </div>

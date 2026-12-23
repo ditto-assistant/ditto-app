@@ -3,7 +3,7 @@ import type { Page } from "playwright"
 /** Mobile Home covers the inert chat stage until a conversation is selected. */
 export async function openMobileMainChat(page: Page) {
   const home = page.getByRole("dialog", { name: "App menu", exact: true })
-  await home.locator(".bot-primary__card").click()
+  await home.locator('.home-pin[data-pin-index="0"]').click()
   await home.waitFor({ state: "detached" })
 }
 

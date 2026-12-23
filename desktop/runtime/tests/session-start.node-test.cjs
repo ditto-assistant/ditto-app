@@ -660,3 +660,32 @@ test("chat mode sessions start with zero configured projects and forward gemini 
     "chat session to stop",
   );
 });
+
+test("forwards attachToken on stdin and redacts it from error logs", async (t) => {
+  const { host, attachment, calls } = setup(t);
+  host.attach(attachment, {});
+  await host.refresh({ force: true });
+
+  const token = "attach-secret-token-xyz";
+  const request = frame({ attachToken: token });
+  const result = await host.start(request);
+  assert.equal(result.ok, true);
+  const starts = calls().filter((entry) => entry.command === "host start");
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].frame.attachToken, token);
+
+  const logged = [];
+  host.log = (msg, err) => logged.push(`${msg}: ${err?.message || ""}`);
+  host.runCli = async () => ({
+    code: 1,
+    stdout: "",
+    stderr: `failed using ${token} and ${attachment.getKey()}`,
+  });
+  const failed = await host.start(frame({ attachToken: token }));
+  assert.equal(failed.ok, false);
+  assert.equal(logged.length, 1);
+  assert.doesNotMatch(logged[0], /attach-secret-token-xyz/);
+  assert.match(logged[0], /\[redacted\]/);
+
+  host.stopAll();
+});

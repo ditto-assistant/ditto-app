@@ -1,3 +1,4 @@
+import MobileAppsSheet from "./MobileAppsSheet"
 import {
   cleanup,
   fireEvent,
@@ -29,7 +30,7 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
-import { setSidebarDrill } from "./agentPane"
+import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -982,9 +983,7 @@ describe("BotSidebar", () => {
     first.unmount()
     mocks.surface = "chat"
     render(() => <BotSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: /Telegram/ })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
 
   it("opens an app's chats at the top of the pane", () => {
@@ -1012,7 +1011,19 @@ describe("BotSidebar", () => {
 
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
-    render(() => <BotSidebar mobile onNavigate={onNavigate} />)
+    render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={() => {}}
+        onNavigate={onNavigate}
+        onConnect={() => {
+          mocks.openSettings("apps")
+          onNavigate()
+        }}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
     await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     const connect = screen.getByRole("button", { name: "Connect apps" })
@@ -2162,6 +2173,30 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  it("focuses the section name field every time it opens", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    for (let time = 0; time < 2; time++) {
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+
+      fireEvent.keyDown(field, { key: "Escape" })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Rename Work" })
+        ).toHaveFocus()
+      )
+    }
+  })
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
@@ -2203,6 +2238,32 @@ describe("BotSidebar", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("names the list headings by their label alone, without their actions", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    const agents = screen.getByRole("heading", {
+      level: 3,
+      name: "Your agents",
+    })
+    expect(agents).toHaveTextContent(/^Your agents$/)
+    expect(agents).not.toContainElement(
+      screen.getByRole("button", { name: "New agent" })
+    )
+
+    const work = screen.getByRole("heading", { level: 4, name: "Work" })
+    expect(work).not.toContainElement(
+      screen.getByRole("button", { name: "Delete section Work" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
+    expect(work).toHaveAccessibleName("Work")
   })
 
   it("creates an agent from the list heading", async () => {
@@ -2290,6 +2351,22 @@ describe("BotSidebar", () => {
     })
   })
 
+  it("puts Ditto first and shows pinned agents only once on mobile", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Ops", pinned: true }),
+      agent("free", { name: "Free" }),
+    ]
+    mocks.counts = { providers: [{ provider: "telegram", total: 2 }] }
+    render(() => <BotSidebar mobile />)
+    expect(
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Ditto", "Ops"])
+    expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
+    expect(document.querySelector(".bot-app-tile")).toBeNull()
+  })
+
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
     // Fresh mobile launch: Main Ditto is staged underneath the full-screen
     // mobile inbox, yet no agent row should be selected or show the MemoryOrb.
@@ -2372,7 +2449,7 @@ describe("BotSidebar", () => {
         }),
       ]
       const queryClient = new QueryClient()
-      render(() => (
+      const home = render(() => (
         <QueryClientProvider client={queryClient}>
           <ContextMenuProvider>
             <BotSidebar mobile />
@@ -2457,11 +2534,25 @@ describe("BotSidebar", () => {
         screen.queryByRole("menuitem", { name: "Mark all read" })
       ).toBeNull()
       expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
-      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
+      home.unmount()
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ContextMenuProvider>
+            <MobileAppsSheet
+              pane={useAgentPaneDirectory()}
+              close={() => {}}
+              onNavigate={() => {}}
+            >
+              {null}
+            </MobileAppsSheet>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
       // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))

@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth"
+import { createMobileAgentPins } from "./mobileAgentPins"
 import {
   createEffect,
   createMemo,
@@ -328,11 +330,28 @@ export default function BotSidebar(props: {
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const kgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
+  const { user } = useAuth()
+  const mobilePins = () => !!props.mobile && !isStudent()
+  const pins = createMobileAgentPins({
+    scope: () => JSON.stringify(["home-pins", user()?.uid, kgID()]),
+    enabled: mobilePins,
+    others,
+    press: longPress,
+    save: (agent, pinned) =>
+      updateAgent.mutate({
+        agentId: agent.id,
+        kg: agent.kgId || undefined,
+        input: { pinned },
+      }),
+  })
   const sessionById = createMemo(
     () => new Map(threads.sessions().map((session) => [session.id, session]))
   )
   const groupedAgents = createMemo(() => {
-    const all = others()
+    const all = mobilePins() ? others().filter((a) => !a.pinned) : others()
     if (!sections.available())
       return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
     const entries = sections.sections().map((section) => {
@@ -557,10 +576,7 @@ export default function BotSidebar(props: {
     writeCollapsed(next)
   }
 
-  const kgID = useActiveGraphKgID()
-  const activeGraph = useActiveGraphState()
   const queryClient = tryUseQueryClient()
-  const isStudent = () => activeGraphIsStudent(activeGraph())
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
   )
@@ -1073,8 +1089,57 @@ export default function BotSidebar(props: {
     </Show>
   )
 
+  const agentHandlers = (agent: () => ChatAgent, section: () => string) =>
+    pins.handlers(
+      agent,
+      (trigger) => {
+        if (isOptimisticAgentId(agent().id)) return
+        contextMenus.openAgentContextMenu(trigger, agent(), {
+          onShowHistory: () =>
+            setSidebarDrill({
+              kind: "agent",
+              agent: agent(),
+            }),
+          onArchive: () => archiveAgent(agent()),
+          onNavigate: props.onNavigate,
+          onMoved: () => {
+            const drill = sidebarDrill()
+            if (drill?.kind === "agent" && drill.agent.id === agent().id) {
+              setSidebarDrill(null)
+            }
+            props.onNavigate?.()
+          },
+          sections: sections.sections(),
+          sectionId: section() || undefined,
+          onTogglePin: mobilePins()
+            ? () =>
+                void pins.move(
+                  agent(),
+                  agent().pinned ? null : pins.pinned().length
+                )
+            : undefined,
+          onNewSection: sections.agentsAvailable()
+            ? () => void createSectionFor(agent())
+            : undefined,
+          onMoveSection: sections.agentsAvailable()
+            ? (id) =>
+                void (id
+                  ? sections.fileAgent(id, agent().id)
+                  : sections.unfileAgent(agent().id))
+            : undefined,
+        })
+      },
+      () => !isStudent() && !isOptimisticAgentId(agent().id)
+    )
+
+  const tiles = createMemo(() =>
+    mobilePins()
+      ? [primary(), ...pins.pinned()].filter((a): a is ChatAgent => !!a)
+      : []
+  )
   return (
     <div
+      ref={pins.bind}
       class="bot-sidebar"
       data-directory-fetching={directory.isFetching() ? "" : undefined}
     >
@@ -1181,9 +1246,101 @@ export default function BotSidebar(props: {
           )}
         </Match>
         <Match when={true}>
+          <Show when={mobilePins()}>
+            <div
+              class="home-pins"
+              role="group"
+              aria-label={t(msg("Pinned agents"))}
+              data-dragging={pins.drag() ? "" : undefined}
+            >
+              <For each={tiles()} keyed={(a) => a.id}>
+                {(agent, index) => {
+                  const press =
+                    agent().kind === "main"
+                      ? longPress.rowHandlers((trigger) =>
+                          contextMenus.openAgentContextMenu(trigger, agent(), {
+                            onShowHistory: () =>
+                              setSidebarDrill({
+                                kind: "agent",
+                                agent: agent(),
+                              }),
+                            onNavigate: props.onNavigate,
+                          })
+                        )
+                      : agentHandlers(
+                          agent,
+                          () =>
+                            sections
+                              .sections()
+                              .find((s) => s.agentIds.includes(agent().id))
+                              ?.id ?? ""
+                        )
+                  return (
+                    <button
+                      type="button"
+                      class="home-pin"
+                      data-pin-index={index() + (primary() ? 0 : 1)}
+                      data-agent-thread={mainThreadOf(agent())}
+                      data-drop={
+                        pins.drag()?.index === index() - (primary() ? 1 : 0)
+                          ? ""
+                          : undefined
+                      }
+                      aria-keyshortcuts="Shift+F10"
+                      onPointerDown={press.onPointerDown}
+                      onPointerMove={press.onPointerMove}
+                      onPointerUp={press.onPointerUp}
+                      onPointerCancel={press.onPointerCancel}
+                      onContextMenu={press.onContextMenu}
+                      onKeyDown={press.onKeyDown}
+                      onClick={(event) => {
+                        if (!longPress.consumeSuppressedClick(event))
+                          openBot(agent())
+                      }}
+                    >
+                      <AgentAvatar
+                        agent={agent()}
+                        size={84}
+                        working={isWorking(agent())}
+                        mood={
+                          activeChatEmote(
+                            agent().kgId || null,
+                            mainThreadOf(agent())
+                          )?.mood
+                        }
+                      />
+                      <span class="home-pin__caption">
+                        <span class="home-pin__name">{agentName(agent())}</span>
+                        <NeedsYou agent={agent()} />
+                        <UnreadCount agent={agent()} />
+                      </span>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+            <Show when={pins.drag()}>
+              {(drag) => (
+                <div
+                  class="home-pin-ghost"
+                  aria-hidden="true"
+                  style={{ left: drag().x + "px", top: drag().y + "px" }}
+                >
+                  <AgentAvatar agent={drag().agent} size={52} />
+                  {drag().index === null && drag().agent.pinned
+                    ? t(msg("Unpin"))
+                    : drag().index != null
+                      ? t(msg("Pin"))
+                      : agentName(drag().agent)}
+                </div>
+              )}
+            </Show>
+          </Show>
           <Show
             when={
-              !isStudent() || pane.others().length === 0 ? primary() : undefined
+              !mobilePins() && (!isStudent() || pane.others().length === 0)
+                ? primary()
+                : undefined
             }
           >
             {(main) => {
@@ -1284,32 +1441,36 @@ export default function BotSidebar(props: {
             }}
           </Show>
           <Show when={!isStudent()}>
-            <ChatAppsSection
-              onConnect={
-                chrome.shows("settings")
-                  ? () => {
-                      surfaces.openSettings("apps")
-                      props.onNavigate?.()
-                    }
-                  : undefined
-              }
-              apps={pane.apps}
-              aiApps={pane.aiApps}
-              mobile={props.mobile}
-              onNavigate={props.onNavigate}
-            />
+            <Show when={!props.mobile}>
+              <ChatAppsSection
+                onConnect={
+                  chrome.shows("settings")
+                    ? () => {
+                        surfaces.openSettings("apps")
+                        props.onNavigate?.()
+                      }
+                    : undefined
+                }
+                apps={pane.apps}
+                aiApps={pane.aiApps}
+                mobile={props.mobile}
+                onNavigate={props.onNavigate}
+              />
+            </Show>
             <GroupChatsSection
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />
-            <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
-              <Loading fallback={null}>
-                <DesktopSubscriptionLauncher
-                  mobile={props.mobile}
-                  onNavigate={props.onNavigate}
-                />
-              </Loading>
-            </OptionalLazyBoundary>
+            <Show when={!props.mobile}>
+              <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
+                <Loading fallback={null}>
+                  <DesktopSubscriptionLauncher
+                    mobile={props.mobile}
+                    onNavigate={props.onNavigate}
+                  />
+                </Loading>
+              </OptionalLazyBoundary>
+            </Show>
           </Show>
           <Show
             when={!directory.isPending() || agents().length}
@@ -1323,12 +1484,12 @@ export default function BotSidebar(props: {
                 </button>
               </p>
             </Show>
-            <h3 class="bot-heading">
-              <span>
+            <div class="bot-heading">
+              <h3 class="bot-heading__label">
                 <Show when={isStudent()} fallback={<T>Your agents</T>}>
                   <T>Course</T>
                 </Show>
-              </span>
+              </h3>
               <Show when={!isStudent()}>
                 <button
                   type="button"
@@ -1341,59 +1502,68 @@ export default function BotSidebar(props: {
                   </span>
                 </button>
               </Show>
-            </h3>
+            </div>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
-                    <h4 class="bot-heading">
-                      <Show
-                        when={group().id && editingSection() === group().id}
-                        fallback={
-                          <Show
-                            when={group().id}
-                            fallback={<span>{group().name}</span>}
-                          >
-                            <button
-                              type="button"
-                              aria-label={t(msg("Rename {{name}}"), {
-                                name: group().name,
-                              })}
-                              onClick={() => {
-                                setSectionName(group().name)
-                                setEditingSection(group().id)
-                              }}
+                    <div class="bot-heading">
+                      {/* Named directly: its rename button and field would
+                          otherwise replace the section name. */}
+                      <h4 class="bot-heading__label" aria-label={group().name}>
+                        <Show
+                          when={group().id && editingSection() === group().id}
+                          fallback={
+                            <Show
+                              when={group().id}
+                              fallback={<span>{group().name}</span>}
                             >
-                              {group().name}
-                            </button>
-                          </Show>
-                        }
-                      >
-                        <input
-                          aria-label={t(msg("Section name"))}
-                          value={sectionName()}
-                          onInput={(event) =>
-                            setSectionName(event.currentTarget.value)
+                              <button
+                                type="button"
+                                aria-label={t(msg("Rename {{name}}"), {
+                                  name: group().name,
+                                })}
+                                onClick={() => {
+                                  setSectionName(group().name)
+                                  setEditingSection(group().id)
+                                }}
+                              >
+                                {group().name}
+                              </button>
+                            </Show>
                           }
-                          onBlur={saveSectionName}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur()
-                            if (event.key === "Escape") {
-                              const heading = event.currentTarget.parentElement
-                              setEditingSection("")
-                              queueMicrotask(() =>
-                                heading
-                                  ?.querySelector<HTMLButtonElement>(
-                                    "button:not(.bot-section-remove)"
-                                  )
-                                  ?.focus()
-                              )
+                        >
+                          <input
+                            ref={(field) => {
+                              // Browsers honor `autofocus` once per page, so
+                              // later renames have to focus the field here.
+                              queueMicrotask(() => field.focus())
+                            }}
+                            aria-label={t(msg("Section name"))}
+                            value={sectionName()}
+                            onInput={(event) =>
+                              setSectionName(event.currentTarget.value)
                             }
-                          }}
-                          autofocus
-                        />
-                      </Show>
+                            onBlur={saveSectionName}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter")
+                                event.currentTarget.blur()
+                              if (event.key === "Escape") {
+                                const heading =
+                                  event.currentTarget.parentElement
+                                setEditingSection("")
+                                queueMicrotask(() =>
+                                  heading
+                                    ?.querySelector<HTMLButtonElement>(
+                                      "button:not(.bot-section-remove)"
+                                    )
+                                    ?.focus()
+                                )
+                              }
+                            }}
+                          />
+                        </Show>
+                      </h4>
                       <Show when={group().id}>
                         <button
                           type="button"
@@ -1464,7 +1634,7 @@ export default function BotSidebar(props: {
                           </Show>
                         </button>
                       </Show>
-                    </h4>
+                    </div>
                   </Show>
                   <ul
                     class="bot-list"
@@ -1535,48 +1705,9 @@ export default function BotSidebar(props: {
                     </For>
                     <For each={group().agents} keyed={(agent) => agent.id}>
                       {(agent) => {
-                        const agentPress = longPress.rowHandlers(
-                          (trigger) => {
-                            if (isOptimisticAgentId(agent().id)) return
-                            contextMenus.openAgentContextMenu(
-                              trigger,
-                              agent(),
-                              {
-                                onShowHistory: () =>
-                                  setSidebarDrill({
-                                    kind: "agent",
-                                    agent: agent(),
-                                  }),
-                                onArchive: () => archiveAgent(agent()),
-                                onNavigate: props.onNavigate,
-                                onMoved: () => {
-                                  const drill = sidebarDrill()
-                                  if (
-                                    drill?.kind === "agent" &&
-                                    drill.agent.id === agent().id
-                                  ) {
-                                    setSidebarDrill(null)
-                                  }
-                                  props.onNavigate?.()
-                                },
-                                sections: sections.sections(),
-                                sectionId: group().id || undefined,
-                                onNewSection: sections.agentsAvailable()
-                                  ? () => void createSectionFor(agent())
-                                  : undefined,
-                                onMoveSection: sections.agentsAvailable()
-                                  ? (id) =>
-                                      void (id
-                                        ? sections.fileAgent(id, agent().id)
-                                        : sections.unfileAgent(agent().id))
-                                  : undefined,
-                              }
-                            )
-                          },
-                          {
-                            enabled: () =>
-                              !isStudent() && !isOptimisticAgentId(agent().id),
-                          }
+                        const agentPress = agentHandlers(
+                          agent,
+                          () => group().id
                         )
                         return (
                           <li class="bot-row">
@@ -1611,7 +1742,9 @@ export default function BotSidebar(props: {
                               >
                                 <AgentAvatar
                                   agent={agent()}
-                                  size={props.mobile ? 44 : 36}
+                                  size={
+                                    mobilePins() ? 52 : props.mobile ? 44 : 36
+                                  }
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
                                 />

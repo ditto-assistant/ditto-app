@@ -216,12 +216,20 @@ export function harnessSignedIn(
 }
 
 /**
- * Default route for BYOS Desktop Subscription launches: prefer `native` (the
+ * Default route for BYOS Desktop Subscription launches: prefer `cliproxy` when
+ * local CLIProxy is running and supported by the harness, then `native` (the
  * user's own subscription CLI) when the CLI is signed in natively and supports
  * `native`, falling back to the machine default, `router`, or first route.
  */
 export function byosDefaultRoute(host: SessionHost, harness: string): string {
   const routes = harnessRoutes(host, harness)
+  const cliProxyAvailable = host.inventory?.cliproxy?.available === true
+  if (
+    (cliProxyAvailable || host.inventory?.defaultInference === "cliproxy") &&
+    routes.includes("cliproxy")
+  ) {
+    return "cliproxy"
+  }
   const signedIn = harnessSignedIn(host, harness)
   if (signedIn === true && routes.includes("native")) return "native"
   const machineDefault = host.inventory?.defaultInference ?? ""
@@ -237,7 +245,11 @@ export function byosMachineDefaults(host: SessionHost): {
   project: string
 } {
   const ordered = orderedByosHarnesses(host)
+  const cliProxyAvailable = host.inventory?.cliproxy?.available === true
   const harness =
+    (cliProxyAvailable
+      ? ordered.find((id) => harnessRoutes(host, id).includes("cliproxy"))
+      : undefined) ??
     ordered.find(
       (id) =>
         harnessSignedIn(host, id) === true &&

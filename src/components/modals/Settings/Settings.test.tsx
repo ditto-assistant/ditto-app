@@ -1127,7 +1127,7 @@ describe("Studio settings navigation", () => {
       "Model routing",
     ])
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
-    expect(within(navigation).getAllByRole("tab")).toHaveLength(14)
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(15)
   })
 
   // Where your data and credentials live is Privacy & security, under

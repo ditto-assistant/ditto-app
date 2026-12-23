@@ -183,7 +183,10 @@ export default function PersistedSetupTranscript() {
             <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
             <div class="ditto-welcome__bubbles">
               <p class="ditto-welcome__bubble is-last">
-                <T>Thanks! Can I help with your email or calendar?</T>
+                <T>
+                  I can help with your inbox, schedule, and files. You choose
+                  what I can access when Google asks.
+                </T>
               </p>
             </div>
           </div>
@@ -194,7 +197,7 @@ export default function PersistedSetupTranscript() {
               data-testid="persisted-inbox-declined"
             >
               <p class="ditto-welcome__bubble is-user is-last">
-                <T>No, I'm good</T>
+                <T>Maybe later</T>
               </p>
             </div>
           </Show>
@@ -225,7 +228,7 @@ export default function PersistedSetupTranscript() {
                                 when={connectedStarterCopy(steps()) === "super"}
                                 fallback={<T>Your account is connected.</T>}
                               >
-                                <T>Google Super is connected.</T>
+                                <T>Google services are connected.</T>
                               </Show>
                             }
                           >
