@@ -81485,6 +81485,18 @@
     "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice.": {
       "hash": "80f45cb137c6a7da",
       "source": "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice."
+    },
+    "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again.": {
+      "hash": "33e35170c2fde2ff",
+      "source": "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again."
+    },
+    "Keep your place in workflows": {
+      "hash": "ddbd1b4fa888eefc",
+      "source": "Keep your place in workflows"
+    },
+    "Return focus after leaving a workflow": {
+      "hash": "85de585d99099f7b",
+      "source": "Return focus after leaving a workflow"
     }
   }
 }
