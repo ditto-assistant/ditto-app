@@ -43,10 +43,17 @@ export const SESSION_START_SETTINGS_FILE = "session-start.json"
 export const SESSION_START_STATE_FILE = "session-start-requests.json"
 export const SESSION_START_PERMISSION_MODES: readonly DesktopSessionStartPermissionMode[] =
   ["default", "acceptEdits", "bypass"]
+export const SESSION_START_MAX_PROJECTS = 32
 
 const MAX_OPTED_IN_ACCOUNTS = 64
 const ACCOUNT_HASH = /^[a-f0-9]{32}$/
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+
+class ProjectLimitError extends Error {
+  constructor() {
+    super(`At most ${SESSION_START_MAX_PROJECTS} project folders are allowed.`)
+  }
+}
 
 // --- Runtime host shape (desktop/runtime/src/session-start.cjs) ---
 
@@ -92,9 +99,38 @@ interface SessionStartSettingsState {
    * Absent: "default" (sessions ask before acting).
    */
   readonly modes?: Readonly<Record<string, DesktopSessionStartPermissionMode>>
+  /** Extra approved local project folders per account. */
+  readonly projects?: Readonly<Record<string, readonly string[]>>
 }
 
 const DEFAULT_SETTINGS: SessionStartSettingsState = { v: 1, accounts: [] }
+
+function isProjectPath(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    isAbsolute(value) &&
+    !/[\r\n\0]/.test(value)
+  )
+}
+
+function pruneProjects(
+  projects: Readonly<Record<string, readonly string[]>>,
+  keptAccounts: readonly string[]
+): Record<string, readonly string[]> {
+  const keptSet = new Set(keptAccounts)
+  const entries = Object.entries(projects).filter(
+    ([hash, list]) => ACCOUNT_HASH.test(hash) && list.length > 0
+  )
+  if (entries.length <= MAX_OPTED_IN_ACCOUNTS) {
+    return Object.fromEntries(entries)
+  }
+  const active = entries.filter(([hash]) => keptSet.has(hash))
+  const inactive = entries
+    .filter(([hash]) => !keptSet.has(hash))
+    .slice(-(MAX_OPTED_IN_ACCOUNTS - active.length))
+  return Object.fromEntries([...active, ...inactive])
+}
 
 function isPermissionMode(
   value: unknown
@@ -145,7 +181,23 @@ function parseSettings(value: unknown): SessionStartSettingsState | null {
       const grant = parseGrant(raw)
       if (kept.includes(hash) && grant) fleet[hash] = grant
     }
-  return { v: 1, accounts: kept, modes, fleet }
+  const rawProjects: Record<string, readonly string[]> = {}
+  if (
+    record.projects &&
+    typeof record.projects === "object" &&
+    !Array.isArray(record.projects)
+  ) {
+    for (const [hash, raw] of Object.entries(record.projects)) {
+      if (!ACCOUNT_HASH.test(hash) || !Array.isArray(raw)) continue
+      const list = [...new Set(raw.filter(isProjectPath))].slice(
+        0,
+        SESSION_START_MAX_PROJECTS
+      )
+      if (list.length > 0) rawProjects[hash] = list
+    }
+  }
+  const projects = pruneProjects(rawProjects, kept)
+  return { v: 1, accounts: kept, modes, fleet, projects }
 }
 
 /** Per-account opt-in, default off. Unreadable state reads as off. */
@@ -197,10 +249,60 @@ export class SessionStartSettings {
         accounts.includes(entry)
       )
     )
-    const next: SessionStartSettingsState = { v: 1, accounts, modes, fleet }
+    const projects = pruneProjects(this.read().projects ?? {}, accounts)
+    const next: SessionStartSettingsState = {
+      v: 1,
+      accounts,
+      modes,
+      fleet,
+      projects,
+    }
     this.write(next)
     this.cached = next
     return enabled
+  }
+
+  projects(uid: string | null | undefined): readonly string[] {
+    if (!isAccountId(uid)) return []
+    return [...(this.read().projects?.[hashDesktopAccountUid(uid)] ?? [])]
+  }
+
+  addProject(uid: string, projectPath: string): readonly string[] {
+    if (!isAccountId(uid)) throw new Error("Invalid Ditto account.")
+    if (!isProjectPath(projectPath)) throw new Error("Invalid project path.")
+    const hash = hashDesktopAccountUid(uid)
+    const current = this.read()
+    const existing = current.projects?.[hash] ?? []
+    if (existing.includes(projectPath)) return [...existing]
+    if (existing.length >= SESSION_START_MAX_PROJECTS) {
+      throw new ProjectLimitError()
+    }
+    const updated = [...existing, projectPath]
+    const projects = pruneProjects(
+      { ...current.projects, [hash]: updated },
+      current.accounts
+    )
+    const next: SessionStartSettingsState = { ...current, projects }
+    this.write(next)
+    this.cached = next
+    return [...updated]
+  }
+
+  removeProject(uid: string, projectPath: string): boolean {
+    if (!isAccountId(uid)) throw new Error("Invalid Ditto account.")
+    if (!isProjectPath(projectPath)) throw new Error("Invalid project path.")
+    const hash = hashDesktopAccountUid(uid)
+    const current = this.read()
+    const existing = current.projects?.[hash] ?? []
+    if (!existing.includes(projectPath)) return false
+    const remaining = existing.filter((entry) => entry !== projectPath)
+    const projects = { ...current.projects }
+    if (remaining.length > 0) projects[hash] = remaining
+    else delete projects[hash]
+    const next: SessionStartSettingsState = { ...current, projects }
+    this.write(next)
+    this.cached = next
+    return true
   }
 
   permissionMode(
@@ -289,7 +391,8 @@ export function machineName(): string {
 export function toSessionStartView(
   host: SessionStartHostStatus | null,
   enabled: boolean,
-  permissionMode: DesktopSessionStartPermissionMode = "default"
+  permissionMode: DesktopSessionStartPermissionMode = "default",
+  projectPaths: readonly string[] = []
 ): DesktopSessionStartStatus {
   return {
     enabled,
@@ -300,6 +403,7 @@ export function toSessionStartView(
     cliVersion: host?.cliVersion ?? null,
     inventoryState: enabled ? (host?.inventoryState ?? "loading") : "off",
     inventory: enabled ? (host?.inventory ?? null) : null,
+    projectPaths: enabled ? [...projectPaths] : [],
     sessions: host?.sessions ?? [],
   }
 }
@@ -334,6 +438,17 @@ export interface SessionStartHandle {
 type Reply = { ok: true; value: unknown } | { ok: false; code: string }
 
 const invalid: Reply = { ok: false, code: "invalid-operation" }
+
+function appWindow(
+  isAppContents: (contents: WebContents) => boolean
+): BrowserWindow | undefined {
+  const focused = BrowserWindow.getFocusedWindow?.()
+  if (focused && !focused.isDestroyed() && isAppContents(focused.webContents))
+    return focused
+  return BrowserWindow.getAllWindows().find(
+    (window) => !window.isDestroyed() && isAppContents(window.webContents)
+  )
+}
 
 export function registerSessionStart(
   options: SessionStartOptions
@@ -370,19 +485,36 @@ export function registerSessionStart(
     }
   }
 
+  const mergedProjects = (uid: string | null): string[] => {
+    const result: string[] = []
+    const seen = new Set<string>()
+    const push = (dir: string) => {
+      if (!isProjectPath(dir) || seen.has(dir)) return
+      seen.add(dir)
+      result.push(dir)
+    }
+    try {
+      for (const dir of options.projects()) push(dir)
+    } catch {
+      // Keep saved projects even if reading the workspace fails.
+    }
+    if (uid && enabledFor(uid)) {
+      try {
+        for (const dir of getSettings().projects(uid)) push(dir)
+      } catch {
+        // Ignore unreadable settings.
+      }
+    }
+    return result
+  }
+
   const getHost = () => {
     if (!host) {
       const Host = options.loadHost()
       host = new Host({
         // The connection runs as the active account; its opt-in decides.
         isEnabled: () => enabledFor(options.activeUid()),
-        projects: () => {
-          try {
-            return options.projects()
-          } catch {
-            return []
-          }
-        },
+        projects: () => mergedProjects(options.activeUid()),
         fleetGrant: () => getSettings().fleetGrant(options.activeUid()),
         permissionCap: () => {
           try {
@@ -418,7 +550,8 @@ export function registerSessionStart(
       ...toSessionStartView(
         host ? host.status() : null,
         true,
-        getSettings().permissionMode(uid)
+        getSettings().permissionMode(uid),
+        getSettings().projects(uid)
       ),
       fleetGrant: getSettings().fleetGrant(uid),
     }
@@ -494,6 +627,48 @@ export function registerSessionStart(
         if (!mine(uid)) return { ok: false, code: "account-mismatch" }
         getSettings().setPermissionMode(uid, mode)
         broadcast()
+        return { ok: true, value: status(uid) }
+      }
+      case "add-project": {
+        const [uid] = args
+        if (!isAccountId(uid) || args.length > 1) return invalid
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
+        const window = appWindow(options.isAppContents)
+        const dialogOptions = {
+          title: "Add project folder",
+          buttonLabel: "Add folder",
+          properties: ["openDirectory" as const],
+        }
+        const selection = window
+          ? await dialog.showOpenDialog(window, dialogOptions)
+          : await dialog.showOpenDialog(dialogOptions)
+        const picked = selection.canceled
+          ? null
+          : (selection.filePaths[0] ?? null)
+        if (!picked) return { ok: false, code: "cancelled" }
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
+        if (!isProjectPath(picked)) return invalid
+        try {
+          getSettings().addProject(uid, picked)
+        } catch (error) {
+          if (error instanceof ProjectLimitError)
+            return { ok: false, code: "limit-reached" }
+          throw error
+        }
+        await getHost().settingsChanged()
+        broadcast()
+        return { ok: true, value: status(uid) }
+      }
+      case "remove-project": {
+        const [uid, projectPath] = args
+        if (!isAccountId(uid) || !isProjectPath(projectPath) || args.length > 2)
+          return invalid
+        if (!mine(uid)) return { ok: false, code: "account-mismatch" }
+        const removed = getSettings().removeProject(uid, projectPath)
+        if (removed) {
+          await getHost().settingsChanged()
+          broadcast()
+        }
         return { ok: true, value: status(uid) }
       }
       case "stop": {

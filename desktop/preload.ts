@@ -438,6 +438,15 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
         uid,
         mode
       ),
+    addProject: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "add-project", uid),
+    removeProject: (uid: string, projectPath: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "remove-project",
+        uid,
+        projectPath
+      ),
     stop: (uid: string, requestId: string) =>
       ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),
     onEvent(callback: (event: unknown) => void) {
