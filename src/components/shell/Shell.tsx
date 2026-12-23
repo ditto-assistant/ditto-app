@@ -1237,7 +1237,6 @@ export default function Shell(props: ShellProps) {
           },
         ]}
         style={{
-          "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           ...(desktopSidebarTrackWidth() === null
             ? {}
             : {
@@ -1399,6 +1398,7 @@ export default function Shell(props: ShellProps) {
             onLeaveCodeList={() => setReturningToAgents(true)}
             open={sidebarOpen()}
             instant={sidebarInstantOpen()}
+            dragOffset={sidebarDragOffset()}
             onClose={() => closeSidebar()}
           />
         </Show>
@@ -1420,6 +1420,7 @@ export default function Shell(props: ShellProps) {
                 ? `${dockedBrowserWidth()}px`
                 : undefined,
             "--details-size": panelWidth() ? `${panelWidth()}px` : undefined,
+            "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
@@ -2558,6 +2559,7 @@ function MobileSidebar(props: {
   onClose: () => void
   open: boolean
   instant?: boolean
+  dragOffset: number
 }) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined
@@ -2594,6 +2596,7 @@ function MobileSidebar(props: {
         data-sidebar-state="app-menu"
         aria-label={t(msg("App menu"))}
         tabindex="-1"
+        style={{ "--app-mobile-sidebar-drag-offset": `${props.dragOffset}px` }}
       >
         <MobileAppMenu
           returningToAgents={props.returningToAgents}

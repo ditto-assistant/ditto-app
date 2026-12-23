@@ -11,6 +11,7 @@ import {
   offlineShell,
   staticImageRoute,
 } from "./scripts/build/app-navigation"
+import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
@@ -229,6 +230,7 @@ export default defineConfig(({ mode }) => ({
       "packages/*/src/**/*.test.ts",
       "packages/video-engine/test/cli.test.ts",
       "scripts/release/**/*.test.ts",
+      "scripts/build/**/*.test.ts",
     ],
     exclude: [
       ...configDefaults.exclude,
@@ -616,6 +618,7 @@ export default defineConfig(({ mode }) => ({
       : {}),
   },
   publicDir: "public",
+  css: { postcss: { plugins: [bucketSelectorListsPlugin()] } },
   server: {
     port: 3000,
   },

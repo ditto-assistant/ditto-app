@@ -1,4 +1,5 @@
 import "@/test/nodeWebCrypto"
+import * as dittoAPI from "@/lib/fetchDittoAPI"
 import * as api from "@/api/sovereignMemory"
 import * as bytes from "./bytes"
 import { OlderPassphraseError } from "./legacyImport"
@@ -286,6 +287,10 @@ it("keeps recall results on the device and requires a successful receipt", async
     .spyOn(api, "recordDeviceRecall")
     .mockRejectedValueOnce(new Error("cancelled"))
     .mockResolvedValue({ status: "completed" })
+  // Not switched to on-device recall, so only saved facts are searched here.
+  const mode = vi
+    .spyOn(dittoAPI, "fetchDittoAPIOrThrow")
+    .mockResolvedValue({ enabled: false })
   try {
     await expect(
       recallLocally(ctx, { ...action, userId: "other" }, request)
@@ -309,5 +314,6 @@ it("keeps recall results on the device and requires a successful receipt", async
       expect(wire).not.toContain(text)
   } finally {
     mock.mockRestore()
+    mode.mockRestore()
   }
 })

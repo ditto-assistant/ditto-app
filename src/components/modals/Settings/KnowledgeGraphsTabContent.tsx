@@ -1598,6 +1598,7 @@ function AppGraphsPanel() {
  * encryption is offered for exactly the Spaces the caller can manage.
  */
 export default function KnowledgeGraphsTabContent(props: {
+  sovereignPersonal?: boolean
   view?: "sharing" | "encryption"
   /** Sharing view: opens the Encryption tab. */
   onOpenEncryption?: () => void
@@ -1863,6 +1864,12 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={user()?.uid} keyed>
               {(_uid) => (
                 <GraphEncryptionPanel
+                  managedBySovereign={
+                    props.sovereignPersonal &&
+                    activeAccessGraph()?.isMain &&
+                    !activeAccessGraph()?.companyID &&
+                    activeAccessGraph()?.mode === "personal"
+                  }
                   kg={() => activeAccessGraph()?.kgID ?? ""}
                 />
               )}

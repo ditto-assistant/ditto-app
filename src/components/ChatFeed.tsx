@@ -45,6 +45,14 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 // The Files destination: the Library, or a course Space's course home (DITTO-4054).
+import { Button as RetryPrivacyButton } from "@/components/ui/button"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  SOVEREIGN_STATUS_URL,
+  SovereignStatusSchema,
+} from "@/api/sovereignMemory"
+const PrivateChat = lazy(() => import("@/components/memories/PrivateChat"))
 const CodeTaskBar = lazy(() => import("@/components/code/CodeTaskBar"), {
   export: "CodeTaskBar",
 })
@@ -411,6 +419,7 @@ import { getErrorCode } from "@/types/errors"
 const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
+  canSendSovereign?: boolean
   sendMessage: JSX.Element
 }
 
@@ -3091,6 +3100,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const privacyGraph = useActiveGraphState()
+  const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const privacyPending = () =>
+    mainSurface() === "chat" &&
+    !!authUser()?.uid &&
+    sovereignOffered() &&
+    activeKgID() === undefined
+  const personal = () =>
+    mainSurface() === "chat" &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    sovereignOffered()
+  const privateStatus = useDittoQuery({
+    queryKey: "sovereignStatus",
+    url: SOVEREIGN_STATUS_URL,
+    schema: SovereignStatusSchema,
+    enabled: personal,
+    staleTime: 30000,
+    // Another device can switch this account while the chat stays open.
+    refetchOnWindowFocus: true,
+    refetchInterval: 60000,
+  })
   const thinkingName = createMemo(() =>
     thinkingAgentName(
       activeThreadId(),
@@ -3132,7 +3163,79 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     <ThinkingAgentNameContext value={thinkingName}>
       <TypingPixelLookContext value={typingLook}>
         <AssistantFrameContext value={assistantFrame}>
-          <ChatFeedSurface {...props} />
+          <Show
+            when={
+              !privacyPending() &&
+              (!personal() ||
+                (privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall !== true))
+            }
+            fallback={
+              <Show
+                when={
+                  personal() &&
+                  privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall === true
+                }
+                fallback={
+                  <Show
+                    when={personal() && privateStatus.isError}
+                    fallback={
+                      <p role="status" class="p-4">
+                        <Show
+                          when={
+                            privacyPending() &&
+                            privacyGraph().status === "missing"
+                          }
+                          fallback={
+                            <T>
+                              Checking memory privacy. Chat is paused until
+                              Ditto can verify your settings.
+                            </T>
+                          }
+                        >
+                          <T>
+                            This Space is unavailable. Select another Space in
+                            the sidebar to continue.
+                          </T>
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <div role="alert" class="p-4">
+                      <T>
+                        Chat is paused because Ditto could not verify memory
+                        privacy.
+                      </T>
+                      <RetryPrivacyButton
+                        onClick={() => void privateStatus.refetch()}
+                      >
+                        <T>Try again</T>
+                      </RetryPrivacyButton>
+                    </div>
+                  </Show>
+                }
+              >
+                <Loading>
+                  <Show
+                    when={props.canSendSovereign}
+                    fallback={
+                      <p role="status">
+                        <T>Finish account setup before sending a message.</T>
+                      </p>
+                    }
+                  >
+                    <PrivateChat
+                      thread={activeThreadId() || MAIN_SESSION_ID}
+                      uid={authUser()?.uid ?? ""}
+                    />
+                  </Show>
+                </Loading>
+              </Show>
+            }
+          >
+            <ChatFeedSurface {...props} />
+          </Show>
         </AssistantFrameContext>
       </TypingPixelLookContext>
     </ThinkingAgentNameContext>

@@ -355,6 +355,11 @@ export default function HomeScreen() {
                           resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeGraph().status}:${activeThreadId() ?? ""}:${mainSurface()}`}
                         >
                           <ChatFeed
+                            canSendSovereign={
+                              !consentInChat() &&
+                              termsSendState() === "accepted" &&
+                              activeGraphCanChat(activeGraph())
+                            }
                             sendMessage={
                               <Switch>
                                 <Match
