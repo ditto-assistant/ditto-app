@@ -106,8 +106,33 @@ for (const [snippet, reason] of [
     "env: { ...env, PATH: builderPath }",
     "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
   ],
+  [
+    '{ from: "node_modules", to: "node_modules", filter: ["**/*"] }',
+    "select the staged snapshot node_modules explicitly so electron-builder does not drop @heyditto/cli and @lydell/node-pty",
+  ],
+  [
+    'config.asarUnpack = ["node_modules/**"]',
+    "unpack staged node_modules beside app.asar",
+  ],
 ])
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
+
+const afterPack = read("scripts/desktop/after-pack-update.cjs")
+for (const [snippet, reason] of [
+  [
+    "verifyPackagedUnpackedModules(context)",
+    "fail packaging if app.asar.unpacked is missing @heyditto/cli or @lydell/node-pty",
+  ],
+  [
+    "@heyditto/cli/dist/cli.js",
+    "verify the unpacked Ditto CLI entrypoint in afterPack",
+  ],
+  [
+    "ELECTRON_RUN_AS_NODE",
+    "smoke-run the unpacked Ditto CLI via the packaged Electron binary",
+  ],
+])
+  check(afterPack.includes(snippet), `after-pack-update.cjs must ${reason}`)
 
 const builder = parse(read("electron-builder.yml"))
 check(
