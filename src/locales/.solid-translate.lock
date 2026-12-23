@@ -82041,6 +82041,18 @@
     "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy.": {
       "hash": "5fa548ca92bbe8ad",
       "source": "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy."
+    },
+    "Bundle the command line and terminal support together": {
+      "hash": "b18250be70b6805b",
+      "source": "Bundle the command line and terminal support together"
+    },
+    "Keep Desktop command-line tools working": {
+      "hash": "345195e4598f2231",
+      "source": "Keep Desktop command-line tools working"
+    },
+    "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop.": {
+      "hash": "2947181f0688f90f",
+      "source": "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop."
     }
   }
 }
