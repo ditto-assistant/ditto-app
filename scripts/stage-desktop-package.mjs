@@ -19,7 +19,10 @@ import {
   verifyNativeRuntime,
 } from "./desktop-native-runtime.mjs"
 import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
-import { stageHeydittoCli } from "./desktop-heyditto-cli.mjs"
+import {
+  HEYDITTO_CLI_PACKAGE,
+  stageHeydittoCli,
+} from "./desktop-heyditto-cli.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
@@ -243,11 +246,14 @@ writeFileSync(
 // Remote Control, Teleport and Ditto-started coding sessions run the pinned
 // Ditto CLI as a child process. Stage it with its dependency closure under the
 // app's node_modules (unpacked below); see desktop-heyditto-cli.mjs.
-stageHeydittoCli({
+const stagedCliPackages = stageHeydittoCli({
   root,
   app,
   licenses: join(resources, "licenses", "heyditto-cli"),
 })
+const stagedCliVersion =
+  stagedCliPackages.find((entry) => entry.name === HEYDITTO_CLI_PACKAGE)
+    ?.version ?? ""
 for (const dependency of [
   "ws",
   "qrcode",
@@ -299,10 +305,15 @@ config.afterPack = afterPack
 config.afterSign = afterSign
 // node-pty is a native addon, and the Ditto CLI hands its own hook and server
 // scripts to coding harnesses by path, so both must be real files.
-// asarUnpack only unpacks files already selected, so select them too.
+// electron-builder's default AppFileWalker skips a root `node_modules` dir
+// (app-builder-lib `createFilter`), and `beforeBuild = () => false` disables
+// its external dependency collector so the web app's node_modules can never
+// leak in. Pointing a FileMatcher directly at `from: "node_modules"` packs
+// our curated snapshot `node_modules/`, and `asarUnpack` unpacks every file
+// into `app.asar.unpacked/node_modules/`.
 config.files = [
   ...(Array.isArray(config.files) ? config.files : []),
-  "node_modules/**",
+  { from: "node_modules", to: "node_modules", filter: ["**/*"] },
 ]
 config.asarUnpack = ["node_modules/**"]
 config.extraResources = [
@@ -471,6 +482,7 @@ if (isWin && !signing) {
 env.DITTO_DESKTOP_RELEASE = release ? "true" : "false"
 env.DITTO_DESKTOP_MAC_SIGNING = isMac && signing ? "true" : "false"
 env.DITTO_DESKTOP_WIN_SIGNING = isWin && signing ? "true" : "false"
+env.DITTO_DESKTOP_EXPECTED_CLI_VERSION = stagedCliVersion
 const result = spawnSync(
   process.execPath,
   [
