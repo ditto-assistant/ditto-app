@@ -111,6 +111,7 @@ export default function ImageViewer() {
     if (mime?.startsWith("image/")) return "image"
     const pathname = url.split(/[?#]/)[0].toLowerCase()
     if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
+    if (/[.]json$/.test(pathname)) return "json"
     if (/[.]csv$/.test(pathname)) return "csv"
     if (/[.]pdf$/.test(pathname)) return "pdf"
     if (/\.(mp3|wav|ogg|flac|m4a|aac)$/.test(pathname)) return "audio"
