@@ -1,8 +1,12 @@
 import {
   type Accessor,
   createEffect,
+  createMemo,
+  lazy,
+  Loading,
   onCleanup,
   onSettled,
+  Show,
   untrack,
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
@@ -10,6 +14,7 @@ import {
   type OnboardingStepResolution,
   patchOnboardingProfile,
 } from "@/api/onboardingProfile"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
@@ -29,15 +34,22 @@ import {
   publishSetupSteps,
   setConversationalOnboarding,
   useProviderKeysInSetup,
+  welcomeOnScreen,
 } from "./conversationalOnboardingState"
-import { inboxFirstSetupAnswered } from "./inboxFirstSteps"
+import {
+  GOOGLE_CONNECTED_STEPS,
+  inboxFirstSetupAnswered,
+} from "./inboxFirstSteps"
+
+// Reads the Google catalog, which the startup bundle leaves out.
+const LateGoogleConnection = lazy(() => import("./LateGoogleConnection"))
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
- * Ditto's chat (DITTO-2676). Renders nothing.
+ * Ditto's chat (DITTO-2676). Shows nothing itself.
  *
  * - Opens Ditto's own chat, where the welcome and the consent card live.
  * - Publishes the stage (src/lib/onboardingStage.ts): `consent` until both
@@ -241,5 +253,40 @@ export default function ConversationalOnboardingController(props: {
     }
   )
 
-  return null
+  // Connecting Google answers the inbox question even when the setup chat is
+  // gone by the time the connection shows. The backend queues Ditto's
+  // "Connected ..." turn in Main as the connection completes, and Main's first
+  // message replaces its empty state (the setup chat) with the message list,
+  // often before the catalog refresh lands. The picker then never records
+  // `inbox` and setup stays open. This controller outlives that swap. While
+  // the setup chat is on screen its picker answers, and also opens Main.
+  const watchingGoogle = createMemo(
+    () =>
+      !reconsent &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      !inboxFirstSetupAnswered(props.steps()) &&
+      !welcomeOnScreen()
+  )
+  let connected = false
+  const finishConnected = () => {
+    if (connected) return
+    connected = true
+    // The same write as the picker's, optimistic like the rules above.
+    void patch
+      .mutate({ completed: true, steps: GOOGLE_CONNECTED_STEPS })
+      .catch(() => undefined)
+  }
+
+  return (
+    <Show when={watchingGoogle()}>
+      <OptionalLazyBoundary name="LateGoogleConnection">
+        <Loading fallback={null}>
+          <LateGoogleConnection onConnected={finishConnected} />
+        </Loading>
+      </OptionalLazyBoundary>
+    </Show>
+  )
 }
