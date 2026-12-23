@@ -1,3 +1,4 @@
+import MobileAppsSheet from "./MobileAppsSheet"
 import {
   cleanup,
   fireEvent,
@@ -29,7 +30,7 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
-import { setSidebarDrill } from "./agentPane"
+import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -982,9 +983,7 @@ describe("BotSidebar", () => {
     first.unmount()
     mocks.surface = "chat"
     render(() => <BotSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: /Telegram/ })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
 
   it("opens an app's chats at the top of the pane", () => {
@@ -1012,7 +1011,19 @@ describe("BotSidebar", () => {
 
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
-    render(() => <BotSidebar mobile onNavigate={onNavigate} />)
+    render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={() => {}}
+        onNavigate={onNavigate}
+        onConnect={() => {
+          mocks.openSettings("apps")
+          onNavigate()
+        }}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
     await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     const connect = screen.getByRole("button", { name: "Connect apps" })
@@ -2340,6 +2351,22 @@ describe("BotSidebar", () => {
     })
   })
 
+  it("puts Ditto first and shows pinned agents only once on mobile", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Ops", pinned: true }),
+      agent("free", { name: "Free" }),
+    ]
+    mocks.counts = { providers: [{ provider: "telegram", total: 2 }] }
+    render(() => <BotSidebar mobile />)
+    expect(
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Ditto", "Ops"])
+    expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
+    expect(document.querySelector(".bot-app-tile")).toBeNull()
+  })
+
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
     // Fresh mobile launch: Main Ditto is staged underneath the full-screen
     // mobile inbox, yet no agent row should be selected or show the MemoryOrb.
@@ -2422,7 +2449,7 @@ describe("BotSidebar", () => {
         }),
       ]
       const queryClient = new QueryClient()
-      render(() => (
+      const home = render(() => (
         <QueryClientProvider client={queryClient}>
           <ContextMenuProvider>
             <BotSidebar mobile />
@@ -2512,6 +2539,20 @@ describe("BotSidebar", () => {
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
+      home.unmount()
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ContextMenuProvider>
+            <MobileAppsSheet
+              pane={useAgentPaneDirectory()}
+              close={() => {}}
+              onNavigate={() => {}}
+            >
+              {null}
+            </MobileAppsSheet>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
       // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))

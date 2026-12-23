@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, lazy, Loading, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
@@ -35,6 +35,8 @@ import {
 } from "./agentPane"
 import "./Launcher.css"
 
+const MobileAppsSheet = lazy(() => import("./MobileAppsSheet"))
+
 type LauncherTool = PrimaryDestination | "todos"
 
 /** Destinations that left the pane for the launcher, in the order shown.
@@ -56,6 +58,7 @@ export default function Launcher(props: {
   placement?: "bottom-start" | "bottom-end" | "right-start"
   /** Rendered in the phone home bar, where a bottom search dock sits below it. */
   mobileHome?: boolean
+  showApps?: boolean
   /** After an app's or client's chats open in the pane: the folded rail
       unfolds it, since the pane is where they show. */
   onDrill?: () => void
@@ -116,133 +119,206 @@ export default function Launcher(props: {
     label: string
     onSelect: () => void
     icon: () => JSX.Element
-  }) => (
-    <DropdownMenuItem
-      class="launcher__cell"
-      onSelect={cell.onSelect}
-      onPointerEnter={() => {
-        if (cell.tool) prepareTool(cell.tool)
-      }}
-      onFocus={(event) => {
-        if (cell.tool && event.currentTarget.matches(":focus-visible"))
-          prepareTool(cell.tool)
-      }}
-    >
-      <span class="launcher__icon" aria-hidden="true">
-        {cell.icon()}
-      </span>
-      <span class="launcher__label">{cell.label}</span>
-    </DropdownMenuItem>
+  }) => {
+    function CellContents() {
+      return (
+        <>
+          {" "}
+          <span class="launcher__icon" aria-hidden="true">
+            {cell.icon()}
+          </span>
+          <span class="launcher__label">{cell.label}</span>
+        </>
+      )
+    }
+    return (
+      <Show
+        when={props.showApps}
+        fallback={
+          <DropdownMenuItem
+            class="launcher__cell"
+            onSelect={cell.onSelect}
+            onPointerEnter={() => {
+              if (cell.tool) prepareTool(cell.tool)
+            }}
+            onFocus={(event) => {
+              if (cell.tool && event.currentTarget.matches(":focus-visible"))
+                prepareTool(cell.tool)
+            }}
+          >
+            <CellContents />{" "}
+          </DropdownMenuItem>
+        }
+      >
+        <button
+          type="button"
+          class="launcher__cell"
+          onClick={() => {
+            setMenuOpen(false)
+            cell.onSelect()
+          }}
+        >
+          <CellContents />
+        </button>
+      </Show>
+    )
+  }
+  const Tools = () => (
+    <div class="launcher__grid">
+      <For each={tools()}>
+        {(id) => (
+          <Cell
+            tool={id}
+            label={toolLabel(id)}
+            icon={() => <BrandIcon name={toolIcon(id)} size={20} />}
+            onSelect={() => go(() => openTool(id))}
+          />
+        )}
+      </For>
+      <Cell
+        tool="memories"
+        label={t(msg("Memories"))}
+        icon={() => <BrandIcon name="memory-settings" size={20} />}
+        onSelect={() => go(() => surfaces.openMemories())}
+      />
+      <Cell
+        tool="archived"
+        label={t(msg("Archive"))}
+        icon={() => <BrandIcon name="folder" size={20} />}
+        onSelect={() => go(() => surfaces.openArchive())}
+      />
+    </div>
   )
-
   const [menuOpen, setMenuOpen] = createSignal(false)
 
+  const navigate = () => {
+    setMenuOpen(false)
+    props.onNavigate?.()
+  }
   return (
-    <DropdownMenu
-      open={menuOpen()}
-      onOpenChange={(open) => {
-        setMenuOpen(open)
-        if (!open) return
-        // The first item can be activated immediately from the keyboard.
-        if (tools()[0] === "code") prepareTool("code")
-        // Electron ships these modules locally. On the web, wait for
-        // pointer or keyboard intent before downloading either surface.
-        if (isDesktopApp()) {
-          if (tools().includes("temporary")) prepareTool("temporary")
-          prepareTool("memories")
-        }
-      }}
-      modal={false}
-      placement={props.placement ?? "bottom-start"}
-      gutter={6}
-    >
-      <DropdownMenuTrigger
-        class="studio-icon-button launcher__trigger"
-        aria-label={t(msg("Tools"))}
-        title={t(msg("Tools"))}
-        onContextMenu={(event: MouseEvent) => {
-          contextMenus.openLauncherContextMenu(event, {
-            unreadApps: pane.unreadApps(),
-            onNavigate: props.onNavigate,
-          })
-          if (event.defaultPrevented) {
-            setMenuOpen(false)
-          }
-        }}
-      >
-        <BrandIcon name="grid" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        class={
-          props.mobileHome
-            ? "floating-menu portal-scope launcher is-mobile-home-menu"
-            : "floating-menu portal-scope launcher"
-        }
-      >
-        <Show
-          when={
-            window.dittoDesktop?.channels &&
-            localServices.some(
-              (service) => service !== "discord" && service !== "googlemessages"
-            )
-          }
+    <Show
+      when={props.showApps}
+      fallback={
+        <DropdownMenu
+          open={menuOpen()}
+          onOpenChange={(open) => {
+            setMenuOpen(open)
+            if (!open) return
+            // The first item can be activated immediately from the keyboard.
+            if (tools()[0] === "code") prepareTool("code")
+            // Electron ships these modules locally. On the web, wait for
+            // pointer or keyboard intent before downloading either surface.
+            if (isDesktopApp()) {
+              if (tools().includes("temporary")) prepareTool("temporary")
+              prepareTool("memories")
+            }
+          }}
+          modal={false}
+          placement={props.placement ?? "bottom-start"}
+          gutter={6}
         >
-          <DropdownMenuGroup class="launcher__group">
-            <DropdownMenuLabel class="launcher__heading">
-              <T>On this Mac</T>
-            </DropdownMenuLabel>
-            <div class="launcher__grid">
-              <For
-                each={localServices.filter(
+          <DropdownMenuTrigger
+            class="studio-icon-button launcher__trigger"
+            aria-label={t(msg("Tools"))}
+            title={t(msg("Tools"))}
+            onContextMenu={(event: MouseEvent) => {
+              contextMenus.openLauncherContextMenu(event, {
+                unreadApps: pane.unreadApps(),
+                onNavigate: props.onNavigate,
+              })
+              if (event.defaultPrevented) {
+                setMenuOpen(false)
+              }
+            }}
+          >
+            <BrandIcon name="grid" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            class={
+              props.mobileHome
+                ? "floating-menu portal-scope launcher is-mobile-home-menu"
+                : "floating-menu portal-scope launcher"
+            }
+          >
+            <Show
+              when={
+                window.dittoDesktop?.channels &&
+                localServices.some(
                   (service) =>
                     service !== "discord" && service !== "googlemessages"
-                )}
-              >
-                {(service) => (
-                  <Cell
-                    label={t(msg("{{service}} on this Mac"), {
-                      service: localServiceName(service),
-                    })}
-                    icon={() => <ConnectorLogo provider={service} size={22} />}
-                    onSelect={() =>
-                      drillInto({ kind: "local", service: service })
-                    }
-                  />
-                )}
-              </For>
-            </div>
-          </DropdownMenuGroup>
+                )
+              }
+            >
+              <DropdownMenuGroup class="launcher__group">
+                <DropdownMenuLabel class="launcher__heading">
+                  <T>On this Mac</T>
+                </DropdownMenuLabel>
+                <div class="launcher__grid">
+                  <For
+                    each={localServices.filter(
+                      (service) =>
+                        service !== "discord" && service !== "googlemessages"
+                    )}
+                  >
+                    {(service) => (
+                      <Cell
+                        label={t(msg("{{service}} on this Mac"), {
+                          service: localServiceName(service),
+                        })}
+                        icon={() => (
+                          <ConnectorLogo provider={service} size={22} />
+                        )}
+                        onSelect={() =>
+                          drillInto({ kind: "local", service: service })
+                        }
+                      />
+                    )}
+                  </For>
+                </div>
+              </DropdownMenuGroup>
+            </Show>
+            <DropdownMenuGroup class="launcher__group">
+              <DropdownMenuLabel class="launcher__heading">
+                <T>Tools</T>
+              </DropdownMenuLabel>
+              <Tools />
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    >
+      <button
+        class="studio-icon-button launcher__trigger"
+        type="button"
+        aria-label={t(msg("Apps and tools"))}
+        aria-haspopup="dialog"
+        aria-expanded={menuOpen() ? "true" : "false"}
+        onClick={() => setMenuOpen(true)}
+      >
+        <BrandIcon name="grid" size={24} />
+        <Show when={pane.unreadApps() > 0}>
+          <span class="home-apps-unread" aria-label={t(msg("Unread"))} />
         </Show>
-        <DropdownMenuGroup class="launcher__group">
-          <DropdownMenuLabel class="launcher__heading">
-            <T>Tools</T>
-          </DropdownMenuLabel>
-          <div class="launcher__grid">
-            <For each={tools()}>
-              {(id) => (
-                <Cell
-                  tool={id}
-                  label={toolLabel(id)}
-                  icon={() => <BrandIcon name={toolIcon(id)} size={20} />}
-                  onSelect={() => go(() => openTool(id))}
-                />
-              )}
-            </For>
-            <Cell
-              tool="memories"
-              label={t(msg("Memories"))}
-              icon={() => <BrandIcon name="memory-settings" size={20} />}
-              onSelect={() => go(() => surfaces.openMemories())}
-            />
-            <Cell
-              tool="archived"
-              label={t(msg("Archive"))}
-              icon={() => <BrandIcon name="folder" size={20} />}
-              onSelect={() => go(() => surfaces.openArchive())}
-            />
-          </div>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </button>
+      <Show when={menuOpen()}>
+        <Loading fallback={null}>
+          <MobileAppsSheet
+            pane={pane}
+            close={() => setMenuOpen(false)}
+            onNavigate={navigate}
+            onConnect={
+              chrome.shows("settings")
+                ? () => {
+                    surfaces.openSettings("apps")
+                    navigate()
+                  }
+                : undefined
+            }
+          >
+            <Tools />
+          </MobileAppsSheet>
+        </Loading>
+      </Show>
+    </Show>
   )
 }
