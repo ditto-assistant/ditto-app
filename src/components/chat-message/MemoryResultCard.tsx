@@ -10,6 +10,7 @@ import { createSignal, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import {
   buildMemoryResultPreview,
   formatMemoryDate,
@@ -40,14 +41,14 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false)
 
-  const handleViewMemory = () => {
-    if (!props.result.id) return
-    viewMemory(props.result.id)
-  }
-
   // Create a helper to check loading state for this card's memory
   const isMemoryLoading = () =>
     props.result.id ? isLoading(props.result.id) : false
+
+  const handleViewMemory = () => {
+    if (!props.result.id || isMemoryLoading()) return
+    viewMemory(props.result.id)
+  }
 
   // Memory type - show preview and button to view
   const MemoryCard = () => {
@@ -68,8 +69,8 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
       <button
         type="button"
         onClick={handleViewMemory}
-        disabled={isMemoryLoading()}
-        class="group w-full overflow-hidden rounded-lg border border-border/70 bg-background/55 p-3 text-left shadow-xs transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-px hover:border-foreground/20 hover:bg-background/85 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60"
+        {...busyControlAttrs(isMemoryLoading())}
+        class="group w-full overflow-hidden rounded-lg border border-border/70 bg-background/55 p-3 text-left shadow-xs transition-[background-color,border-color,box-shadow,transform] hover:-translate-y-px hover:border-foreground/20 hover:bg-background/85 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-60"
         aria-label={t(msg("Open memory: {{title}}"), {
           title: title(),
         })}
