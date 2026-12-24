@@ -1,9 +1,13 @@
 import { type PaygQuote, paygRefill, paygRefillConsent } from "@/api/payg"
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { ArrowRight, Lock } from "lucide-solid"
-import { getStorePage, startSetup } from "@/api/partnerStorefront"
+import {
+  getStorePage,
+  installedGraphs,
+  startSetup,
+} from "@/api/partnerStorefront"
 import { StorePitch } from "./StorePitch"
 import "./storefront.css"
 import { Button } from "@/components/ui/button"
@@ -27,9 +31,26 @@ export default function PartnerStorefront() {
   const [busy, setBusy] = createSignal(false)
   const [message, setMessage] = createSignal("")
   const [ready, setReady] = createSignal("")
+  const [personal, setPersonal] = createSignal(false)
+  const client = useQueryClient()
+  const installed = useQuery(() => ({
+    queryKey: ["storefront-spaces", user()?.uid, id(), ready()],
+    enabled: Boolean(user()?.uid && ready() && !personal()),
+    queryFn: () => installedGraphs(user()!.uid),
+    retry: false,
+    gcTime: 0,
+  }))
+  const spaces = () =>
+    queryData(installed)?.knowledgeGraphs.filter(
+      (graph) =>
+        graph.companySlug === ready() &&
+        graph.mode === "company" &&
+        graph.canRead &&
+        graph.isCompanyMain === false &&
+        graph.alias !== ready()
+    ) ?? []
   const [pending, setPending] = createSignal(false)
   const storageKey = () => `storefront:${id()}:${user()?.uid}`
-  const [personal, setPersonal] = createSignal(false)
   const [quote, setQuote] = createSignal<PaygQuote>()
   const [refill, setRefill] = createSignal(false)
   const [limit, setLimit] = createSignal("50")
@@ -122,7 +143,23 @@ export default function PartnerStorefront() {
         }
       } else {
         sessionStorage.removeItem(key)
-        setReady(result.slug)
+        // A deep link can arrive while the previous graph list is still fresh.
+        for (const queryKey of [
+          "accessibleKnowledgeGraphs",
+          "dedicatedGraphs",
+          "companies",
+          "entitlements",
+        ]) {
+          void client.invalidateQueries({
+            queryKey: [queryKey],
+            refetchType: "all",
+          })
+        }
+        if (
+          current === generation &&
+          key === (flex ? personalKey() : storageKey())
+        )
+          setReady(result.slug)
       }
     } catch (error) {
       if (current === generation) setMessage(getErrorMessage(error))
@@ -234,13 +271,34 @@ export default function PartnerStorefront() {
                           ? "Your personal copy is ready"
                           : "Your organization is ready"}
                       </h2>
-                      <Button
-                        onClick={() =>
-                          navigate("/?graph=" + encodeURIComponent(ready()))
-                        }
-                      >
-                        Open workspace <ArrowRight size={16} />
-                      </Button>
+                      <div class="mt-5 min-w-0">
+                        <For each={spaces()}>
+                          {(space) => (
+                            <Button
+                              class="store-button mb-2 w-full break-words"
+                              onClick={() =>
+                                navigate(
+                                  "/?graph=" + encodeURIComponent(space.alias)
+                                )
+                              }
+                            >
+                              Open {space.name || space.alias}{" "}
+                              <ArrowRight size={16} />
+                            </Button>
+                          )}
+                        </For>
+                        <Button
+                          class={
+                            spaces().length ? "w-full" : "store-button w-full"
+                          }
+                          variant={spaces().length ? "outline" : "default"}
+                          onClick={() =>
+                            navigate("/?graph=" + encodeURIComponent(ready()))
+                          }
+                        >
+                          Open workspace <ArrowRight size={16} />
+                        </Button>
+                      </div>
                     </>
                   }
                 >

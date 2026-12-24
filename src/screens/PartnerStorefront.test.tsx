@@ -37,6 +37,34 @@ vi.mock("@/api/partnerStorefront", () => ({
     },
     spaces: [{ agents: 2, workflows: 1, schedules: 0, docs: 3 }],
   }),
+  installedGraphs: async () => ({
+    knowledgeGraphs: [
+      {
+        companySlug: "practice",
+        mode: "company",
+        canRead: true,
+        isCompanyMain: false,
+        name: "Intake",
+        alias: "practice/intake",
+      },
+      {
+        companySlug: "other",
+        mode: "company",
+        canRead: true,
+        isCompanyMain: false,
+        name: "Other",
+        alias: "other/docs",
+      },
+      {
+        companySlug: "practice",
+        mode: "company",
+        canRead: false,
+        isCompanyMain: false,
+        name: "Hidden",
+        alias: "practice/hidden",
+      },
+    ],
+  }),
   startSetup: mocks.start,
 }))
 function mount() {
@@ -76,10 +104,23 @@ it("resumes only the signed-in buyer's checkout", async () => {
   sessionStorage.setItem("storefront:pilot:buyer", "Practice")
   mocks.start.mockResolvedValue({ slug: "practice" })
   const client = mount()
+  // Setup must remain usable even if a graph refresh never settles.
+  const refresh = vi
+    .spyOn(client, "invalidateQueries")
+    .mockImplementationOnce(() => new Promise<void>(() => {}))
   await waitFor(() =>
     expect(mocks.start).toHaveBeenCalledWith("pilot", "Practice", true, "buyer")
   )
   expect(await screen.findByText("Your organization is ready")).toBeTruthy()
+  expect(refresh).toHaveBeenCalledWith({
+    queryKey: ["accessibleKnowledgeGraphs"],
+    refetchType: "all",
+  })
+  refresh.mockRestore()
+  fireEvent.click(await screen.findByText("Open Intake"))
+  expect(mocks.navigate).toHaveBeenCalledWith("/?graph=practice%2Fintake")
+  expect(screen.queryByText("Open Other")).toBeNull()
+  expect(screen.queryByText("Open Hidden")).toBeNull()
   expect(sessionStorage.getItem("storefront:pilot:buyer")).toBeNull()
   await client.invalidateQueries({ queryKey: ["partner-storefront", "pilot"] })
   expect(screen.getByText("Your organization is ready")).toBeTruthy()
