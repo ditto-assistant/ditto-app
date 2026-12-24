@@ -116,7 +116,13 @@ public class DittoEgressPolicyTest {
                 InetAddress.getByName("93.184.216.34"),
                 InetAddress.getByName("2606:2800:220:1::5")
             );
-        for (String ip : new String[] { "93.184.216.34", "2606:2800:220:1::5", "2606:2800:220:1::9" }) {
+        String[] blocked = new String[] {
+            "93.184.216.34",
+            "::ffff:93.184.216.34",
+            "2606:2800:220:1::5",
+            "2606:2800:220:1::9",
+        };
+        for (String ip : blocked) {
             DittoEgressPolicy.DnsResolver resolver = host ->
                 new InetAddress[] { InetAddress.getByName(ip) };
             for (String host : new String[] { ip, "rebind.example" }) {
