@@ -1151,7 +1151,8 @@ export class PixelModel {
       /** Seconds on the idle clock, or 0 to hold still. */
       time: number
       reach?: { l?: Reach; r?: Reach }
-      touch?: { l?: Touch; r?: Touch }
+      /** What each paw holds. A later one takes over from the ones before. */
+      touch?: { l: Touch[]; r: Touch[] }
       /** 1 = sitting down with the legs out in front. */
       sit?: number
     }
@@ -1267,9 +1268,9 @@ export class PixelModel {
         v2.lerp(other.copy(hand).addScaledVector(dir, -11 - bow), to.w)
         v3.lerp(hand, to.w)
       }
-      const touch = side < 0 ? opts.touch?.l : opts.touch?.r
-      if (touch && (touch.w ?? 1) > 0) {
+      for (const touch of (side < 0 ? opts.touch?.l : opts.touch?.r) ?? []) {
         const w = touch.w ?? 1
+        if (w <= 0) continue
         hand.copy(touch.at).applyMatrix4(inverse)
         dir.copy(touch.along).transformDirection(inverse)
         // The shoulder sits low on the side, so the arm stays off the face.

@@ -177,7 +177,7 @@ export const handover: SceneMaker = (m) => {
           roll: 0,
           dt,
           time: 0,
-          touch: { l: touch(them, [-0.75, -0.1, 0.6], { w: take }) },
+          touch: { l: [touch(them, [-0.75, -0.1, 0.6], { w: take })], r: [] },
         }
       )
       return {

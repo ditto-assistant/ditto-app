@@ -67,7 +67,8 @@ const BOLD = 3.6
 /** Where Pixel stands in the close picture. It sinks a little to sit. */
 const MIDDLE = 3
 const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
-const BLEND = 0.35
+/** Seconds to go from one thing to the next, putting the props away. */
+const BLEND = 0.45
 const FRAME = 0.03
 /** When frames come late, drawing takes up at most one part in this many. */
 const SHARE = 5
@@ -510,6 +511,8 @@ class Seat {
   /** How it stands for its mood, and how far it has got there. */
   private felt?: Frame
   private feels = 0
+  /** How it stood in the last picture without props. */
+  private stood?: Frame
   /** Drops the player once Pixel has put its things away. */
   private until = Infinity
 
@@ -544,7 +547,11 @@ class Seat {
     }
     if (wish.activity) {
       this.until = Infinity
-      this.player ??= new Player(this.studio, resting(now, wish).frame)
+      this.player ??= new Player(
+        this.studio,
+        this.stood ?? resting(now, wish).frame,
+        wish
+      )
       this.player.play(activityById(wish.activity), now)
     } else if (this.player && this.until === Infinity) {
       this.until = now + BLEND
@@ -572,9 +579,10 @@ class Seat {
     this.stale = false
     const ease = resting(now, wish)
     const { next } = ease
+    this.stood = ease.frame
     if (!ease.key) {
       this.shown = undefined
-      ease.frame = this.feeling(ease.frame, now, dt)
+      ease.frame = this.stood = this.feeling(ease.frame, now, dt)
       studio.rest(wish, ease, ease.open, canvas)
       return next
     }
@@ -694,14 +702,20 @@ class Player {
   /** `last` is how Pixel was standing before it got to work. */
   constructor(
     private readonly studio: Studio,
-    private last: Frame
+    private last: Frame,
+    wish: PixelWish
   ) {
     studio.add(this.model)
+    // It comes from standing at ease.
+    this.model.setLook(wish.path, wish.color)
+    this.stage.frame(undefined, last.x)
+    this.stage.play(undefined, 0, 0, { base: last })
   }
 
   play(activity: Activity | undefined, now: number) {
     if (this.began && activity === this.activity) return
     this.from = this.last
+    this.stage.leave()
     this.wasUnits = this.units
     this.activity = activity
     this.began = now
@@ -740,7 +754,7 @@ class Player {
     model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap))
 
     const base = activity?.at(t) ?? ease!.frame
-    stage.frame(activity?.scene, base.x)
+    stage.frame(activity?.scene, base.x, k)
     this.last = stage.play(activity?.scene, t, still ? 0 : dt, {
       live: !still,
       k,

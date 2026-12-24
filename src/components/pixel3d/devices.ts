@@ -356,11 +356,13 @@ const phone =
       return { g, badge }
     })
     group.add(body)
+    const kit = { id: "phone", icons: made.map(({ g }) => g) }
     body.updateMatrix()
     const on = (x: number, y: number, z = -2.6) =>
       v3(x, y, z).applyMatrix4(body.matrix)
     return {
       group,
+      kit,
       view: { turn: -8, tilt: 6, focus: [-5, 64, 10], units: STEADY },
       at(t) {
         const p = t % SEND.loop
@@ -635,6 +637,7 @@ const laptop =
 
     return {
       group,
+      kit: { id: "laptop", icons: [float] },
       view: { turn: -30, tilt: 9, focus: [-6, 52, 20], units: STEADY },
       at(t) {
         // Reading keeps the other paw still on the edge of the keys.

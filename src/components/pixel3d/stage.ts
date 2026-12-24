@@ -32,6 +32,11 @@ export type Scene = {
   view: View
   /** Everything as it is `t` seconds in. Any moment can be drawn by itself. */
   at: (t: number, dt: number) => Act
+  /**
+   * Scenes with the same main prop, and the icon that tells them apart. The
+   * prop stays where it is when one follows the other; only the icon changes.
+   */
+  kit?: { id: string; icons: THREE.Object3D[] }
   /** Other Pixels in the scene, which need the same settings as the first. */
   others?: PixelModel[]
 }
@@ -253,7 +258,32 @@ export class Stage {
   /** Where things belong while they grow in. */
   private readonly places = new Map<THREE.Object3D, THREE.Vector3>()
 
+  /** Things put out of sight while another scene has the same ones. */
+  private readonly hidden: THREE.Object3D[] = []
+  /** Where Pixel's world stands: tilt, turn, scale and position. */
+  private place?: number[]
+  /** What the last scene was up to, for as long as it takes to put away. */
+  private now?: { scene?: Scene; l?: Touch; r?: Touch; grown: number }
+  private old?: Stage["now"] & { place?: number[] }
+
   constructor(readonly model: PixelModel) {}
+
+  /** Call before something else is played, so this one ends smoothly. */
+  leave() {
+    this.old = this.now && { ...this.now, place: this.place }
+  }
+
+  /** Shrinks or grows a scene, each thing where it belongs. */
+  private grow({ group }: Scene, size: number) {
+    const grown = Math.max(0.001, size)
+    group.visible = true
+    group.scale.setScalar(grown)
+    if (grown === 1) return
+    for (const o of group.children) {
+      this.places.set(o, o.position.clone())
+      o.position.divideScalar(grown)
+    }
+  }
 
   scene(make: SceneMaker) {
     let s = this.scenes.get(make)
@@ -266,7 +296,8 @@ export class Stage {
   }
 
   /**
-   * Draws a moment. `k` brings a scene in: things grow as the paws reach out.
+   * Draws a moment. `k` brings a scene in: things grow as the paws reach out,
+   * once those of the scene it left are being put away.
    * Returns the body's frame, to blend the next pose from.
    */
   play(
@@ -282,22 +313,37 @@ export class Stage {
   ) {
     const { model } = this
     const scene = make && this.scene(make)
-    for (const s of this.scenes.values()) s.group.visible = s === scene
+    for (const s of this.scenes.values()) s.group.visible = false
     for (const [o, at] of this.places) o.position.copy(at)
     this.places.clear()
+    for (const o of this.hidden) o.visible = true
+    this.hidden.length = 0
     const act: Act = scene?.at(t, dt) ?? {}
-    const grown = Math.max(0.001, k)
-    scene?.group.scale.setScalar(grown)
-    // Everything grows where it belongs instead of out through the body.
-    if (scene && grown < 1)
-      for (const o of scene.group.children) {
-        this.places.set(o, o.position.clone())
-        o.position.divideScalar(grown)
-      }
+    const old = k < 1 ? this.old : undefined
+    const before = old?.scene !== scene ? old?.scene : undefined
+    const { smoothstep } = THREE.MathUtils
+    const grown = before ? smoothstep(k, 0.35, 1) : k
+    const same = !!scene?.kit && scene.kit.id === before?.kit?.id
+    if (before && same)
+      for (const o of before.group.children)
+        if (o.visible && !before.kit!.icons.includes(o)) {
+          o.visible = false
+          this.hidden.push(o)
+        }
+    if (before) this.grow(before, old!.grown * (1 - smoothstep(k, 0, 0.6)))
+    if (scene) this.grow(scene, same ? old!.grown : grown)
+    if (same)
+      for (const icon of scene!.kit!.icons)
+        icon.scale.multiplyScalar(Math.max(0.001, smoothstep(k, 0.35, 1)))
     let f = frame({ ...base, ...act.body })
+    if (act.gaze) [f.gx, f.gy] = act.gaze
     if (from && k < 1) f = mixFrames(from, f, k)
     const ease = (to?: Touch) => to && { ...to, w: (to.w ?? 1) * k }
-    model.setGaze(...(act.gaze ?? [f.gx, f.gy]))
+    const drop = (to?: Touch) => to && { ...to, w: (to.w ?? 1) * (1 - k) }
+    const held = (...all: (Touch | undefined)[]) => all.filter((to) => !!to)
+    const [l, r] = [ease(act.l), ease(act.r)]
+    this.now = { scene, l, r, grown: same ? old!.grown : grown }
+    model.setGaze(f.gx, f.gy)
     model.pose(
       {
         l: { a: f.la, f: f.lf, b: f.lb },
@@ -319,27 +365,33 @@ export class Stage {
         dt,
         time: live && !scene ? t : 0,
         reach: { l: f.lh, r: f.rh },
-        touch: { l: ease(act.l), r: ease(act.r) },
+        touch: { l: held(drop(old?.l), l), r: held(drop(old?.r), r) },
         sit: f.sit,
       }
     )
     return f
   }
 
-  /** Arranges Pixel's world to suit the gallery's fixed cameras. */
-  frame(make: SceneMaker | undefined, x = 0) {
+  /**
+   * Arranges Pixel's world to suit the gallery's fixed cameras, coming from
+   * where the scene it left was seen by `k`.
+   */
+  frame(make: SceneMaker | undefined, x = 0, k = 1) {
     const { root } = this.model
     const view = make ? this.scene(make).view : PLAIN_VIEW
     const scale = SHOT.units / view.units
-    root.rotation.set(
-      THREE.MathUtils.degToRad(view.tilt),
-      THREE.MathUtils.degToRad(view.turn),
-      0
+    const { degToRad, lerp } = THREE.MathUtils
+    const was = k < 1 ? this.old?.place : undefined
+    const place = [view.tilt, view.turn, scale, ...view.focus, x].map((to, i) =>
+      was ? lerp(was[i], to, k) : to
     )
-    root.scale.setScalar(scale)
-    root.position.set(...view.focus).multiplyScalar(-scale)
+    this.place = place
+    const [tilt, turn, size, fx, fy, fz, dx] = place
+    root.rotation.set(degToRad(tilt), degToRad(turn), 0)
+    root.scale.setScalar(size)
+    root.position.set(fx, fy, fz).multiplyScalar(-size)
     root.position.applyEuler(root.rotation)
-    root.position.x += SHOT.x + x * scale
+    root.position.x += SHOT.x + dx * size
     root.position.y += SHOT.y
   }
 
