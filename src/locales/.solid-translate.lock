@@ -83425,6 +83425,62 @@
     "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish.": {
       "hash": "aec921af63d569a3",
       "source": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+    },
+    "Dropped": {
+      "hash": "739f68fe97ad306e",
+      "source": "Dropped"
+    },
+    "Found this to-do in a memory": {
+      "hash": "1a8ca74af934a4f3",
+      "source": "Found this to-do in a memory"
+    },
+    "Created this to-do with an agent": {
+      "hash": "be4ceff1003641fe",
+      "source": "Created this to-do with an agent"
+    },
+    "Created this to-do": {
+      "hash": "74f0e5202ffbf32e",
+      "source": "Created this to-do"
+    },
+    "Changed status from {{from}} to {{to}}": {
+      "hash": "3cbbf3ec7e9d579e",
+      "source": "Changed status from {{from}} to {{to}}"
+    },
+    "Changed priority from {{from}} to {{to}}": {
+      "hash": "479bb8b8aeb3d6b4",
+      "source": "Changed priority from {{from}} to {{to}}"
+    },
+    "Changed the key from {{from}} to {{to}}": {
+      "hash": "3c0080c3587a0583",
+      "source": "Changed the key from {{from}} to {{to}}"
+    },
+    "Set the due date": {
+      "hash": "9d654e88e0666c55",
+      "source": "Set the due date"
+    },
+    "Removed the due date": {
+      "hash": "6ea967dbeb2be2e7",
+      "source": "Removed the due date"
+    },
+    "Changed the due date": {
+      "hash": "4766bb1ba6b0c25e",
+      "source": "Changed the due date"
+    },
+    "Added a parent to-do": {
+      "hash": "6ccb78907e722a98",
+      "source": "Added a parent to-do"
+    },
+    "Removed the parent to-do": {
+      "hash": "f89a8d1c69c4116e",
+      "source": "Removed the parent to-do"
+    },
+    "Changed the parent to-do": {
+      "hash": "6322de4209bee499",
+      "source": "Changed the parent to-do"
+    },
+    "Updated this to-do": {
+      "hash": "72c7c94474c2eae7",
+      "source": "Updated this to-do"
     }
   }
 }

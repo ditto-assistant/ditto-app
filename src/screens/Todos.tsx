@@ -10,6 +10,12 @@ import {
   ScreenshotUpload,
 } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
+import {
+  PRIORITY_LABELS,
+  todoEventActor,
+  todoEventText,
+  todoEventTime,
+} from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
 import { TodoAction, TodoGlyph } from "./TodoGlyph"
@@ -68,14 +74,6 @@ const SECTIONS: { status: TodoStatus; label: string }[] = [
   { status: "doing", label: msg("In Progress") },
   { status: "done", label: msg("Done") },
 ]
-
-const PRIORITY_LABELS: Record<number, string> = {
-  1: msg("Highest"),
-  2: msg("High"),
-  3: msg("Medium"),
-  4: msg("Low"),
-  5: msg("Lowest"),
-}
 
 /** Files each to-do under its column, highest priority first, newest next. */
 export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
@@ -1117,10 +1115,19 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
                   fallback={
                     <>
                       <div class="text-muted-foreground">
+                        <Show when={todoEventActor(event, user()?.uid, t)}>
+                          {(actor) => (
+                            <>
+                              <span class="font-medium text-foreground">
+                                {actor()}
+                              </span>{" "}
+                              ·{" "}
+                            </>
+                          )}
+                        </Show>
                         <time datetime={event.at}>
-                          {new Date(event.at).toLocaleString()}
-                        </time>{" "}
-                        {event.actorUid}
+                          {todoEventTime(event.at)}
+                        </time>
                       </div>
                       <Show
                         keyed
@@ -1133,9 +1140,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
                           <p class="whitespace-pre-wrap">
                             {event.field === "comment"
                               ? event.to
-                              : [event.field, event.from, event.to]
-                                  .filter(Boolean)
-                                  .join(" → ")}
+                              : todoEventText(event, t)}
                           </p>
                         }
                       >
