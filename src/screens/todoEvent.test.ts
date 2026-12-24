@@ -25,6 +25,9 @@ describe("todoEventText", () => {
     ["parent", "", "raw-parent-id", "Added a parent to-do"],
     ["parent", "raw-parent-id", "raw-other-id", "Changed the parent to-do"],
     ["parent", "raw-parent-id", "", "Removed the parent to-do"],
+    ["title", "", "", "Edited the title"],
+    ["notes", "", "", "Edited the description"],
+    ["title_and_notes", "", "", "Edited the title and description"],
     ["assignee", "raw-a", "raw-b", "Updated this to-do"],
   ])("%s: %s → %s", (field, from, to, text) => {
     expect(todoEventText(event({ field, from, to }), t)).toBe(text)

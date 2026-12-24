@@ -46,8 +46,8 @@ export function todoEventActor(
 
 /**
  * What changed, in words that read after any actor's name. The backend's
- * todo_events trigger writes these fields; one it adds later gets the last
- * line rather than its raw name.
+ * todo_events trigger and board audit write these fields; one added later gets
+ * the last line rather than its raw name.
  */
 export function todoEventText(event: TodoEvent, t: Translate): string {
   const { field, from = "", to = "" } = event
@@ -87,6 +87,13 @@ export function todoEventText(event: TodoEvent, t: Translate): string {
       if (!from) return t(msg("Added a parent to-do"))
       if (!to) return t(msg("Removed the parent to-do"))
       return t(msg("Changed the parent to-do"))
+    // The text is private, so the event never holds the old or new words.
+    case "title":
+      return t(msg("Edited the title"))
+    case "notes":
+      return t(msg("Edited the description"))
+    case "title_and_notes":
+      return t(msg("Edited the title and description"))
     default:
       return t(msg("Updated this to-do"))
   }

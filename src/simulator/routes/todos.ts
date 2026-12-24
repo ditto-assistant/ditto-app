@@ -40,6 +40,12 @@ const HISTORY = [
     to: "2026-11-20",
   },
   {
+    at: "2026-11-14T11:30:00.000Z",
+    actorUid: "sim-member-sam",
+    actorName: "Sam Lee",
+    field: "title",
+  },
+  {
     at: "2026-11-14T16:42:00.000Z",
     actorUid: "sim-member-sam",
     actorName: "Sam Lee",
