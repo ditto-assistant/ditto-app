@@ -75,7 +75,11 @@ import { getNotificationPendingLabel } from "./notificationActionLabel"
 import { NotificationPreview } from "./NotificationPreview"
 import {
   dismissInboxNotification,
+  forgetOlderNotifications,
+  hasOlderNotifications,
   inboxStatus,
+  loadOlderNotifications,
+  olderNotificationsStatus,
   refreshNotificationInbox,
 } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
@@ -1338,6 +1342,42 @@ export const NotificationsPopover: Component<{
   )
 }
 
+/** The end of the full list: the next page of older notifications. */
+const OlderNotifications: Component = () => {
+  const t = useT()
+  const loading = () => olderNotificationsStatus() === "loading"
+  const loadOlder = async () => {
+    await loadOlderNotifications()
+    // The last page removes this button. Keep keyboard focus in the list.
+    scheduleRestoreFocusIfDropped(
+      () => document.getElementById("notifications-panel"),
+      { preventScroll: true }
+    )
+  }
+  return (
+    <Show when={hasOlderNotifications()}>
+      <div class="notifications-loading">
+        <Show when={olderNotificationsStatus() === "error"}>
+          <p role="status">{t(msg("Couldn't load older notifications."))}</p>
+        </Show>
+        <button
+          type="button"
+          class="notification-action"
+          aria-disabled={loading() ? "true" : undefined}
+          aria-busy={loading() ? "true" : "false"}
+          onClick={() => void loadOlder()}
+        >
+          {loading()
+            ? t(msg("Loading notifications…"))
+            : olderNotificationsStatus() === "error"
+              ? t(msg("Try again"))
+              : t(msg("Load older"))}
+        </button>
+      </div>
+    </Show>
+  )
+}
+
 /** Both filters share one keyed list, so switching tabs preserves a draft. */
 export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   props
@@ -1352,6 +1392,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   // later, unrelated mount of this view cannot take focus for it.
   onCleanup(() => {
     if (untrack(cardSurfaceView) !== "cards") surfaceFocusPending = false
+    forgetOlderNotifications()
   })
   // Done unmounts this view and its button, so focus would fall to the body.
   // Return it to the bell that opens notifications.
@@ -1455,6 +1496,9 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
           }
           onDismiss={dismissInboxNotification}
         />
+        <Show when={tab() === "all"}>
+          <OlderNotifications />
+        </Show>
       </div>
     </section>
   )

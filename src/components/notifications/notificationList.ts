@@ -321,6 +321,8 @@ const [seenIds, setSeenIds, latestSeenIds] = storeSignal<ReadonlySet<string>>(
   new Set()
 )
 const [popoverOpen, setPopoverOpen] = createSignal(false)
+/** Unread server rows older than the pages this client has loaded. */
+const [olderUnread, setOlderUnread, latestOlderUnread] = storeSignal<number>(0)
 const [peekQueue, setPeekQueue, latestPeekQueue] = storeSignal<
   readonly string[]
 >([])
@@ -643,7 +645,11 @@ function resetLocalFeedback(): void {
  * than imported here: this module is a plain store with no network of its own,
  * and its unit tests must not need a fetch mock.
  */
-type ReadSync = (serverIds: string[]) => void
+type ReadSync = (
+  serverIds: string[],
+  /** Also read the rows past the loaded pages, which have no id here. */
+  options?: { everything: true }
+) => void
 let readSync: ReadSync | null = null
 
 export function setNotificationReadSync(sync: ReadSync | null): void {
@@ -768,6 +774,7 @@ export function setNotificationScope(scope: string): void {
   {
     resetLocalFeedback()
     seenScope = scope
+    setOlderUnread(0)
     setSeenIds(loadSeen(scope))
     setEntries(loadLocalHistory(scope))
     setPopoverOpen(false)
@@ -963,9 +970,15 @@ export function isNotificationUnread(id: string): boolean {
   )
 }
 
+/**
+ * The badge. Counts unread rows past the loaded pages too: without them,
+ * dismissing an unread row pulled the next one into the page and the count
+ * went back up on reload (DITTO-4110).
+ */
 export const unreadNotificationCount = createMemo(
   () =>
-    notificationList().filter((entry) => isNotificationUnread(entry.id)).length
+    notificationList().filter((entry) => isNotificationUnread(entry.id))
+      .length + olderUnread()
 )
 
 export function markAllNotificationsSeen(): void {
@@ -987,7 +1000,10 @@ export function markAllNotificationsSeen(): void {
         entry.serverId && !entry.read && !entry.serverId.startsWith("pending:")
     )
     .map((entry) => entry.serverId as string)
-  if (serverIds.length > 0) readSync?.(serverIds)
+  if (latestOlderUnread() > 0) {
+    setOlderUnread(0)
+    readSync?.(serverIds, { everything: true })
+  } else if (serverIds.length > 0) readSync?.(serverIds)
 }
 
 /** Mark ONE entry seen — the row-tap path, so opening a row clears its badge. */
@@ -1015,9 +1031,14 @@ export function replaceServerNotifications(
   options: {
     /** When the list was requested; rows that arrived later are kept. */
     requestedAt?: number
+    /** Unread rows the server has past the end of this list. */
+    olderUnread?: number
   } = {}
 ): void {
-  untrack(() => replaceServerNotificationsImpl(rows, options.requestedAt))
+  untrack(() => {
+    setOlderUnread(options.olderUnread ?? 0)
+    replaceServerNotificationsImpl(rows, options.requestedAt)
+  })
 }
 
 function replaceServerNotificationsImpl(
@@ -1240,5 +1261,6 @@ export function resetNotificationsForTest(): void {
   readSync = null
   setEntries(new Map())
   setSeenIds(new Set<string>())
+  setOlderUnread(0)
   setPopoverOpen(false)
 }
