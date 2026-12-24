@@ -247,6 +247,18 @@ describe("buildDesktopMenuTemplate", () => {
 })
 
 describe("buildDesktopContextMenuTemplate", () => {
+  it("disables plain-text paste when paste is unavailable", () => {
+    const template = buildDesktopContextMenuTemplate({
+      canPaste: false,
+      hasSelection: false,
+      isEditable: true,
+    })
+
+    expect(
+      template.find((item) => item.role === "pasteAndMatchStyle")?.enabled
+    ).toBe(false)
+  })
+
   it("shows copy affordances for selected page text", () => {
     const template = buildDesktopContextMenuTemplate({
       canCopy: true,
@@ -265,6 +277,174 @@ describe("buildDesktopContextMenuTemplate", () => {
     })
 
     expect(template).toEqual([])
+  })
+
+  it.each([
+    "https://example.org/research?part=2&mode=copy#answer",
+    "http://localhost:3000/chat/example",
+  ])(
+    "copies the address of an HTTP link without requiring a selection",
+    (url) => {
+      const onCopyLink = vi.fn()
+      const template = buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        linkURL: url,
+        onCopyLink,
+      })
+
+      expect(template.map((item) => item.label)).toEqual(["Copy Link Address"])
+      expect(onCopyLink).not.toHaveBeenCalled()
+      template[0]?.click?.(undefined as never, undefined, undefined as never)
+      expect(onCopyLink).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  )
+
+  it("opens an approved link in the browser only when the menu action is selected", () => {
+    const url = "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    const onOpenLink = vi.fn()
+    const onCopyLink = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: url,
+      onOpenLink,
+      onCopyLink,
+    })
+
+    expect(template.map((item) => item.label)).toEqual([
+      "Open Link in Browser",
+      "Copy Link Address",
+    ])
+    expect(onOpenLink).not.toHaveBeenCalled()
+    template[0]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(url)
+    expect(onCopyLink).not.toHaveBeenCalled()
+  })
+
+  it("offers to open an approved deep link, without a web address to copy", () => {
+    const url = "discord://-/channels/@me/12345678901234567"
+    const onOpenLink = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: url,
+      onOpenLink,
+      onCopyLink: vi.fn(),
+    })
+
+    expect(template.map((item) => item.label)).toEqual(["Open Link"])
+    template[0]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
+  it("only offers copy for a link with embedded credentials", () => {
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: "https://reader@example.org/notes",
+      onOpenLink: vi.fn(),
+      onCopyLink: vi.fn(),
+    })
+
+    expect(template.map((item) => item.label)).toEqual(["Copy Link Address"])
+  })
+
+  it("offers both selected text and the link address when a link is selected", () => {
+    const template = buildDesktopContextMenuTemplate({
+      canSelectAll: true,
+      hasSelection: true,
+      isEditable: false,
+      linkURL: "https://example.org/",
+      onCopyLink: vi.fn(),
+    })
+
+    expect(roles(template)).toEqual(["copy", "selectAll"])
+    expect(template.slice(-2)).toMatchObject([
+      { type: "separator" },
+      { label: "Copy Link Address" },
+    ])
+  })
+
+  it.each(["invalid URL", "file:///tmp/example", "data:text/plain,example"])(
+    "keeps the link action out of non-HTTP context menus (%s)",
+    (url) => {
+      const template = buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        linkURL: url,
+        onCopyLink: vi.fn(),
+      })
+
+      expect(template).toEqual([])
+    }
+  )
+
+  it("offers spelling corrections first in editable text", () => {
+    const onReplaceMisspelling = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: true,
+      spellingSuggestions: ["receive", "relieve"],
+      onReplaceMisspelling,
+    })
+
+    expect(template.slice(0, 3)).toMatchObject([
+      { label: "receive" },
+      { label: "relieve" },
+      { type: "separator" },
+    ])
+    template[1]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onReplaceMisspelling).toHaveBeenCalledExactlyOnceWith("relieve")
+  })
+
+  it("offers no spelling corrections outside editable text", () => {
+    expect(
+      buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        spellingSuggestions: ["receive"],
+        onReplaceMisspelling: vi.fn(),
+      })
+    ).toEqual([])
+  })
+
+  it("copies and saves an image, below the actions for its link", () => {
+    const onCopyImage = vi.fn()
+    const onSave = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: "https://example.org/",
+      onCopyLink: vi.fn(),
+      onCopyImage,
+      saveMedia: { kind: "image", onSave },
+    })
+
+    expect(template).toMatchObject([
+      { label: "Copy Link Address" },
+      { type: "separator" },
+      { label: "Copy Image" },
+      { label: "Save Image As…" },
+    ])
+    template[2]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onCopyImage).toHaveBeenCalledOnce()
+    expect(onSave).not.toHaveBeenCalled()
+    template[3]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onSave).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["audio", "Save Audio As…"],
+    ["video", "Save Video As…"],
+  ] as const)("saves %s", (kind, label) => {
+    expect(
+      buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        saveMedia: { kind, onSave: vi.fn() },
+      }).map((item) => item.label)
+    ).toEqual([label])
   })
 
   it("shows edit actions for editable fields", () => {
@@ -286,10 +466,14 @@ describe("buildDesktopContextMenuTemplate", () => {
       "cut",
       "copy",
       "paste",
+      "pasteAndMatchStyle",
       "delete",
       "selectAll",
     ])
     expect(template.find((item) => item.role === "redo")?.enabled).toBe(false)
     expect(template.find((item) => item.role === "paste")?.enabled).toBe(true)
+    expect(
+      template.find((item) => item.role === "pasteAndMatchStyle")?.enabled
+    ).toBe(true)
   })
 })
