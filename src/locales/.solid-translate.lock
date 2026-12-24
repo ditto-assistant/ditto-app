@@ -83842,6 +83842,10 @@
       "source": "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.",
       "hash": "162ee776f99e99e4"
     },
+    "Find won't-do to-dos on the board": {
+      "source": "Find won't-do to-dos on the board",
+      "hash": "4b90a9330af4a785"
+    },
     "Focus the link field with room to type": {
       "source": "Focus the link field with room to type",
       "hash": "644909713cece7f6"
@@ -83853,6 +83857,10 @@
     "Keep keyboard focus while editing instructions": {
       "source": "Keep keyboard focus while editing instructions",
       "hash": "fb598744992ca5ea"
+    },
+    "Keep track of won't-do to-dos": {
+      "source": "Keep track of won't-do to-dos",
+      "hash": "b4cf170552d4f64d"
     },
     "Keep your place in Instructions": {
       "source": "Keep your place in Instructions",
@@ -83886,21 +83894,13 @@
       "source": "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.",
       "hash": "b940b67166a0e894"
     },
+    "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.": {
+      "source": "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.",
+      "hash": "321c011e8fa7b023"
+    },
     "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.": {
       "source": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.",
       "hash": "1e88c117e9565e91"
-    },
-    "Find won't-do to-dos on the board": {
-      "hash": "4b90a9330af4a785",
-      "source": "Find won't-do to-dos on the board"
-    },
-    "Keep track of won't-do to-dos": {
-      "hash": "b4cf170552d4f64d",
-      "source": "Keep track of won't-do to-dos"
-    },
-    "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.": {
-      "hash": "321c011e8fa7b023",
-      "source": "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work."
     }
   }
 }
