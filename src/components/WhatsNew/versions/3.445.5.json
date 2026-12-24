@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose built-in tools with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See each built-in app’s name",
+          "description": "The agent tool picker now labels each built-in app with its own name instead of showing “Ditto tools” for every group. Tool switches also identify the app they come from."
+        }
+      ]
+    }
+  ]
+}
