@@ -82845,6 +82845,146 @@
     "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app.": {
       "hash": "30eb5b7f0ebaac52",
       "source": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
+    },
+    "A more responsive chat experience": {
+      "hash": "4a5c8146efe3ef13",
+      "source": "A more responsive chat experience"
+    },
+    "Add a card": {
+      "hash": "be8f51d20dd8988c",
+      "source": "Add a card"
+    },
+    "Add a card for when your free credits run out?": {
+      "hash": "a0d032f342fa0cd3",
+      "source": "Add a card for when your free credits run out?"
+    },
+    "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up.": {
+      "hash": "742dbf3ed2fdd1ff",
+      "source": "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up."
+    },
+    "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type.": {
+      "hash": "e771c3572fe45c12",
+      "source": "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type."
+    },
+    "Auto top-up is on. Change it anytime in Settings › Usage.": {
+      "hash": "8f7a748a89a6d9ec",
+      "source": "Auto top-up is on. Change it anytime in Settings › Usage."
+    },
+    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.": {
+      "hash": "970139f42681e664",
+      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage."
+    },
+    "Card saved. Turn on auto top-up?": {
+      "hash": "0ed9aeb2e5931e7d",
+      "source": "Card saved. Turn on auto top-up?"
+    },
+    "Couldn't open card setup": {
+      "hash": "c3b1ac30e6698163",
+      "source": "Couldn't open card setup"
+    },
+    "Couldn't turn on auto top-up": {
+      "hash": "d4df0cb7053a2974",
+      "source": "Couldn't turn on auto top-up"
+    },
+    "Get guided billing setup after your first useful reply": {
+      "hash": "24c773c2436720c1",
+      "source": "Get guided billing setup after your first useful reply"
+    },
+    "Keep file previews focused after a reply": {
+      "hash": "5ccaf8154fd4495f",
+      "source": "Keep file previews focused after a reply"
+    },
+    "Keep keyboard search selection steady": {
+      "hash": "0b0ce40570d8293c",
+      "source": "Keep keyboard search selection steady"
+    },
+    "Keep the iPhone keyboard open while composing": {
+      "hash": "40e529a1a975986e",
+      "source": "Keep the iPhone keyboard open while composing"
+    },
+    "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys.": {
+      "hash": "0e77ed5154deb110",
+      "source": "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys."
+    },
+    "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window.": {
+      "hash": "03a01638630420da",
+      "source": "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window."
+    },
+    "Open Ditto links in your current window": {
+      "hash": "2439eb4fb65bfa60",
+      "source": "Open Ditto links in your current window"
+    },
+    "Play chat videos and audio when you’re ready": {
+      "hash": "f01dae202f27146c",
+      "source": "Play chat videos and audio when you’re ready"
+    },
+    "Play video: {{name}}": {
+      "hash": "d2e1da39f3d14d09",
+      "source": "Play video: {{name}}"
+    },
+    "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name.": {
+      "hash": "7a63465446f3a30d",
+      "source": "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name."
+    },
+    "Save files from the mobile app": {
+      "hash": "804aa3d29d19a938",
+      "source": "Save files from the mobile app"
+    },
+    "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.": {
+      "hash": "ea62ccf9ee370984",
+      "source": "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card."
+    },
+    "See agent task updates with less waiting": {
+      "hash": "b0c2a954e1d06ce3",
+      "source": "See agent task updates with less waiting"
+    },
+    "Send subtitle files in chat": {
+      "hash": "0482610b7316a5ca",
+      "source": "Send subtitle files in chat"
+    },
+    "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback.": {
+      "hash": "3b4add0cb6a217b0",
+      "source": "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback."
+    },
+    "Subtitle uploads are disabled for this account.": {
+      "hash": "9571513d77c694af",
+      "source": "Subtitle uploads are disabled for this account."
+    },
+    "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears.": {
+      "hash": "c63cf3453dcf1b04",
+      "source": "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears."
+    },
+    "The Ditto bot is unavailable for this account.": {
+      "hash": "9ac540a19cc733ac",
+      "source": "The Ditto bot is unavailable for this account."
+    },
+    "Turn on auto top-up": {
+      "hash": "e3b1279213dea276",
+      "source": "Turn on auto top-up"
+    },
+    "View plans": {
+      "hash": "a72e2bd3e148c05e",
+      "source": "View plans"
+    },
+    "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file.": {
+      "hash": "01bcfb84c9c0aef8",
+      "source": "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file."
+    },
+    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.": {
+      "hash": "ca16eea90420e36c",
+      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month."
+    },
+    "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.": {
+      "hash": "076f48de5a086cd8",
+      "source": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient."
+    },
+    "Work with files and media more smoothly": {
+      "hash": "4b47f93c32e3bc18",
+      "source": "Work with files and media more smoothly"
+    },
+    "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.": {
+      "hash": "3fc6ea92ca0ac3df",
+      "source": "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on."
     }
   }
 }
