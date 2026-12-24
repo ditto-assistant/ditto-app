@@ -53,16 +53,6 @@
   padding: 4px 12px 24px;
   scrollbar-gutter: stable;
 }
-/* The panel's rows match the agent rows in the left sidebar (.bot-row): an
-   icon column, a 14px title over a 12px muted line, and one quiet fill on
-   hover. Sections are set apart by space and a small muted label. */
-.context-overview {
-  --context-row-padding: 8px 8px 8px 10px;
-  --context-row-radius: 12px;
-  --context-icon-column: 32px;
-  --context-fill: color-mix(in oklab, var(--app-ink) 6%, transparent);
-  --context-row-hover: color-mix(in oklab, var(--app-ink) 6%, transparent);
-}
 .conversation-context {
   color: var(--app-ink);
   font-size: 14px;
