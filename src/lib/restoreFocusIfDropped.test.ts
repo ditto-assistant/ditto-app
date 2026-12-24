@@ -147,6 +147,25 @@ describe("holdFocusWhileDropped", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it("keeps waiting when a letter lands just before focus does", async () => {
+    let target: HTMLElement | undefined
+    const press = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "h", bubbles: true })
+      )
+    holdFocusWhileDropped(() => target, { waitThroughTyping: true })
+    target = mount()
+    press()
+    await frames()
+    expect(document.activeElement).toBe(target)
+
+    press()
+    target.remove()
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it("ends when its window runs out", async () => {
     let target: HTMLElement | undefined
     holdFocusWhileDropped(() => target, { windowMs: 0 })

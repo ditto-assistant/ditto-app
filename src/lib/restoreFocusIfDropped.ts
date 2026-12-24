@@ -58,7 +58,7 @@ const TYPING_KEYS = new Set([
  * if a later remount (its queries settling) drops focus. Stops at the person's
  * next key or press, or after `windowMs`. Returns a cancel.
  *
- * With `waitThroughTyping`, letters typed before the target mounts don't end
+ * With `waitThroughTyping`, letters typed before the target has focus don't end
  * the wait. Use it when the target is a text field that people type into as
  * soon as they ask for it.
  */
@@ -82,7 +82,7 @@ export function holdFocusWhileDropped(
     if (
       options?.waitThroughTyping &&
       (event.key.length === 1 || TYPING_KEYS.has(event.key)) &&
-      !resolveTarget()?.isConnected
+      (!resolveTarget()?.isConnected || isFocusDropped(options.extraDropped))
     )
       return
     stop()
