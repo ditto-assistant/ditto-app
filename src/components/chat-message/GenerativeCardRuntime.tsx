@@ -142,6 +142,16 @@ function defineCardAdapter<T>(
  * results. Each domain owns its schema and implementation; this runtime owns
  * only transport normalization, kind selection, and stable render context.
  */
+const telegramDraftSchema = z
+  .object({
+    name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
+    project: z.string().regex(/^telegram-[a-f0-9]{1,16}$/),
+    note: z.string().max(160),
+    mode: z.enum(["new", "manage"]),
+  })
+  .optional()
+  .catch(undefined)
+
 const CARD_ADAPTERS = [
   defineCardAdapter(
     "billing_control",
@@ -174,6 +184,7 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "ui_action",
     UIActionSchema.extend({
+      draft: telegramDraftSchema,
       agent: z.string().optional(),
       kg: z.string().optional(),
     }),
@@ -185,7 +196,13 @@ const CARD_ADAPTERS = [
           action.kg === undefined
         )
           return null
-        return <TelegramCard agent={action.agent} kg={action.kg} />
+        return (
+          <TelegramCard
+            agent={action.agent}
+            kg={action.kg}
+            draft={action.draft}
+          />
+        )
       }
       return <UIActionCard action={action} />
     },
@@ -201,9 +218,12 @@ const CARD_ADAPTERS = [
       kind: z.literal("present_telegram_bot_setup"),
       version: z.literal("1"),
       agent: z.string(),
+      draft: telegramDraftSchema,
       kg: z.string(),
     }),
-    (card) => <TelegramCard agent={card.agent} kg={card.kg} />,
+    (card) => (
+      <TelegramCard agent={card.agent} kg={card.kg} draft={card.draft} />
+    ),
     (_, context) => context.originToolName === "present_telegram_bot_setup"
   ),
   // Holds a credential field, so only the discord_bot_setup tool's own
@@ -902,14 +922,18 @@ export { parseStructuredRecord }
 
 const TelegramPanel = lazy(() => import("../modals/Settings/TelegramPanel"))
 
-function TelegramCard(card: { agent: string; kg: string }) {
+function TelegramCard(card: {
+  agent: string
+  kg: string
+  draft?: import("../modals/Settings/TelegramCreate").TelegramDraft
+}) {
   return (
     <section data-chat-inline-card class="rounded-3xl border bg-card p-4">
       <h3 class="mb-2 font-semibold">
         <T>Telegram bot setup</T>
       </h3>
       <Loading fallback={<T>Loading…</T>}>
-        <TelegramPanel agent={card.agent} kg={card.kg} />
+        <TelegramPanel agent={card.agent} kg={card.kg} draft={card.draft} />
       </Loading>
     </section>
   )
