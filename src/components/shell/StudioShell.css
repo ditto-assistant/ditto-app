@@ -3218,7 +3218,9 @@ html:not(.dark) .studio-shell.product-shell {
   box-shadow: none;
   clip-path: none;
 }
-/* Notifications take that same column, in the layer above the shell. */
+/* Notifications take that same column, in the layer above the shell. A notch
+   in their title row, left of the close button, leaves the bar's own actions
+   visible and usable there, where Chat details has them too. */
 #v2-top-drawer-root .header-notifications-drawer[data-docked="true"] {
   top: 0 !important;
   left: calc(
@@ -3233,6 +3235,22 @@ html:not(.dark) .studio-shell.product-shell {
   border-left: 1px solid var(--app-line);
   border-radius: 0 !important;
   box-shadow: none;
+  --notch-right: calc(100% - 56px);
+  --notch-left: calc(100% - 136px);
+  --notch-bottom: calc(env(safe-area-inset-top, 0px) + 50px);
+  clip-path: polygon(
+    0 0,
+    var(--notch-left) 0,
+    var(--notch-left) var(--notch-bottom),
+    var(--notch-right) var(--notch-bottom),
+    var(--notch-right) 0,
+    100% 0,
+    100% 100%,
+    0 100%
+  );
+}
+.header-notifications-drawer[data-docked="true"] .notifications-header-actions {
+  justify-content: flex-start;
 }
 .header-notifications-drawer[data-docked="true"] .notifications-header {
   flex: none;
@@ -3244,7 +3262,12 @@ html:not(.dark) .studio-shell.product-shell {
 }
 .studio-shell.product-shell
   .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"] {
-  --app-header-idle-surface: transparent;
+  /* The panel's colour, seen through its notch. */
+  --app-header-idle-surface: linear-gradient(
+      var(--app-surface),
+      var(--app-surface)
+    )
+    right / var(--inspector-width) 100% no-repeat;
   pointer-events: none;
 }
 /* On desktop the docked panel is a full-height column. It covers the bar's
@@ -3309,18 +3332,20 @@ html:not(.dark) .studio-shell.product-shell {
     left: calc((100% - var(--inspector-width)) / 2);
     max-width: calc(100% - var(--inspector-width) - 2 * 64px);
   }
+  /* Notifications have one button in that row. */
+  .studio-shell
+    .shell-stage
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
+    > .header-actions {
+    margin-right: calc(42px + 2px + 10px + 8px - 16px);
+  }
   /* A file opened straight from the chat has its own toolbar and no title
-     row, and notifications lie above the bar. The actions stay over the page
-     for both, beside the panel. */
+     row, so the actions stay over the chat, beside the panel. */
   .studio-shell
     .shell-stage[data-docked]
     > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
       :has(.context-pane__close)
     )
-    > .header-actions,
-  .studio-shell
-    .shell-stage
-    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
     > .header-actions {
     margin-right: calc(var(--inspector-width) + 16px);
   }
@@ -3329,10 +3354,6 @@ html:not(.dark) .studio-shell.product-shell {
     > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
       :has(.context-pane__close)
     )
-    .studio-breadcrumbs,
-  .studio-shell
-    .shell-stage
-    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
     .studio-breadcrumbs {
     max-width: calc(100% - var(--inspector-width) - 2 * 104px);
   }
