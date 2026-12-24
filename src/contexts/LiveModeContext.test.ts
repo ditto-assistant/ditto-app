@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => ({
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
   isNative: false,
+  isDesktop: false,
   openNativeAppSettings: vi.fn(async () => true),
 }))
 
@@ -145,6 +146,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isDesktopApp: () => mocks.isDesktop,
   isNativeIOSPlatform: () => false,
   isNativeAndroidPlatform: () => false,
   getPlatformString: () => "web",
@@ -289,6 +291,7 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
   mocks.isNative = false
+  mocks.isDesktop = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
@@ -4365,6 +4368,29 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("keeps Desktop calls connected without offering camera capture", async () => {
+    mocks.isDesktop = true
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    flush()
+
+    expect(live.isActive()).toBe(true)
+    expect(live.cameraAvailable()).toBe(false)
+    await live.toggleCamera()
+    await live.selectCamera("fixture-camera")
+    await live.flipCamera()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.selectCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.flipCamera).not.toHaveBeenCalled()
+    expect(live.state()).toBe("listening")
+  })
+
   it("reports a rejected camera acquisition once", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()

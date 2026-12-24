@@ -42,7 +42,11 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { getPlatformString, isNativePlatform } from "@/lib/platform"
+import {
+  getPlatformString,
+  isDesktopApp,
+  isNativePlatform,
+} from "@/lib/platform"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
   createLiveAudioSession,
@@ -2704,6 +2708,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function cameraAvailable(): boolean {
     return (
+      !isDesktopApp() &&
       isActive() &&
       mode() === "live" &&
       (state() === "listening" ||
