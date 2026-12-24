@@ -247,6 +247,7 @@
   "{{count}} workspaces": "{{count}} 个工作区",
   "{{count}}/{{max}} characters": "{{count}}/{{max}} 个字符",
   "{{count}}+ apps connected": "已连接 {{count}}+ 个应用",
+  "{{count}}+ results": "{{count}}+ 个结果",
   "{{count}}d ago": "{{count}} 天前",
   "{{count}}h ago": "{{count}} 小时前",
   "{{count}}m ago": "{{count}} 分钟前",
