@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Get faster answers from private memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search private memories sooner",
+          "description": "Private memory searches get ready earlier, and Ditto can reuse saved search data after you unlock. Answers appear as soon as they’re ready, while Ditto saves the first copy of your memories in larger batches."
+        }
+      ]
+    },
+    {
+      "title": "Manage app connections more safely",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign out of Slack and Discord with Ditto",
+          "description": "Signing out of Slack or Discord in Ditto now also ends the session in its connection window, helping keep your account separate from the next person using the computer."
+        },
+        {
+          "type": "fixed",
+          "title": "Finish app sign-in started from chat",
+          "description": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
+        }
+      ]
+    },
+    {
+      "title": "Keep memory bookmarks in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See consistent bookmark state across views",
+          "description": "Bookmark changes now stay in sync when you open memory views from different parts of Ditto."
+        }
+      ]
+    }
+  ]
+}
