@@ -83481,6 +83481,18 @@
     "Updated this to-do": {
       "hash": "72c7c94474c2eae7",
       "source": "Updated this to-do"
+    },
+    "Delete this to-do?": {
+      "hash": "a858416bdc00206d",
+      "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
+      "hash": "b90bfe36b921df37",
+      "source": "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+    },
+    "To-do deleted": {
+      "hash": "93ed7217a2a8182c",
+      "source": "To-do deleted"
     }
   }
 }

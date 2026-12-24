@@ -24,6 +24,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -58,8 +59,11 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { todoBoardRequests } from "@/hooks/useHomeScreen"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
+import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
@@ -103,6 +107,36 @@ function dueLabel(dueAt: string | undefined): string {
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
+
+/**
+ * Adding, moving, saving or deleting disables or removes the control that was
+ * pressed, which drops focus to the page. This puts it on `target` instead,
+ * unless the person has already moved on (DITTO-4311).
+ */
+function useFocusHold() {
+  let cancel: (() => void) | undefined
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    cancel?.()
+  })
+  return (
+    target: () => HTMLElement | null | undefined,
+    options: { preventScroll?: boolean } = { preventScroll: true }
+  ) => {
+    cancel?.()
+    if (!disposed) cancel = holdFocusWhileDropped(target, options)
+  }
+}
+
+const pressedControl = () =>
+  document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+const cardId = (id: string) => `todo-card-${id}`
+const cardCheckbox = (id: string) =>
+  document
+    .getElementById(cardId(id))
+    ?.querySelector<HTMLElement>('[role="checkbox"]')
 
 const isIssueKey = (key: string) =>
   /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key)
@@ -306,9 +340,20 @@ function Board(props: {
   const parentItem = () => parents().find((i) => i.id === parent())
   const create = useCreateTodo()
   const update = useUpdateTodo()
-  const remove = useDeleteTodo()
+  // Its own page has nothing left to show once it is deleted.
+  const remove = useDeleteTodo(() => {
+    if (!left && props.issue) props.onBack()
+  })
+  const { showConfirmationDialog } = useConfirmationDialog()
+  let left = false
+  onCleanup(() => {
+    left = true
+  })
   // The same memory sheet About you opens from "See the memory".
   const memoryViewer = useMemoryViewer()
+  const holdFocus = useFocusHold()
+  let heading: HTMLHeadingElement | undefined
+  let newTodo: HTMLInputElement | undefined
   const [draft, setDraft] = createSignal(
     props.pull
       ? t(msg("Follow up on {{pr}}"), {
@@ -343,6 +388,8 @@ function Board(props: {
       (parent() && !parentItem())
     )
       return
+    // The Add button is disabled while this runs.
+    newTodo?.focus()
     try {
       const projectKey = key() || parentItem()?.projectKey
       await create.mutate({
@@ -361,13 +408,74 @@ function Board(props: {
       setPull(undefined)
       setFilter("")
       setDraft("")
+      // Returning to the first page remounts the form.
+      holdFocus(() => newTodo)
     } catch {
       // notifyError in the hook shows the reason; the draft is kept.
     }
   }
 
-  const setStatus = (item: Todo, status: TodoStatus) => {
-    void update.mutate({ id: item.id, patch: { status } }).catch(() => {})
+  // The cards to focus once this one is gone: the next in its column, then the
+  // previous, then any other.
+  const cardsNear = (item: Todo) => {
+    const columns = grouped()
+    const column = columns[todoColumn(item.status)]
+    const at = column.findIndex((i) => i.id === item.id)
+    return [
+      ...column.slice(at + 1),
+      ...column.slice(0, Math.max(at, 0)).reverse(),
+      ...SECTIONS.flatMap((section) => columns[section.status]),
+    ]
+      .map((i) => i.id)
+      .filter((id) => id !== item.id)
+  }
+  const holdFocusOnCard = (ids: string[]) =>
+    holdFocus(() => {
+      for (const id of ids) {
+        const checkbox = cardCheckbox(id)
+        if (checkbox) return checkbox
+      }
+      return heading
+    })
+  const setStatus = async (item: Todo, status: TodoStatus) => {
+    const { id } = item
+    const near = cardsNear(item)
+    try {
+      await update.mutate({ id, patch: { status } })
+    } catch {
+      return // notifyError in the hook shows the reason.
+    }
+    // The card is drawn again in its new column.
+    holdFocusOnCard(status === "dropped" ? near : [id, ...near])
+  }
+
+  // Deleting is permanent and takes the to-dos under an epic with it. The
+  // board only holds one page, so the copy can't count them.
+  const confirmDelete = (item: Todo) => {
+    const { id, title } = item
+    showConfirmationDialog({
+      title: t(msg("Delete this to-do?")),
+      content: t(
+        msg(
+          "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+        ),
+        { title }
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: async () => {
+        const near = cardsNear(item)
+        try {
+          await remove.mutate({ id })
+        } catch {
+          // notifyError in the hook shows the reason; the to-do is kept.
+          return
+        }
+        toast.success(t(msg("To-do deleted")))
+        // Applies once the dialog has closed.
+        holdFocusOnCard(near)
+      },
+    })
   }
 
   return (
@@ -385,7 +493,13 @@ function Board(props: {
                 onClick={() => props.onBack()}
               />
             </Show>
-            <PageHeading class="text-lg font-semibold">
+            <PageHeading
+              ref={(el: HTMLHeadingElement) => {
+                heading = el
+              }}
+              tabindex={-1}
+              class="text-lg font-semibold outline-none"
+            >
               <T>To-dos</T>
             </PageHeading>
             <Show when={todos.isSuccess && !props.issue}>
@@ -540,8 +654,12 @@ function Board(props: {
                 </label>
                 <Input
                   id="todo-new"
+                  ref={(el: HTMLInputElement) => {
+                    newTodo = el
+                  }}
                   class="min-w-36 flex-1"
-                  disabled={create.isPending}
+                  // Not disabled, which would drop focus between to-dos.
+                  readonly={create.isPending}
                   placeholder={t(msg("Add a to-do"))}
                   value={draft()}
                   onInput={(e) => {
@@ -702,12 +820,8 @@ function Board(props: {
                               if (id)
                                 void memoryViewer.viewMemoryBySourcePairID(id)
                             }}
-                            onStatus={(s) => setStatus(item(), s)}
-                            onDelete={() =>
-                              void remove
-                                .mutate({ id: item().id })
-                                .catch(() => {})
-                            }
+                            onStatus={(s) => void setStatus(item(), s)}
+                            onDelete={() => confirmDelete(item())}
                           />
                         )}
                       </For>
@@ -775,22 +889,36 @@ function TodoCard(props: {
   const [expanded, setExpanded] = createSignal(props.detail)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
+  const holdFocus = useFocusHold()
+  let linkAction: HTMLElement | undefined
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
   const submitLink = async (event: SubmitEvent) => {
     event.preventDefault()
     const value = url().trim()
     if (!value) return
+    const pressed = pressedControl()
     try {
       await addLink.mutate({ id: props.item.id, url: value })
       setUrl("")
       setLinking(false)
+      holdFocus(() => linkAction)
     } catch {
       // notifyError in the hook shows the reason; the URL is kept.
+      holdFocus(() => pressed)
     }
+  }
+  const unlink = async (linkId: string) => {
+    try {
+      await removeLink.mutate({ id: props.item.id, linkId })
+    } catch {
+      return // notifyError in the hook shows the reason.
+    }
+    holdFocus(() => linkAction)
   }
   return (
     <li
+      id={cardId(props.item.id)}
       class="rounded-xl bg-background p-3 ring-1 ring-border/50 transition-shadow hover:shadow-sm"
       data-testid="todo-row"
     >
@@ -922,11 +1050,7 @@ function TodoCard(props: {
                     <LinkChip
                       link={link()}
                       writable={props.writable}
-                      onRemove={() =>
-                        void removeLink
-                          .mutate({ id: props.item.id, linkId: link().id })
-                          .catch(() => {})
-                      }
+                      onRemove={() => void unlink(link().id)}
                     />
                   )}
                 </For>
@@ -1007,6 +1131,9 @@ function TodoCard(props: {
           <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
             <IssueEditor item={props.item} />
             <TodoAction
+              ref={(el) => {
+                linkAction = el
+              }}
               icon="link"
               label={t(msg("Link {{title}} to an issue"), {
                 title: props.item.title,
@@ -1072,6 +1199,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
+  let commentField: HTMLTextAreaElement | undefined
   const t = useT()
   const post = async (e: SubmitEvent) => {
     e.preventDefault()
@@ -1083,6 +1211,8 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
       comment.isPending
     )
       return
+    // The Comment button is disabled while this runs.
+    commentField?.focus()
     try {
       await comment.mutate({ id: props.id, body: draft(), expectedUserID })
       setDraft("")
@@ -1173,12 +1303,15 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
           </Show>
           <form class="space-y-1" onSubmit={post}>
             <textarea
+              ref={(el) => {
+                commentField = el
+              }}
               class="w-full rounded-md border p-2 text-sm"
               placeholder={t(msg("Write a comment"))}
               aria-label={t(msg("Comment"))}
               value={draft()}
               onInput={(e) => setDraft(e.currentTarget.value)}
-              disabled={comment.isPending}
+              readonly={comment.isPending}
             />
             <Button
               size="sm"
@@ -1203,17 +1336,27 @@ function IssueEditor(props: { item: Todo }) {
   const [title, setTitle] = createSignal("")
   const [notes, setNotes] = createSignal("")
   const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
+  const holdFocus = useFocusHold()
+  let editAction: HTMLElement | undefined
+  let titleField: HTMLTextAreaElement | undefined
   const begin = () => {
     const { id, title, notes } = props.item
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
     setEditing(true)
+    holdFocus(() => titleField, {})
   }
+  const close = () => {
+    setEditing(false)
+    holdFocus(() => editAction)
+  }
+  // While saving, the refreshed issue is this edit, not someone else's.
   const conflict = () =>
-    base().id !== props.item.id ||
-    base().title !== props.item.title ||
-    base().notes !== props.item.notes
+    !update.isPending &&
+    (base().id !== props.item.id ||
+      base().title !== props.item.title ||
+      base().notes !== props.item.notes)
   const changed = () => title() !== base().title || notes() !== base().notes
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
@@ -1226,6 +1369,7 @@ function IssueEditor(props: { item: Todo }) {
       update.isPending
     )
       return
+    const pressed = pressedControl()
     try {
       await update.mutate({
         id: base().id,
@@ -1235,9 +1379,10 @@ function IssueEditor(props: { item: Todo }) {
           ...(notes() !== base().notes ? { notes: notes() } : {}),
         },
       })
-      setEditing(false)
+      close()
     } catch {
       // The mutation reports the error. Keep both fields for retry.
+      holdFocus(() => pressed)
     }
   }
   return (
@@ -1247,6 +1392,9 @@ function IssueEditor(props: { item: Todo }) {
         <TodoAction
           icon="pencil"
           label={t(msg("Edit details"))}
+          ref={(el) => {
+            editAction = el
+          }}
           onClick={begin}
         />
       }
@@ -1255,10 +1403,13 @@ function IssueEditor(props: { item: Todo }) {
         <label class="block">
           <T>Issue title</T>
           <textarea
+            ref={(el) => {
+              titleField = el
+            }}
             class="block w-full rounded-md border p-2"
             rows={2}
             value={title()}
-            disabled={update.isPending}
+            readonly={update.isPending}
             onInput={(e) => setTitle(e.currentTarget.value)}
           />
         </label>
@@ -1268,7 +1419,7 @@ function IssueEditor(props: { item: Todo }) {
             class="block w-full rounded-md border p-2"
             rows={6}
             value={notes()}
-            disabled={update.isPending}
+            readonly={update.isPending}
             onInput={(e) => setNotes(e.currentTarget.value)}
           />
         </label>
@@ -1293,7 +1444,7 @@ function IssueEditor(props: { item: Todo }) {
             type="button"
             variant="secondary"
             disabled={update.isPending}
-            onClick={() => setEditing(false)}
+            onClick={close}
           >
             <T>Cancel</T>
           </Button>

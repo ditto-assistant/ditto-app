@@ -91,6 +91,10 @@ jobs:
         if: ${{ steps.changed.outputs.js == 'true' }}
         run: bun run lint
 
+      - name: Reject new untranslated strings
+        if: ${{ steps.changed.outputs.js == 'true' }}
+        run: bun run i18n:ratchet
+
       - name: Typecheck (tsgo)
         if: ${{ steps.changed.outputs.js == 'true' }}
         run: bun run typecheck
