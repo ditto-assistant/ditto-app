@@ -4,20 +4,23 @@ const REALTIME_PATH = "/api/v2/realtime/ws";
 
 // `wsUrl` from dittoLive.session() may be the full endpoint or just an origin;
 // fall back to deriving it from `apiBase` (http -> ws).
-export function buildWsUrl({ wsUrl, apiBase, token, sessionId, resumeToken, clientVad }) {
+export function buildWsUrl({ wsUrl, apiBase, sessionId, resumeToken, clientVad }) {
   let base = wsUrl || String(apiBase || "").replace(/^http/, "ws");
   if (!base) throw new Error("Live session has no wsUrl or apiBase");
   const url = new URL(base);
   if (!url.pathname.endsWith(REALTIME_PATH)) {
     url.pathname = url.pathname.replace(/\/+$/, "") + REALTIME_PATH;
   }
-  url.searchParams.set("token", token);
   url.searchParams.set("session_id", sessionId);
   url.searchParams.set("client", "ditto-desktop");
   if (clientVad) url.searchParams.set("activity_detection", "client_vad");
   if (resumeToken) url.searchParams.set("resume_token", resumeToken);
   return url.toString();
 }
+
+// The token travels as a subprotocol because request logs record URLs. The
+// server selects the first entry, so the token is never echoed back.
+export const authProtocols = (token) => ["ditto-realtime.v1", `firebase-token.${token}`];
 
 export const audioMessage = (data) => ({ type: "audio", data });
 export const imageMessage = (data, mimeType = "image/jpeg") => ({ type: "image", data, mimeType });
