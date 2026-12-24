@@ -1757,7 +1757,7 @@ function isLocalFocusRestoreName(name) {
 }
 
 const LOADING_DISABLED_EXPR =
-  /load|pending|busy|fetch|saving|submit|upload|mutat/i
+  /Loading|Pending|Busy|Fetching|Saving|Submitting|Uploading|Mutating|loading|pending|busy|fetching|saving|submitting|uploading|mutating/
 
 const loadingDisabledButtonBaseline = loadLoadingDisabledButtonBaseline()
 
@@ -1775,7 +1775,10 @@ function loadLoadingDisabledButtonBaseline() {
 
 function repoRelativeLintPath(filename) {
   const normalized = String(filename ?? "").replaceAll("\\", "/")
-  const markers = ["/src/", "/desktop/", "/apps/", "/scripts/"]
+  if (normalized.startsWith("src/") || normalized.startsWith("apps/")) {
+    return normalized
+  }
+  const markers = ["/src/", "/apps/", "/scripts/"]
   for (const marker of markers) {
     const index = normalized.lastIndexOf(marker)
     if (index >= 0) return normalized.slice(index + 1)

@@ -66,8 +66,9 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
   // A focused native disabled button drops keyboard focus to <body>. Keep the
   // focused control in the tab order with aria-disabled; unfocused disabled
   // buttons stay natively disabled so they leave the tab order.
+  const rendersNativeButton = () => !local.as || local.as === "button"
   const holdNativeDisabled = () =>
-    local.as ? isDisabled() : isDisabled() && !focused()
+    rendersNativeButton() ? isDisabled() && !focused() : isDisabled()
 
   const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)

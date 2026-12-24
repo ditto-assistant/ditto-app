@@ -53,4 +53,22 @@ describe("Button", () => {
     await fireEvent.click(button)
     expect(onClick).not.toHaveBeenCalled()
   })
+
+  it("keeps a focused as=button control focusable while it becomes disabled", () => {
+    const [disabled, setDisabled] = createSignal(false)
+    render(() => (
+      <Button as="button" disabled={disabled()}>
+        Save
+      </Button>
+    ))
+    const button = screen.getByRole("button", { name: "Save" })
+    button.focus()
+    expect(button).toHaveFocus()
+
+    setDisabled(true)
+    flush()
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    expect(button).toHaveFocus()
+  })
 })

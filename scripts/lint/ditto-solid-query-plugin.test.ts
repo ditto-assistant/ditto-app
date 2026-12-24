@@ -895,6 +895,14 @@ tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
       filename: "src/components/NewCard.tsx",
       code: `<button type="button" disabled={!document.saved()}>Open</button>`,
     },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!canSubmit()}>Save</button>`,
+    },
+    {
+      filename: "src/desktop/chat-sync.tsx",
+      code: `<button type="button" disabled={isLoading()}>Sync</button>`,
+    },
   ],
   invalid: [
     {
@@ -915,6 +923,16 @@ tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
     {
       filename: "src/components/NewCard.tsx",
       code: `<button type="button" disabled={isSaving()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSubmitting()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
       errors: [{ messageId: "loadingDisabledButton" }],
     },
   ],
