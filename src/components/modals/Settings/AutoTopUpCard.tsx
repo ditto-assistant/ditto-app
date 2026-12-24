@@ -232,6 +232,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       chargeCents() !== current.amountCents + (current.processingFeeCents ?? 0)
     )
   }
+  // Save has something to do: an edited field, or a charge to agree to.
+  const saveable = () => dirty() || changesCharge()
   // The authorization names the charge, so a different charge needs a new one,
   // whether the payer typed it or a refresh brought it.
   createEffect(chargeCents, () => {
@@ -365,7 +367,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       enable &&
       (!valid() ||
         !config()?.paymentMethodReady ||
-        (wasEnabled ? !dirty() : !consent()) ||
+        (wasEnabled ? !saveable() : !consent()) ||
         (changesCharge() && !consent()))
     )
       return
@@ -849,7 +851,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                       <T>3. Auto-top-up active</T>
                     </h4>
                     <Show
-                      when={dirty()}
+                      when={saveable()}
                       fallback={
                         <p
                           role="status"
