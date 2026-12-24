@@ -280,6 +280,43 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     await waitFor(() => expect(askAnything()).toBeInTheDocument())
   })
 
+  it("a stalled gate is asked again, then leaves the flag in charge", async () => {
+    vi.useFakeTimers()
+    try {
+      setTestFlags({ inbox_first_setup_holdout: true })
+      rollouts.hold = true
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(5_999)
+      expect(rollouts.assignments).toHaveLength(1)
+      expect(askAnything()).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(rollouts.assignments).toHaveLength(2)
+      expect(askAnything()).toBeNull()
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(askAnything()).toBeInTheDocument()
+      // Not the gate's answer, so not an exposure.
+      expect(rollouts.exposures).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("an arm from the second ask is served", async () => {
+    vi.useFakeTimers()
+    try {
+      setTestFlags({ inbox_first_setup_holdout: true })
+      rollouts.hold = true
+      rollouts.answer = { variant: "treatment", arm: "treatment" }
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(6_000)
+      rollouts.resolveAssignment?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("retries a failed report while the branch stays on screen", async () => {
     vi.useFakeTimers()
     try {

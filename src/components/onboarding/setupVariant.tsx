@@ -49,13 +49,39 @@ const entryKey = (uid: string) => `${uid}|${INBOX_FIRST_SETUP_ROLLOUT}`
 // only ever read from an effect's callback).
 const requested = new Set<string>()
 
+// How long one ask may take, and how many asks before the flag decides.
+const ASSIGNMENT_TIMEOUT_MS = 6_000
+const ASSIGNMENT_ASKS = 2
+
+/**
+ * The gate's answer, or "unavailable" when no ask answers in time: neither
+ * setup is drawn while this waits, so a stalled request must not hold the
+ * person there. Asking again is safe (the server keeps one arm), and an
+ * earlier ask that answers late still counts.
+ */
+async function askForAssignment(uid: string): Promise<AssignmentAnswer> {
+  const asks: Promise<AssignmentAnswer>[] = []
+  while (asks.length < ASSIGNMENT_ASKS) {
+    asks.push(requestRolloutAssignment(INBOX_FIRST_SETUP_ROLLOUT, uid))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), ASSIGNMENT_TIMEOUT_MS)
+    })
+    const first = await Promise.race([...asks, timeout]).finally(() =>
+      clearTimeout(timer)
+    )
+    if (first !== "timeout") return first
+  }
+  return "unavailable"
+}
+
 /** Asks the gate once per account and page. */
 function requestAssignment(uid: string): void {
   const key = entryKey(uid)
   if (requested.has(key)) return
   requested.add(key)
   setAnswers((all) => ({ ...all, [key]: { pending: true } }))
-  void requestRolloutAssignment(INBOX_FIRST_SETUP_ROLLOUT, uid)
+  void askForAssignment(uid)
     // A thrown failure is the same as no answer: the flag decides.
     .catch((): AssignmentAnswer => "unavailable")
     .then((answer) => {
