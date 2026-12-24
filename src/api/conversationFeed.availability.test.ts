@@ -60,7 +60,7 @@ beforeEach(() => {
 
 describe("conversation feed availability", () => {
   it.each(["text/html", "Text/HTML; charset=utf-8"])(
-    "falls back on a successful non-JSON %s response and remembers its backend",
+    "falls back on a successful non-JSON %s response and tries v5 again",
     async (contentType) => {
       state.fetch
         .mockResolvedValueOnce(
@@ -84,21 +84,16 @@ describe("conversation feed availability", () => {
         kg: "graph-a",
       })
       expect(state.fetch.mock.calls[1][1].signal).toBe(signal)
-      state.fetch.mockResolvedValueOnce(legacyPage())
-      await fetchConversationHistoryPage(options)
-      expect(new URL(state.fetch.mock.calls[2][0]).pathname).toContain(
-        "/api/v2/"
-      )
-      state.base = "https://second-api.test"
       state.fetch.mockResolvedValueOnce(
         new Response('{"items":[]}', {
           headers: { "Content-Type": "application/json" },
         })
       )
-      await fetchConversationHistoryPage(options)
-      expect(state.fetch.mock.calls[3][0]).toContain(
-        "https://second-api.test/api/v5/"
-      )
+      await fetchConversationHistoryPage({ ...options, refreshSize: 12 })
+      const retry = new URL(state.fetch.mock.calls[2][0])
+      expect(retry.pathname).toContain("/api/v5/")
+      expect(retry.searchParams.get("limit")).toBe("12")
+      expect(state.fetch).toHaveBeenCalledTimes(3)
     }
   )
 
@@ -129,7 +124,7 @@ describe("conversation feed availability", () => {
     }
   )
 
-  it("still falls back on the router's plain 404", async () => {
+  it("remembers the router's plain 404 for that backend only", async () => {
     state.fetch
       .mockResolvedValueOnce(
         new Response("404 page not found", { status: 404 })
@@ -137,6 +132,19 @@ describe("conversation feed availability", () => {
       .mockResolvedValueOnce(legacyPage())
     expect((await fetchConversationHistoryPage(options)).items[0].id).toBe(
       "saved-pair"
+    )
+    state.fetch.mockResolvedValueOnce(legacyPage())
+    await fetchConversationHistoryPage(options)
+    expect(new URL(state.fetch.mock.calls[2][0]).pathname).toContain("/api/v2/")
+    state.base = "https://second-api.test"
+    state.fetch.mockResolvedValueOnce(
+      new Response('{"items":[]}', {
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+    await fetchConversationHistoryPage(options)
+    expect(state.fetch.mock.calls[3][0]).toContain(
+      "https://second-api.test/api/v5/"
     )
   })
 })

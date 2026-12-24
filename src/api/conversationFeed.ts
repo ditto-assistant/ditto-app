@@ -175,8 +175,11 @@ export async function fetchConversationHistoryPage(options: {
         error.responseStatus === 200 &&
         error.responseContentType.split(";")[0].trim().toLowerCase() ===
           "text/html"
-      if (!isMissingRoute(error) && !htmlFallback) throw error
-      feedV5Missing.add(getAPIBaseURL())
+      const missingRoute = isMissingRoute(error)
+      if (!missingRoute && !htmlFallback) throw error
+      // An HTML page can be a brief proxy or app shell response, so the next
+      // read tries v5 again. Only the router's 404 is remembered.
+      if (missingRoute) feedV5Missing.add(getAPIBaseURL())
     }
   }
   if (graphID) params.set("kg", graphID)
