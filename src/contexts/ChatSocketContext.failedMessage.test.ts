@@ -188,6 +188,21 @@ describe("surfaceFailedMessageEvent", () => {
     expect(fileErrorNotificationMock).toHaveBeenCalledTimes(2)
   })
 
+  it("offers key management when the person's API key hit its spending limit", () => {
+    surfaceFailedMessageEvent(
+      failedFrame({ code: "provider_key_limit_reached" }),
+      uid,
+      new Set<string>(),
+      t
+    )
+    const [, options] = toastErrorMock.mock.calls[0] as [
+      string,
+      { description?: string; action?: { label: string } },
+    ]
+    expect(options.description).toContain("Raise the limit")
+    expect(options.action?.label).toBe("Manage API keys")
+  })
+
   it("shows provider-specific guidance on toast and drawer for provider_insufficient_credits", () => {
     const seen = new Set<string>()
     surfaceFailedMessageEvent(

@@ -1,6 +1,6 @@
 ---
 name: demo-video
-description: Produce and package a narrated Ditto product demo from the simulator. Use when asked to create or revise a feature demo, walkthrough, or social clip and deliver the finished MP4 with its matching SRT. For social publication of a finished video, use publish-demo-video.
+description: Produce and package a narrated Ditto product demo from the simulator. Use when asked to create or revise a feature demo, walkthrough, or social clip (including launch films cut to music) and deliver the finished MP4 with its matching SRT. For social publication of a finished video, use publish-demo-video.
 ---
 
 # Demo video
@@ -47,6 +47,15 @@ picture in seconds. It refuses when the picture no longer fits the manifest.
 A new voice can do that: a line that runs past its scene's action lengthens
 the scene. Then either speed that one line up (`tts.lines`, see
 [Voice](#voice)) or run a full build.
+
+## Pick the style first
+
+- **Launch film**: the default for X, LinkedIn and any clip meant to win a
+  signup. One headline and one enlarged piece of real UI per scene, cut on the
+  beat. Read [references/launch-film.md](references/launch-film.md) and copy
+  `examples/launch-film`.
+- **Walkthrough**: the rest of this file. The app in a window, recorded live.
+  Use it when the viewer needs to learn the steps, such as docs and YouTube.
 
 ## What makes it look real
 
@@ -209,6 +218,8 @@ Before re-recording one, pick its voice and score (see [Voice](#voice) and
   through `launchDesktop`, scripted dictation, an iOS Simulator phone take of
   a local Google Messages render (`serve.ts`, `site/`), and a hand edit
   (`edit.py`) for X and YouTube.
+- `launch-film`: the Oaxaca story as a 26-second launch film (`film.html`,
+  see [references/launch-film.md](references/launch-film.md)).
 - `workflows-as-code`: a workflow in a repo as TOML and TypeScript, checked
   with tsc and applied with the CLI, then run and updated in the app. App-window
   frames; the recorder applies it with `__dittoSimulator.applyWorkflow`

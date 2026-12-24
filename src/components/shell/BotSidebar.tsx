@@ -14,6 +14,7 @@ import {
   Switch,
 } from "solid-js"
 import { afterNextPaint } from "@/lib/deferredOpen"
+import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
@@ -306,6 +307,14 @@ export default function BotSidebar(props: {
     }
   )
   const { directory, agents, primary } = pane
+  const agentsListed = () => !directory.isPending() || agents().length > 0
+  // The shell builds the chat hidden behind the phone home after this.
+  createEffect(
+    () => !!props.mobile && agentsListed(),
+    (listed) => {
+      if (listed) setMobileHomeListed(true)
+    }
+  )
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
   // include it explicitly while its first reply streams (DITTO-2163).
@@ -1472,10 +1481,7 @@ export default function BotSidebar(props: {
               </OptionalLazyBoundary>
             </Show>
           </Show>
-          <Show
-            when={!directory.isPending() || agents().length}
-            fallback={<BotSkeleton />}
-          >
+          <Show when={agentsListed()} fallback={<BotSkeleton />}>
             <Show when={directory.isError() && !agents().length}>
               <p class="bot-status" role="status">
                 <T>Couldn’t load your agents.</T>{" "}

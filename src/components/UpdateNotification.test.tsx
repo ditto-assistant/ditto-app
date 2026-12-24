@@ -52,6 +52,39 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("update notifications", () => {
+  it.each(["update-error", "update-ready"])(
+    "accepts %s published while a fallback component is created",
+    (eventName) => {
+      const PublishFromFallback = () => {
+        window.dispatchEvent(
+          new CustomEvent(eventName, {
+            detail: {
+              ...mocks.state,
+              status: "outdated",
+              needsRefresh: true,
+              outdated: true,
+            },
+          })
+        )
+        return null
+      }
+      render(() => (
+        <>
+          <UpdateNotification />
+          <PublishFromFallback />
+        </>
+      ))
+      flush()
+      expect(mocks.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "app-update:pending",
+          title: "Update required",
+          feedback: expect.objectContaining({ dismissible: false }),
+        })
+      )
+    }
+  )
+
   it("clears an earlier pending update on an ordinary same-version load", () => {
     render(() => <UpdateNotification />)
     flush()

@@ -13,7 +13,6 @@ import {
   linkWithPopup,
   OAuthCredential,
   OAuthProvider,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
   signInWithCustomToken,
@@ -80,6 +79,7 @@ import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import { sendBrandedVerificationEmail } from "@/lib/verificationEmail"
 import {
   buildAuthPortalLoginURL,
   fetchAuthPortalRedirectEnabled,
@@ -181,6 +181,9 @@ type BrowserSignInOutcome =
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 const VERIFICATION_MESSAGES = {
+  DELIVERY_FAILED: msg(
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available."
+  ),
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
   VERIFICATION_SENT: msg(
     "A verification email has been sent to your email address. Please verify your email and then sign in."
@@ -565,9 +568,8 @@ const LoginForm = (props: LoginFormProps) => {
   })
 
   const sendVerificationEmail = async (targetUser: User) => {
-    await withActionCodeSettingsFallback((settings) => {
-      if (!settings || !campaign.utm_campaign)
-        return sendEmailVerification(targetUser, settings)
+    let redirect: string | undefined
+    if (campaign.utm_campaign) {
       // Carry the template through verification, without sharing campaign
       // credit via the next bare login on this browser.
       const params = new URL(postLoginDestination, window.location.origin)
@@ -575,10 +577,9 @@ const LoginForm = (props: LoginFormProps) => {
       for (const key of Array.from(params.keys())) {
         if (key.startsWith("utm_")) params.delete(key)
       }
-      const url = new URL(settings.url)
-      url.searchParams.set("redirect", onboardingDestination(params))
-      return sendEmailVerification(targetUser, { ...settings, url: url.href })
-    })
+      redirect = onboardingDestination(params)
+    }
+    await sendBrandedVerificationEmail(targetUser, redirect)
     startVerificationResendCooldown()
   }
 
@@ -2173,7 +2174,7 @@ const LoginForm = (props: LoginFormProps) => {
 
       const errorMessages: Record<string, string> = {
         "auth/too-many-requests": msg(
-          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again."
+          "Too many verification emails have been requested. Please try again later."
         ),
         "auth/user-token-expired": msg(
           "Session expired. Please sign in again."
@@ -2182,7 +2183,9 @@ const LoginForm = (props: LoginFormProps) => {
 
       if (error.code === "auth/too-many-requests") {
         startVerificationResendCooldown(
-          EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+          typeof error.customData?.retryAfterSeconds === "number"
+            ? error.customData.retryAfterSeconds * 1000
+            : EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
           t(msg("Try again later"))
         )
       }
@@ -2300,7 +2303,26 @@ const LoginForm = (props: LoginFormProps) => {
         )
       }
 
-      await sendVerificationEmail(user)
+      // The account exists from here on, so a failed send must not be reported
+      // as a failed signup.
+      let verificationSent = false
+      try {
+        await sendVerificationEmail(user)
+        verificationSent = true
+      } catch (emailError) {
+        console.error("Error sending verification email:", emailError)
+        if (
+          emailError instanceof FirebaseError &&
+          emailError.code === "auth/too-many-requests"
+        ) {
+          startVerificationResendCooldown(
+            typeof emailError.customData?.retryAfterSeconds === "number"
+              ? emailError.customData.retryAfterSeconds * 1000
+              : EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+            t(msg("Try again later"))
+          )
+        }
+      }
 
       // Track successful email signup
       track("signup_completed", {
@@ -2315,7 +2337,9 @@ const LoginForm = (props: LoginFormProps) => {
       setRetypePassword("")
       setFirstName("")
       setLastName("")
-      setVerificationMessage("")
+      setVerificationMessage(
+        verificationSent ? "" : VERIFICATION_MESSAGES.DELIVERY_FAILED
+      )
     } catch (error) {
       console.error("Error creating account:", error)
       track("signup_failed", {
@@ -2430,7 +2454,14 @@ const LoginForm = (props: LoginFormProps) => {
               ) : pendingLink() ? (
                 <T>Choose the method you already use for this account.</T>
               ) : createdAccountEmail() ? (
-                <T>Check your inbox and verify your email before signing in.</T>
+                verificationMessage() ===
+                VERIFICATION_MESSAGES.DELIVERY_FAILED ? (
+                  t(VERIFICATION_MESSAGES.DELIVERY_FAILED)
+                ) : (
+                  <T>
+                    Check your inbox and verify your email before signing in.
+                  </T>
+                )
               ) : isPasswordReset() ? (
                 <T>Enter your email and we will send a reset link.</T>
               ) : joinCompanyName() ? (
@@ -2870,14 +2901,27 @@ const LoginForm = (props: LoginFormProps) => {
                       <T>Account created</T>
                     </h2>
                     <p class="text-sm leading-6 text-muted-foreground">
-                      <T>Check</T>{" "}
-                      <span class="font-medium text-foreground">
-                        {createdAccountEmail()}
-                      </span>{" "}
-                      <T>
-                        for a verification link. It can take a minute to arrive.
-                        Verify your email before signing in to Ditto.
-                      </T>
+                      <Show
+                        when={
+                          verificationMessage() ===
+                          VERIFICATION_MESSAGES.DELIVERY_FAILED
+                        }
+                        fallback={
+                          <>
+                            <T>Check</T>{" "}
+                            <span class="font-medium text-foreground">
+                              {createdAccountEmail()}
+                            </span>{" "}
+                            <T>
+                              for a verification link. It can take a minute to
+                              arrive. Verify your email before signing in to
+                              Ditto.
+                            </T>
+                          </>
+                        }
+                      >
+                        {t(VERIFICATION_MESSAGES.DELIVERY_FAILED)}
+                      </Show>
                     </p>
                   </div>
                   <nav
