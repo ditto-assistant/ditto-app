@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"

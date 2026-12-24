@@ -106,7 +106,25 @@ vi.mock("@/hooks/useTodos", () => ({
   useTodoHistory: () => ({
     isSuccess: true,
     data: {
-      events: [{ at: "2026-12-01", field: "comment", to: "First post" }],
+      events: [
+        { at: "2026-12-01", field: "created", to: "user", actorUid: "alice" },
+        {
+          at: "2026-12-02",
+          field: "status",
+          from: "open",
+          to: "doing",
+          actorUid: "uid-sam",
+          actorName: "Sam Lee",
+        },
+        {
+          at: "2026-12-03",
+          field: "priority",
+          from: "3",
+          to: "1",
+          actorUid: "uid-gone",
+        },
+        { at: "2026-12-04", field: "comment", to: "First post" },
+      ],
     },
   }),
   useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
@@ -735,6 +753,23 @@ describe("Space to-dos", () => {
       expectedUserID: "alice",
       patch: { notes: body },
     })
+  })
+  it("names who changed the to-do and never shows an account ID", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc" })],
+      extractionEnabled: false,
+    }
+    const { container } = render(() => <Todos />)
+    expand("Untitled")
+    flush()
+    const entries = [...container.querySelectorAll("ol li")].map(
+      (li) => li.textContent ?? ""
+    )
+    expect(entries).toHaveLength(4)
+    expect(entries[1]).toMatch(/^Someone · .*Changed priority from/)
+    expect(entries[2]).toMatch(/^Sam Lee · .*Changed status from/)
+    expect(entries[3]).toMatch(/^You · .*Created this to-do$/)
+    expect(container.textContent).not.toMatch(/uid-|alice|→/)
   })
   it("shows comments and posts to the selected issue", () => {
     mocks.query.data = {
