@@ -7,10 +7,9 @@ import {
   autoEffortName,
   cachedModelDisplayName,
   parseAutoDecision,
-  readableModelName,
   savedAutoDecision,
-  shortModelName,
 } from "./autoDecision"
+import { readableModelName, shortModelName } from "./model-display-names"
 
 const t: TranslateFn = (key) => key
 
@@ -124,6 +123,7 @@ describe("labels", () => {
       "Claude Sonnet 5.5"
     )
     expect(readableModelName("google/gemini-3-flash")).toBe("Gemini 3 Flash")
+    expect(readableModelName("openai/gpt-oss-120b")).toBe("GPT OSS 120B")
   })
 
   it("joins a dashed version into one number", () => {
