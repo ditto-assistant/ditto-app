@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { type Frame, hold, paw, reach, wave } from "./frames"
+import { type Frame, hold, reach, wave } from "./frames"
 import {
   browsing,
   coding,
@@ -260,21 +260,22 @@ const ACTIVITIES: Activity[] = [
   {
     id: "listening",
     kind: "other",
-    // Chin in both hands, with small nods.
-    mood: faces(8, [0, "admire"], [2.4, "happy"], [5, "warm"], [6.8, "happy"]),
+    // Leans back at ease like it does asleep, but awake: slow breaths, and a
+    // small nod now and then to show that it follows.
+    mood: "happy",
     still: 2,
     at: (t) => {
       const go = smoothstep(t, 0, 0.5)
+      const breath = Math.sin(t * 1.35)
       const p = t % 4
+      const yes = hold(p, 2.2, 2.45, 2.55, 2.85) + hold(p, 2.9, 3.1, 3.2, 3.5)
       return {
-        lean: 6 * go,
-        nod:
-          4 * go +
-          5 * hold(p, 2.3, 2.5, 2.6, 2.9) +
-          4 * hold(p, 3, 3.2, 3.3, 3.6),
-        turn: -8 * go + 3 * wave(t, 6),
-        lh: paw(24, 31, go),
-        rh: paw(24, 31, go),
+        la: -66,
+        ra: -66,
+        nod: go * (-11 - 2 * breath + 8 * yes),
+        lean: go * (-5 + 1.2 * Math.sin(t * 0.67)),
+        turn: 5 * go,
+        squash: go * (0.01 - 0.025 * breath),
       }
     },
   },
