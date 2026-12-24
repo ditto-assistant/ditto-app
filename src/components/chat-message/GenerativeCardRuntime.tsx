@@ -146,7 +146,7 @@ const telegramDraftSchema = z
   .object({
     name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
     project: z.string().regex(/^telegram-[a-f0-9]{1,16}$/),
-    note: z.string().max(160),
+    note: z.string().max(160).catch("Telegram bot"),
     mode: z.enum(["new", "manage"]),
   })
   .optional()

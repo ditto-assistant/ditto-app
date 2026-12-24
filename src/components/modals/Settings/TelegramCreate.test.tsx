@@ -118,3 +118,23 @@ it("allocates a separate name, checks on explicit save and clears both controls"
   expect(field("Bot token").value).toBe("")
   expect(field("Vault passphrase").value).toBe("")
 })
+
+it("keeps the form open during verification and clears credentials even if identity is delayed", async () => {
+  let finish!: (value: unknown) => void
+  put.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
+  const { saved } = setup()
+  fill("Bot token", "fixture")
+  fill("Vault passphrase", "fixture")
+  click("Verify and save")
+  fireEvent.keyDown(field("Bot token"), { key: "Escape" })
+  flush()
+  expect(field("Bot token")).toBeVisible()
+  finish({ ok: { name: "ALPHABOT" } })
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+  expect(field("Bot token").value).toBe("")
+  expect(field("Vault passphrase").value).toBe("")
+})

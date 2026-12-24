@@ -40,12 +40,15 @@ function Panel(props: PanelProps) {
   const [open, setOpen] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata>()
   const [choice, setChoice] = createSignal("")
-  const vault = createMemo(
-    (previous: ReturnType<typeof readVault>) => readVault() ?? previous
+  const vault = () => (ring.isSuccess ? queryData(ring) : undefined)
+  const ready = () => !!vault()?.configured && list.isSuccess
+  // Wait for the authoritative names before allocating a default. Keep only
+  // the mounted controls on a transient error, never stale vault authority.
+  const mounted = createMemo((previous: boolean | undefined) =>
+    vault()?.configured === false ? false : previous || ready()
   )
-  function readVault() {
-    return ring.isSuccess ? queryData(ring) : undefined
-  }
+  const [saving, setSaving] = createSignal(false)
+  const [needsRefresh, setNeedsRefresh] = createSignal(false)
   const bots = () =>
     list.isSuccess
       ? (queryData(list)?.secrets.filter(
@@ -110,24 +113,26 @@ function Panel(props: PanelProps) {
           }}
         />
       </Show>
-      <Show when={!settingUp() && vault()?.configured}>
+      <Show when={!settingUp() && mounted()}>
         <Show keyed when={generation()}>
           {(_generation) => (
             <TelegramCreate
               agent={props.agent ?? "personal"}
               kg={props.kg ?? ""}
               draft={props.draft}
-              visible={adding()}
-              ready={ring.isSuccess && list.isSuccess}
-              vault={vault()!}
+              visible={adding() && ready()}
+              onBusy={setSaving}
+              ready={ready()}
+              vault={vault()}
               secrets={list.isSuccess ? (queryData(list)?.secrets ?? []) : []}
               close={() => setAdding(false)}
               expose={(fn) => {
                 focusNew = fn
               }}
               saved={(s) => {
-                setSaved(s)
-                setChoice(key(s))
+                setNeedsRefresh(!s.providerAccount?.id)
+                setSaved(s.providerAccount?.id ? s : undefined)
+                setChoice(s.providerAccount?.id ? key(s) : "")
                 setAdding(false)
                 setGeneration((v) => v + 1)
                 void list.refetch()
@@ -135,76 +140,89 @@ function Panel(props: PanelProps) {
             />
           )}
         </Show>
-        <Show when={!adding()}>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              setChoice("")
-              setSaved(undefined)
-              setAdding(true)
-              focusNew?.()
-            }}
-          >
-            <T>Add bot</T>
-          </Button>
-        </Show>
-        <Show when={saved()}>
-          <p role="status">
-            <T>
-              Bot verified and saved. Choose Connect bot, then pair privately.
-            </T>
-          </p>
-        </Show>
-        <Show when={bots().length > 0}>
-          <label class="block">
-            <T>Verified bot</T>
-            <select
-              class="mt-1 block w-full rounded-md border bg-background p-2"
-              value={choice()}
-              onChange={(e) => {
+        <Show when={ready()}>
+          <Show when={needsRefresh()}>
+            <p role="status">
+              <T>
+                Saved. Select the verified bot below after its identity
+                refreshes.
+              </T>
+            </p>
+          </Show>
+          <Show when={!adding()}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setChoice("")
+                setNeedsRefresh(false)
                 setSaved(undefined)
-                setChoice(e.currentTarget.value)
-                if (e.currentTarget.value) setAdding(false)
+                setAdding(true)
+                focusNew?.()
               }}
             >
-              <option value="">{t(msg("Choose a saved bot"))}</option>
-              <For each={bots()}>
-                {(s) => (
-                  <option value={key(s)}>
-                    {s.providerAccount?.label} · {s.scope} {s.name}
-                  </option>
-                )}
-              </For>
-            </select>
-          </label>
-          <div class="flex flex-wrap gap-2">
-            <Show when={selected()}>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setEditing(selected())
-                  setOpen(true)
+              <T>Add bot</T>
+            </Button>
+          </Show>
+          <Show when={saved()}>
+            <p role="status">
+              <T>
+                Bot verified and saved. Choose Connect bot, then pair privately.
+              </T>
+            </p>
+          </Show>
+          <Show when={bots().length > 0}>
+            <label class="block">
+              <T>Verified bot</T>
+              <select
+                class="mt-1 block w-full rounded-md border bg-background p-2"
+                disabled={saving()}
+                value={choice()}
+                onChange={(e) => {
+                  setNeedsRefresh(false)
+                  setSaved(undefined)
+                  setChoice(e.currentTarget.value)
+                  if (e.currentTarget.value) setAdding(false)
                 }}
               >
-                <T>Rotate token</T>
-              </Button>
-            </Show>
-          </div>
-        </Show>
-        <Show keyed when={selected()}>
-          {(s) => (
-            <TelegramBotSetup
-              secret={s}
-              initialAgent={props.agent}
-              initialKG={props.kg}
-              inline
-            />
-          )}
+                <option value="">{t(msg("Choose a saved bot"))}</option>
+                <For each={bots()}>
+                  {(s) => (
+                    <option value={key(s)}>
+                      {s.providerAccount?.label} · {s.scope} {s.name}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <Show when={selected()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditing(selected())
+                    setOpen(true)
+                  }}
+                >
+                  <T>Rotate token</T>
+                </Button>
+              </Show>
+            </div>
+          </Show>
+          <Show keyed when={selected()}>
+            {(s) => (
+              <TelegramBotSetup
+                secret={s}
+                initialAgent={props.agent}
+                initialKG={props.kg}
+                inline
+              />
+            )}
+          </Show>
         </Show>
         <SecretFormDialog
-          open={open()}
+          open={open() && ready()}
           initialProvider="telegram_bot"
           secret={editing()}
           wallet={vault()?.wallet}

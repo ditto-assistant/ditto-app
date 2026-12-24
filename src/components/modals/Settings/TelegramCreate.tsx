@@ -40,7 +40,8 @@ export default function TelegramCreate(props: {
   kg: string
   draft?: TelegramDraft
   secrets: SecretMetadata[]
-  vault: Keyring
+  vault?: Keyring
+  onBusy?: (value: boolean) => void
   ready: boolean
   visible: boolean
   close: () => void
@@ -73,7 +74,7 @@ export default function TelegramCreate(props: {
     details!: HTMLDetailsElement
   let alive = true
   const wallet = () =>
-    props.vault.hasPassphrase === false ? props.vault.wallet : undefined
+    props.vault?.hasPassphrase === false ? props.vault?.wallet : undefined
   const dirty = () => !!(token?.value || pass?.value)
   function clear() {
     if (token) token.value = ""
@@ -106,6 +107,7 @@ export default function TelegramCreate(props: {
   })
   onCleanup(() => {
     alive = false
+    props.onBusy?.(false)
     clear()
     unregister()
     window.removeEventListener("beforeunload", beforeUnload)
@@ -117,7 +119,7 @@ export default function TelegramCreate(props: {
     })
   })
   function validate() {
-    if (!alive || busy() || !props.ready) return false
+    if (!alive || busy() || !props.ready || !props.visible) return false
     if (!token.value.trim()) {
       token.focus()
       return false
@@ -147,6 +149,7 @@ export default function TelegramCreate(props: {
       return
     }
     setBusy(true)
+    props.onBusy?.(true)
     setError("")
     try {
       const result = await putSecret({
@@ -159,7 +162,7 @@ export default function TelegramCreate(props: {
         ...(walletProof ? { walletProof } : { passphrase: pass!.value }),
       })
       if (!alive) return
-      if (result.err || !result.ok?.providerAccount?.id) throw new Error()
+      if (result.err || !result.ok) throw new Error()
       clear()
       props.saved(result.ok)
     } catch {
@@ -172,7 +175,10 @@ export default function TelegramCreate(props: {
           )
         )
     } finally {
-      if (alive) setBusy(false)
+      if (alive) {
+        setBusy(false)
+        props.onBusy?.(false)
+      }
     }
   }
   return (
@@ -190,7 +196,7 @@ export default function TelegramCreate(props: {
           e.preventDefault()
           void save()
         }
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !busy()) {
           e.preventDefault()
           props.close()
         }
@@ -199,7 +205,7 @@ export default function TelegramCreate(props: {
       <p class="break-all font-medium">
         {name()} · {scope()}
       </p>
-      <fieldset disabled={busy()} class="min-w-0 space-y-3">
+      <fieldset disabled={busy() || !props.ready} class="min-w-0 space-y-3">
         <label class="block">
           <T>Bot token</T>
           <input
