@@ -83425,6 +83425,38 @@
     "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish.": {
       "hash": "aec921af63d569a3",
       "source": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+    },
+    "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration.": {
+      "source": "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration.",
+      "hash": "a4c6dadcbfab9b48"
+    },
+    "Follow workflow run times": {
+      "source": "Follow workflow run times",
+      "hash": "8024466ee0e07a7d"
+    },
+    "Keep elapsed time accurate": {
+      "source": "Keep elapsed time accurate",
+      "hash": "9c67f602f2066c23"
+    },
+    "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again.": {
+      "source": "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again.",
+      "hash": "6fb3389044e0a5c6"
+    },
+    "Restore keyboard focus after workflow actions": {
+      "source": "Restore keyboard focus after workflow actions",
+      "hash": "cea92be5f1259552"
+    },
+    "Fit card buttons in narrow board columns": {
+      "hash": "4860802849dec019",
+      "source": "Fit card buttons in narrow board columns"
+    },
+    "Keep to-do actions in view": {
+      "hash": "c7f2baf9801bda1d",
+      "source": "Keep to-do actions in view"
+    },
+    "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.": {
+      "hash": "d83109618ae22576",
+      "source": "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use."
     }
   }
 }
