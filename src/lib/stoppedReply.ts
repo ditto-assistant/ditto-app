@@ -33,11 +33,12 @@ export async function readWholePrompt(
 ): Promise<string> {
   const address = feedAddress(message)
   const texts = await Promise.all(
-    (message.input ?? []).map((part) =>
-      address && (part.truncated || part.deferred)
-        ? fetchFullPartText(address, part, "input")
-        : part.content
-    )
+    (message.input ?? []).map((part) => {
+      if (!part.truncated && !part.deferred) return part.content
+      // Never send a cut prompt as if it were the whole one.
+      if (!address) throw new Error("No feed address to read the prompt from")
+      return fetchFullPartText(address, part, "input")
+    })
   )
   return texts.join("\n").trim()
 }

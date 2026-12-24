@@ -58,3 +58,12 @@ it("reads the rest of a prompt the feed sent cut", async () => {
     "input"
   )
 })
+
+it("refuses a cut prompt it cannot read the rest of", async () => {
+  const message = {
+    id: "pair-1",
+    input: [{ ...text("The whole"), index: 0, truncated: { shownBytes: 9 } }],
+  } as unknown as Memory
+  await expect(readWholePrompt(message)).rejects.toThrow()
+  expect(read).not.toHaveBeenCalled()
+})
