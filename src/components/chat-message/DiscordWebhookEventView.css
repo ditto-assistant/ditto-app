@@ -1,0 +1,297 @@
+/* A Discord gateway event as messages (DiscordWebhookEventView). Neutral
+   surfaces from the app's tokens; Discord's color marks only a mention. */
+.discord-event {
+  --discord-brand: #5865f2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--foreground);
+}
+
+.discord-event-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.discord-event-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-meta,
+.discord-event-handle,
+.discord-event-time,
+.discord-event-empty,
+.discord-event-attachment-host {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.discord-event-notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discord-event-message {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.discord-event-message[data-mentioned="true"] {
+  background: color-mix(in srgb, var(--discord-brand) 10%, transparent);
+}
+
+.discord-event-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: oklch(48% 0.09 var(--discord-author-hue));
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.discord-event-message-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.discord-event-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.discord-event-author {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-pill,
+.discord-event-mention,
+.discord-event-status {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.discord-event-mention {
+  background: color-mix(in srgb, var(--discord-brand) 22%, transparent);
+}
+
+.discord-event-content,
+.discord-event-plain,
+.discord-event-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-quote {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 2px;
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.discord-event-quote-author {
+  font-weight: 500;
+}
+
+.discord-event-quote-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.discord-event-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discord-event-attachments > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.discord-event-attachment {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 8px;
+  color: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+a.discord-event-attachment:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+a.discord-event-attachment .discord-event-attachment-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+a.discord-event-attachment:focus-visible,
+.discord-event-details > summary:focus-visible,
+.discord-event-details pre:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .discord-event-attachment {
+    min-height: 44px;
+  }
+}
+
+.discord-event-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.discord-event-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.discord-event-details > summary > svg {
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+.discord-event-details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .discord-event-details > summary > svg {
+    transition: none;
+  }
+}
+
+.discord-event-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.discord-event-details h4 {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.discord-event-details dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+.discord-event-details dt {
+  color: var(--muted-foreground);
+}
+
+.discord-event-details dd {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-details pre {
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.discord-event-response {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-line, var(--border));
+}
+
+.discord-event-response-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.discord-event-response-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.discord-event-status[data-outcome="replied"] {
+  background: color-mix(in srgb, var(--status-positive) 18%, transparent);
+}
+
+.discord-event-status[data-outcome="failed"] {
+  background: color-mix(in srgb, var(--destructive) 18%, transparent);
+}

@@ -187,6 +187,36 @@ describe("hasUnansweredToolCall", () => {
   })
 })
 
+describe("a Discord gateway turn", () => {
+  const metadata = { subnetDiscordWebhook: true }
+
+  it("rests as an exchange unless the person has to act", () => {
+    expect(
+      agentActivityNoteKind(pair({ messageOrigin: "mcp", metadata }), saved)
+    ).toBe("exchange")
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          metadata,
+          output: [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: { id: "a", name: "subnet_discord_post", args: "{}" },
+            },
+          ],
+        }),
+        saved
+      )
+    ).toBeNull()
+  })
+
+  it("does not fold a typed message that claims to be one", () => {
+    expect(agentActivityNoteKind(pair({ metadata }), saved)).toBeNull()
+  })
+})
+
 describe("agentActivityPreview", () => {
   it("folds whitespace and clips long prompts", () => {
     expect(agentActivityPreview("  a\n\n b  ")).toBe("a b")

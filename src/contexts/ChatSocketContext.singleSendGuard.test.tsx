@@ -226,4 +226,51 @@ describe("ChatSocketProvider composer_single_send_guard stream.start adoption", 
       exact: true,
     })
   })
+
+  it("carries the Discord gateway's mark from the queue row to the live turn", () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ChatSocketProvider>
+          <div />
+        </ChatSocketProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    const deliver = (turnID: string, metadata: Record<string, unknown>) => {
+      const turn = {
+        graphID: "",
+        agentID: "main",
+        threadID: "main",
+        messageID: turnID,
+        messageOrigin: "mcp",
+        content: "[Bittensor Subnet Discord · SN118 · #118]",
+      }
+      mocks.emitEvent({
+        ...turn,
+        type: "message",
+        id: turnID,
+        status: "running",
+        metadata,
+      } as ChatSocketEvent)
+      // The backend's stream frames carry no metadata of their own.
+      mocks.emitEvent({
+        ...turn,
+        type: "stream.start",
+        streamID: `stream-${turnID}`,
+        turnID,
+      } as ChatSocketEvent)
+      return mocks.startRemoteStream.mock.lastCall?.[3]
+    }
+
+    expect(deliver("turn-discord", { subnetDiscordWebhook: true })).toEqual(
+      expect.objectContaining({
+        turnID: "turn-discord",
+        subnetDiscordWebhook: true,
+      })
+    )
+    expect(
+      deliver("turn-codex", { sentFrom: { surface: "mcp", client: "Codex" } })
+    ).not.toHaveProperty("subnetDiscordWebhook")
+  })
 })

@@ -170,4 +170,58 @@ describe("AgentActivityNote", () => {
       "Message from Claude Code via MCP. Summarise the launch thread. Open the exchange"
     )
   })
+
+  it("draws a Discord event under Discord's mark, with its cues", async () => {
+    render(() => (
+      <AgentActivityNote
+        kind="exchange"
+        label="Discord · SN118 #118"
+        preview="Alice: how do I submit a security report?"
+        pairId="pair-discord"
+        discord={{
+          description: "1 message in #118 · Mentioned @SN118 Agent",
+          mentioned: true,
+          replied: true,
+        }}
+      >
+        {() => <p>event</p>}
+      </AgentActivityNote>
+    ))
+    const trigger = screen.getByTestId("agent-activity-note-trigger")
+    expect(
+      trigger.querySelector('[data-testid="agent-activity-discord-mark"] svg')
+    ).not.toBeNull()
+    expect(
+      screen.getByTestId("agent-activity-note-mention").textContent
+    ).toContain("@mention")
+    expect(screen.getByTestId("agent-activity-note-replied").textContent).toBe(
+      "Replied"
+    )
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Discord · SN118 #118. Mentions your agent. Alice: how do I submit a security report? Replied in Discord. Open the Discord event"
+    )
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveAccessibleName("Discord · SN118 #118")
+    expect(dialog).toHaveTextContent(
+      "1 message in #118 · Mentioned @SN118 Agent"
+    )
+    expect(dialog).not.toHaveTextContent("over MCP")
+  })
+
+  it("draws no Discord mark or cue on other traffic", () => {
+    render(() => (
+      <AgentActivityNote
+        kind="exchange"
+        label="Message from Codex via MCP"
+        preview="hi"
+        pairId="pair-mcp"
+      >
+        {() => <p>exchange</p>}
+      </AgentActivityNote>
+    ))
+    expect(screen.queryByTestId("agent-activity-discord-mark")).toBeNull()
+    expect(screen.queryByTestId("agent-activity-note-mention")).toBeNull()
+    expect(screen.queryByTestId("agent-activity-note-replied")).toBeNull()
+  })
 })

@@ -591,6 +591,26 @@ html
   display: none;
 }
 
+/* Cues on a Discord event's row: the agent was mentioned, or it replied. */
+.agent-activity-note-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.agent-activity-note-chip-short {
+  display: none;
+}
+
+.agent-activity-note-chip[data-tone="mention"] {
+  background: color-mix(in srgb, #5865f2 20%, transparent);
+}
+
 /* DITTO-2489: the whole row is the control, no link or eye icon. A pointer,
    a hover highlight, a pressed state and a focus ring say so on every input;
    the chevron says where it goes (opens, or turns when a group is open). */
@@ -995,6 +1015,22 @@ html
   .agent-activity-note-label {
     max-width: none;
     flex: 1 1 auto;
+  }
+  /* A Discord row's channel is short and its message is the point, so both
+     stay; the mention cue shrinks to make room. */
+  .agent-activity-note-chip-full {
+    display: none;
+  }
+  .agent-activity-note-chip-short {
+    display: inline;
+  }
+  .agent-activity-note[data-integration="discord"]
+    .agent-activity-note-preview {
+    display: block;
+  }
+  .agent-activity-note[data-integration="discord"] .agent-activity-note-label {
+    max-width: 50%;
+    flex: 0 1 auto;
   }
 }
 
