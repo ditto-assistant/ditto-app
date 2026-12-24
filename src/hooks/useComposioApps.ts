@@ -1,5 +1,7 @@
 import {
+  forgetSavedComposioConnection,
   isComposioAppAbandoned,
+  rememberSavedComposioConnection,
   removePendingComposioConnection,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
@@ -208,6 +210,7 @@ export function useConnectComposioApp(
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
       return withComposioConnectionRequest(uid, slug, async () => {
+        if (connectionId) rememberSavedComposioConnection(uid, connectionId)
         const result = unwrap(
           await (connectionId
             ? reconnectComposioConnection(uid, slug, connectionId)
@@ -282,6 +285,7 @@ export function useDisconnectComposioApp() {
       // Stop any background /complete polling for a deleted or cancelled
       // pending attempt immediately across tabs and reloads (DITTO-3705).
       removePendingComposioConnection(uid, connectionId)
+      forgetSavedComposioConnection(uid, connectionId)
       return result
     },
     onSuccess: invalidateCaches,
