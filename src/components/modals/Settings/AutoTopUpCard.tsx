@@ -222,9 +222,16 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   })
   const terms = () => autoTopUpTerms(config(), limits().amountCents)
   const chargeCents = () => (limits().amountCents ?? 0) + terms().feeCents
-  // Refills are on without a fee, and this edit would add one: ask again.
-  const addsFee = () =>
-    !!config()?.enabled && terms().acceptFee && !config()?.processingFeeAccepted
+  // Refills are on, and saving would charge something the payer has not
+  // accepted: a first fee, or a different amount or fee. Ask again.
+  const changesCharge = () => {
+    const current = config()
+    if (!current?.enabled || !terms().acceptFee) return false
+    return (
+      !current.processingFeeAccepted ||
+      chargeCents() !== current.amountCents + (current.processingFeeCents ?? 0)
+    )
+  }
   // The authorization names the charge, so a different charge needs a new one,
   // whether the payer typed it or a refresh brought it.
   createEffect(chargeCents, () => {
@@ -359,7 +366,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       (!valid() ||
         !config()?.paymentMethodReady ||
         (wasEnabled ? !dirty() : !consent()) ||
-        (addsFee() && !consent()))
+        (changesCharge() && !consent()))
     )
       return
     const wasPaused = paused()
@@ -925,7 +932,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                         </p>
                       }
                     >
-                      <Show when={addsFee()}>{authorization()}</Show>
+                      <Show when={changesCharge()}>{authorization()}</Show>
                       <div class="flex flex-wrap gap-2">
                         <Button
                           type="submit"
@@ -934,7 +941,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                             !actionReady() ||
                             !valid() ||
                             !current().paymentMethodReady ||
-                            (addsFee() && !consent())
+                            (changesCharge() && !consent())
                           }
                         >
                           <T>Save changes</T>
