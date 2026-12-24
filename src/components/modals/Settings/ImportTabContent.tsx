@@ -5,6 +5,10 @@ import {
 } from "@/components/chat-message/ChatGPTScope"
 import { extractPastedJSON } from "@/lib/extractPastedJSON"
 import { toUserFacingError } from "@/lib/errors"
+import {
+  holdFocusWhileDropped,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
 import { isTerminalPollError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
@@ -89,6 +93,7 @@ import {
 } from "./passport/vendorDetails"
 import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
+import { importJobErrorMessage } from "./passport/jobError"
 
 const POLL_INTERVAL_MS = 1200
 const DesktopLegacyImport = lazy(
@@ -97,6 +102,16 @@ const DesktopLegacyImport = lazy(
 const DesktopBrowserImport = lazy(
   () => import("@/components/desktop/DesktopBrowserImport")
 )
+
+function isJSON(text: string): boolean {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Pre-made prompt users can send to any other LLM to have it export its
@@ -196,6 +211,7 @@ export default function ImportTabContent() {
   const [jobTarget, setJobTarget] = createSignal<ActiveGraphTarget | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
   const [pasteJSON, setPasteJSON] = createSignal("")
+  const [pasteInvalid, setPasteInvalid] = createSignal(false)
   const [promptCopied, setPromptCopied] = createSignal(false)
   let promptCopiedTimeout: ReturnType<typeof setTimeout> | undefined
 
@@ -212,6 +228,48 @@ export default function ImportTabContent() {
     }
   }
   onCleanup(() => clearTimeout(promptCopiedTimeout))
+
+  /** The server's job, with its error rewritten for the person. */
+  const showJob = (next: PassportJob) =>
+    setJob(
+      next.status === "error"
+        ? {
+            ...next,
+            error: importJobErrorMessage(next.error, next.vendor, t),
+          }
+        : next
+    )
+
+  // The form, the job panel and the panel's own steps replace each other, so
+  // the pressed button goes away each time. Keep focus on what took its place.
+  let sourceSelect: HTMLSelectElement | undefined
+  let pasteField: HTMLTextAreaElement | undefined
+  let jobPanel: HTMLDivElement | undefined
+  let retryButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+  const jobStatus = createMemo(() => job()?.status ?? null)
+  createEffect(jobStatus, (status) => {
+    if (!status) return
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(
+      () => (status === "error" ? retryButton : jobPanel),
+      {
+        // A failure moves on from the panel to its button.
+        extraDropped: (active) => status === "error" && active === jobPanel,
+      }
+    )
+  })
+  const holdFocusOnForm = (event: MouseEvent) => {
+    // Enter and Space fire a click with no pointer click count. A tap must not
+    // focus the text field, or the on-screen keyboard opens.
+    const isKeyboard = event.detail === 0
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() =>
+      isKeyboard && selectedVendor() === "paste" ? pasteField : sourceSelect
+    )
+  }
+
   // Track in-flight poll requests so we don't pile up requests when the
   // server is slow — the previous setInterval implementation could stack
   // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
@@ -321,7 +379,7 @@ export default function ImportTabContent() {
           return
         }
         consecutiveFailures = 0
-        if (!cancelled && activePollId() === id) setJob(result.ok)
+        if (!cancelled && activePollId() === id) showJob(result.ok)
       } finally {
         pollInFlight = false
       }
@@ -370,7 +428,7 @@ export default function ImportTabContent() {
   onCleanup(() => {
     disposed = true
   })
-  const handleUpload = async () => {
+  const handleUpload = async (event: MouseEvent) => {
     if (uploading()) return
     const actorUID = passportUser()?.uid
     const graph = activeGraph()
@@ -396,6 +454,11 @@ export default function ImportTabContent() {
     if (vendor === "paste") {
       const text = extractPastedJSON(pasteJSON())
       if (!text) return
+      if (!isJSON(text)) {
+        setPasteInvalid(true)
+        moveFocusFromPressed(event, { field: pasteField })
+        return
+      }
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
@@ -483,7 +546,7 @@ export default function ImportTabContent() {
         return
       }
       setJobTarget(target)
-      setJob(result.ok)
+      showJob(result.ok)
       // The job panel shows parsing progress and its preview-ready transition
       // becomes a drawer notification from the polling effect above.
     } finally {
@@ -531,7 +594,7 @@ export default function ImportTabContent() {
         toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
-      setJob(result.ok)
+      showJob(result.ok)
     } finally {
       setCommitting(false)
     }
@@ -571,7 +634,16 @@ export default function ImportTabContent() {
     })
   }
 
-  const handleReset = () => {
+  /** Back to the form after a failure, with the source and input kept. */
+  const handleRetry = (event: MouseEvent) => {
+    holdFocusOnForm(event)
+    setJob(null)
+    setJobTarget(null)
+    setErrorMessage(null)
+  }
+
+  const handleReset = (event: MouseEvent) => {
+    holdFocusOnForm(event)
     setJob(null)
     setJobTarget(null)
     setSelectedFile(null)
@@ -686,6 +758,9 @@ export default function ImportTabContent() {
           <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-muted-foreground">
             <T>Source</T>
             <select
+              ref={(el) => {
+                sourceSelect = el
+              }}
               value={selectedVendor()}
               onChange={(e) =>
                 setSelectedVendor(e.currentTarget.value as PassportVendorID)
@@ -765,13 +840,39 @@ export default function ImportTabContent() {
                   <T>Paste JSON</T>
                 </label>
                 <textarea
+                  ref={(el) => {
+                    pasteField = el
+                  }}
                   id="passport-paste-json"
+                  aria-invalid={pasteInvalid() ? "true" : undefined}
+                  aria-describedby={
+                    pasteInvalid() ? "passport-paste-error" : undefined
+                  }
                   class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground placeholder:opacity-100"
                   placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
                   value={pasteJSON()}
-                  onInput={(e) => setPasteJSON(e.currentTarget.value)}
+                  onInput={(e) => {
+                    setPasteJSON(e.currentTarget.value)
+                    setPasteInvalid(false)
+                  }}
                   disabled={uploading() || !!importBlockedReason()}
                 />
+                <Show when={pasteInvalid()}>
+                  <p
+                    id="passport-paste-error"
+                    class="flex items-center gap-2 text-sm text-destructive"
+                    role="alert"
+                  >
+                    <AlertTriangle
+                      class="h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <T>
+                      This isn’t valid JSON. Check for missing quotes, commas or
+                      brackets, then try again.
+                    </T>
+                  </p>
+                </Show>
                 <details class="group rounded-md border bg-muted/20">
                   <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     <span>
@@ -907,6 +1008,13 @@ export default function ImportTabContent() {
               job={currentJob()}
               onCommit={handleCommit}
               onReset={handleReset}
+              onRetry={handleRetry}
+              panelRef={(el) => {
+                jobPanel = el
+              }}
+              retryRef={(el) => {
+                retryButton = el
+              }}
               committing={committing()}
               commitDisabled={
                 !!importBlockedReason() ||
@@ -1216,13 +1324,20 @@ function FileDropzone(props: {
 function JobPanel(props: {
   job: PassportJob
   onCommit: () => void
-  onReset: () => void
+  onReset: (event: MouseEvent) => void
+  onRetry: (event: MouseEvent) => void
+  panelRef: (el: HTMLDivElement) => void
+  retryRef: (el: HTMLButtonElement) => void
   committing: boolean
   commitDisabled: boolean
   commitDisabledReason?: string
 }) {
   return (
-    <div class="space-y-4">
+    <div
+      ref={props.panelRef}
+      class="space-y-4 focus:outline-none"
+      tabindex="-1"
+    >
       <Switch>
         <Match when={props.job.status === "parsing"}>
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1307,13 +1422,14 @@ function JobPanel(props: {
               {props.job.error || <T>Unknown error</T>}
             </p>
             <Button
+              ref={props.retryRef}
               variant="outline"
               size="sm"
               class="mt-3"
-              onClick={props.onReset}
+              onClick={props.onRetry}
             >
               <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
-              <T>Start over</T>
+              <T>Try again</T>
             </Button>
           </div>
         </Match>
@@ -1439,7 +1555,10 @@ function CommittingSummary(props: { job: PassportJob }) {
   )
 }
 
-function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
+function DoneSummary(props: {
+  job: PassportJob
+  onReset: (event: MouseEvent) => void
+}) {
   return (
     <div class="space-y-4">
       <div class="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
