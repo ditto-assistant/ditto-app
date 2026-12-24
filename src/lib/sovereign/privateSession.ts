@@ -461,6 +461,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         const [on, rows] = await together(read(), sync())
         if (!on) throw new Error("Migration required")
         const turns = allTurns(rows, ns)
+        check()
         resolve(inThread(turns, thread))
         try {
           await copyChanges(rows, false)

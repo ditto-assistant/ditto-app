@@ -532,3 +532,49 @@ it("saves several pages of the first copy together and leaves none out", async (
   // The search is ready, and kept, before the first question.
   expect(unpackVectors(await vectors.promise).size).toBe(pages * 256)
 })
+it("does not return a conversation once the view has locked", async () => {
+  const uid = "synthetic-lock",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const inner = createMemoryDeviceStore()
+  let locked = false
+  let reads = 0
+  let lockAt = 0
+  const ctx = {
+    uid,
+    store: {
+      ...inner,
+      readMemories: async (id: string) => {
+        const records = await inner.readMemories(id)
+        if (++reads === lockAt) locked = true
+        return records
+      },
+    },
+    transport: relay.transport,
+    current: () => !locked,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  api.mockImplementation(async (url: string) =>
+    url.includes("private-memory-page")
+      ? { next: "", asOf: "t", records: [] }
+      : { enabled: true }
+  )
+  const outcomes: string[] = []
+  // Lock during each read in turn, until one comes after the conversation.
+  for (let at = 1; at < 9 && outcomes.at(-1) !== "returned"; at++) {
+    locked = false
+    reads = 0
+    lockAt = at
+    outcomes.push(
+      await recall.history().then(
+        () => (locked ? "leaked" : "returned"),
+        () => "refused"
+      )
+    )
+  }
+  expect(outcomes).toContain("refused")
+  expect(outcomes).not.toContain("leaked")
+})
