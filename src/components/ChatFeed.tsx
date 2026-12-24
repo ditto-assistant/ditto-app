@@ -322,6 +322,8 @@ import {
 } from "./chat-message/historyImportChat"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
+import StoppedReplyRetry from "@/components/chat-message/StoppedReplyRetry"
+import { hasResendablePrompt, isStoppedReply } from "@/lib/stoppedReply"
 import WorkflowAuthoringRetryNotice from "@/components/chat-message/WorkflowAuthoringRetryNotice"
 import ChatMessage, {
   type AssistantFrame,
@@ -4068,6 +4070,31 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     />
   )
 
+  // The prompt is something a person sent, not an event drawn as a marker.
+  const showsUserMessage = () =>
+    !appConnected() &&
+    !approvalOutcome() &&
+    !agentWelcome() &&
+    !awayDigest() &&
+    !workflowAuthoring() &&
+    systemNotification() === null &&
+    !backgroundTaskReport() &&
+    !isMentionFollowUp() &&
+    !!props.message.input &&
+    props.message.input.length > 0
+  // Same limits as Edit: the viewer's own latest message, text only.
+  const canRetryStoppedReply = createMemo(
+    () =>
+      isLatestEditablePair() &&
+      !props.message.interrupted &&
+      isStoppedReply(props.message) &&
+      showsUserMessage() &&
+      !isAgentSavedMemory() &&
+      (!props.message.authorUID ||
+        props.message.authorUID === props.actorUID) &&
+      hasResendablePrompt(props.message)
+  )
+
   // The pair as it reads in the feed; an agent activity note mounts the same
   // content inside its audit modal instead.
   const pairBody = () => (
@@ -4152,20 +4179,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         )}
       </Show>
       {/* User message - always from cache (stable DOM) */}
-      <Show
-        when={
-          !appConnected() &&
-          !approvalOutcome() &&
-          !agentWelcome() &&
-          !awayDigest() &&
-          !workflowAuthoring() &&
-          systemNotification() === null &&
-          !backgroundTaskReport() &&
-          !isMentionFollowUp() &&
-          props.message.input &&
-          props.message.input.length > 0
-        }
-      >
+      <Show when={showsUserMessage()}>
         <ChatMessage
           inputParts={props.message.input}
           timestamp={props.message.timestamp}
@@ -4231,6 +4245,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
+      </Show>
+      <Show when={canRetryStoppedReply()}>
+        <StoppedReplyRetry message={props.message} />
       </Show>
       <Show
         when={

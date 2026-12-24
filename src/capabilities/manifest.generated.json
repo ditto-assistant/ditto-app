@@ -981,27 +981,28 @@
     {
       "id": "action.message-actions",
       "title": "Edit, retry, and copy messages",
-      "summary": "Edit a message and resend it, regenerate Ditto's reply, copy text, or branch a new thread from any point.",
+      "summary": "Edit your latest message and resend it, try a stopped or cut-off reply again, copy text, or send a message to another agent.",
       "availability": "shipped",
       "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
         "edit my message",
-        "regenerate the response",
+        "retry a reply I stopped",
         "copy this answer",
         "redo the last reply"
       ],
       "howTo": [
         "Hover or long-press a message to reveal its actions",
-        "Edit & resend, regenerate, copy, or branch from there"
+        "To get a new answer to your latest message, choose Edit message and send it again",
+        "Under a latest reply you stopped or that was cut off, press Try again"
       ],
       "keywords": [
         "edit",
         "regenerate",
         "retry",
         "copy",
-        "branch",
+        "forward",
         "resend"
       ],
       "requires": [],
