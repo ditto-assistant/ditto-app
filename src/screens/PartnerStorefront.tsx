@@ -146,16 +146,17 @@ export default function PartnerStorefront() {
       } else {
         sessionStorage.removeItem(key)
         // A deep link can arrive while the previous graph list is still fresh.
-        await Promise.all(
-          [
-            "accessibleKnowledgeGraphs",
-            "dedicatedGraphs",
-            "companies",
-            "entitlements",
-          ].map((key) =>
-            client.invalidateQueries({ queryKey: [key], refetchType: "all" })
-          )
-        )
+        for (const queryKey of [
+          "accessibleKnowledgeGraphs",
+          "dedicatedGraphs",
+          "companies",
+          "entitlements",
+        ]) {
+          void client.invalidateQueries({
+            queryKey: [queryKey],
+            refetchType: "all",
+          })
+        }
         if (
           current === generation &&
           key === (flex ? personalKey() : storageKey())

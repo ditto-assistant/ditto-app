@@ -104,10 +104,19 @@ it("resumes only the signed-in buyer's checkout", async () => {
   sessionStorage.setItem("storefront:pilot:buyer", "Practice")
   mocks.start.mockResolvedValue({ slug: "practice" })
   const client = mount()
+  // Setup must remain usable even if a graph refresh never settles.
+  const refresh = vi
+    .spyOn(client, "invalidateQueries")
+    .mockImplementationOnce(() => new Promise<void>(() => {}))
   await waitFor(() =>
     expect(mocks.start).toHaveBeenCalledWith("pilot", "Practice", true, "buyer")
   )
   expect(await screen.findByText("Your organization is ready")).toBeTruthy()
+  expect(refresh).toHaveBeenCalledWith({
+    queryKey: ["accessibleKnowledgeGraphs"],
+    refetchType: "all",
+  })
+  refresh.mockRestore()
   fireEvent.click(await screen.findByText("Open Intake"))
   expect(mocks.navigate).toHaveBeenCalledWith("/?graph=practice%2Fintake")
   expect(screen.queryByText("Open Other")).toBeNull()
