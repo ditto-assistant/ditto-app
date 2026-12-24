@@ -9,6 +9,8 @@ Ditto Desktop runs the same CLI for Video Studio.
 ```
 src/record-lib.ts     recorder library that each project's record.ts imports
 src/render-chrome.ts  backdrop, mask and browser-chrome PNGs (src/frame.html)
+src/film.ts           launch films: film.html scenes -> picture (runtime in src/film/)
+src/lift.ts           lifts real UI elements out of the app for a launch film
 src/cli.ts            the video-engine CLI (bin/video-engine)
 src/scene-compile.ts  Video Studio step DSL -> scenes/<name>.ts + a generated record.ts
 src/manifest-patch.ts RFC 6902 patches on video.json, with validation
@@ -55,6 +57,7 @@ video-engine --version
 | `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
 | `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                                                         |
 | `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
+| `film`   | `src/film.ts <manifest> <work>` | `--stills <0.5,3.2>` | `{picture, timeline}`, or `{stills}` |
 | `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
 | `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
 
