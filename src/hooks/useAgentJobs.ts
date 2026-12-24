@@ -312,8 +312,16 @@ export function useAgentJobEvents(
       // a full reload could rehydrate page-local slices and lose early DOCX
       // activity. InfiniteData persists the ordered pages as one atomic value.
       queryKey: agentJobEventsQueryKey(id, kgID ?? "", userID),
-      queryFn: ({ pageParam }) =>
-        listAgentJobEvents(userID as string, id as string, pageParam, kgID),
+      queryFn: async ({ client, queryKey, pageParam }) =>
+        (isRunning()
+          ? settledEventsPage(client.getQueryData(queryKey), pageParam)
+          : undefined) ??
+        (await listAgentJobEvents(
+          userID as string,
+          id as string,
+          pageParam,
+          kgID
+        )),
       initialPageParam: 0,
       getNextPageParam: (lastPage, _allPages, lastPageParam) => {
         if (lastPage.events.length < AGENT_JOB_EVENTS_PAGE_SIZE)
@@ -383,6 +391,23 @@ export function agentJobEventsQueryKey(
 }
 
 const AGENT_JOB_EVENTS_PAGE_SIZE = 100
+
+/**
+ * The cached page at `since`, when a poll need not download it again. Refetching
+ * an infinite query replays every page, but events are only ever appended, so
+ * full pages stop changing. The last two pages are always refetched: the newest
+ * may still grow, and an event can commit just after one with a higher id. The
+ * refetch when the job stops replays the whole history.
+ */
+function settledEventsPage(
+  data: { pages: AgentJobEventsResponse[]; pageParams: number[] } | undefined,
+  since: number
+): AgentJobEventsResponse | undefined {
+  const index = data?.pageParams.indexOf(since) ?? -1
+  if (!data || index < 0 || index >= data.pages.length - 2) return undefined
+  const page = data.pages[index]
+  return page.events.length === AGENT_JOB_EVENTS_PAGE_SIZE ? page : undefined
+}
 
 export function agentJobEventsURL(
   userId: string,
