@@ -201,17 +201,20 @@ export const RecipeDetail: Component<{
   // catalog says nothing about this workflow. The catalog is large, so it is
   // read only when a step names an app.
   const auth = useAuth()
-  const checksApps = createMemo(
+  // Write access must not decide the request. It is read with `latest()`, and
+  // a query mounted while the access list refetches (a cold load of a workflow
+  // link) then builds its options on that provisional read. Solid serves them
+  // as `undefined`, and the query crashes the page (DITTO-4313).
+  const readsApps = createMemo(
     () =>
       recipe().userId === auth.user()?.uid &&
-      isWritable() &&
       !isArchived() &&
       !isGuide() &&
       usesConnectableApp((recipe().steps ?? []).flatMap(stepToolNames))
   )
-  const toolCatalog = useAutomationTools(checksApps)
+  const toolCatalog = useAutomationTools(readsApps)
   const missingAppsFor = (step: Recipe["steps"][number]) => {
-    if (!checksApps()) return []
+    if (!readsApps() || !isWritable()) return []
     // An empty catalog is one that has not loaded, not a lost app. Reading the
     // last answer keeps a slow catalog refresh from holding up the page.
     const tools = latestQueryData(toolCatalog)?.tools ?? []
