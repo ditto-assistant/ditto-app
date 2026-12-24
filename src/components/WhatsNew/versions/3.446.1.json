@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Continue after stopping a reply",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Try again on a stopped reply",
+          "description": "You can retry the latest reply you stopped, just as you can retry a reply that failed. The partial answer stays in the conversation in case you want to keep it."
+        }
+      ]
+    },
+    {
+      "title": "Review app access before connecting",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clearer OAuth consent details",
+          "description": "The consent screen makes the app identity and requested permissions clearer when you connect an account."
+        }
+      ]
+    }
+  ]
+}
