@@ -83809,6 +83809,86 @@
     "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed.": {
       "hash": "2bb014606dbf3c7e",
       "source": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
+    },
+    "Choose memories with confidence": {
+      "source": "Choose memories with confidence",
+      "hash": "15da3e726e82d260"
+    },
+    "Clearer to-do activity": {
+      "source": "Clearer to-do activity",
+      "hash": "8fc76c8c6ca4a2e8"
+    },
+    "Clearer upload confirmations": {
+      "source": "Clearer upload confirmations",
+      "hash": "88e97f41f4debbd5"
+    },
+    "Confirm uploads by file name": {
+      "source": "Confirm uploads by file name",
+      "hash": "8d9e6caed0e20a11"
+    },
+    "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.": {
+      "source": "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.",
+      "hash": "7809f973a4fa3b23"
+    },
+    "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.": {
+      "source": "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.",
+      "hash": "e76975fde488cc3a"
+    },
+    "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.": {
+      "source": "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.",
+      "hash": "162ee776f99e99e4"
+    },
+    "Keep keyboard focus when a reply ends": {
+      "source": "Keep keyboard focus when a reply ends",
+      "hash": "92f1c76cff1d0ca7"
+    },
+    "Keep keyboard focus while editing instructions": {
+      "source": "Keep keyboard focus while editing instructions",
+      "hash": "fb598744992ca5ea"
+    },
+    "Keep your place in Instructions": {
+      "source": "Keep your place in Instructions",
+      "hash": "36b4dae8d43e08b8"
+    },
+    "Keep your place in the composer": {
+      "source": "Keep your place in the composer",
+      "hash": "28a10fa437ac22c3"
+    },
+    "Keep your place while selecting memories": {
+      "source": "Keep your place while selecting memories",
+      "hash": "d6530fbf5c371c28"
+    },
+    "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.": {
+      "source": "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.",
+      "hash": "2611dcf165e00a02"
+    },
+    "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.": {
+      "source": "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.",
+      "hash": "e52f66fbe3a76c43"
+    },
+    "See what changed in a to-do": {
+      "source": "See what changed in a to-do",
+      "hash": "5d47dd866d5a81d1"
+    },
+    "See which fee is selected": {
+      "source": "See which fee is selected",
+      "hash": "c0263fb4006cec6f"
+    },
+    "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.": {
+      "source": "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.",
+      "hash": "b940b67166a0e894"
+    },
+    "Add links to to-dos more easily": {
+      "hash": "8e453aded93b7513",
+      "source": "Add links to to-dos more easily"
+    },
+    "Focus the link field with room to type": {
+      "hash": "644909713cece7f6",
+      "source": "Focus the link field with room to type"
+    },
+    "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.": {
+      "hash": "1e88c117e9565e91",
+      "source": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL."
     }
   }
 }
