@@ -77,6 +77,11 @@ vi.mock("lucide-solid", () => {
 })
 
 vi.mock("@/hooks/useThreads", () => ({
+  archivedSessionsBaseKey: (kgID: string | undefined) => [
+    "sessions",
+    "archived",
+    kgID,
+  ],
   useThreads: () => ({
     updateThread: mocks.updateThread,
     deleteThread: mocks.deleteThread,
