@@ -272,28 +272,34 @@ export default function PartnerStorefront() {
                           ? "Your personal copy is ready"
                           : "Your organization is ready"}
                       </h2>
-                      <For each={spaces()}>
-                        {(space) => (
-                          <Button
-                            class="mb-2 w-full"
-                            onClick={() =>
-                              navigate(
-                                "/?graph=" + encodeURIComponent(space.alias)
-                              )
-                            }
-                          >
-                            Open {space.name || space.alias}{" "}
-                            <ArrowRight size={16} />
-                          </Button>
-                        )}
-                      </For>
-                      <Button
-                        onClick={() =>
-                          navigate("/?graph=" + encodeURIComponent(ready()))
-                        }
-                      >
-                        Open workspace <ArrowRight size={16} />
-                      </Button>
+                      <div class="mt-5 min-w-0">
+                        <For each={spaces()}>
+                          {(space) => (
+                            <Button
+                              class="store-button mb-2 w-full break-words"
+                              onClick={() =>
+                                navigate(
+                                  "/?graph=" + encodeURIComponent(space.alias)
+                                )
+                              }
+                            >
+                              Open {space.name || space.alias}{" "}
+                              <ArrowRight size={16} />
+                            </Button>
+                          )}
+                        </For>
+                        <Button
+                          class={
+                            spaces().length ? "w-full" : "store-button w-full"
+                          }
+                          variant={spaces().length ? "outline" : "default"}
+                          onClick={() =>
+                            navigate("/?graph=" + encodeURIComponent(ready()))
+                          }
+                        >
+                          Open workspace <ArrowRight size={16} />
+                        </Button>
+                      </div>
                     </>
                   }
                 >

@@ -343,6 +343,7 @@ export async function partnerStorefrontSmoke(
         await guest.waitForURL(
           (u) => u.origin === app && u.searchParams.get("graph") === copy.alias
         )
+        await guest.getByText("Reception", { exact: true }).first().waitFor()
         await guest.screenshot({ path: output + "/partner-installed.png" })
       }
     } finally {
