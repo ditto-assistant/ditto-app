@@ -18,7 +18,7 @@ const PROMPT = "Make a page about the Oaxaca trip and send it to my friend."
 
 const browser = await chromium.launch()
 try {
-  const local = (url: string) => /^(data|blob):/.test(url) || new URL(url).hostname === "127.0.0.1"
+  const local = (url: string) => /^(data|blob):/.test(url) || ["127.0.0.1", "localhost"].includes(new URL(url).hostname)
   const context = async (width: number, height: number) => {
     const c = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: LIFT_SCALE })
     c.setDefaultTimeout(30_000)
@@ -69,7 +69,8 @@ try {
   const phone = await (await context(390, 844)).newPage()
   await phone.goto(PHONE)
   await phone.waitForTimeout(800)
-  await fetch(`${PHONE}/cue?n=1`, { method: "POST" })
+  const cue = await fetch(`${PHONE}/cue?n=1`, { method: "POST" })
+  if (!cue.ok) throw new Error(`the phone did not take the cue: ${cue.status}`)
   await phone.waitForTimeout(3000)
   await lift(work, "phone", phone.locator("#app"))
 } finally {

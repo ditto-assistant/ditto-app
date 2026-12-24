@@ -293,11 +293,17 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
       })
       lift.append(probe)
       seek(s.start + at)
-      const box = probe.getBoundingClientRect()
       const base = root.getBoundingClientRect()
-      const to = [box.left - base.left, box.top - base.top]
+      const place = () => {
+        const box = probe.getBoundingClientRect()
+        return [box.left - base.left, box.top - base.top]
+      }
+      const seen = place()
+      // The cursor lives in the scene, so a push already moves it.
+      s.el.style.translate = ""
+      const to = place()
       probe.remove()
-      if (to[0] < 0 || to[0] > 1920 || to[1] < 0 || to[1] > 1080)
+      if (seen[0] < 0 || seen[0] > 1920 || seen[1] < 0 || seen[1] > 1080)
         throw new Error(
           `scene "${s.name}": "${mark.dataset.cursor}" is off screen at its click`
         )

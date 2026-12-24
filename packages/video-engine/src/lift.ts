@@ -99,7 +99,7 @@ export async function liftTyping(
   const page = el.page()
   const chars = [...text]
   let { box, info } = await describe(el, { ...options, parts: {} })
-  const height = box.height
+  const { width, height } = box
   for (let i = 0; i <= chars.length; i++) {
     if (i) await page.keyboard.type(chars[i - 1]!)
     await page.waitForTimeout(i ? 20 : 200)
@@ -111,8 +111,10 @@ export async function liftTyping(
     })
   }
   ;({ box, info } = await describe(el, options))
-  if (Math.abs(box.height - height) > 1)
-    throw new Error(`lift: "${name}" grew while typing; use a shorter line`)
+  if (Math.abs(box.width - width) > 1 || Math.abs(box.height - height) > 1)
+    throw new Error(
+      `lift: "${name}" changed size while typing; use a shorter line or set cropWidth`
+    )
   writeFileSync(
     resolve(dir, `${name}.json`),
     JSON.stringify({ ...info, states: chars.length + 1 }, null, 1)

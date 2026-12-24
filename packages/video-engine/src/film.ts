@@ -30,6 +30,11 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 }
 
+interface Stage {
+  page: Page
+  errors: string[]
+}
+
 export interface FilmScene {
   name: string
   start: number
@@ -117,7 +122,7 @@ async function main() {
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   const browser = await chromium.launch()
   try {
-    const open = async (): Promise<Page> => {
+    const open = async (): Promise<Stage> => {
       const page = await browser.newPage({
         viewport: { width: 1920, height: 1080 },
       })
@@ -146,11 +151,11 @@ async function main() {
       const failed = await page.evaluate("window.filmError")
       if (failed || errors.length)
         throw new Error([failed, ...errors].filter(Boolean).join("\n"))
-      return page
+      return { page, errors }
     }
 
     const first = await open()
-    const { plan, duration, issues } = (await first.evaluate(
+    const { plan, duration, issues } = (await first.page.evaluate(
       "({ plan: launchFilm.plan, duration: launchFilm.duration, issues: launchFilm.check() })"
     )) as { plan: FilmScene[]; duration: number; issues: string[] }
     for (const i of issues) console.warn(`warning: ${i}`)
@@ -158,9 +163,11 @@ async function main() {
       console.log(
         `${s.name.padEnd(14)} start ${s.start.toFixed(2).padStart(6)}  dur ${s.dur.toFixed(2)}`
       )
-    const shoot = async (page: Page, t: number, path: string) => {
+    const shoot = async ({ page, errors }: Stage, t: number, path: string) => {
       await page.evaluate((x) => (window as any).launchFilm.seek(x), t)
       await page.screenshot({ path, type: "jpeg", quality: 95 })
+      if (errors.length)
+        throw new Error([`at ${t.toFixed(2)}s:`, ...errors].join("\n"))
     }
 
     const dir = resolve(work, "film")
@@ -193,15 +200,15 @@ async function main() {
     rmSync(frames, { recursive: true, force: true })
     mkdirSync(frames)
     const total = Math.round(duration * FPS)
-    const pages = [first]
-    while (pages.length < Math.min(4, cpus().length)) pages.push(await open())
+    const stages = [first]
+    while (stages.length < Math.min(4, cpus().length)) stages.push(await open())
     let next = 0
     await Promise.all(
-      pages.map(async (page) => {
+      stages.map(async (stage) => {
         while (next < total) {
           const i = next++
           await shoot(
-            page,
+            stage,
             i / FPS,
             resolve(frames, `${String(i).padStart(5, "0")}.jpg`)
           )
