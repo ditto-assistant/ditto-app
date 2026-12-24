@@ -1073,6 +1073,33 @@ export function samePartContent(a: unknown, b: unknown): boolean {
   )
 }
 
+/** The call id of a tool result drawn as a card the person can act on. */
+const interactiveCardID = (part: ContentV2): string | undefined =>
+  part.type === "tool_result" &&
+  !!part.toolCallResponse?.id &&
+  (isNonBrowserGenerativeToolResult(part) ||
+    !!getInteractiveToolResultRecord(part.toolCallResponse.output))
+    ? part.toolCallResponse.id
+    : undefined
+
+/**
+ * Whether two parts are the same card, wherever each one was read from.
+ *
+ * The saved copy of a finished reply is never equal to the streamed one: the
+ * server adds each part's row id, and the feed adds where the part sits in the
+ * stored reply. None of that is drawn, and treating it as a change rebuilt
+ * every card as the reply finished, losing what had been typed into it
+ * (DITTO-2531). A card is its call and that call's result.
+ */
+const sameInteractiveCard = (a: ContentV2, b: ContentV2): boolean =>
+  !a.deferred &&
+  !b.deferred &&
+  !a.truncated &&
+  !b.truncated &&
+  interactiveCardID(a) !== undefined &&
+  interactiveCardID(a) === interactiveCardID(b) &&
+  samePartContent(a.toolCallResponse, b.toolCallResponse)
+
 type DisplayItem =
   | {
       type: "activity"
@@ -1582,15 +1609,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Appending a token/detail, or refetching the turn into equal copies of
     // its parts, must not remount an already visible approval card and steal
     // focus from its fields. Reuse unchanged display records: unchanged means
-    // the same content (samePartContent), not the same object.
+    // the same content (samePartContent), not the same object. A card is also
+    // unchanged when only its place or its storage fields differ. Cards whose
+    // drawing depends on their place (connection offers) are left out.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
               candidate.key === item.key &&
-              candidate.index === item.index &&
-              samePartContent(candidate.part, item.part)
+              ((candidate.index === item.index &&
+                samePartContent(candidate.part, item.part)) ||
+                (!hasConnectionOffers(item.part) &&
+                  sameInteractiveCard(candidate.part, item.part)))
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
@@ -1600,7 +1631,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   samePartContent(entry.part, item.items[index].part)
               )
         )
-        return old ?? item
+        if (!old) return item
+        // A kept card may have moved; its place still orders the reply.
+        if (old.type === "part" && item.type === "part") old.index = item.index
+        return old
       })
     const items: DisplayItem[] = []
     let activityParts: ActivityPartItem[] = []
@@ -1641,12 +1675,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // the stream that drew it (the conversation API returns seed memories as
     // a field, not a part), and an index key rebuilt every part after the
     // difference, including the whole rendered answer, as the reply finished.
+    // A card is keyed by its call: the feed leaves other results out of a
+    // saved reply, which moves the card's place among them.
+    const cardIDs = new Set<string>()
     const partKeys: string[] = []
     const kindCounts: Record<string, number> = {}
     nonImageParts().forEach((part, index) => {
       const ordinal = kindCounts[part.type] ?? 0
       kindCounts[part.type] = ordinal + 1
-      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      const cardID = interactiveCardID(part)
+      if (cardID && !cardIDs.has(cardID)) {
+        cardIDs.add(cardID)
+        partKeys[index] = `${props.keyPrefix}-card-${cardID}`
+      } else {
+        partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      }
     })
 
     nonImageParts().forEach((part, index) => {
