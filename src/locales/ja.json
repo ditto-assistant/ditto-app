@@ -247,6 +247,7 @@
   "{{count}} workspaces": "{{count}}個のワークスペース",
   "{{count}}/{{max}} characters": "{{count}}/{{max}} 文字",
   "{{count}}+ apps connected": "{{count}}個以上のアプリが接続されています",
+  "{{count}}+ results": "{{count}} 件以上の結果",
   "{{count}}d ago": "{{count}}日前",
   "{{count}}h ago": "{{count}}時間前",
   "{{count}}m ago": "{{count}}分前",

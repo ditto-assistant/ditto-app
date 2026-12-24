@@ -67,9 +67,10 @@ import {
   requestThread,
 } from "@/hooks/useHomeScreen"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
-import { msg, useT } from "@/i18n"
+import { msg, Plural, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 
 import "./Library.css"
 import type { JSX } from "@solidjs/web"
@@ -89,6 +90,8 @@ export default function Library(props: {
 }) {
   const t = useT()
   const directory = useFilesDirectory()
+  let searchInput: HTMLInputElement | undefined
+  const searchField = () => searchInput
   const folderCategory = (): FileCategory | null => {
     const category = directory.category()
     return category === "docs" ||
@@ -109,7 +112,11 @@ export default function Library(props: {
       <header class="library-header">
         <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
         <div class="library-toolbar">
-          <LibrarySearch />
+          <LibrarySearch
+            inputRef={(element) => {
+              searchInput = element
+            }}
+          />
           <LibraryTrash />
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
@@ -119,7 +126,8 @@ export default function Library(props: {
       </header>
 
       <LibraryTabs />
-      <LibraryActiveFilters />
+      <LibraryActiveFilters searchField={searchField} />
+      <LibraryResultStatus />
 
       <div
         class="library-body"
@@ -127,9 +135,12 @@ export default function Library(props: {
         id="v2-library-panel"
         aria-labelledby={`v2-library-tab-${directory.libraryTab()}`}
       >
-        <Switch fallback={<LibraryEntries />}>
+        <Switch fallback={<LibraryEntries searchField={searchField} />}>
           <Match when={directory.category() === "folders"}>
-            <LibraryFolders onOpenMemories={props.onOpenMemories} />
+            <LibraryFolders
+              onOpenMemories={props.onOpenMemories}
+              searchField={searchField}
+            />
           </Match>
           <Match when={folderCategory()}>
             {(category) => (
@@ -153,9 +164,9 @@ export default function Library(props: {
                   </span>
                 </nav>
                 <div class="library-folder-tools">
-                  <FileLibraryToolbar />
+                  <FileLibraryToolbar searchField={searchField} />
                 </div>
-                <FileDirectoryList variant="main" />
+                <FileDirectoryList variant="main" searchField={searchField} />
               </div>
             )}
           </Match>
@@ -165,13 +176,23 @@ export default function Library(props: {
   )
 }
 
-function LibrarySearch() {
+/** Where focus goes when a pressed "clear" button removes itself. */
+type SearchField = () => HTMLInputElement | undefined
+
+function LibrarySearch(props: {
+  inputRef: (element: HTMLInputElement) => void
+}) {
   const t = useT()
   const directory = useFilesDirectory()
+  let input: HTMLInputElement | undefined
   return (
     <div class="library-search">
       <BrandIcon name="search" />
       <input
+        ref={(element) => {
+          input = element
+          props.inputRef(element)
+        }}
         type="search"
         aria-label={t(msg("Search library"))}
         placeholder={t(msg("Search library"))}
@@ -182,12 +203,50 @@ function LibrarySearch() {
         <button
           type="button"
           aria-label={t(msg("Clear library search"))}
-          onClick={() => directory.setQuery("")}
+          onClick={() => {
+            // Clearing removes this button, so focus has to leave it first.
+            input?.focus()
+            directory.setQuery("")
+          }}
         >
           <BrandIcon name="close" />
         </button>
       </Show>
     </div>
+  )
+}
+
+/**
+ * Says how many files a search or filter left. It sits outside the list, which
+ * is aria-busy while it loads, and stays mounted so a changed count is
+ * announced. The Folders tab and its folders report their own counts.
+ */
+function LibraryResultStatus() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const count = () => directory.libraryEntries().length
+  const settled = () =>
+    directory.libraryTab() !== "folders" &&
+    directory.filtersActive() &&
+    !directory.categoryPending() &&
+    !directory.categoryError() &&
+    !directory.filterDraining()
+  // Suggested is a capped list, so more pages don't add to it.
+  const hasMore = () =>
+    directory.libraryTab() !== "recents" && directory.hasMoreFiles()
+  return (
+    <p class="sr-only" role="status" data-testid="library-result-count">
+      <Show when={settled()}>
+        <Show when={count() > 0} fallback={t(msg("No matching files"))}>
+          <Show
+            when={hasMore()}
+            fallback={<Plural n={count()} one="1 result" other="{n} results" />}
+          >
+            {t(msg("{{count}}+ results"), { count: count() })}
+          </Show>
+        </Show>
+      </Show>
+    </p>
   )
 }
 
@@ -253,9 +312,25 @@ function LibraryTabs() {
 }
 
 /** Removable chips for whatever the Filters menu has narrowed. */
-function LibraryActiveFilters() {
+function LibraryActiveFilters(props: { searchField: SearchField }) {
   const t = useT()
   const directory = useFilesDirectory()
+  // A pressed chip goes away: move to its neighbor, or to the search field
+  // after the last one.
+  const leaveChip = (
+    event: MouseEvent & { currentTarget: HTMLElement }
+  ): void => {
+    const chip = event.currentTarget
+    const chips = [
+      ...(chip.parentElement?.querySelectorAll<HTMLElement>(".library-chip") ??
+        []),
+    ]
+    const index = chips.indexOf(chip)
+    moveFocusFromPressed(event, {
+      control: chips[index + 1] ?? chips[index - 1],
+      field: props.searchField(),
+    })
+  }
   const typeChips = () =>
     LIBRARY_TYPE_FILTERS.filter((type) => directory.typeFilter().has(type.id))
   const sourceLabel = () =>
@@ -273,7 +348,10 @@ function LibraryActiveFilters() {
             <button
               type="button"
               class="library-chip"
-              onClick={() => directory.toggleTypeFilter(type.id)}
+              onClick={(event) => {
+                leaveChip(event)
+                directory.toggleTypeFilter(type.id)
+              }}
               aria-label={t(msg("Remove filter {{name}}"), {
                 name: t(type.label),
               })}
@@ -287,7 +365,10 @@ function LibraryActiveFilters() {
           <button
             type="button"
             class="library-chip"
-            onClick={() => directory.selectSourceFilter("all")}
+            onClick={(event) => {
+              leaveChip(event)
+              directory.selectSourceFilter("all")
+            }}
             aria-label={t(msg("Remove filter {{name}}"), {
               name: t(sourceLabel()),
             })}
@@ -300,7 +381,10 @@ function LibraryActiveFilters() {
           <button
             type="button"
             class="library-chip"
-            onClick={() => directory.selectAgentFilter(null)}
+            onClick={(event) => {
+              leaveChip(event)
+              directory.selectAgentFilter(null)
+            }}
             aria-label={t(msg("Remove filter {{name}}"), {
               name: directory.agentFilterLabel(),
             })}
@@ -312,7 +396,10 @@ function LibraryActiveFilters() {
         <button
           type="button"
           class="library-chip-clear"
-          onClick={directory.clearFilters}
+          onClick={(event) => {
+            moveFocusFromPressed(event, { field: props.searchField() })
+            directory.clearFilters()
+          }}
         >
           {t(msg("Clear filters"))}
         </button>
@@ -487,7 +574,10 @@ function LibrarySettings() {
 }
 
 /** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
-function LibraryFolders(props: { onOpenMemories: () => void }) {
+function LibraryFolders(props: {
+  onOpenMemories: () => void
+  searchField: SearchField
+}) {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
@@ -579,56 +669,79 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
     )
   })
   return (
-    <Show
-      when={visibleFolders().length > 0}
-      fallback={
-        <div class="library-empty" role="status">
-          <h2>{t(msg("No matching folders"))}</h2>
-          <p>{t(msg("Try another name or clear your search."))}</p>
-          <button type="button" onClick={() => directory.setQuery("")}>
-            {t(msg("Clear search"))}
-          </button>
-        </div>
-      }
-    >
-      <div
-        class="library-folders"
-        role="group"
-        aria-label={t(msg("File folders"))}
-      >
-        <For each={visibleFolders()}>
-          {(folder) => (
+    <>
+      {/* Stays mounted so a changed count is announced. */}
+      <p class="sr-only" role="status" data-testid="library-folder-count">
+        <Show when={directory.query().trim()}>
+          <Show
+            when={visibleFolders().length > 0}
+            fallback={t(msg("No matching folders"))}
+          >
+            <Plural
+              n={visibleFolders().length}
+              one="1 result"
+              other="{n} results"
+            />
+          </Show>
+        </Show>
+      </p>
+      <Show
+        when={visibleFolders().length > 0}
+        fallback={
+          <div class="library-empty">
+            <h2>{t(msg("No matching folders"))}</h2>
+            <p>{t(msg("Try another name or clear your search."))}</p>
             <button
               type="button"
-              class={`library-folder is-${folder.id}`}
-              aria-label={t(msg("Open {{folder}} folder"), {
-                folder: t(folder.label),
-              })}
-              // The label names the action; the visible detail ("17 graphs",
-              // "Agent runs") stays available to screen readers as the
-              // button's description instead of being masked by the label.
-              aria-describedby={`${detailIdPrefix}-${folder.id}`}
-              onClick={folder.open}
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField() })
+                directory.setQuery("")
+              }}
             >
-              <span class="library-folder-art" aria-hidden="true">
-                <Show
-                  when={folder.logo}
-                  fallback={<BrandIcon name={folder.icon} />}
-                >
-                  <DriveLogo size={34} aria-hidden="true" />
-                </Show>
-              </span>
-              <span class="library-folder-copy">
-                <strong>{t(folder.label)}</strong>
-                <small id={`${detailIdPrefix}-${folder.id}`}>
-                  {t(folder.detail)}
-                </small>
-              </span>
+              {t(msg("Clear search"))}
             </button>
-          )}
-        </For>
-      </div>
-    </Show>
+          </div>
+        }
+      >
+        <div
+          class="library-folders"
+          role="group"
+          aria-label={t(msg("File folders"))}
+        >
+          <For each={visibleFolders()}>
+            {(folder) => (
+              <button
+                type="button"
+                class={`library-folder is-${folder.id}`}
+                aria-label={t(msg("Open {{folder}} folder"), {
+                  folder: t(folder.label),
+                })}
+                // The label names the action; the visible detail ("17 graphs",
+                // "Agent runs") stays available to screen readers as the
+                // button's description instead of being masked by the label.
+                aria-describedby={`${detailIdPrefix}-${folder.id}`}
+                onClick={folder.open}
+              >
+                <span class="library-folder-art" aria-hidden="true">
+                  <Show
+                    when={folder.logo}
+                    fallback={<BrandIcon name={folder.icon} />}
+                  >
+                    <DriveLogo size={34} aria-hidden="true" />
+                  </Show>
+                </span>
+                <span class="library-folder-copy">
+                  <strong>{t(folder.label)}</strong>
+                  <small id={`${detailIdPrefix}-${folder.id}`}>
+                    {t(folder.detail)}
+                  </small>
+                </span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </>
   )
 }
 
@@ -660,7 +773,7 @@ function emptyCopy(tab: string): { title: string; body: string } {
 }
 
 /** Suggested, Favorites, Images and All. */
-function LibraryEntries() {
+function LibraryEntries(props: { searchField: SearchField }) {
   const t = useT()
   const directory = useFilesDirectory()
   const [activityNow, setActivityNow] = createSignal(Date.now())
@@ -713,7 +826,13 @@ function LibraryEntries() {
           <div class="library-empty">
             <h2>{t(msg("No matching files"))}</h2>
             <p>{t(msg("Try another search or clear the filters."))}</p>
-            <button type="button" onClick={directory.clearFilters}>
+            <button
+              type="button"
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField() })
+                directory.clearFilters()
+              }}
+            >
               {t(msg("Clear filters"))}
             </button>
           </div>

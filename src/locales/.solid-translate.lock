@@ -44862,6 +44862,10 @@
       "source": "{{count}}+ apps connected",
       "hash": "884b156efd8a10ba"
     },
+    "{{count}}+ results": {
+      "source": "{{count}}+ results",
+      "hash": "d1fd888f54ebec0d"
+    },
     "{{title}}. Exact values and sources are in the data table below.": {
       "source": "{{title}}. Exact values and sources are in the data table below.",
       "hash": "d9163fd9a8fa860c"

@@ -247,6 +247,7 @@
   "{{count}} workspaces": "{{count}} Arbeitsbereiche",
   "{{count}}/{{max}} characters": "{{count}}/{{max}} Zeichen",
   "{{count}}+ apps connected": "{{count}}+ Apps verbunden",
+  "{{count}}+ results": "{{count}}+ Ergebnisse",
   "{{count}}d ago": "vor {{count}} Tagen",
   "{{count}}h ago": "vor {{count}} Stunden",
   "{{count}}m ago": "vor {{count}} Minuten",

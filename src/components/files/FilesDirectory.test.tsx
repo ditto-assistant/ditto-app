@@ -147,6 +147,20 @@ vi.mock("@/hooks/useLibraryItems", () => ({
   }),
 }))
 
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
+
 // The Library Folders tab reads the graph list for its Memories card.
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
@@ -1214,13 +1228,171 @@ describe("FilesDirectory", () => {
     directory.setQuery("zzqqxx")
     flush()
     expect(screen.queryByRole("group", { name: "File folders" })).toBeNull()
-    expect(screen.getByText("No matching folders")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "No matching folders" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     flush()
     expect(directory.query()).toBe("")
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toBeInTheDocument()
+  })
+
+  describe("Library search results and focus (DITTO-4346, DITTO-4347)", () => {
+    const setup = () => {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <Library onOpenMemories={vi.fn()} />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("all")
+      flush()
+      return directory
+    }
+    const field = () =>
+      screen.getByRole("searchbox", { name: "Search library" })
+    // A keyboard press reaches the button as a click with no pointer count.
+    const pressKey = (element: HTMLElement) => {
+      element.focus()
+      fireEvent.click(element, { detail: 0 })
+      flush()
+    }
+
+    it("announces the settled match count and stays silent unfiltered", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        const status = screen.getByTestId("library-result-count")
+        expect(status).toHaveAttribute("role", "status")
+        expect(status.closest("[aria-busy]")).toBeNull()
+        expect(status).toBeEmptyDOMElement()
+
+        const search = (term: string) => {
+          directory.setQuery(term)
+          flush()
+          // Nothing is said for a prefix the server hasn't answered yet.
+          expect(status).toBeEmptyDOMElement()
+          vi.advanceTimersByTime(250)
+          flush()
+        }
+        search("brief")
+        expect(status).toHaveTextContent(/^1 result$/)
+        search("m")
+        expect(status).toHaveTextContent(/^3 results$/)
+        search("zzq")
+        expect(status).toHaveTextContent(/^No matching files$/)
+        expect(screen.getByTestId("library-result-count")).toBe(status)
+
+        directory.setQuery("")
+        flush()
+        expect(status).toBeEmptyDOMElement()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("says the count is a minimum while more matches can load", () => {
+      vi.useFakeTimers()
+      try {
+        mocks.feed.remaining = [{ items: [] }]
+        mocks.feed.bump()
+        const directory = setup()
+        directory.setQuery("brief")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        expect(screen.getByTestId("library-result-count")).toHaveTextContent(
+          /^1\+ results$/
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("announces matching folders on the Folders tab", () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const status = screen.getByTestId("library-folder-count")
+      expect(status).toBeEmptyDOMElement()
+      directory.setQuery("aud")
+      flush()
+      expect(status).toHaveTextContent(/^1 result$/)
+      directory.setQuery("zzqqxx")
+      flush()
+      expect(status).toHaveTextContent(/^No matching folders$/)
+      expect(screen.getByTestId("library-result-count")).toBeEmptyDOMElement()
+
+      pressKey(screen.getByRole("button", { name: "Clear search" }))
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the clear button", () => {
+      const directory = setup()
+      directory.setQuery("brief")
+      flush()
+      const clear = screen.getByRole("button", { name: "Clear library search" })
+      clear.focus()
+      fireEvent.click(clear, { detail: 1 })
+      flush()
+      expect(directory.query()).toBe("")
+      expect(clear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the empty state's Clear filters", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        directory.setQuery("zzq")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        const clear = screen.getByRole("button", { name: "Clear filters" })
+        pressKey(clear)
+        expect(directory.query()).toBe("")
+        expect(clear.isConnected).toBe(false)
+        expect(field()).toHaveFocus()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
+      const directory = setup()
+      directory.toggleTypeFilter("document")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const chips = () =>
+        screen.getAllByRole("button", { name: /^Remove filter / })
+      const [first, second] = chips()
+      pressKey(first)
+      expect(chips()).toEqual([second])
+      expect(second).toHaveFocus()
+      pressKey(second)
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from a folder's Clear filters", () => {
+      const directory = setup()
+      directory.selectCategory("docs")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const toolbarClear = document.querySelector<HTMLElement>(
+        ".file-toolbar-clear"
+      )!
+      pressKey(toolbarClear)
+      expect(toolbarClear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
   })
 
   it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
