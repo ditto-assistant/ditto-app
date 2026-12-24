@@ -83661,6 +83661,26 @@
     "See file-specific messages": {
       "hash": "945289b8bd9fc0c2",
       "source": "See file-specific messages"
+    },
+    "Read to-do activity more clearly": {
+      "source": "Read to-do activity more clearly",
+      "hash": "1d519c005333b60a"
+    },
+    "See who made each change": {
+      "source": "See who made each change",
+      "hash": "02a6192780d6bd08"
+    },
+    "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.": {
+      "source": "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.",
+      "hash": "6fbee9cac53e27e3"
+    },
+    "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again.": {
+      "hash": "a6935b6fd2039cfd",
+      "source": "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again."
+    },
+    "Understand to-do link errors": {
+      "hash": "d4f84b21d3fcd6e8",
+      "source": "Understand to-do link errors"
     }
   }
 }
