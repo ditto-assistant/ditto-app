@@ -82605,6 +82605,26 @@
     "Refresh catalogs when you return": {
       "hash": "2618dfc7b19a2f4c",
       "source": "Refresh catalogs when you return"
+    },
+    "Get a clear path to verify your account": {
+      "hash": "8578db5c909c3bea",
+      "source": "Get a clear path to verify your account"
+    },
+    "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.": {
+      "hash": "90264a5cc8327970",
+      "source": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again."
+    },
+    "Too many verification emails have been requested. Please try again later.": {
+      "hash": "c429a3b8d78042f5",
+      "source": "Too many verification emails have been requested. Please try again later."
+    },
+    "Verify your email when you sign up": {
+      "hash": "0159c67430592967",
+      "source": "Verify your email when you sign up"
+    },
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.": {
+      "hash": "0121d4c8ca753124",
+      "source": "Your account was created, but we couldn't send the verification email. Try again once the resend option is available."
     }
   }
 }
