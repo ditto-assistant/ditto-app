@@ -1402,7 +1402,13 @@ export function useSmartNameAgentArtifact() {
   }))
 }
 
-export function useDeleteAgentArtifact() {
+/**
+ * Toasts stay hidden while a dialog is open. A caller that keeps its own dialog
+ * up during the delete passes `onFailure` to show the message there instead.
+ */
+export function useDeleteAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
@@ -1450,13 +1456,13 @@ export function useDeleteAgentArtifact() {
     },
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      toast.error(
-        hasErrorStatus(error, 409)
-          ? input.retention
-            ? t(msg("The file changed. Reopen it before moving it to Trash."))
-            : t(msg("The file changed. Reopen it before deleting it."))
-          : t(msg("Failed to delete file"))
-      )
+      const message = hasErrorStatus(error, 409)
+        ? input.retention
+          ? t(msg("The file changed. Reopen it before moving it to Trash."))
+          : t(msg("The file changed. Reopen it before deleting it."))
+        : t(msg("Failed to delete file"))
+      if (options.onFailure) options.onFailure(message)
+      else toast.error(message)
     },
   }))
   return new Proxy(mutation, {

@@ -44,10 +44,12 @@ describe("useDeleteAgentArtifact messages", () => {
     vi.restoreAllMocks()
   })
 
-  const renderMutation = () => {
+  const renderMutation = (
+    options?: Parameters<typeof useDeleteAgentArtifact>[0]
+  ) => {
     let mutation!: ReturnType<typeof useDeleteAgentArtifact>
     const Harness = () => {
-      mutation = useDeleteAgentArtifact()
+      mutation = useDeleteAgentArtifact(options)
       return null
     }
     render(() => (
@@ -73,5 +75,19 @@ describe("useDeleteAgentArtifact messages", () => {
       renderMutation().mutate({ agentId: "main", artifactId: "file-1" })
     ).rejects.toThrow("offline")
     expect(mocks.error).toHaveBeenCalledWith("Failed to delete file")
+  })
+
+  it("hands a failure to the caller instead of a toast", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    mocks.remove.mockRejectedValue(new Error("offline"))
+    const onFailure = vi.fn()
+    await expect(
+      renderMutation({ onFailure }).mutate({
+        agentId: "main",
+        artifactId: "file-1",
+      })
+    ).rejects.toThrow("offline")
+    expect(onFailure).toHaveBeenCalledWith("Failed to delete file")
+    expect(mocks.error).not.toHaveBeenCalled()
   })
 })

@@ -312,9 +312,18 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mutate: mocks.update,
   }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
-  useDeleteAgentArtifact: () => ({
+  useDeleteAgentArtifact: (options?: {
+    onFailure?: (message: string) => void
+  }) => ({
     isPending: false,
-    mutate: mocks.remove,
+    mutate: async (input: unknown) => {
+      try {
+        return await mocks.remove(input)
+      } catch (error) {
+        options?.onFailure?.("Failed to delete file")
+        throw error
+      }
+    },
   }),
   usePublishAgentArtifactShare: () => ({
     isPending: false,
@@ -3847,6 +3856,45 @@ describe("FilePreview", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
 
     await waitFor(() => expect(document.activeElement).toBe(more))
+  })
+
+  it("shows a failed delete inside the open confirmation and clears it on reopen", async () => {
+    mocks.remove.mockRejectedValueOnce(new Error("offline"))
+    const onBack = vi.fn()
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const openDelete = async () => {
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^More file actions/ })
+      )
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      return screen.findByRole("dialog", { name: "Delete this file?" })
+    }
+
+    const dialog = await openDelete()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" })
+    )
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "Failed to delete file"
+    )
+    expect(onBack).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" })
+    )
+    const reopened = await openDelete()
+    expect(within(reopened).queryByRole("alert")).toBeNull()
   })
 
   it("moves focus into Share popover and consumes Escape even when focus leaves the popover", async () => {
