@@ -169,6 +169,12 @@ export default function OnboardingBillingCard(props: { uid: string }) {
     if (busy()) return
     setBusy(true)
     try {
+      // Stripe can save the card long after sending the payer back. Look once
+      // more before asking for it again: a saved card moves to the next offer.
+      if (fromAsk()) {
+        const saved = await autoTopUp.refetch()
+        if (saved.data?.paymentMethodReady) return
+      }
       const session = await setupAutoTopUp(undefined, "/chat")
       markCardAskHandoff(props.uid)
       setFromAsk(true)

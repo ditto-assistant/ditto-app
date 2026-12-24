@@ -332,6 +332,17 @@ describe("card ask (?scenario=new-user&cardAsk)", () => {
     resetSimulatorCardAskBilling()
   })
 
+  it("keeps its answers readable after an invalid amount", async () => {
+    const response = await fetchWithDittoHeaders(path, {
+      method: "PATCH",
+      body: JSON.stringify({ amountCents: -1, thresholdCents: 1.5 }),
+    })
+    expect(AutoTopUpSchema.parse(await response.json())).toMatchObject({
+      amountCents: 2500,
+      thresholdCents: 500,
+    })
+  })
+
   it("saves a card without enabling charges, then enables on request", async () => {
     const early = await fetchWithDittoHeaders(path, {
       method: "PATCH",

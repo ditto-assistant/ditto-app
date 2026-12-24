@@ -46,6 +46,8 @@ describe("cardAskAllowed", () => {
     expect(cardAskAllowed(profile, NOW)).toBe(true)
     // Finished in this browser, before the server's timestamp arrived.
     expect(cardAskAllowed({ ...profile, completedAt: "local" }, NOW)).toBe(true)
+    // Any other text that is not a date has no age, so it does not count.
+    expect(cardAskAllowed({ ...profile, completedAt: "soon" }, NOW)).toBe(false)
   })
 
   it("refuses accounts outside the current setup flow", () => {

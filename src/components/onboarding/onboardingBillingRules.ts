@@ -39,9 +39,10 @@ export function cardAskAllowed(
     return false
   if (profile.steps[SETUP_BILLING_STEP]) return false
   if (!profile.completedAt || profile.dismissedAt) return false
-  const finished = Date.parse(profile.completedAt)
-  // Not a date: this browser finished setup and the server has not said when.
-  return !Number.isFinite(finished) || now - finished < CARD_ASK_WINDOW_MS
+  // This browser finished setup and the server has not said when.
+  if (profile.completedAt === "local") return true
+  // Any other value that is not a date compares false.
+  return now - Date.parse(profile.completedAt) < CARD_ASK_WINDOW_MS
 }
 
 /**

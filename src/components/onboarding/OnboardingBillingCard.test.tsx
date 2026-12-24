@@ -241,6 +241,27 @@ describe("OnboardingBillingCard (DITTO-2144)", () => {
     expect(peekCardAskHandoff("u1")).toBe(true)
   })
 
+  it("offers auto top-up instead of a second card setup once a late save lands", async () => {
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() })
+    try {
+      api.setupAutoTopUp.mockResolvedValue({ url: "https://stripe.test/s" })
+      mount()
+      await waitFor(() => expect(card()).not.toBeNull())
+      const primary = () => screen.getByTestId("onboarding-billing-primary")
+      fireEvent.click(primary())
+      await waitFor(() => expect(api.setupAutoTopUp).toHaveBeenCalledOnce())
+      await waitFor(() => expect(primary()).toBeEnabled())
+
+      api.getAutoTopUp.mockResolvedValue({ ...off, paymentMethodReady: true })
+      fireEvent.click(primary())
+      await waitFor(() => expect(card()).toHaveAttribute("data-stage", "auto"))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(api.setupAutoTopUp).toHaveBeenCalledOnce()
+    expect(api.updateAutoTopUp).not.toHaveBeenCalled()
+  })
+
   describe("back from Stripe", () => {
     beforeEach(() => {
       sessionStorage.setItem("ditto.cardAskHandoff:u1", String(Date.now()))

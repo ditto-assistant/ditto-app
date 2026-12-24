@@ -50,7 +50,9 @@ const setupPersonalAutoTopUp = () => {
 const updatePersonalAutoTopUp = ({ body }: RouteContext) => {
   if (!isCardAskScenario()) return unavailablePayment()
   const cents = (value: unknown, fallback: number) =>
-    typeof value === "number" ? value : fallback
+    typeof value === "number" && Number.isInteger(value) && value >= 0
+      ? value
+      : fallback
   const next: AutoTopUp = {
     ...cardAskAutoTopUp,
     enabled:
