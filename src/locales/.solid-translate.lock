@@ -82605,6 +82605,94 @@
     "Refresh catalogs when you return": {
       "hash": "2618dfc7b19a2f4c",
       "source": "Refresh catalogs when you return"
+    },
+    "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.": {
+      "source": "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.",
+      "hash": "415b0b4d5bd9f366"
+    },
+    "Connect a missing app without leaving a workflow": {
+      "source": "Connect a missing app without leaving a workflow",
+      "hash": "c8dcbf71817f0374"
+    },
+    "Get a clear path to verify your account": {
+      "source": "Get a clear path to verify your account",
+      "hash": "8578db5c909c3bea"
+    },
+    "Keep keyboard focus on the opener": {
+      "source": "Keep keyboard focus on the opener",
+      "hash": "ed05ee394ae9b118"
+    },
+    "Reconnect apps from workflow steps": {
+      "source": "Reconnect apps from workflow steps",
+      "hash": "2da9e9f69df6603f"
+    },
+    "Return to where you started after closing a modal": {
+      "source": "Return to where you started after closing a modal",
+      "hash": "b3bddaecbd324d31"
+    },
+    "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.": {
+      "source": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.",
+      "hash": "90264a5cc8327970"
+    },
+    "so this step can use it.": {
+      "source": "so this step can use it.",
+      "hash": "543e3d490a2b6555"
+    },
+    "Too many verification emails have been requested. Please try again later.": {
+      "source": "Too many verification emails have been requested. Please try again later.",
+      "hash": "c429a3b8d78042f5"
+    },
+    "Verify your email when you sign up": {
+      "source": "Verify your email when you sign up",
+      "hash": "0159c67430592967"
+    },
+    "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.": {
+      "source": "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.",
+      "hash": "1469cb5489744c48"
+    },
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.": {
+      "source": "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.",
+      "hash": "0121d4c8ca753124"
+    },
+    "Browser action approval": {
+      "hash": "d130491a4d3a339e",
+      "source": "Browser action approval"
+    },
+    "Clearer Slack bot settings": {
+      "hash": "71c99daaf896ef8a",
+      "source": "Clearer Slack bot settings"
+    },
+    "Couldn't complete the browser action": {
+      "hash": "f03a6b03b5617c37",
+      "source": "Couldn't complete the browser action"
+    },
+    "Ditto can't tell whether the action went through. Check the page before you ask for it again.": {
+      "hash": "62ea158473428f19",
+      "source": "Ditto can't tell whether the action went through. Check the page before you ask for it again."
+    },
+    "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value.": {
+      "hash": "3c371f109983b560",
+      "source": "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value."
+    },
+    "Know why Ditto restored a Slack setting": {
+      "hash": "3b11a0796a23eca0",
+      "source": "Know why Ditto restored a Slack setting"
+    },
+    "Load settings as you need them": {
+      "hash": "aaa961076132bd78",
+      "source": "Load settings as you need them"
+    },
+    "Open settings faster": {
+      "hash": "b3127012334df392",
+      "source": "Open settings faster"
+    },
+    "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner.": {
+      "hash": "dd634b8859667c3d",
+      "source": "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner."
+    },
+    "This approval expired or was already used. Ask Ditto to propose the action again.": {
+      "hash": "8b03a34949f88945",
+      "source": "This approval expired or was already used. Ask Ditto to propose the action again."
     }
   }
 }
