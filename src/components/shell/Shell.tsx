@@ -1874,7 +1874,10 @@ function ShellHeader(props: {
         headerRef?.contains(target)
       )
         return
-      if (target.closest(OWNED_OVERLAY_SELECTOR)) return
+      if (
+        target.closest(`[data-clipboard-fallback], ${OWNED_OVERLAY_SELECTOR}`)
+      )
+        return
       closeContextDrawer()
     }
     document.addEventListener("pointerdown", outside)
