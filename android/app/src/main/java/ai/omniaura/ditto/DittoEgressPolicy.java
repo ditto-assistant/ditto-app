@@ -5,14 +5,18 @@ import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.URI;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -104,6 +108,10 @@ public final class DittoEgressPolicy {
 
     public interface DnsResolver {
         InetAddress[] resolveAll(String host) throws Exception;
+    }
+
+    public interface OwnAddresses {
+        List<InetAddress> read() throws Exception;
     }
 
     public static URI validateRelayUri(String base, boolean allowLocal) throws PolicyException {
@@ -286,16 +294,46 @@ public final class DittoEgressPolicy {
         return false;
     }
 
+    private static List<InetAddress> readOwnAddresses() throws IOException {
+        List<InetAddress> own = new ArrayList<>();
+        for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            own.addAll(Collections.list(network.getInetAddresses()));
+        }
+        return own;
+    }
+
+    /**
+     * Matches this device's own addresses, public ones included. A page can
+     * point its hostname at them to reach services on this device or, over
+     * IPv6, on its local network, which shares the interface's /64 prefix.
+     */
+    static boolean isOnOwnNetwork(InetAddress address, List<InetAddress> ownAddresses) {
+        byte[] candidate = address.getAddress();
+        int compared = candidate.length == 16 ? 8 : 4;
+        for (InetAddress own : ownAddresses) {
+            byte[] mine = own.getAddress();
+            if (
+                mine.length == candidate.length &&
+                Arrays.equals(Arrays.copyOf(mine, compared), Arrays.copyOf(candidate, compared))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Resolves DNS once, rejects the entire dial if ANY resolved record is
-     * non-public, dials the validated IP literal directly, and re-checks the
-     * connected peer address before returning the socket.
+     * non-public or belongs to this device's own network, dials the validated
+     * IP literal directly, and re-checks the connected peer address before
+     * returning the socket.
      */
     public static Socket safeDial(String host, int port) throws PolicyException {
         return safeDial(
             host,
             port,
             InetAddress::getAllByName,
+            DittoEgressPolicy::readOwnAddresses,
             DEFAULT_CONNECT_TIMEOUT_MS,
             DEFAULT_DNS_TIMEOUT_MS
         );
@@ -305,10 +343,18 @@ public final class DittoEgressPolicy {
         String host,
         int port,
         DnsResolver resolver,
+        OwnAddresses ownAddresses,
         int connectTimeoutMs,
         int dnsTimeoutMs
     ) throws PolicyException {
         ValidatedTarget target = validateTarget(host, port);
+        // Read on every dial because the addresses change with the network.
+        final List<InetAddress> own;
+        try {
+            own = ownAddresses.read();
+        } catch (Exception e) {
+            throw new PolicyException("connect_failed", "Could not read this device's addresses.");
+        }
         InetAddress chosen;
 
         byte[] literal = parseIpLiteralBytes(target.host);
@@ -318,7 +364,7 @@ public final class DittoEgressPolicy {
             } catch (Exception e) {
                 throw new PolicyException("blocked_ip", "Non-public destination IP address is blocked.");
             }
-            if (isBlockedAddress(chosen)) {
+            if (isBlockedAddress(chosen) || isOnOwnNetwork(chosen, own)) {
                 throw new PolicyException("blocked_ip", "Non-public destination IP address is blocked.");
             }
         } else {
@@ -329,7 +375,7 @@ public final class DittoEgressPolicy {
             InetAddress firstV4 = null;
             InetAddress firstV6 = null;
             for (InetAddress addr : resolved) {
-                if (addr == null || isBlockedAddress(addr)) {
+                if (addr == null || isBlockedAddress(addr) || isOnOwnNetwork(addr, own)) {
                     throw new PolicyException(
                         "blocked_ip",
                         "Resolved destination IP is in a blocked private or local range."
@@ -342,7 +388,7 @@ public final class DittoEgressPolicy {
                 }
             }
             chosen = firstV4 != null ? firstV4 : firstV6;
-            if (chosen == null || isBlockedAddress(chosen)) {
+            if (chosen == null || isBlockedAddress(chosen) || isOnOwnNetwork(chosen, own)) {
                 throw new PolicyException("blocked_ip", "No allowed public IP address available.");
             }
         }
@@ -352,7 +398,7 @@ public final class DittoEgressPolicy {
             socket.setTcpNoDelay(true);
             socket.connect(new InetSocketAddress(chosen, target.port), connectTimeoutMs);
             InetAddress remote = socket.getInetAddress();
-            if (remote == null || isBlockedAddress(remote)) {
+            if (remote == null || isBlockedAddress(remote) || isOnOwnNetwork(remote, own)) {
                 closeQuietly(socket);
                 throw new PolicyException("blocked_ip", "Connected remote address is blocked.");
             }
