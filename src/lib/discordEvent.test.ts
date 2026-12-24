@@ -124,6 +124,18 @@ describe("discordEventOutcome", () => {
         result("b", { error: "forbidden" }),
       ])
     ).toBe("partial")
+    // A later post whose result is missing may not have been sent.
+    const later = call("b", "subnet_discord_post")
+    expect(outcome([post, result("a", posted), later])).toBe("unknown")
+    expect(
+      outcome([
+        post,
+        result("a", posted),
+        later,
+        call("c", "subnet_discord_post"),
+        result("c", { error: "forbidden" }),
+      ])
+    ).toBe("partial")
     expect(
       outcome([
         post,

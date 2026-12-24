@@ -118,8 +118,11 @@ export const discordEventOutcome = (
   )
   const lastPost = results.lastIndexOf("posted")
   // A failure before a post was retried; one after it left something unsent.
-  if (lastPost >= 0)
-    return results.includes("failed", lastPost) ? "partial" : "replied"
+  if (lastPost >= 0) {
+    if (results.includes("failed", lastPost)) return "partial"
+    // A post with no recorded result may not have been sent.
+    return results.includes("unknown", lastPost) ? "unknown" : "replied"
+  }
   if (live.pending) return "live"
   if (results.includes("unknown")) return "unknown"
   if (results.includes("failed")) return "failed"

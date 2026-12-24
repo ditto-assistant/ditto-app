@@ -4050,30 +4050,30 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     )
   }
   // The prompt behind a Discord event, for audit. The bounded feed cuts a long
-  // one; the rest is read when it is on screen.
-  const discordPrompt = () => {
-    const [tail, setTail] = createSignal("")
-    const cut = () => {
-      const part = props.message.input?.findLast((item) => item.type === "text")
-      const address = feedAddress()
-      return part?.truncated && address ? { part, address } : undefined
-    }
-    return (
-      <>
-        {getMemoryText(props.message).prompt + tail()}
-        <Show when={cut()}>
-          {(value) => (
-            <FeedTextTail
-              address={value().address}
-              part={value().part}
-              side="input"
-              onText={setTail}
-            />
-          )}
-        </Show>
-      </>
-    )
+  // one; the rest is read when it is on screen, and kept here so redrawing the
+  // prompt does not lose it.
+  const [discordPromptTail, setDiscordPromptTail] = createSignal("")
+  const discordPromptCut = () => {
+    const part = props.message.input?.findLast((item) => item.type === "text")
+    const address = feedAddress()
+    return part?.truncated && address ? { part, address } : undefined
   }
+  const discordPrompt = () => (
+    <>
+      {getMemoryText(props.message).prompt +
+        (discordPromptCut() ? discordPromptTail() : "")}
+      <Show when={discordPromptCut()}>
+        {(cut) => (
+          <FeedTextTail
+            address={cut().address}
+            part={cut().part}
+            side="input"
+            onText={setDiscordPromptTail}
+          />
+        )}
+      </Show>
+    </>
+  )
   const noteLabel = () => {
     const event = discordEvent()
     if (event) return discordEventTitle(t, event)
