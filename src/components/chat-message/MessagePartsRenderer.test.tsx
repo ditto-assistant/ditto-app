@@ -3482,6 +3482,7 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(button)
     flush()
     expect(button).toBeDisabled()
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalled())
     expect(wordDownloadMock).toHaveBeenCalledExactlyOnceWith(
       wordPart.content,
       wordPart.originalFilename

@@ -1,8 +1,14 @@
 import { strFromU8, strToU8, unzip, unzipSync, zipSync } from "fflate"
+import {
+  DOCX_CONTENT_TYPE,
+  DOCX_MAX_COMPRESSED_BYTES,
+  DOCX_WORKER_TIMEOUT_MS,
+  DocxValidationError,
+  validateDocxFilename,
+} from "@/lib/docxFile"
 
-export const DOCX_CONTENT_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-export const DOCX_MAX_COMPRESSED_BYTES = 25 * 1024 * 1024
+export * from "@/lib/docxFile"
+
 export const DOCX_MAX_EDIT_BYTES = 5 * 1024 * 1024
 export const DOCX_MAX_EDIT_EXPANDED_BYTES = 10 * 1024 * 1024
 export const DOCX_MAX_EXPANDED_BYTES = 100 * 1024 * 1024
@@ -11,7 +17,6 @@ export const DOCX_MAX_XML_ENTRY_BYTES = 5 * 1024 * 1024
 export const DOCX_MAX_ENTRIES = 2_048
 export const DOCX_MAX_PARAGRAPHS = 10_000
 export const DOCX_MAX_XML_NESTING = 512
-export const DOCX_WORKER_TIMEOUT_MS = 10_000
 
 export type DocxRun = {
   text: string
@@ -52,13 +57,6 @@ export type DocxDocument = {
   warnings: string[]
   plainText: string
   expandedBytes: number
-}
-
-export class DocxValidationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "DocxValidationError"
-  }
 }
 
 type DocxPackage = {
@@ -1044,18 +1042,6 @@ export const uint8ToBase64 = (bytes: Uint8Array) => {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
   }
   return btoa(binary)
-}
-
-export const validateDocxFilename = (file: Pick<File, "name" | "type">) => {
-  const name = file.name.toLowerCase()
-  if (name.endsWith(".docm")) {
-    return "Macro-enabled .docm files are not supported. Save a clean .docx copy first."
-  }
-  if (name.endsWith(".doc")) {
-    return "Legacy .doc files are not supported. Save the document as .docx first."
-  }
-  if (!name.endsWith(".docx")) return null
-  return ""
 }
 
 type DocxSession = {

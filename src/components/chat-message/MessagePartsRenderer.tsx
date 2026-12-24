@@ -13,6 +13,7 @@ import {
   PRConversationCard,
   RecipeApprovalCard,
   SeedMemoriesDisplay,
+  TokenUsageDisplay,
   ToolApprovalCard,
   TweetDraftCard,
   WorkflowRunReportCard,
@@ -106,7 +107,6 @@ import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   formatBlockedSideEffectReason,
   parseBlockedSideEffectToolResult,
