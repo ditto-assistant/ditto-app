@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start editing new files right away",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start editing as a file opens",
+          "description": "Documents and spreadsheets created from the Library now open with the cursor in the page or first cell. The rename field shows the file title, making it easier to give your file a name."
+        }
+      ]
+    }
+  ]
+}
