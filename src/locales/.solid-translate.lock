@@ -83785,6 +83785,18 @@
     "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed.": {
       "hash": "2bb014606dbf3c7e",
       "source": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
+    },
+    "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.": {
+      "hash": "7809f973a4fa3b23",
+      "source": "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing."
+    },
+    "Keep keyboard focus while editing instructions": {
+      "hash": "fb598744992ca5ea",
+      "source": "Keep keyboard focus while editing instructions"
+    },
+    "Keep your place in Instructions": {
+      "hash": "36b4dae8d43e08b8",
+      "source": "Keep your place in Instructions"
     }
   }
 }
