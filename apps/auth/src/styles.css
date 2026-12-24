@@ -310,3 +310,49 @@ a {
     font-size: 1.5rem;
   }
 }
+
+/* One identity block inside the shared account card. Keep the form usable
+   without hydration and let long names and translated labels wrap. */
+.auth-card .oauth-identity {
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  column-gap: 0.875rem;
+  row-gap: 0.375rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.oauth-identity .oauth-icon {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--muted);
+}
+.oauth-identity > [data-slot="card-title"],
+.oauth-identity > .oauth-owner {
+  grid-column: 2;
+}
+.oauth-identity > p:not(.oauth-owner) {
+  grid-column: 1 / -1;
+}
+.auth-card .oauth-permissions {
+  margin-top: 0.5rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--app-radius-control);
+  overflow-wrap: anywhere;
+}
+.oauth-permissions > li {
+  padding-block: 0.75rem;
+}
+.oauth-permissions > li + li {
+  border-top: 1px solid var(--border);
+}
+.oauth-decisions button {
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

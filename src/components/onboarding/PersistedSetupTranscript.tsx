@@ -1,9 +1,8 @@
 import { Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
+import { useInboxFirstSetup } from "./setupVariant"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { useUser } from "@/hooks/useUser"
@@ -41,7 +40,7 @@ export default function PersistedSetupTranscript() {
   const { user } = useAuth()
   const profile = useOnboardingProfile()
   const tos = useTermsOfService()
-  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const setupChat = useInboxFirstSetup()
   let userQuery: ReturnType<typeof useUser> | null = null
   try {
     useQueryClient()

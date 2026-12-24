@@ -74,7 +74,7 @@ import type { JSX } from "@solidjs/web"
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100, 250, 500, 1000] as const
+const WEB_TOP_UP_AMOUNTS_USD = [5, 25, 50, 100, 250, 500, 1000] as const
 
 function formatUsdCents(cents: number) {
   return new Intl.NumberFormat("en-US", {
@@ -745,7 +745,7 @@ const CreditTopUpCard: Component<{
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
               <div class="space-y-3">
-                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div class="grid grid-cols-4 gap-2 sm:grid-cols-7">
                   <For each={WEB_TOP_UP_AMOUNTS_USD}>
                     {(amount) => (
                       <Button

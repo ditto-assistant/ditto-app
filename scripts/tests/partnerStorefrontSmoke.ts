@@ -1,4 +1,5 @@
 import type { Page } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
 import { LabelledFailure } from "./shareBridgeDiagnosis"
 
 // Only invoked on an isolated PR lane with an explicitly opted-in test account.
@@ -6,7 +7,8 @@ import { LabelledFailure } from "./shareBridgeDiagnosis"
 export async function partnerStorefrontSmoke(
   page: Page,
   pr: number,
-  output: string
+  output: string,
+  buyer?: { email: string; uid: string; password: string }
 ) {
   const api = `https://pr-${pr}-api.heyditto.ai`
   const app = `https://pr-${pr}-app.heyditto.ai`
@@ -250,6 +252,100 @@ export async function partnerStorefrontSmoke(
         .waitFor()
       await guest.getByRole("button", { name: pitch.cta_label }).click()
       await guest.locator("#setup:focus").waitFor()
+      if (buyer) {
+        // The selected roster creates a synthetic owner subscription in this lane.
+        // Never follow a billing redirect, even if the fixture was misconfigured.
+        await guest.route("https://*.stripe.com/**", (route) => route.abort())
+        await guest
+          .getByRole("button", { name: "Sign in or create account" })
+          .click()
+        await guest.waitForURL(
+          (u) =>
+            u.origin === app &&
+            u.pathname === "/login" &&
+            u.searchParams.get("redirect") === new URL(url).pathname
+        )
+        await guest.locator('input[type="email"]').fill(buyer.email)
+        await guest.locator('input[type="password"]').fill(buyer.password)
+        await guest.getByRole("button", { name: /^sign in$/i }).click()
+        await passOnboardingIfShown(guest)
+        await guest.waitForURL(url)
+        await guest.getByLabel("Organization name").fill(name + " client")
+        async function read(path: string) {
+          const res = await guest.request.get(api + "/api/v5/" + path, {
+            headers: { Origin: app },
+            maxRedirects: 0,
+          })
+          if (!res.ok())
+            throw new LabelledFailure(
+              "Buyer " + path.split("/")[0] + " HTTP " + res.status()
+            )
+          return res.json()
+        }
+        if (
+          !buyer.uid.startsWith("preview-pr" + pr + "-") ||
+          (await read("auth/session")).userID !== buyer.uid
+        )
+          throw new LabelledFailure("Missing preview buyer session")
+        const plan = await read(
+          "users/" + encodeURIComponent(buyer.uid) + "/billing/subscription"
+        )
+        if (
+          plan.planKey !== "pro" ||
+          plan.status !== "active" ||
+          !(Date.parse(plan.periodEnd) > Date.now())
+        )
+          throw new LabelledFailure("Missing preview Pro fixture")
+        const result = guest.waitForResponse(
+          (r) =>
+            r.url() ===
+              api + "/api/v5/storefronts/" + encodeURIComponent(store.id) &&
+            r.request().method() === "POST"
+        )
+        await guest.getByRole("button", { name: "Start setup" }).click()
+        const response = await result
+        if (!response.ok())
+          throw new LabelledFailure(
+            "Storefront provisioning HTTP " + response.status()
+          )
+        const { slug } = await response.json()
+        if (!slug) throw new LabelledFailure("Missing buyer organization")
+        const { knowledgeGraphs } = await read("knowledge-graphs")
+        const copies = knowledgeGraphs.filter(
+          (g: { companySlug: string; isCompanyMain: boolean }) =>
+            g.companySlug === slug && !g.isCompanyMain
+        )
+        const copy = copies[0]
+        if (
+          copies.length !== 1 ||
+          copy.name !== name ||
+          copy.appID === space ||
+          copy.companyName !== name + " client" ||
+          !copy.canWrite
+        )
+          throw new LabelledFailure("Wrong buyer Space")
+        const { agents } = await read(
+          "chat-agents?kg=" + encodeURIComponent(copy.kgID)
+        )
+        if (
+          !team.every((a) =>
+            agents.some((row: { name: string }) => row.name === a.title)
+          )
+        )
+          throw new LabelledFailure("Missing client agents")
+        const open = guest.getByRole("button", {
+          name: "Open " + name,
+          exact: true,
+        })
+        await open.waitFor()
+        await guest.screenshot({ path: output + "/partner-buyer.png" })
+        await open.click()
+        await guest.waitForURL(
+          (u) => u.origin === app && u.searchParams.get("graph") === copy.alias
+        )
+        await guest.getByText("Reception", { exact: true }).first().waitFor()
+        await guest.screenshot({ path: output + "/partner-installed.png" })
+      }
     } finally {
       await guest.close()
     }

@@ -29,10 +29,7 @@ import {
   pendingComposioAppConnect,
   pendingComposioAppReconnect,
 } from "@/hooks/useComposioConnectionCompletion"
-import {
-  FLAG_GSC_CONNECTOR_RECOVERY,
-  FLAG_INBOX_FIRST_SETUP,
-} from "@/api/features"
+import { FLAG_GSC_CONNECTOR_RECOVERY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -40,6 +37,7 @@ import { GSC_CONNECTOR_SLUG } from "@/lib/desktopComposioConnect"
 import { queryData } from "@/lib/queryData"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { useInboxFirstSetup } from "@/components/onboarding/setupVariant"
 import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 import type { JSX } from "@solidjs/web"
@@ -52,11 +50,6 @@ const ChatAppSetupProvider = lazy(() => import("./ChatAppSetupProvider"))
 /** Verified connected apps are receipts; available apps remain connection controls. */
 export function ChatAppConnectionsCard(props: {
   apps: ChatAppDiscoveryApp[]
-  /**
-   * A rollout flag that admits this card. Tiles Ditto presents in a reply are
-   * always admitted (chat_app_discovery is retired); setup passes its own.
-   */
-  flag?: string
   /** The card's heading; defaults to "Apps for this request". */
   title?: string
   /**
@@ -65,14 +58,12 @@ export function ChatAppConnectionsCard(props: {
    */
   footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
-  const flag = props.flag
-  const enabled = flag ? useFeature(flag) : () => true
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
   // chat app connects inside this card, never in a dialog or in Settings.
   const onboardingPhase = useConversationalOnboarding()
   const inOnboarding = () => onboardingPhase() !== null
   return (
-    <Show when={enabled() && props.apps.length > 0}>
+    <Show when={props.apps.length > 0}>
       <Show when={inOnboarding()} fallback={<CardBody {...props} />}>
         <OptionalLazyBoundary
           name="ChatAppSetupProvider"
@@ -104,7 +95,7 @@ function CardBody(props: {
   // The setup chat answers a connection in its own card (DITTO-2778); it
   // ships behind its flag, and off, a connection asks for Ditto's reply here
   // as it always has.
-  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const setupChat = useInboxFirstSetup()
   const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
   const isGscRecovery = (slug: string) =>
     gscRecovery() && slug === GSC_CONNECTOR_SLUG

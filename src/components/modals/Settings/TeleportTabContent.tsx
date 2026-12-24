@@ -36,6 +36,7 @@ import {
   teleportSessionGraphAlias,
 } from "@/api/teleport"
 import { FLAG_TELEPORT_SESSION_HANDOFF } from "@/api/features"
+import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -532,6 +533,12 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
               projects.
             </T>
           </p>
+          <ViewPlansButton
+            leave={(open) => {
+              if (modal.getModalState(ModalId.settings)) closeSettingsModal()
+              open()
+            }}
+          />
         </Show>
       </section>
 

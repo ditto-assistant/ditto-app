@@ -14,6 +14,7 @@ import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
+import { createDeferredRows } from "@/components/ui/DeferredRows"
 import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { openProviderKeys } from "@/lib/providerKeys"
@@ -272,6 +273,10 @@ export const ModelList = (props: ModelListProps) => {
   const viewMode = () => props.viewMode ?? "grid"
 
   let scrollRef: HTMLDivElement | undefined
+  const DeferredRow = createDeferredRows({
+    scroller: () => scrollRef,
+    rowHeight: 85,
+  })
   // Track the scrollHeight at which we last asked for another page. The
   // handler only re-fires once content has actually grown — without this
   // guard, sitting at the bottom while a page streams in keeps tripping the
@@ -393,78 +398,82 @@ export const ModelList = (props: ModelListProps) => {
               fallback={
                 <div class="flex min-h-full flex-col gap-1 pb-4">
                   <For each={sortedFamilies()}>
-                    {(family) => (
-                      <ModelFamilyRow
-                        family={family}
-                        currentModelName={modelPrefs.preferences?.mainModel}
-                        recommendedModelName={recommendedModelName()}
-                        recommendationLabel={
-                          modelCuration.isPending
-                            ? undefined
-                            : modelCuration.data?.dittoPicks.find((pick) =>
-                                family.flavors.some(
-                                  (model) =>
-                                    (model.openrouterName || model.name) ===
-                                    pick.modelId
-                                )
-                              )?.label
-                        }
-                        userTier={accessTier()}
-                        disabled={!props.canWrite}
-                        isModelAccessible={isLLMModelAccessible}
-                        isPending={modelPrefs.isPending}
-                        pendingModel={modelPrefs.pendingModel}
-                        justSelected={justSelected()}
-                        fusionEnabled={props.fusionEnabled}
-                        isInFusion={props.isInFusion}
-                        reasoningEffort={
-                          modelPrefs.preferences?.reasoningEffort ?? ""
-                        }
-                        isStarred={isModelStarred}
-                        onToggleStar={toggleStar}
-                        onToggleCompare={props.onToggleCompare}
-                        isCompared={props.isCompared}
-                        comparisonFull={props.comparisonFull}
-                        onReasoningChange={(effort) => {
-                          if (!props.canWrite) return
-                          modelPrefs.updatePreferences({
-                            reasoningEffort: effort as any,
-                          })
-                        }}
-                        onSelectPill={(name) => {
-                          const model = family.flavors.find(
-                            (flavor) => flavor.name === name
-                          )
-                          if (!model) return
-                          if (!isLLMModelAccessible(model)) {
-                            redirectToAPIKeysTab()
-                            return
+                    {(family, index) => (
+                      <DeferredRow index={index()}>
+                        <ModelFamilyRow
+                          family={family}
+                          currentModelName={modelPrefs.preferences?.mainModel}
+                          recommendedModelName={recommendedModelName()}
+                          recommendationLabel={
+                            modelCuration.isPending
+                              ? undefined
+                              : modelCuration.data?.dittoPicks.find((pick) =>
+                                  family.flavors.some(
+                                    (model) =>
+                                      (model.openrouterName || model.name) ===
+                                      pick.modelId
+                                  )
+                                )?.label
                           }
-                          if (props.fusionEnabled) {
-                            toggleFusionModel(model)
-                            return
+                          userTier={accessTier()}
+                          disabled={!props.canWrite}
+                          isModelAccessible={isLLMModelAccessible}
+                          isPending={modelPrefs.isPending}
+                          pendingModel={modelPrefs.pendingModel}
+                          justSelected={justSelected()}
+                          fusionEnabled={props.fusionEnabled}
+                          isInFusion={props.isInFusion}
+                          reasoningEffort={
+                            modelPrefs.preferences?.reasoningEffort ?? ""
                           }
-                          if (model.name === modelPrefs.preferences?.mainModel)
-                            return
-                          requestLLMModelSelection(model)
-                        }}
-                        onLongPress={(model, target) => {
-                          setDetailReturnFocusTo(target)
-                          setSelectedModelDetailsId(
-                            model.openrouterName || model.name
-                          )
-                        }}
-                        onShowDetails={(model, target) => {
-                          setDetailReturnFocusTo(target)
-                          track("model_preferences", {
-                            action: "view_details",
-                            context: model.name,
-                          })
-                          setSelectedModelDetailsId(
-                            model.openrouterName || model.name
-                          )
-                        }}
-                      />
+                          isStarred={isModelStarred}
+                          onToggleStar={toggleStar}
+                          onToggleCompare={props.onToggleCompare}
+                          isCompared={props.isCompared}
+                          comparisonFull={props.comparisonFull}
+                          onReasoningChange={(effort) => {
+                            if (!props.canWrite) return
+                            modelPrefs.updatePreferences({
+                              reasoningEffort: effort as any,
+                            })
+                          }}
+                          onSelectPill={(name) => {
+                            const model = family.flavors.find(
+                              (flavor) => flavor.name === name
+                            )
+                            if (!model) return
+                            if (!isLLMModelAccessible(model)) {
+                              redirectToAPIKeysTab()
+                              return
+                            }
+                            if (props.fusionEnabled) {
+                              toggleFusionModel(model)
+                              return
+                            }
+                            if (
+                              model.name === modelPrefs.preferences?.mainModel
+                            )
+                              return
+                            requestLLMModelSelection(model)
+                          }}
+                          onLongPress={(model, target) => {
+                            setDetailReturnFocusTo(target)
+                            setSelectedModelDetailsId(
+                              model.openrouterName || model.name
+                            )
+                          }}
+                          onShowDetails={(model, target) => {
+                            setDetailReturnFocusTo(target)
+                            track("model_preferences", {
+                              action: "view_details",
+                              context: model.name,
+                            })
+                            setSelectedModelDetailsId(
+                              model.openrouterName || model.name
+                            )
+                          }}
+                        />
+                      </DeferredRow>
                     )}
                   </For>
                   <ModelListFooter isFetchingMore={props.isFetchingMore} />
