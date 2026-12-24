@@ -1342,6 +1342,7 @@
   flex-basis: 24px;
 }
 /* A hover fill this close to the row's edge would look cut off. */
+.studio-sidebar:not(.is-mobile) .bot-row__line .bot-row__menu,
 .studio-sidebar:not(.is-mobile)
   .bot-row__menu
   > .agent-row-menu:not(:focus-visible) {
