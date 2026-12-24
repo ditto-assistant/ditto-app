@@ -1845,14 +1845,16 @@ const noLoadingDisabledButtonRule = {
 const rawErrorMessageBaseline = loadRawErrorMessageBaseline()
 
 function loadRawErrorMessageBaseline() {
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "raw-error-message-baseline.json"
+  )
   try {
-    const path = join(
-      dirname(fileURLToPath(import.meta.url)),
-      "raw-error-message-baseline.json"
-    )
     return JSON.parse(readFileSync(path, "utf8"))
-  } catch {
-    return {}
+  } catch (error) {
+    throw new Error(
+      `Failed to load raw-error-message-baseline.json: ${String(error)}`
+    )
   }
 }
 
@@ -1920,10 +1922,14 @@ const noRawErrorMessageRule = {
     },
   },
   create(context) {
+    const ignoreBaseline = context.options?.[0]?.ignoreBaseline === true
     const filename = lintFilename(context).replaceAll("\\", "/")
     if (/\.test\.[cm]?[jt]sx?$/.test(filename)) return {}
     const relative = (() => {
-      const markers = ["/src/", "/desktop/", "/apps/"]
+      if (filename.startsWith("src/") || filename.startsWith("apps/")) {
+        return filename
+      }
+      const markers = ["/src/", "/apps/"]
       for (const marker of markers) {
         const index = filename.lastIndexOf(marker)
         if (index >= 0) return filename.slice(index + 1)
@@ -1942,7 +1948,9 @@ const noRawErrorMessageRule = {
         }
       },
       "Program:exit"() {
-        const allowed = Number(rawErrorMessageBaseline[relative] ?? 0)
+        const allowed = ignoreBaseline
+          ? 0
+          : Number(rawErrorMessageBaseline[relative] ?? 0)
         if (hits.length <= allowed) return
         for (const node of hits) {
           context.report({ node, messageId: "rawErrorMessage" })
