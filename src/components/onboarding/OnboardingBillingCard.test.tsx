@@ -133,7 +133,7 @@ beforeEach(() => {
   record.fetched = true
   chat.messages = () => [answer]
   chat.streaming = () => null
-  setTestFlags({ onboarding_card_ask: true })
+  setTestFlags({ onboarding_card_top_up: true })
   vi.stubEnv("VITE_SIMULATOR", "")
 })
 afterEach(() => {

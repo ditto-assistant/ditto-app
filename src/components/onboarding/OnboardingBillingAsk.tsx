@@ -1,5 +1,5 @@
 import { lazy, Loading, Show } from "solid-js"
-import { FLAG_ONBOARDING_CARD_ASK } from "@/api/features"
+import { FLAG_ONBOARDING_CARD_TOP_UP } from "@/api/features"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
@@ -19,7 +19,7 @@ export default function OnboardingBillingAsk(props: {
   /** The active Space is the person's own, not a shared or company one. */
   personal: boolean
 }) {
-  const flag = useCachedFeature(FLAG_ONBOARDING_CARD_ASK)
+  const flag = useCachedFeature(FLAG_ONBOARDING_CARD_TOP_UP)
   const { user } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const onMain = () => {

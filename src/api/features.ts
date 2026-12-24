@@ -400,9 +400,10 @@ export const FLAG_SOVEREIGN_MEMORY = "sovereign_memory"
 
 // Card ask (DITTO-2144): once a new account has finished chat setup and Ditto
 // has answered usefully, one card above Main's composer asks to save a payment
-// card, then separately offers auto top-up. Web only. Ships OFF globally; fails
-// closed while unresolved, or while the backend has no row for it.
-export const FLAG_ONBOARDING_CARD_ASK = "onboarding_card_ask"
+// card, then separately offers $5 auto top-up. Web only. Fails
+// closed while unresolved, or while the backend has no row for it. Builds that
+// offered $25 read onboarding_card_ask, so this switch never reaches them.
+export const FLAG_ONBOARDING_CARD_TOP_UP = "onboarding_card_top_up"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

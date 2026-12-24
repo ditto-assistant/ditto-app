@@ -237,7 +237,7 @@ let cardAskCached: boolean | null = null
 /**
  * `?scenario=new-user&cardAsk`: a fresh account that has just finished chat
  * setup, pays for nothing and has $0.98 of its free credits left, with
- * `onboarding_card_ask` on. Send one message and the card ask appears above
+ * `onboarding_card_top_up` on. Send one message and the card ask appears above
  * the composer after Ditto's reply (OnboardingBillingCard, DITTO-2144). Kept
  * for the page load, because the router can drop the query.
  */
