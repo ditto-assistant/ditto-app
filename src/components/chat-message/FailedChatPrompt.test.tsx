@@ -202,6 +202,57 @@ describe("FailedChatPrompt", () => {
     ).toBeEnabled()
   })
 
+  it("explains a capped provider key and offers key management", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), code: "provider_key_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText("Your API key reached its spending limit")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Manage API keys" })
+    ).toBeEnabled()
+    expect(
+      screen.queryByRole("button", { name: /Send feedback/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["resource_access_denied", "Organization license required"],
+    [
+      "resource_subscription_required",
+      "Organization funding requires a Pro plan",
+    ],
+  ] as const)(
+    "lets a %s turn be retried even on retryable=false rows",
+    async (code, title) => {
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code, retryable: false }}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+      expect(screen.getByText(title)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /Send feedback/ })
+      ).not.toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Retry failed message" })
+      )
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    }
+  )
+
   it("sends a reached spending limit to Usage settings instead of feedback", async () => {
     render(() => (
       <FailedChatPrompt

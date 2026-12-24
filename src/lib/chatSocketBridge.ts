@@ -1039,7 +1039,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     case "worker_timeout":
       return "**Ditto stopped before finishing this response.** Your message is saved. Try again to get a reply."
     case "resource_access_denied":
-      return "**An organization license is required.** Ask an organization admin to assign you a license in Settings → Usage."
+      return "**An organization license is required.** Ask an organization owner or admin to assign you a license, then try again."
     case "resource_subscription_required":
       return "**Organization funding requires an active Pro plan.** Ask the organization owner to activate a Pro plan in Settings → Usage."
     case "resource_subscription_expired":
@@ -1058,6 +1058,10 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     case "payment_required":
     case "resource_funds_exhausted":
       return "**Ditto couldn't get a reply because this account is out of usage.** Your message was sent and is still in this chat. Open Settings → Usage to review your options."
+    case "provider_insufficient_credits":
+      return "**Your selected AI provider is out of credits.** Your message is saved. Add credits with the provider, choose another model, or remove your API key in Settings → Models."
+    case "provider_key_limit_reached":
+      return "**Your API key reached its spending limit.** Your message is saved. Raise the limit with the provider, choose another model, or remove your API key in Settings → Models."
     case "provider_unavailable":
     case "inference_provider_unavailable":
       return "**The AI provider is temporarily unavailable.** Your message is saved. Try again in a moment."

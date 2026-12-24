@@ -45,15 +45,16 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 - `src/api/` (Zod-validated clients), `src/components/` (`ui/` shadcn primitives, `ChatFeed.tsx`, `ComposeModal.tsx`, `SendMessage.jsx`, `ui/modals/Modal.tsx`), `src/control/` (`agent.js`, `templates/`), `src/hooks/` (Solid Query hooks, `useModal.tsx`, `useConversationHistory.tsx`), `src/screens/`, `src/styles/variables.css`, `src/types/`, `src/utils/`.
 
-## Adding a Settings tab (5 required places)
+## Adding a Settings tab (6 required places)
 
 Miss any one and the tab falls through to `general` or fails `capabilities:check`:
 
 1. `src/hooks/useHomeScreen.ts` — add id to `SettingsSurfaceTab` union **and** `normalizeSettingsSurfaceTab`.
 2. `src/components/modals/Settings/settingsNav.tsx` — add nav item.
-3. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
-4. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
-5. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
+3. `src/components/modals/Settings/settingsPages.ts` — add the page with `lazy()` and list it in `pages`. Never import a page statically in `Settings.tsx`: every other page would pay for it.
+4. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
+5. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
+6. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
 
 ## Solid 2 & Solid Query v6 Contracts (summary)
 

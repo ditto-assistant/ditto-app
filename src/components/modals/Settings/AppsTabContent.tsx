@@ -2088,10 +2088,11 @@ const SlackInstallRow: Component<{
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
     setDraft(next)
-    updateInstall.mutate({
-      installId: props.install.id,
-      patch: { settings: next },
-    })
+    void updateInstall
+      .mutate({ installId: props.install.id, patch: { settings: next } })
+      // A refused change was not stored. Left in the draft, it would be sent
+      // again with every later edit and refuse those too. The hook shows why.
+      .catch(() => setDraft(snapshot(props.install.settings ?? {})))
   }
 
   const memorySavesEnabled = createMemo(
