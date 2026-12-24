@@ -2,6 +2,7 @@
 
 const dns = require("node:dns")
 const net = require("node:net")
+const os = require("node:os")
 
 const DEFAULT_ALLOWED_PORTS = Object.freeze(new Set([80, 443]))
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
@@ -181,6 +182,20 @@ function isBlockedIP(ip) {
   return true
 }
 
+/**
+ * Matches this computer's own addresses, public ones included. A page can point
+ * its hostname at them to reach services on this computer or, over IPv6, on its
+ * local network, which shares the interface's /64 prefix.
+ */
+function ownNetworkBlockList(interfaces) {
+  const list = new net.BlockList()
+  for (const { address, family } of Object.values(interfaces).flat()) {
+    if (family === "IPv4") list.addAddress(address, "ipv4")
+    else list.addSubnet(address.split("%")[0], 64, "ipv6")
+  }
+  return list
+}
+
 function hasInvalidHostChar(str) {
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i)
@@ -254,7 +269,8 @@ function withTimeout(promise, ms, code, message) {
 }
 
 /**
- * Resolves DNS on Ditto Desktop, rejects if ANY resolved IP is non-public
+ * Resolves DNS on Ditto Desktop, rejects if ANY resolved IP is non-public or
+ * belongs to this computer's own network
  * (preventing DNS rebinding and LAN/metadata SSRF), and dials the validated
  * resolved IP directly so DNS is never re-resolved at connect time.
  */
@@ -264,11 +280,16 @@ async function safeDial({
   allowedPorts = DEFAULT_ALLOWED_PORTS,
   lookup = defaultLookup,
   createConnection = net.createConnection,
+  networkInterfaces = os.networkInterfaces,
   connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS,
   dnsTimeoutMs = DEFAULT_DNS_TIMEOUT_MS,
   bypassRemoteAddressCheck = false,
 }) {
   const target = validateTarget(host, port, allowedPorts)
+  // Read the interfaces on every dial because they change with the network.
+  const ownNetwork = ownNetworkBlockList(networkInterfaces())
+  const isBlocked = (ip) =>
+    isBlockedIP(ip) || ownNetwork.check(ip, net.isIPv6(ip) ? "ipv6" : "ipv4")
   let addresses
   const literalVersion = net.isIP(target.host)
   if (literalVersion !== 0) {
@@ -295,7 +316,7 @@ async function safeDial({
     // Reject the entire dial if ANY resolved IP falls into a blocked range
     // (defends against mixed public+private DNS-rebinding answers).
     for (const entry of addresses) {
-      if (!entry || typeof entry.address !== "string" || isBlockedIP(entry.address)) {
+      if (!entry || typeof entry.address !== "string" || isBlocked(entry.address)) {
         const err = new Error("Resolved destination IP is in a blocked private or local range.")
         err.code = "blocked_ip"
         throw err
@@ -310,7 +331,7 @@ async function safeDial({
     ...addresses.filter((a) => a.family === 6 || net.isIPv6(a.address)),
   ]
   const chosen = ordered[0]
-  if (!chosen || isBlockedIP(chosen.address)) {
+  if (!chosen || isBlocked(chosen.address)) {
     const err = new Error("No allowed public IP address available.")
     err.code = "blocked_ip"
     throw err
@@ -339,7 +360,7 @@ async function safeDial({
       if (settled) return
       clearTimeout(timer)
       // Defense in depth: verify the actual connected peer address is public.
-      if (!bypassRemoteAddressCheck && sock.remoteAddress && isBlockedIP(sock.remoteAddress)) {
+      if (!bypassRemoteAddressCheck && sock.remoteAddress && isBlocked(sock.remoteAddress)) {
         settled = true
         sock.destroy()
         const err = new Error("Connected remote address is blocked.")

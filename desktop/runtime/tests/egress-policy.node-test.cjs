@@ -147,3 +147,53 @@ test("safeDial rejects DNS rebinding (private or mixed public+private DNS result
   assert.equal(dialedOpts.port, 443)
   assert.equal(dialedOpts.family, 4)
 })
+
+test("safeDial never reaches this computer's own public addresses or its IPv6 network", async () => {
+  const networkInterfaces = () => ({
+    lo0: [{ address: "127.0.0.1", family: "IPv4" }],
+    en0: [
+      { address: "93.184.216.34", family: "IPv4" },
+      { address: "fe80::1%en0", family: "IPv6" },
+      { address: "2606:4700:1:2::10", family: "IPv6" },
+    ],
+  })
+  const dialed = []
+  const dial = (host, address) =>
+    safeDial({
+      host,
+      port: 443,
+      networkInterfaces,
+      lookup: async () => [{ address, family: address.includes(":") ? 6 : 4 }],
+      createConnection: (opts) => {
+        dialed.push(opts.host)
+        const fake = new EventEmitter()
+        fake.remoteAddress = opts.host
+        fake.destroy = () => {}
+        process.nextTick(() => fake.emit("connect"))
+        return fake
+      },
+    })
+
+  for (const address of [
+    "93.184.216.34",
+    "::ffff:93.184.216.34",
+    "2606:4700:1:2::10",
+    "2606:4700:1:2:abcd::1",
+  ]) {
+    await assert.rejects(
+      () => dial("rebind.attacker.test", address),
+      (err) => err.code === "blocked_ip",
+      `expected a hostname resolving to ${address} to be blocked`
+    )
+    await assert.rejects(
+      () => dial(address, address),
+      (err) => err.code === "blocked_ip",
+      `expected ${address} to be blocked`
+    )
+  }
+  assert.deepEqual(dialed, [])
+
+  await dial("x.com", "93.184.216.35")
+  await dial("x.com", "2606:4700:1:3::10")
+  assert.deepEqual(dialed, ["93.184.216.35", "2606:4700:1:3::10"])
+})
