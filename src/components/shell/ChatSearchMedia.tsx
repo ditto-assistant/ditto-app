@@ -9,6 +9,7 @@ import {
   Show,
 } from "solid-js"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { msg, T, useT } from "@/i18n"
@@ -314,8 +315,10 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
         <button
           type="button"
           class="context-load-more"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
+          {...busyControlAttrs(query.isFetchingNextPage)}
+          onClick={() => {
+            if (!query.isFetchingNextPage) void query.fetchNextPage()
+          }}
         >
           {query.isFetchingNextPage
             ? t(msg("Loading more…"))

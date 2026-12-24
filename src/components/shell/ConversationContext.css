@@ -193,7 +193,7 @@
     min-height: 44px;
   }
 }
-.context-load-more:disabled {
+.context-load-more[aria-disabled="true"] {
   opacity: 0.6;
 }
 .context-file:hover,

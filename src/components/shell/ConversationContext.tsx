@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -239,8 +240,10 @@ export default function ConversationContext(props: {
         <button
           class="context-load-more"
           type="button"
-          disabled={stored.isFetchingNextPage}
-          onClick={() => void stored.fetchNextPage()}
+          {...busyControlAttrs(stored.isFetchingNextPage)}
+          onClick={() => {
+            if (!stored.isFetchingNextPage) void stored.fetchNextPage()
+          }}
         >
           {stored.isFetchingNextPage ? (
             <T>Loading more…</T>
@@ -253,8 +256,10 @@ export default function ConversationContext(props: {
         <button
           class="context-load-more"
           type="button"
-          disabled={history.isFetchingNextPage()}
-          onClick={() => history.fetchNextPage()}
+          {...busyControlAttrs(history.isFetchingNextPage())}
+          onClick={() => {
+            if (!history.isFetchingNextPage()) history.fetchNextPage()
+          }}
         >
           {history.isFetchingNextPage() ? (
             <T>Loading older messages…</T>
