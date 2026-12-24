@@ -267,7 +267,13 @@ export default function ContextRightPane(
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
-      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      aria-label={
+        props.headerDrawer
+          ? undefined
+          : directPreview()
+            ? t(msg("File preview"))
+            : t(msg("Chat details"))
+      }
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
