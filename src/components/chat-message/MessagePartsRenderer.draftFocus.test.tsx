@@ -116,12 +116,16 @@ function renderTurn(initial: ContentV2[]) {
 }
 
 async function editDraft(text: string) {
-  const field = await waitFor(() => {
-    flush()
-    const found = draftField()
-    if (!found) throw new Error("the draft field has not rendered")
-    return found
-  })
+  // The first card also loads its code, which can pass the default second.
+  const field = await waitFor(
+    () => {
+      flush()
+      const found = draftField()
+      if (!found) throw new Error("the draft field has not rendered")
+      return found
+    },
+    { timeout: 4_000 }
+  )
   field.focus()
   field.value = text
   field.dispatchEvent(new InputEvent("input", { bubbles: true }))
