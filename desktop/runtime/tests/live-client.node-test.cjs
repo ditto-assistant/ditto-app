@@ -1034,7 +1034,7 @@ test("shared pixel-engine computes every emotion and head shape and builds float
   } = await client("pixelEngine");
   const { buildPixelSvgMarkup } = await client("pixelView");
 
-  assert.equal(Object.keys(COMPANION_HEAD_SHAPES).length, 7);
+  assert.equal(Object.keys(COMPANION_HEAD_SHAPES).length, 19);
   assert.equal(PIXEL_MOODS.length, 35);
   assert.equal(liveMoodForState("listening"), "curious");
   assert.equal(liveMoodForState("speaking"), "chatty");
