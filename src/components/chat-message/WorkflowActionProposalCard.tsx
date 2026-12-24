@@ -14,6 +14,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { deleteAutomation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,22 @@ const DONE = {
   delete: msg("Deleted"),
 } as const
 
+function deleteActionDone(
+  proposal: WorkflowActionProposal,
+  recipes: readonly { id: string }[] | undefined
+): boolean {
+  return !!recipes && !recipes.some((r) => r.id === proposal.recipeId)
+}
+
+function scheduleActionDone(
+  proposal: WorkflowActionProposal,
+  automations: readonly { id: string; enabled: boolean }[] | undefined
+): boolean {
+  const auto = automations?.find((a) => a.id === proposal.automationId)
+  if (!auto) return false
+  return proposal.action === "pause" ? !auto.enabled : auto.enabled
+}
+
 export const WorkflowActionProposalCard: Component<{
   proposal: WorkflowActionProposal
 }> = (props) => {
@@ -53,8 +70,24 @@ export const WorkflowActionProposalCard: Component<{
   const [local, setLocal] = createSignal<
     "pending" | "working" | "done" | "dismissed" | "error" | "partial"
   >(props.proposal.status === "applied" ? "done" : "pending")
-  const automations = useAutomationsList()
-  const recipes = useRecipesList()
+  // An undecided card keeps watching the one list that says whether another
+  // device decided it. Once that list shows the action done, it stops asking.
+  const undecided = () => {
+    const now = untrack(local)
+    return now !== "done" && now !== "dismissed"
+  }
+  const automations = useAutomationsList({
+    poll: (list) =>
+      props.proposal.action !== "delete" &&
+      undecided() &&
+      !scheduleActionDone(props.proposal, list?.automations),
+  })
+  const recipes = useRecipesList({
+    poll: (list) =>
+      props.proposal.action === "delete" &&
+      undecided() &&
+      !deleteActionDone(props.proposal, list?.recipes),
+  })
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
 
@@ -64,15 +97,9 @@ export const WorkflowActionProposalCard: Component<{
   // active workspace is unknown here, so its card keeps the button.
   const alreadyDone = createMemo(() => {
     const p = props.proposal
-    if (p.action === "delete") {
-      const list = queryData(recipes)?.recipes
-      return !!list && !list.some((r) => r.id === p.recipeId)
-    }
-    const auto = queryData(automations)?.automations.find(
-      (a) => a.id === p.automationId
-    )
-    if (!auto) return false
-    return p.action === "pause" ? !auto.enabled : auto.enabled
+    return p.action === "delete"
+      ? deleteActionDone(p, queryData(recipes)?.recipes)
+      : scheduleActionDone(p, queryData(automations)?.automations)
   })
   const state = () =>
     local() === "pending" && alreadyDone() ? "done" : local()
