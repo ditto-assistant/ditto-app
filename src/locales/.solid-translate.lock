@@ -82605,6 +82605,54 @@
     "Refresh catalogs when you return": {
       "hash": "2618dfc7b19a2f4c",
       "source": "Refresh catalogs when you return"
+    },
+    "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.": {
+      "source": "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.",
+      "hash": "415b0b4d5bd9f366"
+    },
+    "Get a clear path to verify your account": {
+      "source": "Get a clear path to verify your account",
+      "hash": "8578db5c909c3bea"
+    },
+    "Keep keyboard focus on the opener": {
+      "source": "Keep keyboard focus on the opener",
+      "hash": "ed05ee394ae9b118"
+    },
+    "Return to where you started after closing a modal": {
+      "source": "Return to where you started after closing a modal",
+      "hash": "b3bddaecbd324d31"
+    },
+    "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.": {
+      "source": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.",
+      "hash": "90264a5cc8327970"
+    },
+    "Too many verification emails have been requested. Please try again later.": {
+      "source": "Too many verification emails have been requested. Please try again later.",
+      "hash": "c429a3b8d78042f5"
+    },
+    "Verify your email when you sign up": {
+      "source": "Verify your email when you sign up",
+      "hash": "0159c67430592967"
+    },
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.": {
+      "source": "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.",
+      "hash": "0121d4c8ca753124"
+    },
+    "Connect a missing app without leaving a workflow": {
+      "hash": "c8dcbf71817f0374",
+      "source": "Connect a missing app without leaving a workflow"
+    },
+    "Reconnect apps from workflow steps": {
+      "hash": "2da9e9f69df6603f",
+      "source": "Reconnect apps from workflow steps"
+    },
+    "so this step can use it.": {
+      "hash": "543e3d490a2b6555",
+      "source": "so this step can use it."
+    },
+    "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.": {
+      "hash": "1469cb5489744c48",
+      "source": "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there."
     }
   }
 }
