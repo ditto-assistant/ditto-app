@@ -15521,7 +15521,10 @@ describe("SendMessage", () => {
       const pasteFiles = (files: File[], text = "") => {
         const event = new Event("paste", { bubbles: true, cancelable: true })
         Object.defineProperty(event, "clipboardData", {
-          value: { files: createMockFileList(files), getData: () => text },
+          value: {
+            files: createMockFileList(files),
+            getData: (type: string) => (type === "text/plain" ? text : ""),
+          },
         })
         fireEvent(screen.getByTestId("chat-composer-textarea"), event)
         return event
@@ -15546,6 +15549,28 @@ describe("SendMessage", () => {
         pasteFiles([image, pdf])
         await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([pdf]))
         expect(mockImages[0]()).toEqual([image])
+      })
+
+      it("keeps text copied with a picture", () => {
+        renderSendMessage()
+        const image = createTestFile("image.png", "image/png")
+        expect(pasteFiles([image], "Trip plan").defaultPrevented).toBe(true)
+        expect(mockImages[0]()).toHaveLength(1)
+        expect(mockMessage[0]()).toBe("Trip plan")
+      })
+
+      it("attaches long text copied with a file as Markdown", async () => {
+        renderSendMessage()
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([pdf], "Detailed note. ".repeat(700))
+        await vi.waitFor(() =>
+          expect(
+            mockDocuments[0]()
+              .map((file) => file.type)
+              .sort()
+          ).toEqual(["application/pdf", "text/markdown"])
+        )
+        expect(mockMessage[0]()).toBe("")
       })
 
       it("keeps text copied with a file", async () => {

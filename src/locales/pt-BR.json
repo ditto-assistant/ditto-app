@@ -172,7 +172,7 @@
   "{{count}} failed": "{{count}} falharam",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio.": "{{count}} arquivo(s) não suportado(s). Tipos suportados: imagens, PDF, Markdown e áudio.",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.": "{{count}} arquivo(s) não suportado(s). Tipos suportados: imagens, PDF, Markdown, DOCX e áudio.",
-  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": "{{count}} arquivo(s) não suportado(s). Tipos suportados: imagens, PDFs, arquivos Markdown e arquivos de áudio.",
+  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": "{{count}} arquivo(s) não suportado(s). Tipos suportados: imagens, PDFs, arquivos Markdown, arquivos CSV e arquivos de áudio.",
   "{{count}} files": "{{count}} arquivos",
   "{{count}} files attached": "{{count}} arquivos anexados",
   "{{count}} files from your chats": "{{count}} arquivos dos seus chats",

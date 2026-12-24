@@ -172,7 +172,7 @@
   "{{count}} failed": "{{count}}개 실패",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio.": "{{count}}개의 파일은 지원되지 않습니다. 지원되는 유형: 이미지, PDF, 마크다운 및 오디오.",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.": "{{count}}개의 파일은 지원되지 않습니다. 지원되는 유형: 이미지, PDF, 마크다운, DOCX 및 오디오.",
-  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": "{{count}}개의 파일은 지원되지 않습니다. 지원되는 유형: 이미지, PDF, 마크다운 파일 및 오디오 파일.",
+  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": "{{count}}개의 파일은 지원되지 않습니다. 지원되는 유형: 이미지, PDF, 마크다운 파일, CSV 파일 및 오디오 파일.",
   "{{count}} files": "파일 {{count}}개",
   "{{count}} files attached": "{{count}}개의 파일이 첨부됨",
   "{{count}} files from your chats": "채팅에서 가져온 파일 {{count}}개",
