@@ -152,6 +152,7 @@ import {
   type RequestedThread,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
@@ -3298,11 +3299,17 @@ const SettingsSurface: Component = () => {
     >
       <div class="main-surface-body">
         <LazyShow
-          load={() =>
-            import("@/components/modals/Settings").then((mod) => ({
+          load={() => {
+            // The page's own code, alongside the frame it opens in.
+            const tab = untrack(settingsSurfaceTab)
+            import("@/components/modals/Settings/settingsPages")
+              .then(({ preloadSettingsPage }) => preloadSettingsPage(tab))
+              // The frame below reports a failed load.
+              .catch(() => {})
+            return import("@/components/modals/Settings").then((mod) => ({
               default: mod.SettingsSurfaceContent,
             }))
-          }
+          }}
           cacheKey="settings-surface"
           fallback={<SettingsSkeleton />}
         >

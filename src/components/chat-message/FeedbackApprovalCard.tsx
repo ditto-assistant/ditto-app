@@ -363,8 +363,8 @@ export const FeedbackApprovalCard: Component<{
 
   return (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
-      <div class="my-2 rounded-lg border border-border bg-card p-3">
-        <div class="flex items-start gap-2.5">
+      <div class="my-1.5 rounded-lg border border-border bg-card p-2.5">
+        <div class="flex items-start gap-2">
           <Megaphone size={16} class="mt-0.5 shrink-0 text-muted-foreground" />
           <div class="min-w-0 flex-1">
             <p class="text-xs text-muted-foreground">
