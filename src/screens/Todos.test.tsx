@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import { requestTodoBoard } from "@/hooks/useHomeScreen"
 import Todos, { groupTodos } from "./Todos"
 
@@ -402,6 +402,52 @@ describe("Todos", () => {
       id: "k1",
       url: "https://github.com/o/r/issues/3",
     })
+  })
+
+  it("says on the field why a link was refused, until it is edited", async () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [todo({ id: "k1", key: "LIFE-1", title: "Fix login" })],
+    }
+    render(() => <Todos />)
+    expand("Fix login")
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Fix login to an issue" })
+    )
+    flush()
+    const field = screen.getByLabelText("Link URL") as HTMLInputElement
+    const submit = async () => {
+      fireEvent.submit(field.closest("form") as HTMLFormElement)
+      await new Promise((resolve) => setTimeout(resolve))
+      flush()
+    }
+    fireEvent.input(field, {
+      target: { value: "https://app.heyditto.ai/chat" },
+    })
+    flush()
+
+    // A failure that isn't about the link is reported by the hook instead.
+    mocks.addLink.mockRejectedValueOnce(new Error("offline"))
+    await submit()
+    expect(field).not.toHaveAttribute("aria-invalid")
+
+    mocks.addLink.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 400,
+        code: "todo_link_unsupported",
+        message: "internal detail",
+      })
+    )
+    await submit()
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(field).toHaveValue("https://app.heyditto.ai/chat")
+    expect(field).toHaveAccessibleDescription(/^This link can't be added\./)
+
+    fireEvent.input(field, { target: { value: "https://example.com" } })
+    flush()
+    expect(field).not.toHaveAttribute("aria-invalid")
+    expect(field).toHaveAccessibleDescription("")
   })
 
   it("never makes a non-http link navigable", () => {
