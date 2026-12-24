@@ -28,40 +28,34 @@ function createDesktopAPI() {
 describe("installDesktopCommandHandler", () => {
   it("maps the desktop new-chat command to the new chat action", () => {
     const { desktopAPI, emit } = createDesktopAPI()
-    const requestNewChat = vi.fn()
-    const requestSettings = vi.fn()
-    const setActiveThreadId = vi.fn()
+    const openNewChat = vi.fn()
+    const openSettings = vi.fn()
 
     installDesktopCommandHandler({
       desktopAPI,
-      requestNewChatFn: requestNewChat,
-      requestSettingsFn: requestSettings,
-      setActiveThreadId,
+      openNewChat,
+      openSettings,
     })
     emit("new-chat")
 
-    expect(setActiveThreadId).toHaveBeenCalledWith(null)
-    expect(requestNewChat).toHaveBeenCalledTimes(1)
-    expect(requestSettings).not.toHaveBeenCalled()
+    expect(openNewChat).toHaveBeenCalledTimes(1)
+    expect(openSettings).not.toHaveBeenCalled()
   })
 
   it("maps the desktop settings command to the settings action", () => {
     const { desktopAPI, emit } = createDesktopAPI()
-    const requestNewChat = vi.fn()
-    const requestSettings = vi.fn()
-    const setActiveThreadId = vi.fn()
+    const openNewChat = vi.fn()
+    const openSettings = vi.fn()
 
     installDesktopCommandHandler({
       desktopAPI,
-      requestNewChatFn: requestNewChat,
-      requestSettingsFn: requestSettings,
-      setActiveThreadId,
+      openNewChat,
+      openSettings,
     })
     emit("settings")
 
-    expect(requestSettings).toHaveBeenCalledTimes(1)
-    expect(requestNewChat).not.toHaveBeenCalled()
-    expect(setActiveThreadId).not.toHaveBeenCalled()
+    expect(openSettings).toHaveBeenCalledTimes(1)
+    expect(openNewChat).not.toHaveBeenCalled()
   })
 
   it("returns the bridge unsubscribe function", () => {
@@ -69,7 +63,8 @@ describe("installDesktopCommandHandler", () => {
 
     const cleanup = installDesktopCommandHandler({
       desktopAPI,
-      setActiveThreadId: vi.fn(),
+      openNewChat: vi.fn(),
+      openSettings: vi.fn(),
     })
     cleanup()
 
@@ -77,14 +72,15 @@ describe("installDesktopCommandHandler", () => {
   })
 
   it("is a no-op outside the desktop shell", () => {
-    const setActiveThreadId = vi.fn()
-
+    const openNewChat = vi.fn()
+    const openSettings = vi.fn()
     const cleanup = installDesktopCommandHandler({
       desktopAPI: undefined,
-      setActiveThreadId,
+      openNewChat,
+      openSettings,
     })
     cleanup()
-
-    expect(setActiveThreadId).not.toHaveBeenCalled()
+    expect(openNewChat).not.toHaveBeenCalled()
+    expect(openSettings).not.toHaveBeenCalled()
   })
 })
