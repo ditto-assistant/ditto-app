@@ -533,7 +533,12 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
               projects.
             </T>
           </p>
-          <ViewPlansButton />
+          <ViewPlansButton
+            leave={(open) => {
+              if (modal.getModalState(ModalId.settings)) closeSettingsModal()
+              open()
+            }}
+          />
         </Show>
       </section>
 
