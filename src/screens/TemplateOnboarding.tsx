@@ -2,6 +2,7 @@ import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
 import { useOnboardingEditor } from "@/hooks/useOnboardingEditor"
 import {
   isComposioConnectionPending,
+  markComposioAuthorizationReturned,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity from "@/components/apps/ConnectionAccountIdentity"
@@ -220,7 +221,15 @@ export default function TemplateOnboarding(
   }
 
   const startConnection = (slug: string, label: string) => {
+    const uid = user()?.uid
+    let connectionId = ""
     const popup = openComposioConnectPopup(slug, {
+      // The packaged desktop and native windows catch Ditto's callback without
+      // loading it here, so no storage event says this attempt came back.
+      onReturn: (reason) => {
+        if (reason === "callback" && uid)
+          markComposioAuthorizationReturned(uid, connectionId)
+      },
       useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
       onDesktopOpenFailed: () => {
         toast.error(
@@ -235,6 +244,7 @@ export default function TemplateOnboarding(
     void connect
       .mutate({ slug })
       .then(({ redirectUrl, connectedAccountId }) => {
+        connectionId = connectedAccountId
         bindDesktopComposioConnection(popup, connectedAccountId)
         popup.location.href = redirectUrl
         const timer = window.setInterval(() => {

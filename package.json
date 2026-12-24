@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.438.2",
+  "version": "3.440.4",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -24,6 +24,7 @@
     "simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite --mode simulator",
     "perf:desktop": "DITTO_DESKTOP_RENDERER=1 bun run build:simulator && node scripts/tests/desktop-startup.mjs",
     "perf:navigation": "bun run build:simulator && node scripts/tests/navigation-budget.mjs",
+    "perf:sovereign": "node scripts/tests/sovereign-perf/run.mjs",
     "perf:screens": "SIMULATOR_SOLID_BUILD=production VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=false vite build --mode simulator && node scripts/tests/screen-perf-sweep.mjs",
     "build:simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite build --mode simulator",
     "build:simulator-lib": "VITE_SIMULATOR=true vite build --config vite.config.simulator.ts --mode simulator",
@@ -322,7 +323,7 @@
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0",
     "postcss": "^8.5.35",
-    "postcss-selector-parser": "6.0.10",
+    "postcss-selector-parser": "7.2.1",
     "semantic-release": "25.0.9",
     "tailwindcss": "4.3.5",
     "tailwindcss-animate": "^1.0.7",
@@ -350,6 +351,7 @@
     "minipass": "7.1.3",
     "mkdirp": "0.5.6",
     "path-scurry": "2.0.2",
+    "postcss-selector-parser": "7.2.1",
     "sax": "1.5.0",
     "ws": "8.23.4"
   },

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Telegram bots from chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Enter your bot token in a secure chat form",
+          "description": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
+        }
+      ]
+    }
+  ]
+}

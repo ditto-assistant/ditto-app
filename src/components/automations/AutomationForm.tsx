@@ -450,7 +450,7 @@ export const AutomationForm: Component<{
   const recipeUnavailable = () =>
     boundKgId() !== "" || (!bindingReady() && graph().alias !== "main")
   // Saved recipes, for scheduling one (execution_mode='recipe').
-  const recipesList = useRecipesList()
+  const recipesList = useRecipesList({ poll: () => false })
   // Autosave is on unless a card embedding this form opts out.
   const autosaveEnabled = () => props.autosave !== false
 

@@ -327,6 +327,15 @@ body.kb-open
   justify-content: flex-end;
 }
 
+/* A long chat opens with its newest turns and fills in the older ones a moment
+   later. Too short to scroll, those turns would start at the top and
+   then drop to the bottom, so they open where they will stay. */
+.messages-container.has-earlier-turns
+  > .messages-scroll-view
+  > .chat-scroll-content {
+  justify-content: flex-end;
+}
+
 .messages-list {
   width: min(100%, 68rem);
   min-width: 0;

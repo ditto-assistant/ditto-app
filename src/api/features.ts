@@ -393,6 +393,12 @@ export const FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC =
 // Protection is unchanged while it is off.
 export const FLAG_SOVEREIGN_MEMORY = "sovereign_memory"
 
+// Card ask (DITTO-2144): once a new account has finished chat setup and Ditto
+// has answered usefully, one card above Main's composer asks to save a payment
+// card, then separately offers auto top-up. Web only. Ships OFF globally; fails
+// closed while unresolved, or while the backend has no row for it.
+export const FLAG_ONBOARDING_CARD_ASK = "onboarding_card_ask"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

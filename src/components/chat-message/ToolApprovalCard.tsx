@@ -1781,11 +1781,11 @@ export const ToolApprovalCard: Component<{
     return (
       <Show when={!collapse.collapsible()} fallback={decidedView()}>
         <div
-          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() || state() === "expired" ? "border-border" : "border-destructive/30"} ${state() === "expired" ? "opacity-60" : ""}`}
+          class={`not-prose my-1.5 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-3 ${whatsAppApproved() || state() === "expired" ? "border-border" : "border-destructive/30"} ${state() === "expired" ? "opacity-60" : ""}`}
           data-tool-approval={approvalId()}
           data-approval-expired={state() === "expired" ? "" : undefined}
         >
-          <div class="flex min-w-0 items-start gap-3">
+          <div class="flex min-w-0 items-start gap-2.5">
             <Show
               when={
                 whatsAppApproved() &&

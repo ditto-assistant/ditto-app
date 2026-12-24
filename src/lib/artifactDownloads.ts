@@ -1,3 +1,6 @@
+import { isNativePlatform } from "@/lib/platform"
+import { toast } from "@/lib/toast"
+
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
 const PAGE_MARGIN = 54
@@ -82,8 +85,21 @@ export const filenameWithExtension = (
   return `${withoutMarkdownExtension}.${extension}`
 }
 
+/**
+ * Saves a file to the person's device. The iOS and Android apps ignore
+ * `<a download>`, so they hand the file to the system instead.
+ */
 export const downloadBlob = (blob: Blob, filename: string) => {
   if (typeof document === "undefined" || typeof URL === "undefined") return
+  if (isNativePlatform()) {
+    void import("@/lib/nativeFileSave")
+      .then(({ saveBlobNatively }) => saveBlobNatively(blob, filename))
+      .catch((error: unknown) => {
+        console.error("Failed to save file:", error)
+        toast.error("Couldn't save the file. Try again.")
+      })
+    return
+  }
 
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
@@ -442,8 +458,8 @@ const fontResource = (font: PdfTextLine["font"]) => {
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 
-const blobToJpegImageAsset = async (
-  blob: Blob
+const toJpegImageAsset = async (
+  source: Blob | string
 ): Promise<PdfImageAsset | null> => {
   if (
     typeof document === "undefined" ||
@@ -453,7 +469,8 @@ const blobToJpegImageAsset = async (
     return null
   }
 
-  const objectURL = URL.createObjectURL(blob)
+  const objectURL =
+    typeof source === "string" ? source : URL.createObjectURL(source)
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const element = new Image()
@@ -497,16 +514,19 @@ const blobToJpegImageAsset = async (
   } catch {
     return null
   } finally {
-    URL.revokeObjectURL(objectURL)
+    if (typeof source !== "string") URL.revokeObjectURL(objectURL)
   }
 }
 
 const defaultLoadImage = async (src: string): Promise<PdfImageAsset | null> => {
+  // Desktop permits inline images through img-src, while fetching data URLs
+  // is blocked by connect-src. Use the image decoder for those local bytes.
+  if (/^data:image\//i.test(src)) return toJpegImageAsset(src)
   if (typeof fetch === "undefined") return null
   try {
     const response = await fetch(src)
     if (!response.ok) return null
-    return blobToJpegImageAsset(await response.blob())
+    return toJpegImageAsset(await response.blob())
   } catch {
     return null
   }

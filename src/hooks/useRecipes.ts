@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { createEffect, createMemo } from "solid-js"
+import { type z } from "zod"
 import { toast } from "@/lib/toast"
 import {
   answerRecipeRun,
@@ -16,6 +17,7 @@ import {
   type PendingRecipeAction,
   preauthorizeRecipeStep,
   type Recipe,
+  type RecipeListResponseSchema,
   type RecipeProposedAction,
   type RecipeRun,
   RecipeRunSchema,
@@ -73,11 +75,16 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * a pending key so it never falls back to personal main. `enabled` holds the
  * request back for a caller that only needs the list some of the time (the
  * composer's picker, while it is open); the cache entry is the same either way.
+ * `poll` says whether the list as last fetched can still change what the caller
+ * shows; a caller that says no revalidates on mount, focus and mutation only.
  */
 export function useRecipesList(
   opts: {
     enabled?: () => boolean
     includeArchived?: () => boolean
+    poll?: (
+      list: z.infer<typeof RecipeListResponseSchema> | undefined
+    ) => boolean
   } = {}
 ) {
   const activeGraph = useActiveGraphState()
@@ -101,8 +108,11 @@ export function useRecipesList(
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       staleTime: 15_000,
       refetchInterval: (q) =>
-        isTerminalPollError(q.state.error) ? false : 30_000,
-      refetchOnWindowFocus: false,
+        isTerminalPollError(q.state.error) ||
+        opts.poll?.(q.state.data) === false
+          ? false
+          : 30_000,
+      refetchOnWindowFocus: !!opts.poll,
     }
   })
 }

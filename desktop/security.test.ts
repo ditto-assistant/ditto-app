@@ -4,6 +4,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  DESKTOP_CONNECTOR_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
   isAllowedDesktopAppURL,
   isAllowedExternalURL,
@@ -878,6 +879,15 @@ describe("desktop security policy", () => {
       "https://x.com",
     ])
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(bundledOrigin)
+  })
+
+  it("clears connector sessions without letting those sites ask for a passkey", () => {
+    expect(DESKTOP_CONNECTOR_SESSION_ORIGINS).toEqual([
+      "https://discord.com",
+      "https://slack.com",
+    ])
+    for (const origin of DESKTOP_CONNECTOR_SESSION_ORIGINS)
+      expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(origin)
   })
 
   it("injects desktop CSP only for trusted desktop app documents", () => {

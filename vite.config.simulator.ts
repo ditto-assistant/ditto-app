@@ -10,10 +10,12 @@ import { solidTranslate } from "solid-translate/vite"
 import solidPlugin from "@solidjs/vite-plugin"
 import { defineConfig } from "vite"
 
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
 import i18nConfig from "./solid-translate.config.json"
 
 export default defineConfig({
   plugins: [
+    splitLargeAssetPlugin(),
     tailwindcss(),
     solidPlugin(),
     // Serve-only mode — see vite.config.ts for the full note.

@@ -8,11 +8,12 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createMemo, createSignal, Loading } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleSettingsTabItems } from "./settingsNav"
 import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
+import { preloadSettingsPage, settingsPageTabs } from "./settingsPages"
 import type { JSX } from "@solidjs/web"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -338,6 +339,11 @@ vi.mock("@/simulator/useSimulatorGate", () => ({
     isSimulator: false,
   }),
 }))
+
+// The app loads pages while idle, so by the time one is opened it is ready.
+beforeAll(async () => {
+  await Promise.all(settingsPageTabs.map(preloadSettingsPage))
+})
 
 describe("SettingsSurfaceContent", () => {
   beforeEach(() => {

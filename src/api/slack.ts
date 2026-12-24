@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 export const SlackInstallSettingsSchema = z.object({
   responseMode: z.enum(["mention", "all"]).optional(),
@@ -117,8 +118,7 @@ export async function updateSlackInstall(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update Slack install: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return SlackInstallSchema.parse(data)
