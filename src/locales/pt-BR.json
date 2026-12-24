@@ -1788,7 +1788,7 @@
   "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.": "Um agente perguntou isso ao Ditto via MCP. Isso fica fora do chat para que a conversa continue sendo sua.",
   "An agent created a dedicated workspace": "Um agente criou um espaço de trabalho dedicado",
   "An agent lives in one space. Moving it takes its chats along.": "Um agente vive em um espaço. Ao movê-lo, suas conversas vão junto.",
-  "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": "Um agente salvou isso na memória. Isso fica fora do chat para que a conversa continue sendo sua.",
+  "This was saved to memory from outside this conversation, so it is kept out of the chat.": "Isso foi salvo na memória de fora desta conversa, por isso não aparece no chat.",
   "An agent that turns selected Google Docs into organized Notion pages.": "Um agente que transforma documentos selecionados do Google Docs em páginas organizadas do Notion.",
   "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices.": "Um agente aguardando sua decisão agora exibe um indicador “Precisa de você” na barra lateral, separado da contagem de não lidas. Aprovar ou dispensar a solicitação remove o indicador em todos os seus dispositivos.",
   "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": "O nome e a descrição atualizados de um agente agora aparecem na barra lateral assim que você salva suas alterações.",

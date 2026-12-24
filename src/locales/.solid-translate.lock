@@ -45646,9 +45646,9 @@
       "hash": "61f5746e6c6a9df6",
       "source": "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours."
     },
-    "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": {
-      "hash": "4cc9752fec3f33f2",
-      "source": "An agent saved this to memory. It is kept out of the chat so the conversation stays yours."
+    "This was saved to memory from outside this conversation, so it is kept out of the chat.": {
+      "hash": "3428b70558e687c0",
+      "source": "This was saved to memory from outside this conversation, so it is kept out of the chat."
     },
     "MCP exchanges and memories saved by an agent now appear as compact notes in the conversation. Choose the view action to inspect the full exchange or memory in a modal, keeping the transcript easier to scan.": {
       "hash": "254d0136425d69b1",

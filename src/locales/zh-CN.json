@@ -1788,7 +1788,7 @@
   "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.": "代理通过 MCP 向 Ditto 询问了此事。该内容不会显示在聊天中，以便对话始终属于你。",
   "An agent created a dedicated workspace": "代理创建了一个专用工作区",
   "An agent lives in one space. Moving it takes its chats along.": "一个智能体只能存在于一个空间中。移动它时，其聊天记录也会一并移动。",
-  "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": "代理已将此内容保存到记忆中。该内容不会显示在聊天中，以便对话始终属于你。",
+  "This was saved to memory from outside this conversation, so it is kept out of the chat.": "此内容是从本次对话之外保存到记忆中的，因此不会显示在聊天中。",
   "An agent that turns selected Google Docs into organized Notion pages.": "将选定的 Google 文档转换为井然有序的 Notion 页面的一款代理。",
   "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices.": "等待你做决定的代理现在会在侧边栏显示“需要你”指示标记，该标记与未读数分开显示。批准或忽略请求后，该标记会在你的所有设备上消失。",
   "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": "保存更改后，智能体更新后的名称和描述现在会立即显示在侧边栏中。",

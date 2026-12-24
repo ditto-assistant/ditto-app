@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import { AgentActivityNote } from "./AgentActivityNote"
@@ -56,6 +62,24 @@ describe("AgentActivityNote", () => {
       "aria-expanded",
       "true"
     )
+  })
+
+  it("opens with focus on the dialog, not on a message action (DITTO-4349)", async () => {
+    render(() => (
+      <AgentActivityNote
+        kind="saved"
+        label="Saved to memory by notification"
+        preview="A file was shared"
+        pairId="pair-1"
+      >
+        {() => <button type="button">Copy message</button>}
+      </AgentActivityNote>
+    ))
+    fireEvent.click(screen.getByTestId("agent-activity-note-trigger"))
+    const dialog = await screen.findByRole("dialog")
+    await waitFor(() => expect(dialog).toHaveFocus())
+    // A notification is not an agent, so the description names neither.
+    expect(dialog).not.toHaveTextContent("An agent saved this")
   })
 
   it("names a saved memory as a memory, not an exchange", () => {

@@ -1788,7 +1788,7 @@
   "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.": "エージェントがMCP経由でDittoにこれを尋ねました。会話をあなたのものに保つため、チャットには表示されません。",
   "An agent created a dedicated workspace": "エージェントが専用のワークスペースを作成しました",
   "An agent lives in one space. Moving it takes its chats along.": "エージェントは1つのスペースに属します。移動すると、そのチャットも一緒に移動します。",
-  "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": "エージェントがこれをメモリに保存しました。会話をあなたのものに保つため、チャットには表示されません。",
+  "This was saved to memory from outside this conversation, so it is kept out of the chat.": "これはこの会話の外からメモリに保存されたため、チャットには表示されません。",
   "An agent that turns selected Google Docs into organized Notion pages.": "選択した Google ドキュメントを整理された Notion ページに変換するエージェント。",
   "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices.": "あなたの判断を待っているエージェントには、未読数とは別に、サイドバーに「対応が必要です」インジケーターが表示されるようになりました。リクエストを承認または却下すると、すべてのデバイスでインジケーターが消去されます。",
   "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": "エージェントの更新された名前と説明が、変更を保存するとすぐにサイドバーに表示されるようになりました。",

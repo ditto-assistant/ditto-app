@@ -1035,6 +1035,21 @@ html
   min-width: 0;
 }
 
+/* An audit read always says when, not only on hover (DITTO-4349). */
+.agent-activity-dialog-body
+  .chat-message-row
+  .chat-message-meta
+  .chat-message-timestamp {
+  opacity: 1;
+}
+
+/* A saved memory reads from the left, so its actions follow their tab order. */
+.agent-activity-dialog-body
+  .chat-message-row.is-agent-memory
+  .response-actions.is-user {
+  flex-direction: row;
+}
+
 .message-pair {
   display: flex;
   flex-direction: column;
