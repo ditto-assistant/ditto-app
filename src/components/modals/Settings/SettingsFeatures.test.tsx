@@ -2,8 +2,17 @@
 import { render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Loading } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
+import { preloadSettingsPage, settingsPageTabs } from "./settingsPages"
 import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = {
@@ -201,6 +210,11 @@ async function waitForSuccess(client: QueryClient, uid: string) {
     })
   )
 }
+
+// The app loads pages while idle, so by the time one is opened it is ready.
+beforeAll(async () => {
+  await Promise.all(settingsPageTabs.map(preloadSettingsPage))
+})
 
 beforeEach(() => {
   state.uid = "feature-user-a"
