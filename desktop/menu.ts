@@ -219,15 +219,18 @@ export function buildDesktopContextMenuTemplate({
   }
 
   const link = linkURL ? URL.parse(linkURL) : null
-  if (link && (link.protocol === "http:" || link.protocol === "https:")) {
+  if (link) {
+    const isWebLink = link.protocol === "http:" || link.protocol === "https:"
     const linkActions: MenuItemConstructorOptions[] = []
+    // The caller passes onOpenLink only for a link its policy lets Ditto open,
+    // which includes approved deep links such as discord: and mailto:.
     if (onOpenLink && !link.username && !link.password) {
       linkActions.push({
-        label: "Open Link in Browser",
+        label: isWebLink ? "Open Link in Browser" : "Open Link",
         click: () => onOpenLink(link.href),
       })
     }
-    if (onCopyLink) {
+    if (onCopyLink && isWebLink) {
       linkActions.push({
         label: "Copy Link Address",
         click: () => onCopyLink(link.href),

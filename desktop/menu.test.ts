@@ -296,6 +296,22 @@ describe("buildDesktopContextMenuTemplate", () => {
     expect(onCopyLink).not.toHaveBeenCalled()
   })
 
+  it("offers to open an approved deep link, without a web address to copy", () => {
+    const url = "discord://-/channels/@me/12345678901234567"
+    const onOpenLink = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: url,
+      onOpenLink,
+      onCopyLink: vi.fn(),
+    })
+
+    expect(template.map((item) => item.label)).toEqual(["Open Link"])
+    template[0]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
   it("only offers copy for a link with embedded credentials", () => {
     const template = buildDesktopContextMenuTemplate({
       hasSelection: false,
