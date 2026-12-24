@@ -161,7 +161,8 @@ export function PromptSuggestionGhost(props: {
    * Send a whole-prompt (follow-up) suggestion as it is. When given, the touch
    * row's primary button sends in one tap (FB-146) instead of inserting the
    * text and waiting for a second tap on Send; tapping the ghost text itself
-   * still inserts it for editing.
+   * still inserts it for editing. With a fine pointer a follow-up's text lets
+   * clicks through to the field instead (DITTO-4303, CSS).
    */
   onSend?: () => void
   onDismiss: () => void
