@@ -232,6 +232,21 @@ export function isNewUserScenario(): boolean {
   return scenario === "new-user" || scenario === "empty"
 }
 
+let cardAskCached: boolean | null = null
+
+/**
+ * `?scenario=new-user&cardAsk`: a fresh account that has just finished chat
+ * setup, pays for nothing and has $0.98 of its free credits left, with
+ * `onboarding_card_ask` on. Send one message and the card ask appears above
+ * the composer after Ditto's reply (OnboardingBillingCard, DITTO-2144). Kept
+ * for the page load, because the router can drop the query.
+ */
+export function isCardAskScenario(): boolean {
+  if (typeof window === "undefined") return false
+  cardAskCached ??= new URLSearchParams(window.location.search).has("cardAsk")
+  return cardAskCached && isNewUserScenario()
+}
+
 /** Nothing accepted, connected or stored at all. */
 export function isEmptyAccountScenario(): boolean {
   return simulatorScenario() === "empty"
@@ -254,6 +269,7 @@ export function isWorkflowsDocsScenario(): boolean {
 
 /** Test-only: re-read the scenario after mutating location/sessionStorage. */
 export function resetSimulatorScenarioCache(): void {
+  cardAskCached = null
   cached = null
   demoCached = null
 }

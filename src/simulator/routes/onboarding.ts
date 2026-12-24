@@ -16,7 +16,7 @@ import {
   resetSimulatorFirstSessionSetup,
   scheduleSimulatorAppConnectedReply,
 } from "../scenarios/firstSessionSetup"
-import { isNewUserScenario } from "../simulatorScenario"
+import { isCardAskScenario, isNewUserScenario } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const SIGNUP_GRANT = 1_000_000_000
@@ -101,9 +101,29 @@ const establishedProfile = (): Profile => ({
   revision: 5,
 })
 
-let profile: Profile = isNewUserScenario()
-  ? freshProfile()
-  : establishedProfile()
+/** Just through chat setup, before the card ask (`&cardAsk`). */
+const setUpProfile = (): Profile => {
+  const now = new Date().toISOString()
+  return {
+    ...freshProfile(),
+    exists: true,
+    steps: {
+      terms: "completed",
+      "chat-consent": "completed",
+      inbox: "skipped",
+    },
+    startedAt: now,
+    completedAt: now,
+    revision: 3,
+  }
+}
+
+const initialProfile = (): Profile => {
+  if (isCardAskScenario()) return setUpProfile()
+  return isNewUserScenario() ? freshProfile() : establishedProfile()
+}
+
+let profile: Profile = initialProfile()
 const rewards: { group: string; amount: number; grantedAt: string }[] = []
 
 /** Composio toolkits connected during this simulator session. */
@@ -219,7 +239,7 @@ export function simulatorOnboardingIntent(): string {
 
 /** Test-only: return to the scenario's starting record. */
 export function resetSimulatorOnboardingProfile(): void {
-  profile = isNewUserScenario() ? freshProfile() : establishedProfile()
+  profile = initialProfile()
   rewards.length = 0
   connectedComposio.clear()
   resetSimulatorFirstSessionSetup()
