@@ -7,7 +7,7 @@ const STATUS_LABELS = new Map([
   ["open", msg("To Do")],
   ["doing", msg("In Progress")],
   ["done", msg("Done")],
-  ["dropped", msg("Dropped")],
+  ["dropped", msg("Won’t do")],
 ])
 
 export const PRIORITY_LABELS: Record<number, string> = {
