@@ -10332,28 +10332,21 @@ export default function SendMessage(props: SendMessageProps) {
     handleClearImage(image)
   }
 
-  // What each attachment is called in the tray, unique even for same-named files.
-  const attachmentNames = createMemo(() => {
-    const items = [...images(), ...documents(), ...audios()]
-    const names = countRepeatedNames(
-      items.map((item, i) =>
+  // What each attachment is called, in tray order: images, documents, audio.
+  // By position, because the same image URL can be attached twice.
+  const attachmentNames = createMemo(() =>
+    countRepeatedNames(
+      [...images(), ...documents(), ...audios()].map((item, i) =>
         getUploadLabel(item, t(msg("Image {{n}}"), { n: i + 1 }))
       )
+    ).map(({ name, n, total }) =>
+      total > 1
+        ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+        : name
     )
-    return new Map(
-      items.map((item, i) => {
-        const { name, n, total } = names[i]!
-        return [
-          item,
-          total > 1
-            ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
-            : name,
-        ]
-      })
-    )
-  })
-  const removeAttachmentLabel = (item: string | File) =>
-    t(msg("Remove {{name}}"), { name: attachmentNames().get(item) ?? "" })
+  )
+  const removeAttachmentLabel = (position: number) =>
+    t(msg("Remove {{name}}"), { name: attachmentNames()[position] ?? "" })
 
   const handleSendPointerDown = (event: PointerEvent) => {
     event.preventDefault()
@@ -11949,7 +11942,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <img
                             src={imageUrl()}
-                            alt={attachmentNames().get(img) ?? ""}
+                            alt={attachmentNames()[idx()] ?? ""}
                             class="composer-attachment-img"
                           />
                           <AttachmentUploadStatus
@@ -11965,7 +11958,7 @@ export default function SendMessage(props: SendMessageProps) {
                             variant="ghost"
                             size="icon"
                             type="button"
-                            aria-label={removeAttachmentLabel(img)}
+                            aria-label={removeAttachmentLabel(idx())}
                             data-attachment-remove=""
                             class="composer-attachment-remove"
                             onClick={createImageClearHandler(img)}
@@ -11979,7 +11972,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Document previews */}
                   <For each={documents()}>
-                    {(doc) => (
+                    {(doc, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
                         <FileText class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
@@ -11992,7 +11985,9 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={removeAttachmentLabel(doc)}
+                          aria-label={removeAttachmentLabel(
+                            images().length + idx()
+                          )}
                           data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
@@ -12012,7 +12007,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Audio previews */}
                   <For each={audios()}>
-                    {(audio) => (
+                    {(audio, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
                         <AudioLines class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
@@ -12025,7 +12020,9 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={removeAttachmentLabel(audio)}
+                          aria-label={removeAttachmentLabel(
+                            images().length + documents().length + idx()
+                          )}
                           data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {

@@ -3584,6 +3584,15 @@ describe("SendMessage", () => {
     )
   })
 
+  it("numbers the same image URL attached twice", () => {
+    mockImages[1](["https://a.test/x.png", "https://a.test/x.png"])
+    renderSendMessage()
+    flush()
+    expect(screen.getByLabelText("Remove Image 1")).toBeInTheDocument()
+    expect(screen.getByLabelText("Remove Image 2")).toBeInTheDocument()
+    expect(screen.getByAltText("Image 2")).toBeInTheDocument()
+  })
+
   it("removes old attachment controls from the accessibility tree before publishing the next account", async () => {
     mockMessage[1]("old draft")
     mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
