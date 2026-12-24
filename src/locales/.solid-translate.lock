@@ -82457,6 +82457,18 @@
     "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets.": {
       "hash": "45f88fa8db128b11",
       "source": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
+    },
+    "Focus the Back button when opening a topic": {
+      "hash": "76c1c7651f94f096",
+      "source": "Focus the Back button when opening a topic"
+    },
+    "Navigate memory topics more easily": {
+      "hash": "28f99c4f91bc9e2a",
+      "source": "Navigate memory topics more easily"
+    },
+    "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.": {
+      "hash": "9f4feaea374d4c51",
+      "source": "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph."
     }
   }
 }
