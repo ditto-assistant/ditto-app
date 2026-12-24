@@ -83773,6 +83773,18 @@
     "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice.": {
       "hash": "23e2e3e94fcdf339",
       "source": "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice."
+    },
+    "Restore focus after cancelling a confirmation": {
+      "hash": "3fb55dcee23dbdbb",
+      "source": "Restore focus after cancelling a confirmation"
+    },
+    "Return to where you started": {
+      "hash": "32da89d3e659ea87",
+      "source": "Return to where you started"
+    },
+    "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed.": {
+      "hash": "2bb014606dbf3c7e",
+      "source": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
     }
   }
 }
