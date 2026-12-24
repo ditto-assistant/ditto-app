@@ -123,6 +123,7 @@ const homePlacement = vi.hoisted(() => ({
   resolve: vi.fn(),
 }))
 const wordAttachments = vi.hoisted(() => ({ enabled: false }))
+const subtitleAttachments = vi.hoisted(() => ({ enabled: false }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
@@ -141,6 +142,7 @@ const resolveMockFeature = (key: string) =>
     : key === "code_task_followups"
       ? localCards.codeFollowups
       : (key === "docx_artifacts" && wordAttachments.enabled) ||
+        (key === "youtube_graceful_fallback" && subtitleAttachments.enabled) ||
         (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
@@ -2049,6 +2051,7 @@ beforeEach(() => {
   mockDocumentValidations[1](0)
   mockBeginDocumentValidation.mockClear()
   wordAttachments.enabled = false
+  subtitleAttachments.enabled = false
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -15860,6 +15863,49 @@ describe("SendMessage", () => {
         action: "attach",
         context: "document",
       })
+    })
+
+    it.each(["Upload image", "Upload document", "Upload audio"])(
+      "attaches subtitles from %s as a document when enabled",
+      (label) => {
+        subtitleAttachments.enabled = true
+        const { container } = renderSendMessage()
+        const input = container.querySelector(
+          `input[aria-label="${label}"]`
+        ) as HTMLInputElement
+        const subtitles = createTestFile("talk.srt", "")
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([subtitles]),
+          writable: true,
+        })
+
+        fireEvent.input(input)
+
+        expect(mockTrack).toHaveBeenCalledWith("compose", {
+          action: "attach",
+          context: "document",
+        })
+        expect(mockDocuments[0]()).toEqual([subtitles])
+      }
+    )
+
+    it("offers and accepts subtitles only when the account has them", () => {
+      const { container } = renderSendMessage()
+      const input = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      expect(input.accept).not.toContain(".srt")
+      Object.defineProperty(input, "files", {
+        value: createMockFileList([createTestFile("talk.vtt", "text/vtt")]),
+        writable: true,
+      })
+
+      fireEvent.input(input)
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Subtitle uploads are disabled for this account."
+      )
+      expect(mockDocuments[0]()).toEqual([])
     })
 
     it("handles audio upload via file input", () => {

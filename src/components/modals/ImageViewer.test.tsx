@@ -98,6 +98,15 @@ function Controls() {
         Open old JSON
       </button>
       <button
+        onClick={() =>
+          viewer.setMediaUrl("https://api.example.test/download/4", {
+            contentType: "text/vtt",
+          })
+        }
+      >
+        Open subtitles
+      </button>
+      <button
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
@@ -564,6 +573,14 @@ describe("URL-only document preview", () => {
     expect(
       screen.getByRole("heading", { name: "RECORDS.JSON" })
     ).toBeInTheDocument()
+  })
+
+  it("shows WebVTT markup as literal text on an extensionless URL", async () => {
+    authenticatedFetch.mockResolvedValue(new Response("<v Ava>Hello</v>"))
+    setup()
+    fireEvent.click(screen.getByText("Open subtitles"))
+    flush()
+    await screen.findByText("<v Ava>Hello</v>")
   })
 
   it("uses authenticated downloads for API files and renders CSV cells", async () => {
