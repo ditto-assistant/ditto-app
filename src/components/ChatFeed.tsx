@@ -4336,6 +4336,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             fallback={(retry) => (
               <>
                 <CardUnavailable onRetry={retry} />
+                {userMessage()}
                 {replyMessage()}
               </>
             )}

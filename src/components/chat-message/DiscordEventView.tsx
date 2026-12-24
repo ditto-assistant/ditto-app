@@ -120,7 +120,10 @@ function WholeDiscordEvent(props: {
         props.pair.pairId,
         props.pair.graph
       )
-      return pair.messageContext?.discordEvent ?? null
+      const event = pair.messageContext?.discordEvent
+      // The feed had one, so a pair without it was not read in full.
+      if (!event) throw new Error("The pair has no Discord event")
+      return event
     },
     enabled: !!user()?.uid,
     // A delivered event never changes.

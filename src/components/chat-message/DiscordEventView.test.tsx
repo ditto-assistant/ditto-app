@@ -302,6 +302,20 @@ describe("an event the feed shortened", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
   })
 
+  it("offers a retry when the pair comes back without its event", async () => {
+    mocks.fetchMemoryByPairID.mockResolvedValueOnce({})
+    showPartial()
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    expect(screen.getAllByTestId("discord-event-message")).toHaveLength(1)
+    mocks.fetchMemoryByPairID.mockResolvedValue({
+      messageContext: { discordEvent: whole },
+    })
+    fireEvent.click(retry)
+    await waitFor(() =>
+      expect(screen.getAllByTestId("discord-event-message")).toHaveLength(3)
+    )
+  })
+
   it("reads nothing for an event that is already whole", () => {
     show(whole)
     expect(mocks.fetchMemoryByPairID).not.toHaveBeenCalled()
