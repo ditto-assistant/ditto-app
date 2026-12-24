@@ -1874,10 +1874,8 @@ function containsRawErrorMessage(node) {
     seen.add(current)
     if (
       isMemberExpression(current) &&
-      current.property?.name === "message" &&
-      /^(?:e|err|error|caught|failure|reason)$/i.test(
-        current.object?.name ?? ""
-      )
+      (current.property?.name === "message" ||
+        current.property?.value === "message")
     ) {
       return true
     }

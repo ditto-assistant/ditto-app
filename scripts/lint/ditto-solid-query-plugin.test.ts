@@ -975,6 +975,16 @@ tester.run("no-raw-error-message", rule("no-raw-error-message"), {
       code: `toast.error(getErrorMessage(error))`,
       errors: [{ messageId: "rawErrorMessage" }],
     },
+    {
+      filename: "src/hooks/PastMemoryDeletion.ts",
+      code: `toast.error(result.message, { id: toastId })`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastComputedMessage.ts",
+      code: `toast.error(caught["message"])`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
   ],
 })
 
