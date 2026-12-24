@@ -65,6 +65,8 @@ export const BrowserActionApprovalCard: Component<{
       reportable: !expired && error.status !== undefined,
     })
     setState("failed")
+    // No buttons are left, so this is the last chance to resume the agent.
+    reportOutcome("unknown", outcomeTitle())
   }
 
   const confirm = async () => {

@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   getComposio: vi.fn(),
   approveComposio: vi.fn(),
   denyComposio: vi.fn(),
+  reportOutcome: vi.fn(),
   confirmBrowser: vi.fn(),
   deleteArtifact: vi.fn(),
   approveWorkflow: vi.fn(),
@@ -63,6 +64,11 @@ vi.mock("@/api/composio", () => ({
   approveComposioActionProposal: mocks.approveComposio,
   editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.denyComposio,
+}))
+
+vi.mock("./cardOutcome", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./cardOutcome")>()),
+  useCardOutcome: () => mocks.reportOutcome,
 }))
 
 vi.mock("@/api/browserSessions", () => ({
@@ -608,6 +614,10 @@ describe("approval card collapse behavior", () => {
       expect(screen.queryByText(/nothing changed/i)).toBeNull()
       expect(screen.queryByText(/Nothing happens until/i)).toBeNull()
       expect(mocks.confirmBrowser).toHaveBeenCalledTimes(1)
+      // Nothing is left to press, so the waiting agent is resumed here.
+      expect(mocks.reportOutcome.mock.calls).toEqual([
+        ["unknown", "click Post"],
+      ])
     }
 
     it("never offers a spent approval again when the action failed", async () => {
@@ -636,6 +646,7 @@ describe("approval card collapse behavior", () => {
       "keeps Confirm after a %i, which does not use up the approval",
       async (status) => {
         await confirmAndFail(new DittoHTTPError(status, raw))
+        expect(mocks.reportOutcome).not.toHaveBeenCalled()
         mocks.confirmBrowser.mockResolvedValue(undefined)
         fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
         flush()
