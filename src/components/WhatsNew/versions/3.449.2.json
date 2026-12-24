@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your workbook open while editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Cancel a cell edit without closing the workbook",
+          "description": "Pressing Escape in the formula bar now cancels the edit and returns you to the cell, without closing the spreadsheet."
+        }
+      ]
+    }
+  ]
+}
