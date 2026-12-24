@@ -437,7 +437,10 @@ const phone =
         })
         return {
           body: {
-            la: -66,
+            // The free arm keeps time with the taps and cheers when it is sent.
+            la: lerp(-60 + 3 * wave(p, 1.16) * (typing ? 1 : 0), 6, proud),
+            lf: lerp(0.12, 0.05, proud),
+            lb: 70 * proud,
             turn: lerp(13, 3, proud),
             nod: lerp(3, -2, proud) + (typing ? 0.8 * tap : 0),
             lean: lerp(2, -1, proud),
@@ -493,7 +496,7 @@ const laptop =
     group.add(put(pad, 0, deck + 0.2, PAD.z - 0.6))
     // The lid leans back from a hinge along the far edge.
     const lid = put(new THREE.Group(), 0, deck, BASE.z + BASE.d / 2 - 0.5)
-    lid.rotation.x = 0.36
+    lid.rotation.x = 0.5
     const screen = inkSheet(37, 23)
     screen.mesh.rotation.y = Math.PI
     lid.add(
@@ -662,6 +665,10 @@ const laptop =
         }
         pad.position.y = deck + 0.2 - 0.3 * (onPad ? click : 0)
         draw(t)
+        // Round bellies push it further out, so the arms have room.
+        const room = clamp(m.beside(1, 28, 0, 0, 1) - 43, 0, 9)
+        group.position.z = room
+        for (const { at } of [l, r]) at.z += room
         const p = t % 6
         // The big cursor goes where the small one on the screen goes.
         const roam = job === "browse" ? 1 : 0
@@ -673,7 +680,7 @@ const laptop =
         return {
           body: {
             sit: 1,
-            nod: 8 + 0.8 * dip - 8 * glance,
+            nod: 4 + 0.8 * dip - 5 * glance,
             lean: onPad ? 1.2 * x : 1.2 * (l.push - r.push),
             turn: 1.5 * wave(t, 5) - 7 * glance,
             squash: 0.008 * dip,

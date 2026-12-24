@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import { faceFor } from "./faces"
-import { type Frame, hold, paw, wave } from "./frames"
+import { type Frame, hold, reach, wave } from "./frames"
 import { PixelModel } from "./model"
 import {
   airborne,
@@ -44,8 +44,8 @@ export const blocks: SceneMaker = (m) => {
   const SIZE = 12
   /** Room for an outline between two blocks. */
   const GAP = 5
-  const from = [v3(44, 0, 54), v3(27, 0, 59), v3(10, 0, 61)]
-  const to = v3(55, 0, 42)
+  const from = [v3(47, 0, 48), v3(32, 0, 54), v3(17, 0, 57)]
+  const to = v3(58, 0, 33)
   const cubes = [TINT.coral, TINT.green, TINT.gold].map((color) => {
     const cube = m.softPart(box(SIZE, SIZE, SIZE, 3.4), color)
     group.add(cube)
@@ -109,8 +109,8 @@ export const blocks: SceneMaker = (m) => {
             ? between(r, touch(v3(56, 40, 30), [0.2, 0.6, 0.6]), relax)
             : r),
           // The shoulder comes round to whatever is being moved.
-          from: clamp(r.at.y, 25, 42),
-          root: clamp(20 + 0.8 * x, 30, 64),
+          from: clamp(r.at.y - 4, 20, 40),
+          root: clamp(38 + 0.6 * x, 46, 74),
         },
         l: touch(v3(-52, 14, 40), [0, -0.8, 0.5], { w: 0.0001 }),
       }
@@ -428,15 +428,24 @@ export const thought: SceneMaker = (m) => {
       const x = Math.max(50, m.beside(1, 118, 26, 17, 7))
       put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), 8)
       cloud.rotation.y = 0.1 * Math.sin(t * 0.8)
+      const tap =
+        hold(t % 4.5, 2.6, 2.75, 2.8, 3) + hold(t % 4.5, 3, 3.15, 3.2, 3.4)
       const near = Math.max(x - 4, m.beside(1, 88, 5, 5, 10))
       put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), 8)
       return {
         body: {
-          la: -66,
+          la: -60 + 5 * Math.sin(t * 0.9 - 0.6),
           turn: 10 + 2 * Math.sin(t * 0.9),
           lean: 2,
           nod: -3,
-          rh: paw(22, 31),
+          // The arm comes round from the side, so all of it shows, and the paw
+          // taps the cheek now and then.
+          rh: {
+            ...reach(23 - 2.5 * tap, 33 + tap, 11, [1, 0.6, -0.1]),
+            from: 22,
+            root: 96,
+            bow: 24,
+          },
         },
       }
     },

@@ -45,7 +45,7 @@ function raise(rest: Arm, to: Arm, t: number, [a, b, c, d]: Beat): Arm {
   const arm = hold(t, lerp(a, b, 0.45), b, c, lerp(c, d, 0.55))
   return [
     lerp(rest[0], to[0], arm),
-    lerp(rest[1], to[1], arm) + 0.7 * Math.min(1, 2 * elbow) * (1 - arm),
+    lerp(rest[1], to[1], arm) + 0.25 * Math.min(1, 2 * elbow) * (1 - arm),
     lerp(rest[2], to[2], elbow),
   ]
 }
