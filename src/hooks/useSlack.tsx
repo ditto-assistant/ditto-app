@@ -21,6 +21,7 @@ import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
+import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import {
   getSlackRedirectUri,
   parseSlackOAuthCallbackURL,
@@ -66,7 +67,17 @@ export function useUpdateSlackInstall() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update Slack settings")))
+      // A refused tool list comes with a sentence written for the person that
+      // names the tools; the shared copy for its code talks about workflows.
+      const reason = workflowInvalidReason(error)
+      if (reason) {
+        toast.error(reason)
+        return
+      }
+      notifyError(error, t, {
+        operation: t(msg("Failed to update Slack settings")),
+        where: "Settings › Apps › Slack",
+      })
     },
   }))
 }
