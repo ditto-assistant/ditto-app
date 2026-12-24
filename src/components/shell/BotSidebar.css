@@ -1328,6 +1328,14 @@
 .studio-sidebar.is-mobile .bot-row__toggle {
   min-height: 44px;
 }
+/* Ditto's menu, the Chat apps filter and the "New agent" plus share one centre
+   line. The menu is 10px wider than the other two, so it reaches 5px past them. */
+.studio-sidebar:not(.is-mobile) .bot-primary__line > .agent-row-menu {
+  margin-inline: 5px -5px;
+}
+.studio-sidebar:not(.is-mobile) .bot-apps-head {
+  padding-right: 0;
+}
 .studio-sidebar.is-mobile .agent-row-menu {
   width: 44px;
   height: 44px;
