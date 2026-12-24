@@ -1103,7 +1103,7 @@ export function useCreateAgentArtifact() {
       console.error("Failed to create artifact:", error)
       if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
-        toast.error(t(msg("Failed to create artifact")))
+        toast.error(t(msg("Failed to create file")))
     },
   }))
 }
@@ -1267,7 +1267,7 @@ export function useUpdateAgentArtifactContent() {
         ),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact saved")))
+        toast.success(t(msg("File saved")))
       }
     },
     onError: (error, input) => {
@@ -1293,7 +1293,7 @@ export function useUpdateAgentArtifactContent() {
         return
       }
       if (!input.silent) {
-        toast.error(t(msg("Failed to save artifact")))
+        toast.error(t(msg("Failed to save file")))
       }
     },
   }))
@@ -1340,13 +1340,13 @@ export function useRenameAgentArtifact() {
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact renamed")))
+        toast.success(t(msg("File renamed")))
       }
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
       if (!input.silent) {
-        toast.error(t(msg("Failed to rename artifact")))
+        toast.error(t(msg("Failed to rename file")))
       }
     },
   }))
@@ -1445,7 +1445,7 @@ export function useDeleteAgentArtifact() {
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
-          : t(msg("Artifact deleted"))
+          : t(msg("File deleted"))
       )
     },
     onError: (error, input) => {
@@ -1455,7 +1455,7 @@ export function useDeleteAgentArtifact() {
           ? input.retention
             ? t(msg("The file changed. Reopen it before moving it to Trash."))
             : t(msg("The file changed. Reopen it before deleting it."))
-          : t(msg("Failed to delete artifact"))
+          : t(msg("Failed to delete file"))
       )
     },
   }))

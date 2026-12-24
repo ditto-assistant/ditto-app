@@ -83437,6 +83437,62 @@
     "To-do deleted": {
       "hash": "93ed7217a2a8182c",
       "source": "To-do deleted"
+    },
+    "File deleted": {
+      "hash": "fac5d9097f2eb756",
+      "source": "File deleted"
+    },
+    "File renamed": {
+      "hash": "f0146f11771d0b18",
+      "source": "File renamed"
+    },
+    "File saved": {
+      "hash": "8939e8915e2dc9c5",
+      "source": "File saved"
+    },
+    "Failed to create file": {
+      "hash": "fd7ee8c9b7653064",
+      "source": "Failed to create file"
+    },
+    "Failed to delete file": {
+      "hash": "4be7167b42f243bb",
+      "source": "Failed to delete file"
+    },
+    "Failed to rename file": {
+      "hash": "bba9caec67861e5a",
+      "source": "Failed to rename file"
+    },
+    "Failed to save file": {
+      "hash": "a11e2c2cca33b1fa",
+      "source": "Failed to save file"
+    },
+    "Deleted {{count}} files from {{folder}}": {
+      "hash": "dc4e4a23898a3ea5",
+      "source": "Deleted {{count}} files from {{folder}}"
+    },
+    "Loading more files": {
+      "hash": "2b2b7ddb11fe061e",
+      "source": "Loading more files"
+    },
+    "File path": {
+      "hash": "2fb6d38632ea2c06",
+      "source": "File path"
+    },
+    "The file metadata is available, but the markdown body could not be read.": {
+      "hash": "748dc5a4ab102a2d",
+      "source": "The file metadata is available, but the markdown body could not be read."
+    },
+    "The file metadata is available, but the CSV body could not be read.": {
+      "hash": "1287ca5f057083a2",
+      "source": "The file metadata is available, but the CSV body could not be read."
+    },
+    "The file metadata is available, but Ditto could not fetch a playable audio URL.": {
+      "hash": "0954b74775dda9eb",
+      "source": "The file metadata is available, but Ditto could not fetch a playable audio URL."
+    },
+    "Ditto saved this file, but the current response does not include inline content or a downloadable file URL.": {
+      "hash": "9fa619bf5123eb90",
+      "source": "Ditto saved this file, but the current response does not include inline content or a downloadable file URL."
     }
   }
 }
