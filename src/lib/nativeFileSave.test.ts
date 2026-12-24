@@ -123,6 +123,13 @@ describe("saving a file from the phone apps", () => {
     expect(name).toMatch(/target\.txt$/)
   })
 
+  it("keeps the extension of a very long name", async () => {
+    await saveBlobNatively(text("x"), `${"long ".repeat(60)}report.docx`)
+    const [name] = [...mocks.documents.keys()]
+    expect(name).toMatch(/\.docx$/)
+    expect(name!.length).toBeLessThan(160)
+  })
+
   it("two saves of one name at once keep both files", async () => {
     await Promise.all([
       saveBlobNatively(text("one"), "memo.docx"),

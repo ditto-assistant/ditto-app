@@ -92,6 +92,14 @@ const saveInTurn = (blob: Blob, filename: string): Promise<string> => {
   return save
 }
 
+// The name becomes a path on Android, so it may hold no separators. The
+// extension is kept apart because a long name is cut short from its end.
+const safeName = (filename: string): string => {
+  const extension = /\.[a-z0-9]{1,10}$/i.exec(filename)?.[0] ?? ""
+  const base = filename.slice(0, filename.length - extension.length)
+  return (normalizeFilename(base, "") || "file") + extension
+}
+
 const cannotSave = () =>
   toast.error("Couldn't save the file", {
     description: "Open Ditto in a web browser to download it.",
@@ -130,8 +138,7 @@ export const saveBlobNatively = async (
   blob: Blob,
   filename: string
 ): Promise<void> => {
-  // The name becomes a path on Android, so it may hold no separators.
-  const name = normalizeFilename(filename, "") || "file"
+  const name = safeName(filename)
   const file = new File([blob], name, { type: blob.type })
   if (navigator.canShare?.({ files: [file] })) return share(file)
   if (!isNativeAndroidPlatform()) {
