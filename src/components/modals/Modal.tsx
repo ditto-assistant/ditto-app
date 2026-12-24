@@ -73,6 +73,8 @@ interface ModalProps {
   onRequestClose?: () => void
   /** Explicit opener when lazy content mounts after browser focus has moved. */
   returnFocusTo?: HTMLElement | null
+  /** Extra class on the dialog element, for a modal with its own layout. */
+  class?: string
 }
 
 const MIN_WIDTH = 280
@@ -123,6 +125,7 @@ export default function Modal({
   sidebarTabs = false,
   onRequestClose,
   returnFocusTo,
+  class: className,
 }: ModalProps) {
   const t = useT()
   const {
@@ -617,7 +620,8 @@ export default function Modal({
               (mobileDock === "top"
                 ? "rounded-t-none rounded-b-xl"
                 : "rounded-b-none rounded-t-xl"),
-            usesTopDrawer && "top-drawer-dialog"
+            usesTopDrawer && "top-drawer-dialog",
+            className
           )}
           style={modalStyle()}
           role="dialog"
@@ -651,6 +655,7 @@ export default function Modal({
             when={headerOverride?.(titleId, closeModal)}
             fallback={
               <div
+                data-slot="modal-header"
                 class="border-b flex items-center justify-between py-4 px-4 select-none"
                 onMouseDown={handleStartDrag}
                 onTouchStart={handleStartDrag}
@@ -714,7 +719,12 @@ export default function Modal({
           <Show
             when={tabs && tabs.length > 0}
             fallback={
-              <div class="flex-1 overflow-auto p-0 min-h-0">{children}</div>
+              <div
+                data-slot="modal-content"
+                class="flex-1 overflow-auto p-0 min-h-0"
+              >
+                {children}
+              </div>
             }
           >
             <Tabs

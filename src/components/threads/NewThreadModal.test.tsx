@@ -1052,7 +1052,9 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByPlaceholderText("e.g. Focus on my work experience in SF...")
     ).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Add another note" })
+    ).not.toBeInTheDocument()
     finishSave()
     await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
   })
@@ -1074,7 +1076,7 @@ describe("NewThreadModal", () => {
       { target: { value: "Use primary sources" } }
     )
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add another note" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     flush()
@@ -1143,6 +1145,8 @@ describe("NewThreadModal", () => {
   it("keeps default permissions summarized until the user opens them", () => {
     mockOpeningContext = "agent"
     render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByText("More options"))
+    flush()
 
     expect(screen.getByText("All current and future connections")).toBeVisible()
     expect(
@@ -1181,7 +1185,9 @@ describe("NewThreadModal", () => {
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true })
     flush()
     expect(input).toHaveValue("")
-    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Add another note" })
+    ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
     flush()
@@ -1200,6 +1206,89 @@ describe("NewThreadModal", () => {
         welcome: true,
       })
     )
+  })
+
+  it("saves note text that was typed but never added", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockResolvedValue({ id: "research-agent" })
+    render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByText("More options"))
+    const input = screen.getByRole("textbox", {
+      name: "Add a note or instruction",
+    })
+    fireEvent.input(input, { target: { value: "Cite sources" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add another note" }))
+    flush()
+    fireEvent.input(input, { target: { value: "  Keep it short  " } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    await vi.waitFor(() =>
+      expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          thoughtTrainItems: [
+            expect.objectContaining({ content: "Cite sources" }),
+            expect.objectContaining({ content: "Keep it short" }),
+          ],
+        })
+      )
+    )
+  })
+
+  it("saves typed note text on an existing agent, once, across a retry", async () => {
+    mockEditingSession = editableAgent()
+    mockFetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 77 })))
+      .mockResolvedValueOnce(new Response("failed", { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 78, reference_id: "server-note" }))
+      )
+    render(() => <NewThreadModal />)
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    fireEvent.input(
+      screen.getByRole("textbox", { name: "Add a note or instruction" }),
+      { target: { value: "Use primary sources" } }
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(
+      screen.getAllByRole("button", { name: /Remove note/i })
+    ).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledTimes(1))
+    const itemBodies = mockFetch.mock.calls
+      .filter(([url]) => String(url).endsWith("/items"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)))
+    expect(itemBodies).toHaveLength(2)
+    expect(itemBodies[0]).toEqual(itemBodies[1])
+    expect(itemBodies[0].content).toBe("Use primary sources")
+  })
+
+  it("folds the extras for a new agent, says what is set, and shows them all when editing", () => {
+    mockOpeningContext = "agent"
+    const created = render(() => <NewThreadModal />)
+    const details = () => screen.getByText("More options").closest("details")!
+    expect(details().open).toBe(false)
+    expect(
+      screen.getByText("Instructions, memory and tools")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByText("More options"))
+    fireEvent.input(
+      screen.getByRole("textbox", { name: "Add a note or instruction" }),
+      { target: { value: "Cite sources" } }
+    )
+    flush()
+    expect(screen.getByText("Instructions added")).toBeInTheDocument()
+    created.unmount()
+
+    mockEditingSession = editableAgent()
+    render(() => <NewThreadModal />)
+    expect(details().open).toBe(true)
+    expect(screen.getByText("More options")).not.toBeVisible()
   })
 
   it("retains and saves a fixed allowlist after collapsing tool permissions", async () => {

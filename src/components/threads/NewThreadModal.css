@@ -1,0 +1,174 @@
+/* The agent editor is a top drawer that is narrower than the shared one and
+   centered in the same column. Vertical placement stays with the shared drawer
+   rules in app.css. */
+#v2-top-drawer-root .top-drawer-dialog.agent-editor-dialog {
+  --agent-editor-width: min(640px, var(--drawer-width));
+  --agent-editor-fill: color-mix(in oklab, var(--app-ink) 6%, transparent);
+  left: calc(
+    var(--drawer-left) + (var(--drawer-width) - var(--agent-editor-width)) / 2
+  ) !important;
+  width: var(--agent-editor-width) !important;
+  max-width: var(--agent-editor-width) !important;
+  /* Fit the content; the shared max-height decides when it scrolls. */
+  height: auto !important;
+  gap: 4px;
+  overflow: hidden;
+}
+
+/* Every wrapper shrinks with the drawer, so only the fields scroll and the
+   buttons stay in view. */
+.agent-editor-dialog > [data-slot="modal-content"],
+.agent-editor-dialog > [data-slot="modal-content"] > form {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  height: auto;
+  min-height: 0;
+}
+
+/* A fieldset does not pass a shrunken height on to its children, so it steps
+   out of the layout and only keeps its job of disabling the controls. */
+.agent-editor-dialog .agent-editor {
+  display: contents;
+}
+
+.agent-editor-dialog > [data-slot="modal-content"] {
+  overflow: hidden;
+}
+
+.agent-editor-dialog > [data-slot="modal-header"] {
+  flex-shrink: 0;
+  padding: 8px 4px;
+  border-bottom: 0;
+}
+
+.agent-editor__identity {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.agent-editor__pixel {
+  display: flex;
+  flex: 0 0 152px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: var(--agent-editor-fill);
+}
+
+.agent-editor__fields {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.agent-editor__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-muted);
+}
+
+.agent-editor__field {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--agent-editor-fill);
+  color: var(--app-ink);
+  transition: border-color 140ms ease;
+}
+
+.agent-editor__field:hover:not(:disabled) {
+  border-color: var(--app-line);
+}
+
+.agent-editor__field:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
+.agent-editor__field.is-invalid {
+  border-color: var(--app-danger);
+}
+
+.agent-editor__more,
+.agent-editor__tools {
+  border-radius: 16px;
+}
+
+.agent-editor__tools {
+  background: var(--agent-editor-fill);
+}
+
+.agent-editor__more-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--agent-editor-fill);
+  cursor: pointer;
+  list-style: none;
+}
+
+.agent-editor__more-summary[hidden] {
+  display: none;
+}
+
+.agent-editor__more-summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-editor__more-summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.agent-editor__more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.agent-editor__more-summary:not([hidden]) + .agent-editor__more-body {
+  padding-top: 20px;
+}
+
+#v2-top-drawer-root
+  .top-drawer-dialog.agent-editor-dialog
+  .agent-editor__footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 4px 0;
+}
+
+.agent-editor-dialog .pixel-avatar-picker__shapes {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(44px, 1fr));
+  justify-items: center;
+}
+
+@media (max-width: 560px) {
+  .agent-editor-dialog .pixel-avatar-picker__shapes {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 6px;
+  }
+
+  /* All eight colors fit one row of 44px targets on a 390px phone. */
+  .agent-editor-dialog .pixel-avatar-picker__colors {
+    gap: 0;
+    width: calc(100% + 8px);
+  }
+
+  .agent-editor__identity {
+    flex-direction: column;
+  }
+
+  .agent-editor__pixel {
+    flex-basis: 104px;
+  }
+}
