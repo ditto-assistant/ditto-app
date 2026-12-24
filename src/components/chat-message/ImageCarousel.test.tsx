@@ -18,7 +18,7 @@ const images: ContentV2[] = [
 function setup() {
   const open = vi.fn()
   const { container } = render(() => (
-    <ImageCarousel images={images} keyPrefix="test" onImageClick={open} />
+    <ImageCarousel images={images} onImageClick={open} />
   ))
   const frame = container.querySelector<HTMLElement>("[data-chat-image-frame]")!
   Object.defineProperty(frame, "offsetWidth", { value: 300 })
@@ -93,5 +93,37 @@ describe("image carousel keyboard controls", () => {
         .tabIndex
     ).toBe(0)
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it("names unlabelled pictures after their files, never an internal prefix", () => {
+    render(() => (
+      <ImageCarousel
+        images={[
+          { type: "image", content: "/a.png", originalFilename: "image.png" },
+          { type: "image", content: "/b.png" },
+          { type: "image", content: "/c.png", originalFilename: "image.png" },
+          { type: "image", content: "/d.png", originalFilename: "trip.png" },
+        ]}
+        onImageClick={vi.fn()}
+      />
+    ))
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Open image/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual([
+      "Open image: image.png (1 of 2)",
+      "Open image: Image 2",
+      "Open image: image.png (2 of 2)",
+      "Open image: trip.png",
+    ])
+    expect(
+      screen.getAllByRole("img").map((img) => img.getAttribute("alt"))
+    ).toEqual([
+      "image.png (1 of 2)",
+      "Image 2",
+      "image.png (2 of 2)",
+      "trip.png",
+    ])
   })
 })

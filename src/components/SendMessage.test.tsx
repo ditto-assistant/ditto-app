@@ -14700,6 +14700,42 @@ describe("SendMessage", () => {
       expect(toast.info).not.toHaveBeenCalled()
     })
 
+    it("names the sent picture on screen but lets the backend title it", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("describe this")
+      mockImages[1]([new File(["x"], "photo.jpg", { type: "image/jpeg" })])
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-named-image",
+            messageID: "turn-named-image",
+            disposition: "starting",
+            revision: 1,
+            message: queueRow({
+              id: "turn-named-image",
+              messageID: "turn-named-image",
+              clientMessageID: command.payload.clientMessageID,
+              content: "describe this",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockStartRemoteStream).toHaveBeenCalled())
+      expect(mockStartRemoteStream.mock.calls[0]![4]).toContainEqual({
+        type: "image",
+        content: "https://example.com/uploaded-image.png",
+        originalFilename: "photo.jpg",
+      })
+      const sent = JSON.stringify(mockSocketExecuteCommand.mock.calls[0]![0])
+      expect(sent).toContain("https://example.com/uploaded-image.png")
+      expect(sent).not.toContain("photo.jpg")
+    })
+
     it("includes uploaded images in the websocket optimistic user message", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("describe this")

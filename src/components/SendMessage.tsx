@@ -7746,10 +7746,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Add all uploaded content (images, documents, audio files, etc.)
         optimisticInput.push(
-          ...uploadedImageURIs.map((u) => ({
-            type: "image" as const,
-            content: u,
-          })),
+          // The name is for this local copy only: the backend writes a title for
+          // a picture that arrives without one, and saves it with the message.
+          ...uploadedImageURIs.map((u, i) => {
+            const originalFilename = getUploadLabel(
+              submittedDraft.images[i]!,
+              ""
+            )
+            return {
+              type: "image" as const,
+              content: u,
+              ...(originalFilename && { originalFilename }),
+            }
+          }),
           ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
             type: contentType,
             content: url,
