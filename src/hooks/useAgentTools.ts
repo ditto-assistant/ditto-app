@@ -19,7 +19,14 @@ export function useAgentTools(enabled: Accessor<boolean> = () => true) {
     schema: AgentToolsResponseSchema,
     enabled: () => enabled() && graph().ready && graph().canWrite,
     staleTime: 30_000,
-    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+    // The catalog only changes under an open picker when an owner answers an
+    // access request, so poll while one is waiting. Connecting or removing an
+    // app here invalidates this key.
+    refetchInterval: (q) =>
+      q.state.data?.connections.some((c) => c.accessStatus === "pending")
+        ? 15_000
+        : false,
   })
 }
 
