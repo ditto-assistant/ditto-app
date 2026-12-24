@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush, For } from "solid-js"
+import { flush, For, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   appDetailRouteState,
@@ -47,6 +47,8 @@ const mockState = vi.hoisted(() => ({
   lastCatalogProps: null as null | {
     routeAppId?: string
     openNativeAppId?: string
+    manageApp?: { slug: string }
+    onCloseManageApp?: () => void
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
@@ -72,6 +74,8 @@ vi.mock("@/components/apps/AppCatalog", () => ({
   default: (props: {
     routeAppId?: string
     openNativeAppId?: string
+    manageApp?: { slug: string }
+    onCloseManageApp?: () => void
     onOpenRouteApp?: (appId: string) => void
     onCloseRouteApp?: () => void
     onInvalidRouteApp?: () => void
@@ -90,6 +94,10 @@ vi.mock("@/components/apps/AppCatalog", () => ({
         <div data-testid="catalog-open-native">
           {props.openNativeAppId ?? ""}
         </div>
+        <div data-testid="catalog-manage">{props.manageApp?.slug ?? ""}</div>
+        <button type="button" onClick={() => props.onCloseManageApp?.()}>
+          Close manager
+        </button>
         <div data-testid="catalog-route-app">{props.routeAppId ?? ""}</div>
         <For each={props.nativeApps}>
           {(app) => (
@@ -129,9 +137,23 @@ vi.mock("@/components/apps/useOfficialMcpApps", () => ({
   }),
 }))
 vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
-  GoogleWorkspaceBundleDialog: () => null,
+  GoogleWorkspaceBundleDialog: (props: {
+    open: boolean
+    onReview: (slug: string) => void
+  }) => (
+    <Show when={props.open}>
+      <button type="button" onClick={() => props.onReview("gmail")}>
+        Review Gmail
+      </button>
+    </Show>
+  ),
   useGoogleWorkspaceBundle: () => ({
-    summary: () => ({ apps: [], connectedSlugs: [], needsAttention: false }),
+    summary: () => ({
+      apps: [{ slug: "gmail", name: "Gmail", connections: [] }],
+      connectedSlugs: [],
+      attentionApps: [],
+      needsAttention: false,
+    }),
     isPending: () => false,
     isError: () => false,
     refetch: vi.fn(),
@@ -306,6 +328,41 @@ describe("AppsTabContent app-detail URL synchronization", () => {
 
     expect(appDetailRouteState()).toBeNull()
     expect(screen.getByTestId("catalog-route-app").textContent).toBe("")
+  })
+
+  it("opens a Google service's account manager from the bundle review", () => {
+    setTestFlags({ app_page_urls: false })
+    renderAppsTab()
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Google Workspace" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review Gmail" }))
+    flush()
+    expect(screen.getByTestId("catalog-manage").textContent).toBe("gmail")
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
+    expect(appDetailRouteState()).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close manager" }))
+    flush()
+    expect(screen.getByTestId("catalog-manage").textContent).toBe("")
+  })
+
+  it("reviews a Google service on its own route when app pages have URLs", () => {
+    renderAppsTab()
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Google Workspace" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review Gmail" }))
+    flush()
+    expect(appDetailRouteState()).toEqual({
+      appId: "gmail",
+      connectionId: null,
+    })
+    expect(screen.getByTestId("catalog-open-native").textContent).toBe("")
   })
 
   it("does not write appDetailRouteState when FLAG_APP_PAGE_URLS is off", () => {

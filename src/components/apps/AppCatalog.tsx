@@ -112,6 +112,7 @@ import {
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { appConnectionIssue } from "./connectionIssue"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
@@ -409,6 +410,12 @@ export const AppCatalog: Component<{
   nativeError?: boolean
   onRetryNative?: () => void
   onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
+  /**
+   * Open the account manager for this app, which the catalog itself may not
+   * list. Kept live by the caller, so the dialog follows a reconnect.
+   */
+  manageApp?: ComposioApp
+  onCloseManageApp?: () => void
 }> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
@@ -603,10 +610,17 @@ export const AppCatalog: Component<{
     options?: { syncRoute?: boolean }
   ) => {
     setManagedAppSlugRaw(next)
+    if (!next) untrack(() => props.onCloseManageApp?.())
     if (options?.syncRoute === false) return
     if (next) untrack(openRouteApp)?.(next)
     else untrack(closeRouteApp)?.()
   }
+  createEffect(
+    () => props.manageApp?.slug,
+    (slug) => {
+      if (slug) setManagedAppSlug(slug, { syncRoute: false })
+    }
+  )
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
@@ -1157,6 +1171,9 @@ export const AppCatalog: Component<{
   const managedApp = createMemo(() => {
     const slug = managedAppSlug() ?? ""
     const linked = linkedApp()
+    const requested = props.manageApp
+    if (requested && requested.slug === slug)
+      return presentComposioApp(requested)
     return (
       (linked?.slug === slug ? linked : undefined) ??
       apps().find((app) => app.slug === slug) ??
@@ -3287,26 +3304,7 @@ const CatalogApp: Component<{
     (pendingAttempt()?.notFinished === true ||
       (props.app.connectionStatus === "connecting" &&
         !pendingAttempt()?.authorizing))
-  const issueReason = () => {
-    const reasons = new Set<string>()
-    for (const connection of props.app.connections) {
-      switch (connection.status) {
-        case "EXPIRED":
-          reasons.add(t(msg("Sign-in expired.")))
-          break
-        case "REVOKED":
-          reasons.add(t(msg("Access was revoked.")))
-          break
-        case "INACTIVE":
-          reasons.add(t(msg("Connection is inactive.")))
-          break
-        case "FAILED":
-          reasons.add(t(msg("Connection failed.")))
-          break
-      }
-    }
-    return [...reasons].join(" ") || t(msg("This connection needs review."))
-  }
+  const issueReason = () => appConnectionIssue(props.app, t)
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
     if (props.disconnecting) return "Updating…"

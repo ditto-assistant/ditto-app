@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { ComposioApp } from "@/api/composio"
 import {
+  describeGoogleWorkspace,
   GOOGLE_WORKSPACE_SLUGS,
   isGoogleWorkspaceSlug,
   summarizeGoogleWorkspace,
@@ -88,6 +89,29 @@ describe("summarizeGoogleWorkspace", () => {
     ])
 
     expect(summary.needsAttention).toBe(true)
+  })
+
+  it("says which service needs review and why", () => {
+    const t = ((message: string, values: Record<string, unknown> = {}) =>
+      message.replace(/\{\{(\w+)\}\}/g, (_, key) =>
+        String(values[key])
+      )) as Parameters<typeof describeGoogleWorkspace>[1]
+    const broken = (slug: string, name: string) =>
+      app(slug, {
+        name,
+        connectionStatus: "needs_attention",
+        connections: [{ id: "ca_1", status: "EXPIRED", alias: "" }],
+      })
+    const gmail = broken("gmail", "Gmail")
+    const one = summarizeGoogleWorkspace([gmail, app("googledocs")])
+    expect(describeGoogleWorkspace(one, t)).toBe("Gmail: Sign-in expired.")
+    expect(one.suggestedSlugs).toEqual([])
+    expect(
+      describeGoogleWorkspace(
+        summarizeGoogleWorkspace([broken("googledrive", "Drive"), gmail]),
+        t
+      )
+    ).toBe("Needs review: Gmail, Drive.")
   })
 
   it("recognizes exactly the bundled slugs", () => {
