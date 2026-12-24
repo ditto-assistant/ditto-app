@@ -26,6 +26,7 @@ import {
 } from "@/components/apps/officialMcpApps"
 import { brandedConnectorForKey } from "@/lib/brandedConnectors"
 import {
+  isSavedComposioConnection,
   pendingComposioAppConnect,
   pendingComposioAppReconnect,
 } from "@/hooks/useComposioConnectionCompletion"
@@ -228,6 +229,24 @@ function CardBody(props: {
         return t(msg("Connect"))
     }
   }
+  /**
+   * A saved account whose reconnect this browser is not following (it expired,
+   * or began elsewhere). The server says "connecting" for it, as for a first
+   * sign-in; the catalog shows it as needing attention, so this card does too.
+   */
+  const untrackedReconnect = (app: ChatAppDiscoveryApp) => {
+    const live = liveApps().get(app.slug)
+    const uid = user()?.uid
+    if (!uid || live?.connectionStatus !== "connecting") return undefined
+    const connect = pendingComposioAppConnect(uid, app.slug)
+    if (connect && !connect.notFinished) return undefined
+    return live.connections.find(
+      (connection) =>
+        (connection.status === "INITIATED" ||
+          connection.status === "INITIALIZING") &&
+        isSavedComposioConnection(uid, connection)
+    )
+  }
   const effectiveStatus = (app: ChatAppDiscoveryApp): string => {
     if (app.source !== "composio") {
       return (
@@ -247,6 +266,7 @@ function CardBody(props: {
     if (attempt && (current === "connected" || current === "connecting")) {
       return attempt.verifying ? "connecting" : "needs_attention"
     }
+    if (untrackedReconnect(app)) return "needs_attention"
     return current
   }
   const connected = createMemo(() =>
@@ -290,7 +310,8 @@ function CardBody(props: {
                 )
               )
                 return attempt.id
-              if (live?.connectionStatus !== "needs_attention") return undefined
+              if (live?.connectionStatus !== "needs_attention")
+                return attempt ? undefined : untrackedReconnect(app)?.id
               const broken = live.connections.filter(
                 (connection) =>
                   connection.needsReconnect || connection.status !== "ACTIVE"

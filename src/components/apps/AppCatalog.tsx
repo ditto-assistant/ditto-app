@@ -3,6 +3,7 @@ import { useSearchParams } from "@solidjs/router"
 import {
   abandonedComposioReconnectSlugs,
   cancelPendingComposioAppConnection,
+  isSavedComposioConnection,
   markComposioAuthorizationReturned,
   pendingComposioAppConnect,
   pendingComposioAppReconnect,
@@ -291,7 +292,12 @@ const hasAbandonedReconnect = (uid: string | undefined, app: ComposioApp) => {
     : undefined
   return (
     (!connectAttempt || connectAttempt.notFinished) &&
-    app.connections.some(canReconnectConnection)
+    app.connections.some(
+      (connection) =>
+        canReconnectConnection(connection) ||
+        (isPendingConnection(connection) &&
+          isSavedComposioConnection(uid, connection))
+    )
   )
 }
 
@@ -1932,9 +1938,6 @@ export const AppCatalog: Component<{
       }
     }
     const uid = authUser()?.uid
-    const isTrackedReconnect = Boolean(
-      uid && pendingComposioAppReconnect(uid, app.slug)?.id === connection.id
-    )
     const cancelPendingConnection = (options?: { isReconnect?: boolean }) => {
       if (gscRecovery() && uid && app.slug === GSC_CONNECTOR_SLUG) {
         return cancelPendingComposioAppConnection(
@@ -2040,7 +2043,12 @@ export const AppCatalog: Component<{
         }
       })()
     }
-    if (isPendingConnection(connection) && !isTrackedReconnect) {
+    // Only a first sign-in may be dropped without asking. A saved account being
+    // reconnected is pending too, and removing it loses its label and bindings.
+    if (
+      isPendingConnection(connection) &&
+      !isSavedComposioConnection(uid, connection)
+    ) {
       void cancelPendingConnection()
       return
     }
@@ -3588,13 +3596,18 @@ const AccountManagerDialog: Component<{
         <div class="min-w-0 divide-y divide-border rounded-lg border border-border">
           <For each={props.app.connections}>
             {(connection, index) => {
-              const isTrackedReconnect = () =>
+              const isPendingReconnect = () =>
                 isPendingConnection(connection) &&
-                reconnectAttempt()?.id === connection.id
-              const isAbandonedReconnect = () =>
-                isTrackedReconnect() && !reconnectAttempt()?.verifying
+                isSavedComposioConnection(managerAuthUser()?.uid, connection)
+              const isAbandonedReconnect = () => {
+                const attempt = reconnectAttempt()
+                return (
+                  isPendingReconnect() &&
+                  !(attempt?.id === connection.id && attempt.verifying)
+                )
+              }
               const isPendingInitial = () =>
-                isPendingConnection(connection) && !isTrackedReconnect()
+                isPendingConnection(connection) && !isPendingReconnect()
               const isAbandonedInitial = () =>
                 isPendingInitial() &&
                 (connectAttempt()?.notFinished === true ||
