@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Teleport settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See setup steps only when your plan allows Teleport",
+          "description": "Terminal setup steps are now hidden on plans that don't include Teleport, so the page shows instructions only when you can use them."
+        },
+        {
+          "type": "improved",
+          "title": "Read mirror names at a glance",
+          "description": "Teleport mirrors now use straightforward labels, such as Ditto storage and Ditto backup, instead of technical provider names."
+        }
+      ]
+    }
+  ]
+}

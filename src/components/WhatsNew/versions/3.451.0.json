@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read Discord activity in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "View Discord events as messages",
+          "description": "Discord activity now appears in chat as readable messages, grouped when several events arrive together. Open an event to see its full content and details, while long messages remain readable in the feed."
+        }
+      ]
+    }
+  ]
+}
