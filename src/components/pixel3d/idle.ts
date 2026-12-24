@@ -60,28 +60,29 @@ const LOOSE = { la: -42, ra: -42, lf: 0.15, rf: 0.15, lb: -38, rb: -38 }
 export const STANCES: Stance[] = [
   {
     id: "stand",
-    label: "Standing easy",
+    label: "Standing",
     mood: "happy",
     pose: { ...LOOSE, turn: 5 },
-    // Leans onto one foot and gives a little kick with the other, twice.
+    // Sways to one side and back over planted feet, its arms swinging along.
     move: {
-      seconds: 3.2,
+      seconds: 4,
       at: (t, p) => {
-        const over = hold(t, 0, 0.5, 2.4, 3)
-        const kick = hold(t, 0.6, 0.8, 0.85, 1.2) + hold(t, 1.5, 1.7, 1.75, 2.1)
+        const sway = hold(t, 0, 1, 1.3, 2.3) - hold(t, 1.6, 2.6, 2.9, 3.9)
         return {
-          shift: 6 * over,
-          lean: p.lean + 3 * over + 2 * kick,
-          fl: 15 * kick,
-          gy: 1.5 * over,
-          gx: -3.5 * over,
+          shift: p.shift + 3.5 * sway,
+          lean: p.lean + 3 * sway,
+          turn: p.turn + 3 * sway,
+          gx: 2 * sway,
+          squash: p.squash + 0.02 * Math.abs(sway),
+          la: p.la + 13 * Math.max(0, sway) - 5 * Math.max(0, -sway),
+          ra: p.ra + 13 * Math.max(0, -sway) - 5 * Math.max(0, sway),
         }
       },
     },
   },
   {
     id: "lean",
-    label: "Weight on one foot",
+    label: "Leaning",
     mood: "happy",
     pose: { ...LOOSE, shift: 4, lean: -3, fl: 1.5, turn: -6 },
     // Steps over to the other foot, and back again.
