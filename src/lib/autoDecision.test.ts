@@ -124,6 +124,7 @@ describe("labels", () => {
       "Claude Sonnet 5.5"
     )
     expect(readableModelName("google/gemini-3-flash")).toBe("Gemini 3 Flash")
+    expect(readableModelName("openai/gpt-oss-120b")).toBe("GPT OSS 120B")
   })
 
   it("joins a dashed version into one number", () => {

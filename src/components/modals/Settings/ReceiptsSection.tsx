@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
+import { readableModelName } from "@/lib/autoDecision"
 import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
 import { useReceiptsPage } from "@/hooks/useReceiptsPage"
@@ -76,6 +77,16 @@ export function formatComputeDetail(receipt: Receipt): string | null {
     parts.push(`$${(receipt.hourlyRateMicroUsd / 1_000_000).toFixed(3)}/hr`)
   }
   return parts.length > 0 ? parts.join(" · ") : null
+}
+
+/**
+ * What a receipt paid for, in words. Named from the model id alone, not the
+ * model catalog, so "claude-haiku-5-5" and "anthropic/claude-haiku-5.5" always
+ * read the same.
+ */
+export function receiptTitle(receipt: Receipt): string {
+  if (receipt.model) return readableModelName(receipt.model)
+  return receipt.serviceName || receipt.provider || "—"
 }
 
 /** Calls in the window that match the active filters, from the summary. */
@@ -200,6 +211,12 @@ const ReceiptsSection: Component = () => {
   let tableTop: HTMLDivElement | undefined
   const shownPage = () => data()?.page ?? page()
   const atFirstPage = () => shownPage() === 0
+  // The pager stays when a later page fails to load, so its focused button
+  // survives and Previous leads back.
+  const showPager = () =>
+    query.isError
+      ? !atFirstPage()
+      : query.isSuccess && (!atFirstPage() || hasNext())
   // The buttons stay focusable while a page loads (aria-disabled, not
   // disabled), so keyboard focus never falls back to the document.
   const goNext = () => {
@@ -354,8 +371,8 @@ const ReceiptsSection: Component = () => {
                         {formatDateTime(r().timestamp)}
                       </td>
                       <td class="py-2 pr-3">
-                        <div class="break-words">
-                          {r().model || r().serviceName || r().provider || "—"}
+                        <div class="break-words" title={r().model || undefined}>
+                          {receiptTitle(r())}
                         </div>
                         <Show when={formatComputeDetail(r())}>
                           {(detail) => (
@@ -398,7 +415,7 @@ const ReceiptsSection: Component = () => {
             </table>
           </div>
         </Show>
-        <Show when={query.isSuccess && (!atFirstPage() || hasNext())}>
+        <Show when={showPager()}>
           <nav
             class="receipts-pager mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
             aria-label={t(msg("Receipts pages"))}

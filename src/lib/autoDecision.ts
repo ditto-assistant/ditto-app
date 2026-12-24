@@ -97,6 +97,9 @@ export function sameAutoDecision(
   return a.model === b.model && (a.effort ?? "") === (b.effort ?? "")
 }
 
+/** Words of a model id that are written in capitals. */
+const CAPITAL_WORDS = new Set(["gpt", "oss"])
+
 /** A model id without its vendor prefix: "openai/gpt-6-luna" → "gpt-6-luna". */
 export function shortModelName(model: string): string {
   return model.slice(model.lastIndexOf("/") + 1)
@@ -106,7 +109,8 @@ export function shortModelName(model: string): string {
  * A readable name for a model id no cached catalog row names, in the
  * catalog's style: "openai/gpt-6.1-sol" → "GPT-6.1 Sol",
  * "anthropic/claude-sonnet-5" → "Claude Sonnet 5",
- * "claude-haiku-5-5" → "Claude Haiku 5.5".
+ * "claude-haiku-5-5" → "Claude Haiku 5.5",
+ * "openai/gpt-oss-120b" → "GPT OSS 120B".
  */
 export function readableModelName(model: string): string {
   const parts = shortModelName(model).split(/[-_]/).filter(Boolean)
@@ -134,9 +138,12 @@ export function readableModelName(model: string): string {
     words.splice(0, 2, `${head.toUpperCase()}-${words[1]}`)
   }
   return words
-    .map((word) =>
-      /^[a-z]/.test(word) ? word[0]!.toUpperCase() + word.slice(1) : word
-    )
+    .map((word) => {
+      if (CAPITAL_WORDS.has(word) || /^\d+b$/.test(word)) {
+        return word.toUpperCase()
+      }
+      return /^[a-z]/.test(word) ? word[0]!.toUpperCase() + word.slice(1) : word
+    })
     .join(" ")
 }
 
