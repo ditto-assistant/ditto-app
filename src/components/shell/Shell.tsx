@@ -8,7 +8,7 @@ import {
 import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { useFloatingChatDrag } from "./useFloatingChatDrag"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
-import { createDeferredOpen } from "@/lib/deferredOpen"
+import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -106,6 +106,7 @@ import {
   isMobileSidebarHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
+  mobileHomeListed,
   pushMobileDrillHistoryEntry,
   pushMobileStageHistoryEntry,
   setMobileHomeOpen,
@@ -158,6 +159,8 @@ import "./StudioShell.css"
 import type { JSX } from "@solidjs/web"
 
 const MOBILE_SIDEBAR_TRANSITION_MS = 240
+/** Longest a cold launch keeps the chat unbuilt behind the phone home. */
+const HIDDEN_CHAT_MOUNT_MS = 1500
 const MOBILE_SIDEBAR_EDGE_WIDTH = 24
 const MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const MOBILE_SIDEBAR_GESTURE_SLOP = 8
@@ -265,6 +268,7 @@ export default function Shell(props: ShellProps) {
     typeof window !== "undefined" &&
     isMobileHomePath(window.location.pathname)
   const [sidebarOpen, setSidebarOpen] = createSignal(initialMobileHomeOpen)
+  const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [returningToAgents, setReturningToAgents] = createSignal(false)
   const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
     initialMobileHomeOpen
@@ -272,6 +276,25 @@ export default function Shell(props: ShellProps) {
   if (initialMobileHomeOpen) {
     markMobileHomeHistoryEntry()
   }
+  // The phone home covers the whole stage, so building the chat under it only
+  // delays the first screen. Mount the chat once home has painted its agents,
+  // or at once if anything uncovers the stage sooner. It then stays mounted.
+  const [chatMounted, setChatMounted] = createSignal(!initialMobileHomeOpen)
+  const chatShown = () => chatMounted() || !sidebarOpen() || sidebarDragging()
+  const mountChat = () => void setChatMounted(true)
+  createEffect(chatShown, (shown) => {
+    if (shown) {
+      mountChat()
+      return
+    }
+    // Home may be waiting on the network, or be showing something else.
+    const timer = setTimeout(mountChat, HIDDEN_CHAT_MOUNT_MS)
+    return () => clearTimeout(timer)
+  })
+  createEffect(
+    () => !chatShown() && mobileHomeListed(),
+    (listed) => (listed ? afterNextPaint(mountChat) : undefined)
+  )
   createEffect(
     () => !isDesktop() && sidebarOpen(),
     (open) => {
@@ -297,7 +320,6 @@ export default function Shell(props: ShellProps) {
     threadId: string
   } | null>(null)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
-  const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
   useChatAppsPrefsSync()
@@ -1486,7 +1508,9 @@ export default function Shell(props: ShellProps) {
                 The per-surface boundaries inside ChatFeed still handle their
                 own regions first; this only catches what escapes them. */}
             <div class="shell-main-layer" inert={floating() && minimized()}>
-              <Loading fallback={<SurfaceSkeleton />}>{props.chatFeed}</Loading>
+              <Loading fallback={<SurfaceSkeleton />}>
+                <Show when={chatShown()}>{props.chatFeed}</Show>
+              </Loading>
             </div>
           </main>
           <Show when={showDockedLocalBrowser()}>
