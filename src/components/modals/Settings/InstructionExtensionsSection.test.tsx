@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   queryOptions: null as any,
   save: vi.fn(),
   data: null as any,
+  agents: [] as any[],
   scopeData: null as null | ((agentId: string) => any),
   uid: (): string => "u",
   version: (): number => 1,
@@ -49,7 +50,14 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
-  useChatAgents: () => ({ isPending: false, data: { agents: [] } }),
+  useChatAgents: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    isRefetchError: false,
+    data: { agents: mocks.agents },
+    refetch: vi.fn(),
+  }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: (options: any) => {
@@ -119,6 +127,7 @@ beforeEach(() => {
   mocks.saveDittoCode.mockClear()
   mocks.dittoCodeInstructions = ""
   mocks.scopeData = null
+  mocks.agents = []
   mocks.uid = () => "u"
   mocks.version = () => 1
   mocks.stamp = () => 1
@@ -240,13 +249,10 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   const scopeTrigger = screen.getByRole("button", {
-    name: "Apply to",
+    name: "Apply to Your account",
   })
-  expect(scopeTrigger.getAttribute("aria-labelledby")).toBe(
-    screen.getByText("Apply to", { selector: "label" }).id
-  )
   press(scopeTrigger)
-  const mainAgent = await screen.findByRole("menuitemradio", {
+  const mainAgent = await screen.findByRole("option", {
     name: "Main Agent",
   })
   press(mainAgent)
@@ -418,8 +424,8 @@ it("lets one agent override a style choice and saves it to that agent", async ()
   const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
-  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
+  press(await screen.findByRole("option", { name: "Main Agent" }))
   const tone = await screen.findByRole("button", { name: "Tone" })
   await waitFor(() => expect(tone).toHaveTextContent("Default (account)"))
   expect(
@@ -520,8 +526,8 @@ it("lets a style already at the 16-entry cap change", async () => {
 it("edits Ditto Code's saved instructions as a scope", async () => {
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
-  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
+  press(await screen.findByRole("option", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
   })
@@ -559,14 +565,14 @@ it("opens on the scope another page asked for", async () => {
 it("holds the scope while Ditto Code's instructions have unsaved changes", async () => {
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
-  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
+  press(await screen.findByRole("option", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
   })
   fireEvent.input(editor, { target: { value: "Prefer bun." } })
   flush()
-  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeDisabled()
   // Typing during the save is kept, and the scope stays held for it.
   let finish!: () => void
   mocks.saveDittoCode.mockImplementationOnce(
@@ -580,7 +586,7 @@ it("holds the scope while Ditto Code's instructions have unsaved changes", async
   await new Promise((resolve) => setTimeout(resolve, 0))
   flush()
   expect(editor).toHaveValue("Prefer bun. Test first.")
-  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeDisabled()
 })
 
 it("drops a Ditto Code draft when the signed-in account changes", async () => {
@@ -588,8 +594,8 @@ it("drops a Ditto Code draft when the signed-in account changes", async () => {
   mocks.uid = uid
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
-  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
+  press(await screen.findByRole("option", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
   })
@@ -718,7 +724,9 @@ it("tells an agent scope its account pauses it when its own switch is on", async
     screen.getByRole("switch", { name: "Learn preferences from memories" })
   ).toBeChecked()
   expect(
-    screen.getByText(/Main Ditto learns this agent's preferences/)
+    screen.getByText(
+      /Main Ditto learns preferences from the conversations here/
+    )
   ).toHaveTextContent("Pausing learning on Your account pauses it here too")
 })
 
@@ -866,8 +874,8 @@ it("loads another scope even when its revision is lower than the current one", a
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   await screen.findByRole("textbox", { name: "Style" })
-  press(await screen.findByRole("button", { name: "Apply to" }))
-  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
+  press(await screen.findByRole("option", { name: "Main Agent" }))
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
       "Agent instruction"
@@ -951,4 +959,77 @@ it("does not imply scores when the server only sends a Big Five heading", async 
     await screen.findByText("Scores weren’t included in this instruction.")
   ).toBeVisible()
   expect(screen.getByText("ISTJ")).toBeVisible()
+})
+
+// DITTO-3244: an account can have hundreds of targets, several with one name.
+const chatRow = (index: number, extra: object = {}) => ({
+  id: `external:telegram-${index}`,
+  kind: "connector",
+  name: `Chat ${index}`,
+  mainThreadId: `external:telegram-${index}`,
+  kgId: "",
+  metadata: { provider: "telegram", connector: "Telegram" },
+  connections: [],
+  createdAt: new Date(2026, 0, 5),
+  ...extra,
+})
+
+it("finds one of two same-name targets in a long list and saves only that one", async () => {
+  mocks.agents = [
+    ...Array.from({ length: 210 }, (_, index) => chatRow(index)),
+    chatRow(900, { name: "Design" }),
+    chatRow(901, {
+      name: "Design",
+      metadata: { provider: "discord", connector: "Discord" },
+    }),
+  ]
+  mocks.scopeData = (scope) => ({
+    ...initial(),
+    scope: scope ? { userId: "u", agentId: scope } : { userId: "u" },
+  })
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to Your account" }))
+  const search = await screen.findByRole("combobox")
+  expect(screen.getAllByRole("option")).toHaveLength(215)
+  fireEvent.input(search, { target: { value: "design" } })
+  flush()
+  expect(
+    screen.getAllByRole("option").map((row) => row.getAttribute("aria-label"))
+  ).toEqual(["Design, Telegram", "Design, Discord"])
+  fireEvent.keyDown(search, { key: "ArrowDown" })
+  flush()
+  expect(search.getAttribute("aria-activedescendant")).toBe(
+    screen.getByRole("option", { name: "Design, Discord" }).id
+  )
+  fireEvent.keyDown(search, { key: "Enter" })
+  flush()
+  const trigger = await screen.findByRole("button", {
+    name: "Apply to Design, Discord",
+  })
+  expect(trigger).toHaveFocus()
+  await screen.findByText(/applies to this conversation only/)
+
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.input(await screen.findByRole("textbox", { name: "Style" }), {
+    target: { value: "Only here" },
+  })
+  flush()
+  expect(trigger).toBeDisabled()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1))
+  expect(mocks.save.mock.calls[0][0]).toContain(
+    encodeURIComponent("external:telegram-901")
+  )
+
+  await waitFor(() => expect(trigger).toBeEnabled())
+  press(trigger)
+  await screen.findByRole("combobox")
+  expect(
+    screen
+      .getAllByRole("option", { selected: true })
+      .map((row) => row.getAttribute("data-scope-id"))
+  ).toEqual(["external:telegram-901"])
 })

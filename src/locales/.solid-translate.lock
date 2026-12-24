@@ -2242,6 +2242,10 @@
       "hash": "0f10cf67f6062a5e",
       "source": "Couldn't load workflows."
     },
+    "Couldn't load your agents.": {
+      "hash": "594340ffa3093648",
+      "source": "Couldn't load your agents."
+    },
     "Couldn't load your API keys": {
       "hash": "5e5b9ac46e7c87f1",
       "source": "Couldn't load your API keys"
@@ -2565,6 +2569,10 @@
     "Default identity": {
       "hash": "479241cafdc0d8d4",
       "source": "Default identity"
+    },
+    "Default leaves it to Ditto. Agents can override each choice.": {
+      "hash": "e177b6d3d835c97f",
+      "source": "Default leaves it to Ditto. Agents can override each choice."
     },
     "default model": {
       "hash": "ca091d0f44d72838",
@@ -28454,6 +28462,10 @@
       "hash": "b764cdc0eab71374",
       "source": "Unknown"
     },
+    "Unknown agent": {
+      "hash": "342b4ab21e2eb31a",
+      "source": "Unknown agent"
+    },
     "Unlock revoked": {
       "hash": "4a4dc1b8a4e3e374",
       "source": "Unlock revoked"
@@ -28497,6 +28509,10 @@
     "Untitled chat": {
       "hash": "4d4e126c2185da5e",
       "source": "Untitled chat"
+    },
+    "Untitled Ditto": {
+      "hash": "7b4981bdaaaa502d",
+      "source": "Untitled Ditto"
     },
     "Untitled file": {
       "hash": "e1d92f45e4f566bd",
@@ -31993,6 +32009,10 @@
     "Loading your account…": {
       "hash": "8fa5b7ff1572cb90",
       "source": "Loading your account…"
+    },
+    "Loading your agents…": {
+      "hash": "918090e8318c0901",
+      "source": "Loading your agents…"
     },
     "Loading your model preference…": {
       "hash": "2aacc3703cf4dc85",
@@ -36381,6 +36401,10 @@
     "Icons are now better organized into clear categories (round, square, clear) for improved maintenance and consistency across platforms.": {
       "hash": "b1de9c2833a14204",
       "source": "Icons are now better organized into clear categories (round, square, clear) for improved maintenance and consistency across platforms."
+    },
+    "ID {{id}}": {
+      "hash": "45e89abbcdf7eb60",
+      "source": "ID {{id}}"
     },
     "If you build on Ditto, the Developer tab now lets you create a shareable tryout link with a one-tap accept screen, so testers can jump in with an isolated graph.": {
       "hash": "9e44921e54cedd47",
@@ -55854,6 +55878,10 @@
       "hash": "8ae5fad9b0cbff73",
       "source": "Ditto Router (gamma)"
     },
+    "Ditto Router endpoints": {
+      "hash": "78efddeddfadf3a6",
+      "source": "Ditto Router endpoints"
+    },
     "Ditto signs in to these sites for you. It never sees the passwords.": {
       "hash": "9ed05bec8771b023",
       "source": "Ditto signs in to these sites for you. It never sees the passwords."
@@ -57269,6 +57297,10 @@
     "Search agents and chats": {
       "hash": "a48343e1a106c9e6",
       "source": "Search agents and chats"
+    },
+    "Search agents and conversations": {
+      "hash": "14d84edc0e6feef5",
+      "source": "Search agents and conversations"
     },
     "Search chats, files and memories for “{{query}}”": {
       "hash": "8a3bf4ceb19b260c",
@@ -68678,6 +68710,22 @@
       "hash": "a5902ec0c42b8039",
       "source": "Default uploads permission"
     },
+    "Default uses your account's choice. A choice here applies to this agent only.": {
+      "hash": "0dfcf1a62ff6776d",
+      "source": "Default uses your account's choice. A choice here applies to this agent only."
+    },
+    "Default uses your account's choice. A choice here applies to this connected app only.": {
+      "hash": "da2d3e907eed07e8",
+      "source": "Default uses your account's choice. A choice here applies to this connected app only."
+    },
+    "Default uses your account's choice. A choice here applies to this conversation only.": {
+      "hash": "aa3152ad86cf3963",
+      "source": "Default uses your account's choice. A choice here applies to this conversation only."
+    },
+    "Default uses your account's choice. A choice here applies to this endpoint only.": {
+      "hash": "a6f5c04c8b774e03",
+      "source": "Default uses your account's choice. A choice here applies to this endpoint only."
+    },
     "Deleted files are kept for 30 days.": {
       "hash": "5e94c6454af38599",
       "source": "Deleted files are kept for 30 days."
@@ -78777,6 +78825,10 @@
     "No matches. Clear the search or choose another project.": {
       "hash": "dd9fb758e1aa8178",
       "source": "No matches. Clear the search or choose another project."
+    },
+    "No matches. Try another name.": {
+      "hash": "db4f2a5e8c248d3d",
+      "source": "No matches. Try another name."
     },
     "No parent epic": {
       "hash": "84cc75daada6c3bd",
