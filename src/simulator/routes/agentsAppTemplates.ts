@@ -25,7 +25,11 @@ const CRM = {
   database: true,
 }
 
-const used = new Set<string>()
+/** Apps created here, as `/api/v5/artifacts/projects` lists them. */
+export const simulatorTemplateProjects = new Map<
+  string,
+  Record<string, unknown>
+>()
 const FOLDER_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/
 
 export const agentAppTemplateRoutes: SimulatorRoute[] = [
@@ -41,14 +45,29 @@ export const agentAppTemplateRoutes: SimulatorRoute[] = [
           ? body.projectDir
           : CRM.projectDir
       if (!FOLDER_RE.test(dir)) return failure(400, "invalid app request")
-      if (used.has(dir)) {
+      if (simulatorTemplateProjects.has(dir)) {
         return failure(409, "a project with that name already exists")
       }
-      used.add(dir)
       const access = body.access === "public" ? "public" : "space"
       // Named from the folder like a Ditto Code deploy, so two instances are
       // two apps (their access is set per service).
       const serviceName = `ditto-app-${serviceSuffix(dir)}`
+      const serviceUrl = `https://${serviceName}-uc.a.run.app`
+      const now = new Date().toISOString()
+      simulatorTemplateProjects.set(dir, {
+        projectDir: dir,
+        agentId: "main",
+        name: CRM.name,
+        description: CRM.tagline,
+        projectType: "app",
+        entrypoint: "app.py",
+        serviceURL: serviceUrl,
+        repos: [],
+        fileCount: CRM.fileCount,
+        hasBackend: true,
+        createdAt: now,
+        updatedAt: now,
+      })
       return {
         handled: true as const,
         status: 201,
@@ -56,7 +75,7 @@ export const agentAppTemplateRoutes: SimulatorRoute[] = [
           templateId: CRM.id,
           projectDir: dir,
           serviceName,
-          serviceUrl: `https://${serviceName}-uc.a.run.app`,
+          serviceUrl,
           access,
           databaseId: "sim-db",
           fileCount: CRM.fileCount,

@@ -2,6 +2,7 @@ import { z } from "zod"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
 import { AuthRequiredError } from "@/types/errors"
 
 /**
@@ -47,8 +48,9 @@ async function call<T>(
   init: RequestInit,
   schema: z.ZodType<T>
 ): Promise<T> {
-  const { getAuth } = await import("firebase/auth")
-  const user = getAuth().currentUser
+  // The account selected in Ditto, never Firebase's default app: after an
+  // account switch the default app still holds the previous account.
+  const user = getActiveAuth().currentUser
   if (!user) throw new AuthRequiredError()
   const resp = await fetchWithDittoHeadersForUser(
     user,

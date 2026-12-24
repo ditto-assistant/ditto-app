@@ -65,6 +65,7 @@ import {
   simulatorAgentAccountList,
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
+import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
@@ -8786,11 +8787,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) =>
-            (p.fileCount as number) >= 2 ||
-            managedRepositories.has(p.projectDir as string)
-        ),
+        projects: [
+          ...simulatorTemplateProjects.values(),
+          ...[...byDir.values()].filter(
+            (p) =>
+              (p.fileCount as number) >= 2 ||
+              managedRepositories.has(p.projectDir as string)
+          ),
+        ],
       },
     }
   }
@@ -8886,9 +8890,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
-        ),
+        projects: [
+          ...[...simulatorTemplateProjects.values()].filter(
+            (p) => p.agentId === projectsAgentId
+          ),
+          ...[...byDir.values()].filter(
+            (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+          ),
+        ],
       },
     }
   }
