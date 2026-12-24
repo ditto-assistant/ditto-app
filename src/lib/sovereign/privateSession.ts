@@ -70,6 +70,11 @@ const page = z.object({
   asOf: z.string().optional(),
 })
 type Row = z.infer<typeof row>
+/** Run requests together. Wait for all, so none outlives the device lock. */
+async function together<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
+  await Promise.allSettled([a, b])
+  return [await a, await b]
+}
 function advance(seen: Set<string>, next: string) {
   if (next && seen.has(next)) throw new Error("Stalled")
   seen.add(next)
@@ -306,8 +311,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
    * what they added or changed since the last copy into the vault. Call with
    * the device lock held.
    */
-  async function copyChanges(full: boolean, progress?: (n: number) => void) {
-    const records = await sync()
+  async function copyChanges(
+    records: LocalMemory[],
+    full: boolean,
+    progress?: (n: number) => void
+  ) {
     const known = new Map(records.map((r) => [r.id, r]))
     const listed = new Set<string>()
     const since = full
@@ -354,8 +362,9 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   /** Copy everything new or changed, and report what the cloud no longer has. */
   async function refresh(progress?: (n: number) => void) {
     return withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      return copyChanges(true, progress)
+      const [on, records] = await together(read(), sync())
+      if (!on) throw new Error("Migration required")
+      return copyChanges(records, true, progress)
     })
   }
   /** Remove copied memories from every trusted device. */
@@ -371,7 +380,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       )
     })
   }
-  const search = createRecallIndex()
+  const { search, prepare } = createRecallIndex()
   /** Whether this device may send excerpts to the server to be ordered. */
   async function serverOrder(allow?: boolean) {
     return withDeviceLock(ctx.uid, async () => {
@@ -404,20 +413,40 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     }
     return found.slice(0, LIMIT)
   }
-  async function history(thread = "main") {
-    return withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      try {
-        await copyChanges(false)
-      } catch (error) {
-        // The conversation is still readable. The next open copies again.
-        check()
-        console.warn("Sovereign Memory: copy postponed", errorName(error))
-      }
-      const rows = await sync()
-      check()
-      return transcript(rows, ns, thread)
+  /**
+   * The conversation as this device has it. New cloud memories are copied
+   * after it is returned, with the device lock still held, so a question asked
+   * meanwhile waits for them.
+   */
+  function history(thread = "main") {
+    return new Promise<Turn[]>((resolve, reject) => {
+      withDeviceLock(ctx.uid, async () => {
+        const [on, rows] = await together(read(), sync())
+        if (!on) throw new Error("Migration required")
+        const turns = allTurns(rows, ns)
+        resolve(inThread(turns, thread))
+        try {
+          await copyChanges(rows, false)
+          // The model is on this device once a question has been asked.
+          if (turns.length) void warmUp()
+        } catch (error) {
+          // The conversation is still readable. The next open copies again.
+          console.warn("Sovereign Memory: copy postponed", errorName(error))
+        }
+      }).catch(reject)
     })
+  }
+  /** Get the search ready while the owner reads and types. */
+  async function warmUp() {
+    try {
+      const { loadEmbedder } = await import("./modelLoader")
+      const embed = await loadEmbedder()
+      check()
+      const rows = await ctx.store.readMemories(ctx.uid)
+      await prepare(recallSources(rows, ns), embed, check)
+    } catch (error) {
+      console.warn("Sovereign Memory: search not ready yet", errorName(error))
+    }
   }
   /** The best passages for each query, best first, for a scheduled search. */
   async function find(queries: string[]) {
@@ -434,6 +463,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       return [...texts]
     })
   }
+  /**
+   * `onAnswer` gets the answer as soon as it arrives. The turn is saved when
+   * the returned promise resolves, not before.
+   */
   async function ask(
     question: string,
     thread = "main",
@@ -459,9 +492,12 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       await ctx.store.saveState(ctx.uid, state)
       guard()
     }
+    // Asked now to save a round trip, and required before anything is sent.
+    const policy = getSovereignHybridPolicy(model)
+    policy.catch(() => {})
     const prepared = await withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      const rows = await sync()
+      const [on, rows] = await together(read(), sync())
+      if (!on) throw new Error("Migration required")
       guard()
       const turns = transcript(rows, ns, thread)
       // Reconcile only unacknowledged local writes or the exact signed remote
@@ -507,7 +543,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     guard()
     if (prepared.saved) return prepared.saved
     const request = prepared.request
-    await getSovereignHybridPolicy(model)
+    await policy
     guard()
     // Ask again right before sending: the owner may have just turned it off.
     request.passages =
@@ -525,6 +561,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
     guard()
     if ("approval" in result) throw new ApprovalRequired(result.approval.query)
+    onAnswer?.(result.answer)
     return withDeviceLock(ctx.uid, async () => {
       const rows = await sync()
       guard()
@@ -555,7 +592,6 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       if (!saved.some((turn) => turn.id === id))
         throw new Error("Sync unavailable")
       if (!remoteOperation) await acknowledge(id)
-      onAnswer?.(result.answer)
       return saved
     })
   }

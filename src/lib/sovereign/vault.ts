@@ -26,6 +26,7 @@ import type {
   Keybag,
   MpcEnrollRequest,
   MpcEnrollResult,
+  PullResponse,
   RosterEntryWire,
   SovereignTransport,
 } from "@/api/sovereignMemory"
@@ -825,6 +826,17 @@ export async function pullAndMerge(input: {
   epochKeys?: Map<string, Map<number, Bytes>>
 }): Promise<PullResult> {
   const device = await requireDevice(input.store, input.uid)
+  const state = await input.store.loadState(input.uid)
+  // Ask for what is new together with the keybag, to save a round trip. It is
+  // opened only after the roster is verified below. Not while a push is
+  // pending: that goes first, so that this pull returns it.
+  const early = new Map<string, Promise<PullResponse>>()
+  if (!input.epochKeys && !state.pendingDelta)
+    for (const ns of Object.keys(state.epochs)) {
+      const page = input.transport.pull(ns, state.cursors[ns] ?? 0)
+      page.catch(() => {})
+      early.set(ns, page)
+    }
   const keybag = input.keybag ?? (await input.transport.keybag())
   const roster = await verifyRoster(
     keybag.roster,
@@ -834,7 +846,6 @@ export async function pullAndMerge(input: {
   const self = roster.devices.get(device.deviceId)
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
-  const state = await input.store.loadState(input.uid)
   if (state.pendingJoin === device.deviceId) delete state.pendingJoin
   recordRevocationWatermarks(state, roster)
 
@@ -903,7 +914,8 @@ export async function pullAndMerge(input: {
       const newest = Math.max(...perNs.keys())
       let after = state.cursors[ns] ?? 0
       for (;;) {
-        const page = await input.transport.pull(ns, after)
+        const page = await (early.get(ns) ?? input.transport.pull(ns, after))
+        early.delete(ns)
         if (page.envelopes.length === 0) break
         if (page.nextCursor <= after)
           throw new SyncError("ERR_SYNC_CURSOR_STALLED")

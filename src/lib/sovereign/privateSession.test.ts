@@ -34,7 +34,7 @@ it("matches concepts locally and excludes secrets and other namespaces", async (
       "personal"
     )
   ).toEqual([])
-  const hits = await createRecallIndex()(
+  const hits = await createRecallIndex().search(
     "Where do I live?",
     [source("a", "My residence is Austin"), source("b", "A flight to Rome")],
     nowhere,
@@ -195,7 +195,7 @@ vi.mock("./modelLoader", () => ({
 it("matches a related passage with no matching keywords on this device", async () => {
   const { loadEmbedder } = await import("./modelLoader")
   const embed = await loadEmbedder()
-  const search = createRecallIndex()
+  const { search } = createRecallIndex()
   const taxi = source("a", "I take a taxi before flying")
   const breakfast = source("b", "morning coffee and cereal with fruit")
   const question = "How do I get to the airport?"
@@ -210,7 +210,7 @@ it("matches a related passage with no matching keywords on this device", async (
 })
 it("reads each memory once until it changes, and forgets removed ones", async () => {
   const embed = vi.fn(nowhere)
-  const search = createRecallIndex()
+  const { search } = createRecallIndex()
   const rows = [source("a", "Rome trip"), source("b", "Paris hotel")]
   await search("Rome", rows, embed, guard)
   embed.mockClear()
@@ -224,12 +224,32 @@ it("reads each memory once until it changes, and forgets removed ones", async ()
   ])
   expect(await search("Lisbon", [rows[1]!], embed, guard)).toEqual([])
 })
+it("lets a question reuse what was read ahead, even if that was cut short", async () => {
+  const embed = vi.fn(nowhere)
+  const rows = [source("a", "Rome trip"), source("b", "Paris hotel")]
+  const { search, prepare } = createRecallIndex()
+  const ahead = prepare(rows, embed, guard)
+  expect(await search("Rome", rows, embed, guard)).toEqual([
+    { id: "a", text: "Rome trip" },
+  ])
+  await ahead
+  // Each memory once, then the question.
+  expect(embed).toHaveBeenCalledTimes(3)
+  await expect(
+    prepare(rows, embed, () => {
+      throw new Error("Locked")
+    })
+  ).rejects.toThrow("Locked")
+  expect(await search("Paris", rows, embed, guard)).toEqual([
+    { id: "b", text: "Paris hotel" },
+  ])
+})
 it("leaves room for other memories when one is long", async () => {
   const long = Array.from(
     { length: 200 },
     (_, i) => "Rome itinerary day" + i
   ).join(" ")
-  const hits = await createRecallIndex()(
+  const hits = await createRecallIndex().search(
     "Rome itinerary",
     [source("long", long), source("short", "Rome budget for the itinerary")],
     nowhere,
@@ -302,10 +322,13 @@ it("copies memories saved to the cloud after the switch", async () => {
   // Opening a conversation asks only for what changed since the first copy. A
   // replaced fact is retired; a memory missing from a partial list is not.
   changed = [record("c", "Zanzibar ferry"), record("fact:2", "Green")]
+  // The conversation opens without waiting for that copy, but a question asked
+  // straight away does wait, and finds what it brought.
   await recall.history()
+  expect(await stored()).toEqual(["a", "b", "fact:1"])
+  await recall.ask("Zanzibar")
   expect(since.at(-1)).toBe("t1")
   expect(await stored()).toEqual(["a", "b", "c", "fact:2"])
-  await recall.ask("Zanzibar")
   expect(sent.passages[0]).toBe("note\nZanzibar ferry")
 
   // A scheduled search covers the same memories as chat.

@@ -11,6 +11,7 @@
  *   PERF_MEMORIES  1000,10000   vault sizes (about 1.7 KB of text each)
  *   PERF_LATENCY   70           milliseconds per simulated request
  *   PERF_ANSWER    0            extra milliseconds for the model's answer
+ *   PERF_TYPING    4000         milliseconds spent typing after a later unlock
  *   PERF_CPU       1            CPU slowdown
  *   PERF_RUNS      3            repeats; medians are reported
  *   PERF_OUT       .tmp/sovereign-perf.json
@@ -38,6 +39,7 @@ const root = resolve(here, "../../..")
 const sizes = (env.PERF_MEMORIES || "1000,10000").split(",").map(Number)
 const latency = Number(env.PERF_LATENCY ?? 70)
 const answerMs = Number(env.PERF_ANSWER ?? 0)
+const typingMs = Number(env.PERF_TYPING ?? 4000)
 const cpu = Number(env.PERF_CPU || 1)
 const runs = Number(env.PERF_RUNS || 3)
 const out = env.PERF_OUT || join(root, ".tmp/sovereign-perf.json")
@@ -86,6 +88,7 @@ try {
           memories,
           latency,
           answerMs,
+          typingMs,
         })
       )
       await context.close()
@@ -94,6 +97,8 @@ try {
       memories,
       step,
       ms: median(samples.map((sample) => sample[step].ms)),
+      "answer shown (ms)":
+        median(samples.map((sample) => sample[step].answered)) ?? "",
       "longest freeze (ms)": median(
         samples.map((sample) => sample[step].longest)
       ),

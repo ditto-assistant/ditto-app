@@ -44,6 +44,14 @@ function similarity(query: Float32Array, { data, scale }: QuantizedVector) {
   return sum * scale
 }
 
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+// Browsers hold back repeated timers by 4 ms or more, a third of the time a
+// large vault takes. This lets input and painting in without that wait.
+const { scheduler } = globalThis as {
+  scheduler?: { yield?: () => Promise<void> }
+}
+const yieldNow = () => scheduler?.yield?.() ?? nextTask()
+
 /**
  * Search state for one unlocked view, held only in memory. Each memory is
  * split, tokenized and embedded once, then reused until it changes, so a
@@ -62,23 +70,28 @@ export function createRecallIndex() {
     return Uint32Array.from(ids)
   }
 
-  return async function search(
-    query: string,
-    sources: RecallSource[],
-    embed: Embed,
-    guard: () => void,
-    limit = LIMIT
-  ): Promise<Passage[]> {
+  let questions = 0
+  let last: Promise<unknown> = Promise.resolve()
+  /** One reader at a time, so a question reuses what `prepare` has done. */
+  function inTurn<T>(work: () => Promise<T>) {
+    const next = last.then(work, work)
+    last = next.catch(() => {})
+    return next
+  }
+  // Yield to typing and scrolling, and stop at once if the view locks.
+  function pacer(guard: () => void) {
     guard()
     let started = performance.now()
-    // Yield to typing and scrolling, and stop at once if the view locks.
-    const pace = async () => {
+    return async () => {
       if (performance.now() - started <= 12) return
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      await (questions ? yieldNow() : nextTask())
       guard()
       started = performance.now()
     }
+  }
+  type Pace = ReturnType<typeof pacer>
 
+  async function read(sources: RecallSource[], embed: Embed, pace: Pace) {
     const present = new Set<string>()
     const passages: Entry["passages"] = []
     for (const source of sources) {
@@ -100,7 +113,28 @@ export function createRecallIndex() {
     }
     for (const id of entries.keys()) if (!present.has(id)) entries.delete(id)
     await pace()
+    return passages
+  }
 
+  /** Read the memories ahead of the first question, without hurrying. */
+  const prepare = (
+    sources: RecallSource[],
+    embed: Embed,
+    guard: () => void
+  ): Promise<void> =>
+    inTurn(async () => {
+      await read(sources, embed, pacer(guard))
+    })
+
+  async function find(
+    query: string,
+    sources: RecallSource[],
+    embed: Embed,
+    guard: () => void,
+    limit: number
+  ): Promise<Passage[]> {
+    const pace = pacer(guard)
+    const passages = await read(sources, embed, pace)
     const wanted = new Set<number>()
     for (const term of localTerms(query)) wanted.add(terms.get(term) ?? -1)
     const lexical = rankLocal(wanted, passages, terms.size)
@@ -121,6 +155,22 @@ export function createRecallIndex() {
     guard()
     return merge(lexical, semantic, limit)
   }
+
+  async function search(
+    query: string,
+    sources: RecallSource[],
+    embed: Embed,
+    guard: () => void,
+    limit = LIMIT
+  ) {
+    questions++
+    try {
+      return await inTurn(() => find(query, sources, embed, guard, limit))
+    } finally {
+      questions--
+    }
+  }
+  return { search, prepare }
 }
 
 /** Alternate the two rankings, skipping repeats and crowded sources. */
