@@ -115,6 +115,8 @@ const PER_ROW = 12
  */
 class LimbTube {
   readonly curve = new THREE.CubicBezierCurve3()
+  /** How much of its soft shoulder it shows. A raised arm shows none. */
+  soft = 1
   private readonly lengths = new Float32Array(PIECES + 1)
 
   constructor(
@@ -163,7 +165,7 @@ class LimbTube {
         radius -
         corner +
         Math.sqrt(Math.max(0, corner * corner - inset * inset)) +
-        flare * joint * joint
+        flare * this.soft * joint * joint
       across.toArray(rings, to + 4)
       // How much of its own shading it keeps, and not the body's.
       rings[to + 7] = THREE.MathUtils.smoothstep(past, blend * 0.2, blend)
@@ -1218,12 +1220,15 @@ export class PixelModel {
       const b = THREE.MathUtils.lerp(lower, -88, under) * DEG
       const f = Math.min(arm.f, bend ? 0.85 : 0.45)
       dir.set(side * Math.cos(a) * (1 - f), Math.sin(a), f).normalize()
-      shoulder.y -= 7 * folded
+      // An arm held up leaves out the soft shoulder, and a folded one starts
+      // higher. Otherwise its underside sags from the elbow down to the hip.
+      tube.soft = 1 - up
+      shoulder.y += (13 * up - 7) * folded
       v0.copy(shoulder).addScaledVector(out, -ARM.root)
       // Leave the body square on, then bend toward the hand. The elbow of a
       // folded arm sticks out further.
       v1.copy(shoulder)
-        .addScaledVector(out, 3 + 9 * folded)
+        .addScaledVector(out, 3 + (9 - 4 * up) * folded)
         .addScaledVector(dir, 3 + 3 * folded)
       v3.copy(shoulder).addScaledVector(dir, long * 0.42)
       dir.set(side * Math.cos(b) * (1 - f), Math.sin(b), f).normalize()

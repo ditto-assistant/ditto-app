@@ -437,9 +437,9 @@ export const thought: SceneMaker = (m) => {
         body: {
           // The paw rests on the side of the head, away from the cloud. The arm
           // stays out at the side, so it always reads as joined to the body.
-          la: 26 + 5 * rub,
+          la: 10 + 5 * rub,
           lf: 0.05,
-          lb: 85 + 6 * rub,
+          lb: 100 + 6 * rub,
           ra: -60 + 5 * Math.sin(t * 0.9 - 0.6),
           turn: 10 + 2 * Math.sin(t * 0.9),
           lean: 2,
