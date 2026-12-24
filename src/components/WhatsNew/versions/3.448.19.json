@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to where you started",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore focus after cancelling a confirmation",
+          "description": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
+        }
+      ]
+    }
+  ]
+}
