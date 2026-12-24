@@ -6021,7 +6021,14 @@ const handleSimulatorRequest = (
             {
               target: "ditto-primary",
               providerId: "hippius",
-              label: "Ditto storage",
+              label: "Ditto (hippius)",
+              required: true,
+              available: true,
+            },
+            {
+              target: "ditto-secondary",
+              providerId: "backblaze",
+              label: "Ditto (backblaze)",
               required: true,
               available: true,
             },
