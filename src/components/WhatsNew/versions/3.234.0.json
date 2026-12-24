@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Computer Use on Mac",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage permissions for your computer",
+          "description": "Ditto Desktop now guides you through the macOS permissions needed for Computer Use. Review and update those permissions in Local Computer settings."
+        }
+      ]
+    }
+  ]
+}

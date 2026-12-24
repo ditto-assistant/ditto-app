@@ -1,3 +1,4 @@
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 
 import type { ContentV2 } from "@/api/getMemories"
@@ -9,10 +10,17 @@ import {
 import { createLazyRead } from "@/lib/lazyRead"
 import { useFeedChanged } from "./feedChanged"
 import { msg, useT } from "@/i18n"
+import { useHistoryImportChat } from "./historyImportChat"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import { MemoryOrb } from "@/components/chat/MemoryOrb"
 import { buildMemoryResultPreview } from "./memory-result-preview"
+import {
+  getDisambiguationHints,
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "./memoryProvenance"
 import type { RetrievalInfo, SeedMemory } from "./SeedMemoriesDisplay"
 
 /** How many recalled memories show inline as pills before "+N". */
@@ -122,15 +130,20 @@ export default function RecalledMemories(props: {
   return (
     <Show when={data()}>
       {(recalled) => {
-        const { viewMemory } = useMemoryViewer()
+        const { viewMemory } = useMemoryViewer(useHistoryImportChat()?.recalled)
         const closeDialog = useCloseEnclosingDialog()
         const openMemory = (memory: SeedMemory) => {
           closeDialog()
           void viewMemory(memory.pairID)
         }
         const memories = () => recalled().memories
+        const hasTrailContext = createMemo(() =>
+          hasChronologicalTrailContext(memories())
+        )
         const visibleMemories = () =>
-          expanded() ? memories() : memories().slice(0, INLINE_PILLS)
+          expanded()
+            ? memories()
+            : memories().slice(0, activePersonalPRThreadId() ? 0 : INLINE_PILLS)
         const hiddenCount = () =>
           expanded()
             ? 0
@@ -155,16 +168,84 @@ export default function RecalledMemories(props: {
                 data-testid="recalled-memories-list"
               >
                 <For each={visibleMemories()} keyed={byPairID}>
-                  {(memory) => (
-                    <button
-                      type="button"
-                      class="chat-memory-card-pill"
-                      data-testid="recalled-memory-pill"
-                      onClick={() => openMemory(memory())}
-                    >
-                      {memoryTitle(memory())}
-                    </button>
-                  )}
+                  {(memory) => {
+                    const provenance = () =>
+                      getProvenanceBadge(memory(), t, { compact: true })
+                    const temporal = () =>
+                      getTemporalBadge(memory(), hasTrailContext(), t)
+                    const disambiguations = () =>
+                      getDisambiguationHints(memory(), t)
+                    const isMuted = () => temporal()?.muted === true
+                    return (
+                      <button
+                        type="button"
+                        class={
+                          isMuted()
+                            ? "chat-memory-card-pill chat-memory-card-pill--muted"
+                            : "chat-memory-card-pill"
+                        }
+                        data-testid="recalled-memory-pill"
+                        data-match-kind={
+                          provenance() ? memory().matchKind : undefined
+                        }
+                        data-temporal-state={
+                          temporal()
+                            ? (memory().temporalState ?? temporal()?.state)
+                            : undefined
+                        }
+                        data-correction-link={temporal()?.correctionLink}
+                        title={
+                          [
+                            provenance()?.tooltip,
+                            temporal()?.tooltip,
+                            ...disambiguations().map((hint) => hint.tooltip),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || undefined
+                        }
+                        onClick={() => openMemory(memory())}
+                      >
+                        <span class="chat-memory-card-pill-label">
+                          {memoryTitle(memory())}
+                        </span>
+                        <Show when={provenance()}>
+                          {(badge) => (
+                            <span
+                              class="chat-memory-card-badge"
+                              data-testid="recalled-memory-provenance"
+                            >
+                              {badge().label}
+                            </span>
+                          )}
+                        </Show>
+                        <For each={disambiguations()}>
+                          {(hint) => (
+                            <span
+                              class="chat-memory-card-badge chat-memory-card-badge--hint"
+                              title={hint.tooltip}
+                              data-testid="recalled-memory-disambiguation"
+                            >
+                              {hint.label}
+                            </span>
+                          )}
+                        </For>
+                        <Show when={temporal()}>
+                          {(badge) => (
+                            <span
+                              class={
+                                badge().muted
+                                  ? "chat-memory-card-badge chat-memory-card-badge--temporal-muted"
+                                  : "chat-memory-card-badge chat-memory-card-badge--temporal-current"
+                              }
+                              data-testid="recalled-memory-temporal"
+                            >
+                              {badge().label}
+                            </span>
+                          )}
+                        </Show>
+                      </button>
+                    )
+                  }}
                 </For>
                 <Show when={hiddenCount() > 0 || expanded()}>
                   <button
@@ -186,7 +267,9 @@ export default function RecalledMemories(props: {
                         : t(msg("+{{count}}"), { count: hiddenCount() })}
                   </button>
                 </Show>
-                <Show when={expanded() && recalled().loading && !remote.error()}>
+                <Show
+                  when={expanded() && recalled().loading && !remote.error()}
+                >
                   <span class="chat-memory-card-status" role="status">
                     {t(msg("Loading…"))}
                   </span>

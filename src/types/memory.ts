@@ -4,7 +4,12 @@ import type { MessageContext } from "@/types/messageContext"
  * Single source of truth for memory-related types used across API and components.
  */
 
-import type { TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  MessageMention,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 import type {
@@ -91,6 +96,30 @@ export interface A2UIPairProvenance {
 // Memory Types
 // ============================================================================
 
+export type MemoryMatchKind =
+  | "direct"
+  | "entity_bridge"
+  | "graph_hop"
+  | "date_backlink"
+  | "descriptive_echo"
+  | "relationship_chain"
+  | "fuzzy_match"
+  | "entity_timeline"
+  | "temporal_anchor"
+  | "taxonomic_match"
+  | "canonical_gloss"
+
+export interface DisambiguatedName {
+  mention: string
+  resolved_full_name: string
+}
+
+export type MemoryTemporalState =
+  | "current"
+  | "historical"
+  | "superseded"
+  | "rival"
+
 export interface Memory {
   id: string
   timestamp: Date
@@ -148,6 +177,15 @@ export interface Memory {
     // The matched span, matched terms wrapped in U+E000/U+E001 (not markup).
     lexicalSnippet?: string
     lexicalTerms?: number
+    // Optional multi-hop discovery provenance & chronological trail state.
+    matchKind?: MemoryMatchKind
+    bridgeTerm?: string
+    linkedDate?: string
+    temporalState?: MemoryTemporalState
+    supersededBy?: string
+    correctsMemoryID?: string
+    correctedByMemoryID?: string
+    disambiguated_names?: DisambiguatedName[]
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -160,6 +198,7 @@ export interface Memory {
     // semantic one; lexicalHits is how many recalled memories it surfaced.
     hybrid?: boolean
     lexicalHits?: number
+    multiHopHits?: number
   }
   // Persisted per-message token/cost snapshot (same shape as the chat.usage
   // SSE event) — populated by the conversations endpoint for pairs saved after
@@ -171,6 +210,12 @@ export interface Memory {
   // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
   // so read other keys through a helper that checks the shape.
   metadata?: PairMetadata
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
+  // Server-resolved agent that produced this turn's assistant reply.
+  respondingAgent?: RespondingAgent
+  // Server-resolved agent-to-agent mention hop metadata.
+  mentionChain?: MentionChain
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
@@ -182,6 +227,14 @@ export interface Memory {
   lexicalSnippet?: string
   lexicalRank?: number
   lexicalTerms?: number
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number

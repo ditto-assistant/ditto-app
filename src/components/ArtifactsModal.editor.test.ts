@@ -685,6 +685,29 @@ describe("loose Hippius bucket file actions", () => {
     expect(loadedQueryDataOrNull(pendingQuery)).toBeNull()
   })
 
+  it("keeps a first-read failure out of the surrounding modal boundary", () => {
+    const unavailableQuery = {
+      isLoading: false,
+      isPending: false,
+      isError: true,
+      isRefetchError: false,
+      get data(): string {
+        throw new Error("HTTP 404")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(unavailableQuery)).toBeNull()
+    expect(
+      loadedQueryDataOrNull({
+        isLoading: false,
+        isPending: false,
+        isError: true,
+        isRefetchError: true,
+        data: "Previously loaded file",
+      })
+    ).toBe("Previously loaded file")
+  })
+
   it("keeps Open hidden for loose bucket objects", () => {
     expect(
       shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))

@@ -16,15 +16,51 @@ import {
 } from "./GraphEncryptionPanel"
 
 const [server, setServer] = createSignal<GraphEncryption | undefined>()
+const [mockIdentities, setMockIdentities] = createSignal<
+  Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>
+>([])
+const [mockIdentitiesError, setMockIdentitiesError] = createSignal(false)
 const mocks = vi.hoisted(() => ({
   enable: vi.fn().mockResolvedValue(undefined),
   setup: vi.fn(),
+  setupWallet: vi.fn(),
+  verifyWallet: vi.fn().mockResolvedValue({
+    unlocked: true,
+    mode: "wallet_challenge",
+    address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+    cryptoType: "sr25519",
+    verifiedAt: "2026-11-29T20:00:00Z",
+    graphKeyOpened: true,
+  }),
   invalidate: vi.fn(),
   unseal: vi.fn(),
   confirm: vi.fn(),
   refetch: vi.fn(),
+  refetchIdentities: vi.fn(),
   error: false,
   pending: false,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "synthetic" }),
+    accountSessions: () => [],
+  }),
+}))
+vi.mock("@/hooks/useBittensorSignIn", () => ({
+  useBittensorSignInIdentities: () => ({
+    identities: mockIdentities,
+    isPending: () => false,
+    isError: mockIdentitiesError,
+    refetch: mocks.refetchIdentities,
+  }),
+  useInjectedBittensorWallets: () => () => [],
 }))
 vi.mock("@/hooks/useMemoryEncryption", () => ({
   useGraphEncryption: () => ({
@@ -49,7 +85,16 @@ vi.mock("@/hooks/useMemoryEncryption", () => ({
   useUnsealGraph: () => ({ mutate: mocks.unseal, isPending: false }),
 }))
 vi.mock("@/hooks/useSecrets", () => ({
+  WalletUnlockIncompleteError: class WalletUnlockIncompleteError extends Error {},
   useSetupVault: () => ({ mutate: mocks.setup, isPending: false }),
+  useSetupVaultWithWallet: () => ({
+    mutate: mocks.setupWallet,
+    isPending: false,
+  }),
+  useVerifyWalletVaultUnlock: () => ({
+    mutate: mocks.verifyWallet,
+    isPending: false,
+  }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
@@ -85,7 +130,7 @@ function graph(overrides: Partial<GraphEncryption> = {}): GraphEncryption {
 const mount = (kg: () => string = () => KG) =>
   render(() => <GraphEncryptionPanel kg={kg} />)
 const begin = () => {
-  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add Space protection" }))
   flush()
 }
 const typePass = () => {
@@ -95,7 +140,7 @@ const typePass = () => {
   flush()
 }
 const confirm = () => {
-  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add Space protection" }))
   flush()
 }
 async function setupVault() {
@@ -123,32 +168,59 @@ const saveKit = () => {
 afterEach(() => {
   cleanup()
   setServer(undefined)
+  setMockIdentities([])
+  setMockIdentitiesError(false)
   flush()
   mocks.error = false
   mocks.pending = false
   for (const f of [
     mocks.enable,
     mocks.setup,
+    mocks.setupWallet,
+    mocks.verifyWallet,
     mocks.invalidate,
     mocks.unseal,
     mocks.confirm,
     mocks.refetch,
+    mocks.refetchIdentities,
   ])
     f.mockReset()
   mocks.enable.mockResolvedValue(undefined)
+  mocks.verifyWallet.mockResolvedValue({
+    unlocked: true,
+    mode: "wallet_challenge",
+    address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+    cryptoType: "sr25519",
+    verifiedAt: "2026-11-29T20:00:00Z",
+    graphKeyOpened: true,
+  })
 })
 
 describe("one Memory encryption flow", async () => {
+  it("keeps one setup action for the personal Space with Sovereign Memory", () => {
+    setServer(graph())
+    flush()
+    render(() => (
+      <GraphEncryptionPanel kg={() => graph().kgId} managedBySovereign />
+    ))
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Standard protection")
+    expect(
+      screen.queryByRole("button", { name: "Add Space protection" })
+    ).toBeNull()
+  })
   it("starts with one plain-language action, no settings choices or automatic enrollment", async () => {
     setServer(graph())
     flush()
     mount()
     const panel = screen.getByTestId("memory-encryption-settings")
     expect(screen.getByRole("heading").textContent).toBe(
-      "Protect your memories"
+      "Cloud encryption for this Space"
     )
+    expect(screen.getByRole("status")).toHaveTextContent("Standard protection")
+    expect(panel).not.toHaveTextContent("Not encrypted")
     expect(screen.getAllByRole("button")).toHaveLength(1)
-    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+    expect(screen.getByRole("button").textContent).toBe("Add Space protection")
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     expect(panel.querySelector("details")?.open).toBe(false)
@@ -171,10 +243,16 @@ describe("one Memory encryption flow", async () => {
       })
     )
     flush()
-    mount()
+    render(() => (
+      <details data-space-protection="">
+        <summary>Space</summary>
+        <GraphEncryptionPanel kg={() => KG} />
+      </details>
+    ))
+    expect(screen.getByText("Space").closest("details")?.open).toBe(true)
     expect(screen.getByRole("status").textContent).toBe("Needs attention")
     expect(screen.queryByText(/SYNTHETIC-SENSITIVE-DETAIL/)).toBeNull()
-    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+    expect(screen.getByRole("button").textContent).toBe("Add Space protection")
   })
   it("directs a sealed Memory to background-access recovery rather than retry", async () => {
     setServer(
@@ -217,7 +295,7 @@ describe("one Memory encryption flow", async () => {
       screen.getByLabelText("Your passphrase").getAttribute("autocomplete")
     ).toBe("current-password")
     expect(screen.getByText(/Keyword search will be unavailable/)).toBeTruthy()
-    expect(screen.getByText(/Encryption can't be turned off/)).toBeTruthy()
+    expect(screen.getByText(/remove this extra protection/)).toBeTruthy()
     confirm()
     expect(mocks.enable).toHaveBeenCalledTimes(1)
     expect(mocks.enable.mock.calls[0][0]).toEqual({
@@ -240,7 +318,7 @@ describe("one Memory encryption flow", async () => {
     setServer(graph({ enrolled: true, backfillState: "done" }))
     flush()
     mount()
-    expect(screen.getByRole("status").textContent).toBe("Not fully encrypted")
+    expect(screen.getByRole("status").textContent).toBe("Setup incomplete")
     begin()
     typePass()
     confirm()
@@ -259,7 +337,7 @@ describe("one Memory encryption flow", async () => {
     flush()
     mount()
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
     expect(screen.getByText(/updated encryption backend/)).toBeTruthy()
     expect(mocks.enable).not.toHaveBeenCalled()
@@ -281,7 +359,7 @@ describe("one Memory encryption flow", async () => {
     flush()
     mount()
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
   })
@@ -439,9 +517,12 @@ describe("truthful completion", async () => {
     setServer(complete)
     flush()
     mount()
-    expect(screen.getByRole("status").textContent).toBe("Encrypted")
+    expect(screen.getByRole("status").textContent).toBe("Extra protection on")
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.getByText(/It does not cover uploaded files/).closest("details")
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
   })
   it("offers an authenticated retry on a parked conversion", async () => {
@@ -459,5 +540,152 @@ describe("truthful completion", async () => {
     typePass()
     confirm()
     expect(mocks.enable).toHaveBeenCalledOnce()
+  })
+
+  it("offers TAO wallet setup for linked coldkey users and allows switching to passphrase", async () => {
+    setMockIdentities([
+      {
+        id: "tao-1",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    expect(screen.getByTestId("wallet-vault-setup-card")).toBeTruthy()
+    expect(screen.getByTestId("wallet-vault-mode-badge").textContent).toContain(
+      "SR25519 wallet challenge"
+    )
+    // User can still switch to passphrase setup if they prefer.
+    fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
+    flush()
+    expect(screen.getByLabelText("Choose a passphrase")).toBeTruthy()
+  })
+
+  it("keeps the passphrase recovery kit mounted if wallet identities arrive mid-setup", async () => {
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    await setupVault()
+    expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
+    // Simulate late async arrival of Bittensor sign-in identities.
+    setMockIdentities([
+      {
+        id: "tao-late",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    flush()
+    // Recovery kit must still be on screen — never unmounted by late identities.
+    expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
+    expect(screen.queryByTestId("wallet-vault-setup-card")).toBeNull()
+  })
+
+  it("shows TAO wallet unlock status and verify action on an encrypted wallet-backed graph", async () => {
+    setServer(
+      graph({
+        enrolled: true,
+        subjectTextMode: "encrypted",
+        embeddingMode: "encrypted",
+        backfillState: "done",
+        walletUnlockMode: "wallet_challenge",
+        walletAddress: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        walletCryptoType: "sr25519",
+      })
+    )
+    flush()
+    mount()
+    const statusBox = screen.getByTestId("memory-encryption-wallet-status")
+    expect(statusBox.textContent).toContain("Protected by TAO wallet")
+    expect(statusBox.textContent).toContain("SR25519 wallet challenge")
+    fireEvent.click(screen.getByTestId("memory-encryption-verify-wallet-open"))
+    flush()
+    expect(
+      screen.getByTestId("memory-encryption-verify-wallet-prompt")
+    ).toBeTruthy()
+  })
+
+  it("resets preferPassphrase when switching graphs so the next graph defaults back to wallet setup", async () => {
+    const [kg, setKg] = createSignal(KG)
+    setMockIdentities([
+      {
+        id: "tao-1",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    setServer(
+      graph({
+        kgId: KG,
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount(kg)
+    begin()
+    fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
+    flush()
+    expect(screen.getByLabelText("Choose a passphrase")).toBeTruthy()
+
+    const KG2 = "user_memories_other"
+    setKg(KG2)
+    setServer(
+      graph({
+        kgId: KG2,
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    begin()
+    expect(screen.getByTestId("wallet-vault-setup-card")).toBeTruthy()
+  })
+
+  it("shows a retry alert when checking linked TAO wallets fails", async () => {
+    setMockIdentitiesError(true)
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    const alert = screen.getByTestId("memory-encryption-wallet-load-error")
+    expect(alert.textContent).toContain(
+      "Couldn't check your linked TAO wallets."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.refetchIdentities).toHaveBeenCalledOnce()
   })
 })

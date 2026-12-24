@@ -28,12 +28,7 @@ app=extracted/Ditto.app
 test -d "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = ai.omniaura.ditto.desktop
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
-codesign --verify --deep --strict --verbose=2 "$app"
-actual_team="$(codesign -dv --verbose=4 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-test "$actual_team" = "$TEAM_ID"
-# Both look the ticket up online; retry only when Apple could not be reached.
-bash "$GITHUB_WORKSPACE/scripts/desktop/apple-online-check.sh" spctl --assess --type execute --verbose=2 "$app"
-bash "$GITHUB_WORKSPACE/scripts/desktop/apple-online-check.sh" xcrun stapler validate "$app"
+bash "$GITHUB_WORKSPACE/scripts/desktop/verify-signatures.sh" "$app" "$TEAM_ID"
 
 # Re-read the public latest version and the draft immediately before publish.
 github_get() {

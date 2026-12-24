@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a default computer for your chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set your primary computer",
+          "description": "When multi-computer features are available, choose which enrolled computer Ditto should use by default. Chat details also show computer task activity and let you browse older activity."
+        }
+      ]
+    }
+  ]
+}

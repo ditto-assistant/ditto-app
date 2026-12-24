@@ -2,9 +2,15 @@ import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
-import { requestSettings } from "@/hooks/useHomeScreen"
-import { readLanding, rememberLanding } from "@/lib/landingNote"
+import {
+  mainSurface,
+  requestSettings,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { forgetLanding, readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
+import { finishProviderKeysReveal, openProviderKeys } from "@/lib/providerKeys"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
@@ -15,6 +21,7 @@ import {
   publishSetupSteps,
   useSetupSteps,
 } from "./conversationalOnboardingState"
+import { resetSetupFollowUps } from "./setupFollowUp"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() })
@@ -51,6 +58,24 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openMainAgent: vi.fn(),
   }),
 }))
+const notifMocks = vi.hoisted(() => ({
+  post: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+  invalidateConversation: vi.fn(),
+}))
+vi.mock("@/api/onboardingNotifications", async (original) => ({
+  ...(await original<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: notifMocks.post,
+}))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useOptionalConversationHistory: () => ({
+    invalidateConversation: notifMocks.invalidateConversation,
+  }),
+}))
 
 type Steps = Readonly<Record<string, OnboardingStepResolution>>
 
@@ -82,6 +107,8 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
   })
   afterEach(() => {
     setTestFlags({})
+    setMainSurface("chat")
+    finishProviderKeysReveal()
     flush()
   })
 
@@ -107,9 +134,10 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     expect(toast).not.toHaveBeenCalled()
     // Asked again: the same card, brought back into view.
     const first = setupAside()!.request
-    requestSettings("models")
+    openProviderKeys("cursor")
     flush()
     expect(setupAside()!.request).toBeGreaterThan(first)
+    expect(setupAside()?.provider).toBe("cursor")
     // Anything else is told when Settings opens.
     requestSettings("apps")
     flush()
@@ -149,6 +177,53 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     requestSettings("models")
     flush()
     expect(setupAside()).toBeNull()
+    expect(toast).toHaveBeenCalledOnce()
+    view.unmount()
+    flush()
+  })
+
+  it("opens Billing and setup-recovery provider keys after consent, even with the setup chat off", () => {
+    setTestFlags({})
+    setMainSurface("new-chat")
+    const view = mount()
+    flush()
+
+    requestSettings("usage")
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe("usage")
+    expect(toast).not.toHaveBeenCalled()
+
+    setMainSurface("new-chat")
+    flush()
+    openProviderKeys(undefined, { allowDuringSetup: true })
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe("models")
+    expect(toast).not.toHaveBeenCalled()
+
+    view.unmount()
+    flush()
+  })
+
+  it("keeps Billing held with a notice before consent", () => {
+    setMainSurface("new-chat")
+    const view = render(() => (
+      <>
+        <ConversationalOnboardingController
+          uid="u1"
+          mode="onboarding"
+          termsAccepted={() => false}
+          setupFinished={() => false}
+          steps={steps}
+        />
+        <SetupChat />
+      </>
+    ))
+    flush()
+    requestSettings("usage")
+    flush()
+    expect(mainSurface()).toBe("new-chat")
     expect(toast).toHaveBeenCalledOnce()
     view.unmount()
     flush()
@@ -216,6 +291,15 @@ describe("ConversationalOnboardingController finishing setup", () => {
     ).length
   beforeEach(() => {
     patch.mutate.mockClear()
+    notifMocks.post.mockClear()
+    notifMocks.invalidateConversation.mockClear()
+    notifMocks.post.mockImplementation(async (kind: string) => ({
+      kind,
+      messageId: "m1",
+      threadId: "main",
+      created: true,
+    }))
+    resetSetupFollowUps()
     setSteps({ terms: "completed" })
     flush()
   })
@@ -233,25 +317,33 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+  it("leaves inbox-first setup on the first accepted chat message", () => {
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    // The onboarding guide needs more than one turn.
-    notePromptSent()
-    notePromptSent()
     expect(finished()).toBe(0)
-    // No to Gmail, then the chat apps, then the agents.
+    notePromptSent()
+    notePromptSent()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("finishes on decline even if the person ignores every follow-up", () => {
+    setTestFlags({ inbox_first_setup: true })
+    const view = mount()
+    flush()
+    // No to Gmail/Calendar, then the chat apps, then optional encryption.
     setSteps({ terms: "completed", inbox: "skipped" })
     flush()
+    expect(finished()).toBe(1)
     setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
     flush()
-    expect(finished()).toBe(0)
+    expect(finished()).toBe(1)
     setSteps({
       terms: "completed",
       inbox: "skipped",
       messaging: "skipped",
-      agents: "completed",
+      encryption: "skipped",
     })
     flush()
     expect(finished()).toBe(1)
@@ -260,21 +352,21 @@ describe("ConversationalOnboardingController finishing setup", () => {
       terms: "completed",
       inbox: "skipped",
       messaging: "completed",
-      agents: "completed",
+      encryption: "completed",
     })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
   })
 
-  it("needs no chat apps answer after a Gmail connection", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+  it("needs no chat apps answer after a Gmail/Calendar connection or encryption", () => {
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
-    expect(finished()).toBe(0)
-    setSteps({ terms: "completed", inbox: "completed", agents: "skipped" })
+    expect(finished()).toBe(1)
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
@@ -292,19 +384,29 @@ describe("ConversationalOnboardingController finishing setup", () => {
       />
     ))
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(0)
     view.unmount()
   })
 
-  it("does not wait for agents the account is not offered", () => {
+  it("still finishes legacy accounts already mid-setup when agents is resolved", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", agents: "completed" })
     flush()
     expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("recovers a saved decision without racing an encryption request", () => {
+    setTestFlags({ inbox_first_setup: true })
+    setSteps({ terms: "completed", inbox: "completed" })
+    const view = mount()
+    flush()
+    expect(finished()).toBe(1)
+    expect(notifMocks.post).not.toHaveBeenCalled()
     view.unmount()
   })
 })
@@ -331,6 +433,62 @@ describe("the landing context a website sign-up brings (DITTO-3132)", () => {
     setAgreed(false)
     flush()
   })
+
+  it("keeps first touch across small backward clock corrections", () => {
+    const now = Date.now()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    try {
+      rememberLanding("u1", { utm_campaign: "first" })
+      clock.mockReturnValue(now - 30_000)
+      rememberLanding("u1", { utm_campaign: "second" })
+      expect(readLanding("u1")?.utm_campaign).toBe("first")
+      clock.mockReturnValue(now - 61_000)
+      expect(readLanding("u1")).toBeNull()
+    } finally {
+      clock.mockRestore()
+      forgetLanding("u1")
+    }
+  })
+
+  it.each(["xad-16k-s2", "xad-16k-s5"])(
+    "preserves the first %s touch until consent even with storage blocked",
+    async (creative) => {
+      const deny = () => {
+        throw new Error("blocked")
+      }
+      const get = vi
+        .spyOn(Storage.prototype, "getItem")
+        .mockImplementation(deny)
+      const set = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(deny)
+      try {
+        const tags = {
+          utm_campaign: "dec26_crew",
+          utm_source: "x",
+          utm_medium: "paid_social",
+          utm_content: creative,
+        }
+        rememberLanding("u1", { ...tags, twclid: "ignored" })
+        rememberLanding("u1", { landing: "home" })
+        rememberLanding("u1", { ...tags, utm_content: "other" })
+        expect(readLanding("u2")).toBeNull()
+        const view = mount()
+        expect(sendLanding).not.toHaveBeenCalled()
+        setAgreed(true)
+        flush()
+        expect(sendLanding).toHaveBeenCalledExactlyOnceWith(
+          { acquisition: tags },
+          "u1"
+        )
+        await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+        view.unmount()
+      } finally {
+        set.mockRestore()
+        get.mockRestore()
+      }
+    }
+  )
 
   it("is sent once, after consent, for its own account", async () => {
     rememberLanding("u1", { landing: "home", referrer: "heyditto.ai" })

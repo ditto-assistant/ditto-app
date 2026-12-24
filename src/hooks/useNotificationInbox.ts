@@ -1,17 +1,22 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
   getNotificationPreferences,
+  type InboxRow,
+  InboxRowSchema,
   listNotifications,
   markAllRead,
   markNotificationRead,
   normalizeInboxRow,
   putNotificationPreferences,
 } from "@/api/notifications"
-import { listDecidableToolApprovals } from "@/api/toolApprovals"
-import { FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import {
+  listDecidableToolApprovals,
+  type ToolApproval,
+} from "@/api/toolApprovals"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -19,8 +24,10 @@ import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
+  canDismissNotification,
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
+  getNotification,
   kindFromServerKind,
   type Notification,
   removeNotification,
@@ -51,7 +58,28 @@ export const notificationInboxKey = ["notifications", "inbox"] as const
 export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
-export const PREF_APP_UPDATES = "app_updates" as const
+/**
+ * Retired preference keys that may still exist in stored backend rows from
+ * older clients. Ignored on read and never treated as enabled.
+ */
+export const RETIRED_NOTIFICATION_PREFERENCE_KINDS: ReadonlySet<string> =
+  new Set(["app_updates"])
+
+/**
+ * Strip retired preference keys so stored rows from older releases never leak
+ * into client state or break settings rendering.
+ */
+export function normalizeNotificationPreferences(
+  preferences: Record<string, boolean> | undefined
+): Record<string, boolean> {
+  if (!preferences) return {}
+  const cleaned: Record<string, boolean> = {}
+  for (const [kind, value] of Object.entries(preferences)) {
+    if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) continue
+    cleaned[kind] = value
+  }
+  return cleaned
+}
 
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
@@ -145,14 +173,9 @@ export const NOTIFICATION_KINDS = [
     hint: "Someone offered you ownership of an agent.",
   },
   {
-    // An OPT-IN preference rather than a server kind: UpdateNotification reads
-    // it with an absent-row default of OFF, so routine What's New update
-    // notices only appear once turned on. Required stale-chunk recovery updates
-    // still appear regardless of this setting.
-    kind: PREF_APP_UPDATES,
-    label: "App updates",
-    hint: "When Ditto updates with new release notes. Off unless you turn it on.",
-    defaultEnabled: false,
+    kind: "feedback_status_changed",
+    label: "Feedback updates",
+    hint: "When the Ditto team starts on or fixes something you reported.",
   },
   {
     kind: "error",
@@ -186,16 +209,53 @@ export function isDecidableApproval(
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
   userId: string,
-  decidable: ReadonlySet<string> | null
+  decidable: ReadonlySet<string> | null,
+  decidableById?: ReadonlyMap<string, ToolApproval> | null
 ): Notification {
+  const approval = isDecidableApproval(row, decidable)
+  const workflowQuestion =
+    row.kind === "workflow_needs_you" &&
+    row.actionable &&
+    row.resourceType === "recipe_run" &&
+    row.resourceId &&
+    row.stepRunId &&
+    typeof row.metadata.recipeId === "string" &&
+    row.metadata.recipeId
+      ? {
+          recipeId: row.metadata.recipeId,
+          runId: row.resourceId,
+          stepRunId: row.stepRunId,
+          pairId:
+            typeof row.metadata.pairId === "string"
+              ? row.metadata.pairId
+              : undefined,
+        }
+      : undefined
   return {
     id: `srv:${row.notificationId}`,
+    workflowQuestion,
+    actionable:
+      row.resourceType === "tool_approval"
+        ? decidable === null
+          ? undefined
+          : approval
+        : (row.actionable ??
+          (row.kind === "workflow_needs_you" ? false : undefined)),
     serverId: row.notificationId,
     serverKind: row.kind || row.type,
     kind: kindFromServerKind(row.kind || row.type),
     title: row.title || "Notification",
     body: row.body,
-    href: row.href || undefined,
+    // Old alerts can still carry a /chat/... link to a moved or deleted
+    // conversation. The only safe chat destination is the live thread below.
+    href:
+      row.kind === "workflow_needs_you" &&
+      row.resourceType === "recipe_run" &&
+      row.resourceId &&
+      typeof row.metadata.recipeId === "string" &&
+      row.metadata.recipeId
+        ? `/ai/workflows?r=${encodeURIComponent(row.metadata.recipeId)}&run=${encodeURIComponent(row.resourceId)}`
+        : workflowCompletionHref(row) || row.href || undefined,
     taskTarget:
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
@@ -221,13 +281,35 @@ function toStoreEntry(
     // answerable" rather than "answerable": a button that appears and then
     // 409s is worse than one that appears a moment later, and both queries
     // settle together anyway.
-    approvalId: isDecidableApproval(row, decidable)
-      ? row.resourceId
-      : undefined,
+    approvalId: approval ? row.resourceId : undefined,
     approvalTool:
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
+    approvalRequiresPasskey:
+      approval && decidableById?.get(row.resourceId)?.requiresPasskey
+        ? true
+        : undefined,
+    approvalCanGrantScoped:
+      approval && decidableById?.get(row.resourceId)?.canGrantScoped
+        ? true
+        : undefined,
+    approvalComputerName:
+      decidableById?.get(row.resourceId)?.computerName ||
+      (row.metadata?.computerName as string | undefined) ||
+      undefined,
+    approvalActionClass:
+      decidableById?.get(row.resourceId)?.computerActionClass ||
+      (row.metadata?.actionClass as string | undefined) ||
+      undefined,
+    approvalTargetApp:
+      decidableById?.get(row.resourceId)?.computerTargetApp ||
+      (row.metadata?.targetApp as string | undefined) ||
+      undefined,
+    approvalTargetOrigin:
+      decidableById?.get(row.resourceId)?.computerTargetOrigin ||
+      (row.metadata?.targetOrigin as string | undefined) ||
+      undefined,
     threadKey:
       row.agentId || row.kgId
         ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`
@@ -237,7 +319,7 @@ function toStoreEntry(
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
-      row.kind === "turn_completed" && row.agentId
+      (row.kind === "turn_completed" || workflowQuestion?.pairId) && row.agentId
         ? {
             graphId: notificationGraphId(row.kgId, userId),
             sessionId: row.agentId,
@@ -256,6 +338,59 @@ function toStoreEntry(
   }
 }
 
+/** Join durable alerts to the caller's live approval queue. The server page
+ * contains recent alerts plus open decisions, but a person may have muted
+ * alerts entirely. Project those approvals through the same action guards. */
+export function inboxEntries(
+  rows: InboxRow[],
+  uid: string,
+  approvals: ToolApproval[] | undefined,
+  t: ReturnType<typeof useT>
+): Notification[] {
+  // The endpoint also lists already-approved calls awaiting a separate
+  // confirmation. Those must never get a second Allow button here.
+  const openById = approvals
+    ? new Map(
+        approvals
+          .filter((approval) => approval.status === "pending")
+          .map((approval) => [approval.id, approval])
+      )
+    : null
+  const open = openById ? new Set(openById.keys()) : null
+  const result: Notification[] = []
+  for (const row of rows) {
+    const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
+    if (entry.approvalId) open?.delete(entry.approvalId)
+    result.push(entry)
+  }
+  for (const id of open ?? []) {
+    const approval = openById?.get(id)
+    if (!approval) continue
+    const row = InboxRowSchema.parse({
+      id: `pending:approval:${id}`,
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId: id,
+      read: true,
+      title: t(msg("Review {{tool}}"), {
+        tool: approval.toolTitle || approval.toolName,
+      }),
+      body: approval.summary || approval.computerName || approval.toolName,
+      createdAt: approval.createdAt,
+      metadata: { toolName: approval.toolName, severity: "warning" },
+    })
+    result.push(toStoreEntry(normalizeInboxRow(row), uid, open, openById))
+  }
+  return result
+}
+
+// The shell owns the queries. The list can still render without a provider
+// and must not announce "caught up" while either queue is unavailable.
+const [inboxStatus, setInboxStatus] = createSignal<
+  "pending" | "ready" | "error"
+>("ready")
+export { inboxStatus }
+
 /**
  * Loads the durable feed into the notification store and installs the
  * read-sync the store calls when entries are marked seen.
@@ -266,19 +401,25 @@ function toStoreEntry(
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
+  const t = useT()
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
-    queryFn: () => listNotifications(50),
-    // Off entirely when the flag is off: no request, no cache entry, nothing.
-    enabled: enabled() && !!authUser()?.uid,
-    // The socket delivers new rows instantly; this poll is the backstop for a
-    // dropped frame and the rehydrate after a reload, so it can be lazy.
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    // `requestedAt` lets the store keep rows that reached it (a socket frame,
+    // a just-filed error) after this request left, which this list cannot
+    // contain yet (DITTO-3823).
+    queryFn: async () => {
+      const requestedAt = Date.now()
+      return { ...(await listNotifications(50)), requestedAt }
+    },
+    enabled: !!authUser()?.uid,
+    // Decisions can expire or be answered elsewhere without another alert.
+    staleTime: 0,
+    refetchInterval: (q) =>
+      q.state.data?.items.some((row) => row.actionable) ? 15_000 : 60_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
 
   // Which held calls are still open. Deliberately its own query rather than a
@@ -289,11 +430,24 @@ export function useNotificationInbox() {
   const decidable = useQuery(() => ({
     queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
     queryFn: () => listDecidableToolApprovals(),
-    enabled: enabled() && !!authUser()?.uid,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    enabled: !!authUser()?.uid,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.length ? 15_000 : 60_000),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
+
+  createEffect(
+    () =>
+      query.isError || decidable.isError
+        ? "error"
+        : query.isPending || decidable.isPending
+          ? "pending"
+          : "ready",
+    (state) => {
+      setInboxStatus(state)
+    }
+  )
 
   const markRead = useMutation(() => ({
     mutationFn: async (serverIds: string[]) => {
@@ -342,23 +496,29 @@ export function useNotificationInbox() {
   let appliedRows: typeof query.data | undefined
   let appliedDecidable: typeof decidable.data | undefined
   let appliedUid = ""
-  createEffect(enabled, (isEnabled) => {
-    if (!isEnabled) {
-      setNotificationReadSync(null)
-      return
-    }
-    setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
-    return () => {
-      setNotificationReadSync(null)
-    }
-  })
-
-  // Errors the app toasts are filed into the durable inbox only while the
-  // rollout is on for this account. Off, they stay in this session's drawer.
+  // Installed by an effect (not during setup) so the store write lands outside
+  // an owned scope, and only while signed in: a signed-out session must not
+  // send read requests for rows still in the store.
   createEffect(
-    () => ({ uid: authUser()?.uid ?? "", isEnabled: enabled() }),
-    ({ uid, isEnabled }) => {
-      if (!isEnabled || !uid) {
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setNotificationReadSync(null)
+        return
+      }
+      setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
+      return () => {
+        setNotificationReadSync(null)
+      }
+    }
+  )
+
+  // Errors the app toasts are filed into the durable inbox for the signed-in
+  // account.
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
         setErrorInboxSink(null)
         return
       }
@@ -378,7 +538,6 @@ export function useNotificationInbox() {
       const uid = authUser()?.uid ?? ""
       const inboxKey = [...notificationInboxKey, uid]
       return {
-        isEnabled: enabled(),
         success: queryClient.getQueryState(inboxKey)?.status === "success",
         uid,
         inboxData: queryClient.getQueryData<typeof query.data>(inboxKey),
@@ -388,13 +547,7 @@ export function useNotificationInbox() {
         ]),
       }
     },
-    ({ isEnabled, success, uid, inboxData, decidableData }) => {
-      if (!isEnabled) {
-        appliedRows = undefined
-        appliedDecidable = undefined
-        appliedUid = ""
-        return
-      }
+    ({ success, uid, inboxData, decidableData }) => {
       if (!success) return
       // Invalidating either query can re-run this effect with the same settled
       // snapshot. Reapplying that old list would erase a socket row and its peek
@@ -421,11 +574,11 @@ export function useNotificationInbox() {
       // later. Keeping the last known answer is both the honest reading and what
       // this repo's stability contract asks for — settled content stays mounted
       // when a background refresh fails (docs/ui-stability-ci.md).
-      const open = decidableData
-        ? new Set(decidableData.map((approval) => approval.id))
-        : null
       replaceServerNotifications(
-        rows.map((row) => toStoreEntry(normalizeInboxRow(row), uid, open))
+        inboxEntries(rows, uid, decidableData, t),
+        // A snapshot persisted before requestedAt existed is of unknown age:
+        // treat it as older than anything that arrived since (0).
+        { requestedAt: inboxData?.requestedAt ?? 0 }
       )
     }
   )
@@ -462,8 +615,19 @@ export function refreshNotificationInbox(): void {
  * which is otherwise a presentational component that renders standalone in
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
-export function dismissInboxNotification(serverId: string): void {
-  removeNotification(`srv:${serverId}`)
+export function dismissInboxNotification(rendered: Notification): void {
+  const { serverId, id } = rendered
+  if (
+    !serverId ||
+    id !== `srv:${serverId}` ||
+    !canDismissNotification(rendered)
+  )
+    return
+  // The same-account click can outlive its page of history. Honor that
+  // dismissal unless a newer row now protects a live decision.
+  const current = getNotification(id)
+  if (current && !canDismissNotification(current)) return
+  removeNotification(id)
   void dismissNotification(serverId)
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next
@@ -486,6 +650,7 @@ export function resolveNotificationPreference(
   preferences: Record<string, boolean>,
   kind: string
 ): boolean {
+  if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) return false
   const explicit = preferences[kind]
   if (explicit !== undefined) return explicit
   const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
@@ -498,21 +663,20 @@ export function resolveNotificationPreference(
  * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationPreferencesKey, authUser()?.uid ?? ""],
     queryFn: () => getNotificationPreferences(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
   }))
 
   // Guarded at the source: a derived accessor reading `.data` suspends at the
   // CONSUMER's call site, inheriting whatever boundary it sits under. Guarding
   // here means every consumer is safe without knowing to be.
-  const preferences = createMemo<Record<string, boolean>>(
-    () => queryData(query)?.preferences ?? {}
+  const preferences = createMemo<Record<string, boolean>>(() =>
+    normalizeNotificationPreferences(queryData(query)?.preferences)
   )
 
   const isEnabled = (kind: string): boolean =>

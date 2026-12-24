@@ -278,4 +278,56 @@ describe("AgentToolPicker company MCP access", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Descript tools" }))
     expect(selected).toHaveBeenCalledWith([])
   })
+
+  it("groups Ditto Space tools under the Spaces category", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          workspaceKind: "personal",
+          personalConnectionPolicy: "allow_all",
+          companyId: "",
+          companyRole: "",
+          connections: [],
+          tools: [
+            {
+              name: "create_space",
+              label: "Create Space",
+              description: "Create a new space",
+              group: "ditto",
+              connectionId: "",
+              connectionName: "",
+              personalConnection: false,
+              available: true,
+              blockedReason: "",
+            },
+            {
+              name: "update_space",
+              label: "Update Space",
+              description: "Update a space",
+              group: "ditto",
+              connectionId: "",
+              connectionName: "",
+              personalConnection: false,
+              available: true,
+              blockedReason: "",
+            },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/ }))
+    fireEvent.click(await screen.findByRole("button", { name: /Spaces/ }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enable Create Space" })
+    )
+    expect(selected).toHaveBeenCalledWith(["create_space"])
+  })
 })

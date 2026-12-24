@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
@@ -41,6 +41,10 @@ vi.mock("@/hooks/useAtlasStatus", () => ({
   }),
 }))
 
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <p>{props.children}</p>,
+}))
+
 afterEach(cleanup)
 
 const subject = (name: string, pairCount: number): Subject => ({
@@ -69,7 +73,7 @@ describe("Library subject navigation", () => {
   })
 
   it.each(["pending-subject", "subject-1"])(
-    "keeps ingesting subject %s on the Library surface",
+    "opens ingesting subject %s from the Library surface",
     async (pendingId) => {
       requestFiles()
       flush()
@@ -89,7 +93,7 @@ describe("Library subject navigation", () => {
         })
       )
       flush()
-      expect(mainSurface()).toBe("files")
+      expect(mainSurface()).toBe("memories")
       flush()
       expect(activeSubjectData()?.id).toBe(pendingId)
       ingestion.pending = false
@@ -170,6 +174,18 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
+// No hidden or locked subjects: the privacy bar renders nothing.
+vi.mock("@/hooks/useSubjectPrivacy", () => ({
+  useSubjectPrivacy: () => ({
+    state: () => undefined,
+    lockedCount: () => 0,
+    hiddenCount: () => 0,
+    hasUnlockMethod: () => false,
+    acceptGrant: vi.fn(),
+    lockNow: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}))
 it.each([true, false])(
   "returns the selected full subject to the graph directory on V2 desktop=%s",
   async (desktop) => {
@@ -203,3 +219,178 @@ it.each([true, false])(
     client.clear()
   }
 )
+
+// Subjects still waiting on backend refinement can carry thousands of
+// characters of raw " | "-joined notes (DITTO-3724). The detail clamps them
+// behind Show more, and a newly selected subject starts clamped again.
+it("shows the first note while a subject still has pending context", () => {
+  browserHost.desktop = true
+  setActiveSubject({
+    id: "pending",
+    name: "Omar",
+    description:
+      "Person who made an unidentifiable confirmation in French | Omar: Person involved in a brief conversational check-in",
+  })
+  flush()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Show when={activeSubjectData()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </Show>
+    </QueryClientProvider>
+  ))
+  const body = screen.getByTestId("subject-description")
+  expect(body).toHaveTextContent(
+    "Person who made an unidentifiable confirmation in French"
+  )
+  expect(body.textContent).not.toContain(" | ")
+  expect(body.textContent).not.toContain("Omar:")
+})
+
+it("clamps a long subject description behind Show more", async () => {
+  browserHost.desktop = true
+  const raw = Array.from(
+    { length: 40 },
+    (_, i) => `Ditto app: web app checked for sign-in status ${i}`
+  ).join(". ")
+  setActiveSubject({ id: "long-a", name: "Long subject", description: raw })
+  flush()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Show when={activeSubjectData()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </Show>
+    </QueryClientProvider>
+  ))
+  const body = screen.getByTestId("subject-description")
+  expect(body).toHaveClass("line-clamp-6")
+  const toggle = screen.getByRole("button", { name: "Show more" })
+  expect(toggle).toHaveAttribute("aria-expanded", "false")
+  expect(toggle).toHaveAttribute("aria-controls", body.id)
+
+  await fireEvent.click(toggle)
+  flush()
+  expect(screen.getByTestId("subject-description")).not.toHaveClass(
+    "line-clamp-6"
+  )
+  expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+    "aria-expanded",
+    "true"
+  )
+
+  setActiveSubject({ id: "long-b", name: "Other subject", description: raw })
+  flush()
+  expect(screen.getByTestId("subject-description")).toHaveClass("line-clamp-6")
+
+  setActiveSubject({
+    id: "short",
+    name: "Short subject",
+    description: "Brief.",
+  })
+  flush()
+  expect(screen.getByTestId("subject-description")).not.toHaveClass(
+    "line-clamp-6"
+  )
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+  view.unmount()
+  client.clear()
+  setActiveSubject(null)
+  flush()
+})
+
+// QA-35: opening a subject from the Library tray swaps the tray for the
+// subject browser in place. Keyboard focus moves to the opened subject's row
+// in the new list (desktop) or to its heading (mobile), not to <body>.
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+it.each([true, false])(
+  "keeps keyboard focus on the subject opened from the Library tray (desktop=%s)",
+  async (desktop) => {
+    browserHost.desktop = desktop
+    requestFiles()
+    flush()
+    setActiveSubject(null)
+    flush()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    // Stands in for the Loading boundary / settled query that replaces the
+    // browser after it first mounted (QA-35 re-check on prod).
+    const [browserMounted, setBrowserMounted] = createSignal(true)
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Show
+          when={mainSurface() === "memories"}
+          fallback={<SubjectDirectory fileTray />}
+        >
+          <Show when={browserMounted()}>
+            <SubjectBrowser onBack={() => setActiveSubject(null)} />
+          </Show>
+        </Show>
+      </QueryClientProvider>
+    ))
+    const trayRow = screen.getByRole("button", {
+      name: "View memory subject: Library subject",
+    })
+    trayRow.focus()
+    await fireEvent.click(trayRow)
+    flush()
+    expect(mainSurface()).toBe("memories")
+    expect(trayRow.isConnected).toBe(false)
+    await nextFrame()
+    await nextFrame()
+    const expectSubjectFocused = () => {
+      const focused = document.activeElement as HTMLElement
+      if (desktop) {
+        expect(focused).toHaveAttribute("data-subject-id", "subject-1")
+        expect(focused).toHaveAttribute("aria-current", "page")
+        expect(focused.closest(".subject-browser")).not.toBeNull()
+      } else {
+        expect(focused).toHaveRole("heading")
+        expect(focused).toHaveTextContent("Library subject")
+      }
+    }
+    expectSubjectFocused()
+
+    // The browser is replaced once more after focus landed: focus returns to
+    // the opened subject instead of staying on <body>.
+    setBrowserMounted(false)
+    flush()
+    expect(document.activeElement).toBe(document.body)
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    expectSubjectFocused()
+
+    // Once the person acts, a later remount leaves focus where it falls.
+    await fireEvent.keyDown(document.activeElement!, { key: "Tab" })
+    setBrowserMounted(false)
+    flush()
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    await nextFrame()
+    expect(document.activeElement).toBe(document.body)
+    view.unmount()
+    client.clear()
+    setActiveSubject(null)
+    flush()
+  }
+)
+
+it("describes each subject row with its visible count and description", () => {
+  setActiveSubject(null)
+  flush()
+  render(() => <SubjectDirectory />)
+  const row = screen.getByRole("button", {
+    name: "View memory subject: Library subject",
+  })
+  expect(row).toHaveAccessibleDescription("2 memories · description-2")
+})

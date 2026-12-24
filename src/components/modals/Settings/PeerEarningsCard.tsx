@@ -129,7 +129,7 @@ export const PeerEarningsCard: Component = () => {
                     class={cn(
                       "shrink-0 text-right tabular-nums",
                       earningDirection(entry()) === "in"
-                        ? "text-emerald-600 dark:text-emerald-400"
+                        ? "font-medium text-foreground"
                         : "text-muted-foreground"
                     )}
                     title={entry().price.fee_label}

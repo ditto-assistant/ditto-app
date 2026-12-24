@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Scout's expressions clear",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Scout's eyes solid during reactions",
+          "description": "Scout's eyes now stay solid while it reacts, keeping its expression clear."
+        }
+      ]
+    }
+  ]
+}

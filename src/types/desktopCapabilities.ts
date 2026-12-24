@@ -30,10 +30,39 @@ export interface DesktopPiStatus {
   workspace: string
   defaultWorkspace: string
   available: boolean
-  model: { ready: boolean; model: string; localModel: string | null }
+  model: {
+    ready: boolean
+    model: string
+    localModel: string | null
+    viaCliProxy?: boolean
+    cliProxyModel?: string | null
+  }
   omnisynthAccess: boolean
   active: number | null
   runs: DesktopPiRun[]
+}
+
+export interface DesktopCliProxyProvider {
+  id: string
+  label: string
+  modelCount: number
+  sampleModels: string[]
+}
+
+export interface DesktopCliProxyStatus {
+  state: "ready" | "auth_required" | "unavailable"
+  available: boolean
+  baseUrl: string
+  port: number
+  modelCount: number
+  providers: DesktopCliProxyProvider[]
+  detail?: string
+}
+
+export interface DesktopEngineCliProxyCoverage {
+  available: boolean
+  provider?: string
+  modelCount: number
 }
 
 export interface DesktopEngine {
@@ -43,6 +72,7 @@ export interface DesktopEngine {
   version: string | null
   updatable: boolean
   detail: string
+  cliProxy?: DesktopEngineCliProxyCoverage
 }
 
 export interface DesktopBrowserStatus {
@@ -65,7 +95,7 @@ export interface DesktopOmniSynthStatus {
 
 export interface DesktopLocalEngine {
   id: string
-  kind: "cli" | "env-key" | "ollama" | "free-trial"
+  kind: "cli" | "env-key" | "ollama" | "free-trial" | "gamma"
   provider: string
   envVar?: string
   model?: string
@@ -120,8 +150,46 @@ export interface DesktopLocalChatHistory {
   messages: DesktopLocalChatMessage[]
 }
 
+export interface DesktopObsidianVault {
+  id: string
+  name: string
+  path: string
+  open: boolean
+  source: "obsidian" | "custom"
+}
+
+export interface DesktopObsidianStatus {
+  appInstalled: boolean
+  cliInstalled: boolean
+  cliPath: string
+  bundledCliPath: string
+  canInstallCli: boolean
+  headlessCliInstalled: boolean
+  headlessCliPath: string
+  enabled: boolean
+  mode: "auto" | "cli" | "filesystem"
+  vaults: DesktopObsidianVault[]
+  cloudConnected: boolean
+}
+
 export type DesktopCapabilityEvent =
-  | { scope: "omnisynth"; type: "access" | "relay"; connected?: boolean; leaseID?: string; enabled?: boolean }
+  | {
+      scope: "omnisynth"
+      type: "access" | "relay"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+    }
+  | {
+      scope: "obsidian"
+      type: "access" | "relay" | "cli" | "vaults"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+      installed?: boolean
+      cliPath?: string
+      message?: string
+    }
   | { scope: "memory"; type: "progress" | "done"; message?: string }
   | {
       scope: "local-chat"
@@ -132,6 +200,8 @@ export type DesktopCapabilityEvent =
       text?: string
       message?: DesktopLocalChatMessage | string
       recalledCount?: number
+      /** "insufficient_balance": the gamma engine's hotkey got HTTP 402. */
+      code?: string
     }
   | {
       scope: "pi"
@@ -157,6 +227,149 @@ export interface DesktopT3ThreadSummary {
   title?: string
   state?: string
   updatedAt?: string
+}
+
+/** Video Studio on this Mac (off by default). */
+export interface DesktopVideoStudioRepo {
+  /** owner/name, derived from the checkout's origin remote. */
+  key: string
+  path: string
+  /** False when the folder moved or is gone since it was registered. */
+  available?: boolean
+  /** The committed .ditto/config.toml has a [simulator] serve command. */
+  hasSimulator?: boolean
+}
+
+export interface DesktopVideoStudioDependency {
+  name: "video-engine" | "uv" | "ffmpeg" | "chromium" | "omnisynth"
+  installed: boolean
+  install: string
+}
+
+export type DesktopVideoStudioJobState =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+
+export interface DesktopVideoStudioJob {
+  jobId: string
+  /** The video_* tool that started it, e.g. video_cut_build. */
+  tool: string
+  repo: string | null
+  slug: string | null
+  state: DesktopVideoStudioJobState
+  /** 0..1 when the engine reports progress. */
+  progress: number | null
+  startedAt: number
+  finishedAt: number | null
+  error?: { code: string; install?: string }
+}
+
+/** A video project on this Mac with a finished cut. */
+export interface DesktopVideoStudioProject {
+  repo: string
+  slug: string
+  sizeBytes: number
+  updatedAt: number
+  durationSec: number | null
+  lufs: number | null
+}
+
+/** video.json's visibility; anything else (or no manifest) is private. */
+export type DesktopVideoStudioVisibility = "private" | "library" | "public"
+
+export interface DesktopVideoStudioQa {
+  /** Absent from Desktop builds that predate the publish gate. */
+  visibility?: DesktopVideoStudioVisibility
+  lufs: number | null
+  overlaps: unknown[]
+  captionIssues: unknown[]
+  flagAudit: unknown
+  durationSec: number | null
+  pass?: boolean
+}
+
+/** The flag audit a delivery attaches to every artifact it uploads. */
+export interface DesktopVideoStudioDeliveryFlagAudit {
+  pass: boolean
+  /** False when qa could not run; `declared` is then unknown. */
+  ran: boolean
+  declared: boolean | null
+  registry: Record<string, unknown> | null
+  flags: { key: string; status: string; override?: Record<string, unknown> }[]
+  issues: string[]
+}
+
+export interface DesktopVideoStudioDelivery {
+  jobId: string
+  state: DesktopVideoStudioJobState
+  progress?: number
+  mp4ArtifactId?: string
+  srtArtifactId?: string
+  /** Absent from Desktop builds that predate the publish gate. */
+  visibility?: DesktopVideoStudioVisibility
+  flagAudit?: DesktopVideoStudioDeliveryFlagAudit
+}
+
+export interface DesktopVideoStudioStatus {
+  enabled: boolean
+  active: boolean
+  repos: DesktopVideoStudioRepo[]
+  runningJobs: number
+  sims: { simId: string; repo: string; url: string }[]
+  /** Absent from Desktop builds that predate the setup checks. */
+  dependencies?: DesktopVideoStudioDependency[]
+  /** Recent jobs, oldest first. Absent from older Desktop builds. */
+  jobs?: DesktopVideoStudioJob[]
+}
+
+/** Local video agent settings (Desktop runtime video-agent.cjs). */
+export interface DesktopVideoAgentSettings {
+  /** Loopback OpenAI-compatible base, e.g. Ollama's http://127.0.0.1:11434/v1. */
+  baseUrl: string
+  /** Empty: the endpoint's first listed model. */
+  model: string
+  frontierModel: string
+  /** auto = local with frontier fallback. */
+  mode: "auto" | "local" | "frontier"
+  callTimeoutSec: number
+  maxParseFailures: number
+  maxTurns: number
+  /** auto mode: local turns before moving to the frontier model. */
+  localTurnBudget: number
+}
+
+export interface DesktopVideoAgentEpisode {
+  episodeId: string
+  state: "running" | "finished" | "failed" | "cancelled" | "stopped"
+  repo: string
+  slug: string
+  engine: "local" | "frontier"
+  fallback: { reason: string; detail: string; atTurn: number } | null
+  turns: number
+  toolCalls: number
+  escalations: number
+  startedAt: number
+  metrics?: Record<string, unknown>
+  error?: { code: string; message: string }
+}
+
+export interface DesktopVideoAgentStatus {
+  settings: DesktopVideoAgentSettings
+  episodes: DesktopVideoAgentEpisode[]
+}
+
+/** An approved storyboard for the local video agent. */
+export interface DesktopVideoStoryboard {
+  title: string
+  repo: string
+  slug: string
+  scenario?: string
+  /** The approved video.json: vo lines, scenes, tts, chrome, music. */
+  manifest: Record<string, unknown>
+  scenes: { name: string; action: string; route?: string }[]
+  strudel?: string
 }
 
 type Call<T> = Promise<DesktopCapabilityResult<T>>
@@ -195,6 +408,45 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ): Call<unknown>
+  videoStudioStatus?(uid: string): Call<DesktopVideoStudioStatus>
+  videoStudioSetEnabled?(
+    uid: string,
+    enabled: boolean
+  ): Call<DesktopVideoStudioStatus>
+  videoStudioChooseRepo?(
+    uid: string
+  ): Call<{ key: string; path: string } | null>
+  videoStudioRemoveRepo?(
+    uid: string,
+    key: string
+  ): Call<DesktopVideoStudioStatus>
+  videoStudioProjects?(uid: string): Call<DesktopVideoStudioProject[]>
+  videoStudioReadCut?(
+    uid: string,
+    repo: string,
+    slug: string
+  ): Call<{ mp4: Uint8Array; captions: string }>
+  videoStudioQa?(
+    uid: string,
+    repo: string,
+    slug: string
+  ): Call<DesktopVideoStudioQa>
+  videoStudioDeliver?(
+    uid: string,
+    repo: string,
+    slug: string,
+    title: string
+  ): Call<DesktopVideoStudioDelivery>
+  videoStudioAgentStatus?(uid: string): Call<DesktopVideoAgentStatus>
+  videoStudioSetAgentSettings?(
+    uid: string,
+    patch: Partial<DesktopVideoAgentSettings>
+  ): Call<DesktopVideoAgentStatus>
+  videoStudioRunLocal?(
+    uid: string,
+    storyboard: DesktopVideoStoryboard
+  ): Call<DesktopVideoAgentEpisode>
+  videoStudioCancelLocal?(uid: string, episodeId: string): Call<boolean>
   t3Status?(uid: string): Call<DesktopT3Status>
   t3ListThreads?(
     uid: string
@@ -225,9 +477,12 @@ export interface DesktopCapabilitiesBridge {
   piRun(uid: string, prompt: string, sessionId?: string): Call<{ id: number }>
   piCancel(uid: string): Call<boolean>
   piLogin(uid: string): Call<boolean>
-  enginesStatus(
-    uid: string
-  ): Call<{ engines: DesktopEngine[]; updating: string | null; busy: boolean }>
+  enginesStatus(uid: string): Call<{
+    engines: DesktopEngine[]
+    cliproxy?: DesktopCliProxyStatus
+    updating: string | null
+    busy: boolean
+  }>
   enginesUpdate(uid: string, provider: string): Call<DesktopEngine>
   enginesLogin(uid: string, provider: string): Call<boolean>
   terminalOpen(
@@ -255,7 +510,28 @@ export interface DesktopCapabilitiesBridge {
   omnisynthSetAccess(uid: string, enabled: boolean): Call<boolean>
   omnisynthLaunch(uid: string): Call<unknown>
   omnisynthSetChatAccess?(uid: string, enabled: boolean): Call<boolean>
-  omnisynthRelayLink?(uid: string, token: string, apiBase: string): Call<{ leaseID: string; connected: boolean }>
+  omnisynthRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
   omnisynthRelayUnlink?(uid: string): Call<unknown>
+  obsidianStatus?(uid: string): Call<DesktopObsidianStatus>
+  obsidianSetEnabled?(
+    uid: string,
+    enabled: boolean,
+    mode?: "auto" | "cli" | "filesystem"
+  ): Call<boolean>
+  obsidianInstallCli?(
+    uid: string
+  ): Call<{ installed: boolean; cliPath: string; message: string }>
+  obsidianChooseVault?(uid: string): Call<boolean | null>
+  obsidianRemoveVault?(uid: string, vaultId: string): Call<boolean>
+  obsidianRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
+  obsidianRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

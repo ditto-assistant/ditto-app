@@ -53,6 +53,26 @@ describe("forwardTargets", () => {
     })
   })
 
+  it("never offers the legacy Instruction keeper", () => {
+    const targets = forwardTargets({
+      kgID: "",
+      agents: [
+        ...agents,
+        agent({
+          id: "ditto-instruction-sync",
+          name: "Instruction keeper",
+          mainThreadId: "ditto-instruction-sync",
+        }),
+      ],
+      main,
+      currentAgentId: "research",
+      ...labels,
+    })
+    expect(targets.map((target) => target.agentId)).not.toContain(
+      "ditto-instruction-sync"
+    )
+  })
+
   it("leaves Main out when the message is already in Main's chat", () => {
     const targets = forwardTargets({
       kgID: "",

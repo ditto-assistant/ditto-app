@@ -1,8 +1,11 @@
 import {
+  isComposioAppAbandoned,
+  removePendingComposioConnection,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 import {
+  type InfiniteData,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -25,10 +28,16 @@ import {
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
+import { isPunctuationOnlyCatalogQuery } from "@/components/apps/catalogPresentation"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
 const DEFAULT_PAGE_SIZE = 50
+const EMPTY_COMPOSIO_APPS_PAGE: InfiniteData<ComposioAppsResponse> = {
+  pages: [{ apps: [], total: 0, categories: [] }],
+  pageParams: [""],
+}
 
 function unwrap<T>(result: { ok?: T; err?: Error }): T {
   if (result.err) throw result.err
@@ -47,30 +56,40 @@ export function useComposioApps(
 ) {
   const { user } = useAuth()
 
-  return useInfiniteQuery<ComposioAppsResponse, Error>(() => {
+  const queryKey = () => {
     const userId = user()?.uid
     const current = options()
     const query = current.query?.trim() ?? ""
     const category = current.category?.trim() ?? ""
     const limit = current.limit ?? DEFAULT_PAGE_SIZE
     const slugs = current.slugs?.filter(Boolean) ?? []
+    return [
+      COMPOSIO_APPS_QUERY_KEY,
+      userId,
+      query,
+      current.status ?? "",
+      category,
+      current.featured ?? false,
+      current.sort ?? "popular",
+      limit,
+      slugs.join(","),
+    ] as const
+  }
+
+  const query = useInfiniteQuery<ComposioAppsResponse, Error>(() => {
+    const userId = user()?.uid
+    const current = options()
+    const queryText = current.query?.trim() ?? ""
+    const category = current.category?.trim() ?? ""
+    const limit = current.limit ?? DEFAULT_PAGE_SIZE
+    const slugs = current.slugs?.filter(Boolean) ?? []
 
     return {
-      queryKey: [
-        COMPOSIO_APPS_QUERY_KEY,
-        userId,
-        query,
-        current.status ?? "",
-        category,
-        current.featured ?? false,
-        current.sort ?? "popular",
-        limit,
-        slugs.join(","),
-      ],
+      queryKey: queryKey(),
       queryFn: async ({ pageParam = "" }) =>
         unwrap(
           await listComposioApps(userId as string, {
-            query,
+            query: queryText,
             ...(slugs.length ? { slugs } : {}),
             status: current.status,
             category,
@@ -84,21 +103,30 @@ export function useComposioApps(
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       // A concrete first page prevents Solid Query's data getter from
       // suspending the composer when lazy mention discovery is enabled.
-      placeholderData: () => ({
-        pages: [{ apps: [], total: 0, categories: [] }],
-        pageParams: [""],
-      }),
-      enabled: !!userId && current.enabled !== false,
+      placeholderData: () => EMPTY_COMPOSIO_APPS_PAGE,
+      enabled:
+        !!userId &&
+        current.enabled !== false &&
+        !isPunctuationOnlyCatalogQuery(queryText),
       // The catalog is persisted, so a reload restores it with its original
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.
       staleTime: 30_000,
-      refetchInterval: (catalogQuery) =>
-        catalogQuery.state.data?.pages.some((page) =>
-          page.apps.some((app) => app.connectionStatus === "connecting")
+      refetchInterval: (catalogQuery) => {
+        if (!userId) return false
+        return catalogQuery.state.data?.pages.some((page) =>
+          page.apps.some(
+            (app) =>
+              app.connectionStatus === "connecting" &&
+              !(
+                typeof isComposioAppAbandoned === "function" &&
+                isComposioAppAbandoned(userId, app.slug)
+              )
+          )
         )
           ? 3_000
-          : false,
+          : false
+      },
       // Returning from Composio's hosted connection flow is the primary status
       // refresh path. The backend owns account polling; the browser only
       // refreshes this catalog and consumes its normalized connection status.
@@ -107,6 +135,17 @@ export function useComposioApps(
       refetchOnWindowFocus: "always",
     }
   })
+
+  // Serve `.data` synchronously from the QueryClient cache so window-focus
+  // refetches, 3-second connecting polls, or slow/errored catalog lookups
+  // never suspend `<Loading fallback={<ConversationSkeleton />}>` in ChatFeed.
+  return withCachedQueryData<InfiniteData<ComposioAppsResponse>, typeof query>(
+    query,
+    queryKey,
+    {
+      placeholderData: () => EMPTY_COMPOSIO_APPS_PAGE,
+    }
+  )
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
@@ -235,8 +274,16 @@ export function useDisconnectComposioApp() {
     Error,
     DisconnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, connectionId }) =>
-      unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    mutationFn: async ({ slug, connectionId }) => {
+      const uid = user()!.uid
+      const result = unwrap(
+        await disconnectComposioApp(uid, slug, connectionId)
+      )
+      // Stop any background /complete polling for a deleted or cancelled
+      // pending attempt immediately across tabs and reloads (DITTO-3705).
+      removePendingComposioConnection(uid, connectionId)
+      return result
+    },
     onSuccess: invalidateCaches,
   }))
 }

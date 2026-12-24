@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to your place in the Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore focus after closing a file preview",
+          "description": "When you close a Library file preview, keyboard focus returns to the file you opened, making it easier to continue browsing."
+        }
+      ]
+    }
+  ]
+}

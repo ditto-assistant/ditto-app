@@ -7,6 +7,7 @@ import {
   parseSlackOAuthCallbackURL,
   SLACK_NATIVE_HTTPS_CALLBACK_URL,
 } from "./slackOAuth"
+import { shareableAppOrigin } from "./spaceLink"
 
 const KEY_PREFIX = "connector-oauth:"
 const NATIVE_KEY_PREFIX = "connector-oauth-native:"
@@ -48,9 +49,29 @@ export function usesNativeConnectorOAuth(
   )
 }
 
+export function isBundledDesktopOrigin(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    !Capacitor.isNativePlatform() &&
+    !/^https?:\/\//i.test(window.location.origin)
+  )
+}
+
+export function usesDesktopOAuthBridge(): boolean {
+  return (
+    isBundledDesktopOrigin() && Boolean(window.dittoDesktop?.oauth?.authorize)
+  )
+}
+
 export function connectorOAuthRedirectUri(provider: string): string {
   if (usesNativeConnectorOAuth(provider)) {
     return nativeProviders[provider].redirectUri
+  }
+  if (isBundledDesktopOrigin()) {
+    if (provider === "slack" || provider === "discord") {
+      return nativeProviders[provider].redirectUri
+    }
+    return shareableAppOrigin() + connectorOAuthCallbackPath(provider)
   }
   return window.location.origin + connectorOAuthCallbackPath(provider)
 }
@@ -241,7 +262,7 @@ export type ConnectorOAuthPopupOutcome = "connected" | "failed"
  * browser blocked it.
  */
 export function openConnectorOAuthPopup(provider: string): Window | null {
-  if (Capacitor.isNativePlatform()) return null
+  if (Capacitor.isNativePlatform() || isBundledDesktopOrigin()) return null
   const popup = window.open(
     "",
     `ditto-connector-oauth-${window.location.host}-${provider}`,

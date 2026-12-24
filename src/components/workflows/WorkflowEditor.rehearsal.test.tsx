@@ -74,6 +74,18 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    ready: true,
+    canWrite: true,
+  }),
+}))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+}))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow computer sessions more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the live view when a session starts",
+          "description": "The floating computer view now opens as soon as session progress arrives, so you can follow along without having to open it yourself."
+        }
+      ]
+    }
+  ]
+}

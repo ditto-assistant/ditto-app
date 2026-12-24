@@ -262,10 +262,7 @@ function SetupPanel(props: { slug: string; name: string; id: string }) {
         </Match>
         <Match when={state.status(props.slug) === "paid_plan"}>
           <p class="text-sm text-muted-foreground">
-            <T>
-              Connecting chat apps comes with a paid plan. You can add one after
-              setup.
-            </T>
+            <T>This connection is unavailable for this account.</T>
           </p>
         </Match>
         <Match when={state.waiting() === props.slug}>

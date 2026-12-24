@@ -7,7 +7,11 @@ import {
   createOnScreen,
   storedPaperLook,
 } from "./PaperAvatar"
-import PixelAvatar, { PIXEL_PALETTES, pixelLookFor } from "./PixelAvatar"
+import PixelAvatar, {
+  PIXEL_PALETTES,
+  pixelLookFor,
+  storedPixelLook,
+} from "./PixelAvatar"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
 export function agentHue(id: string): number {
@@ -19,7 +23,7 @@ export function agentHue(id: string): number {
 /**
  * One bot's face, used wherever a bot is listed or addressed. External MCP /
  * connector clients keep their brand logo, while Main Ditto and every Ditto
- * agent render as a holographic Pixel variant (colour, head shape, and prop)
+ * agent render as a matte Pixel variant (colour, head shape, and prop)
  * with live working & emotive animations.
  */
 export default function AgentAvatar(props: {
@@ -29,13 +33,6 @@ export default function AgentAvatar(props: {
   working?: boolean
   /** Currently open agent. */
   active?: boolean
-  /**
-   * Sidebar/rail slot only: this agent has burrowed down out of its slot
-   * because its live Pixel companion is currently on stage in the chat.
-   */
-  departed?: boolean
-  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
-  memoryPulse?: number
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
 }) {
@@ -55,6 +52,7 @@ export default function AgentAvatar(props: {
       name: props.agent.name,
       description: description(),
       paperLook: storedPaperLook(props.agent.metadata.avatar),
+      pixelLook: storedPixelLook(props.agent.metadata.avatar),
     })
   const accentColor = () => PIXEL_PALETTES[pixelLook().color].accent
 
@@ -97,10 +95,9 @@ export default function AgentAvatar(props: {
             description={description()}
             size={props.size}
             paperLook={storedPaperLook(props.agent.metadata.avatar)}
+            pixelLook={storedPixelLook(props.agent.metadata.avatar)}
             working={props.working}
             active={props.active}
-            departed={props.departed}
-            memoryPulse={props.memoryPulse}
             mood={props.mood}
           />
         }

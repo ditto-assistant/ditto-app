@@ -35,13 +35,14 @@ export async function listShareAccess(shareId: string) {
 }
 
 /**
- * Grant a friend view access to a share
+ * Grant a friend (by username, or by uid when they have no username) or a
+ * Space view access to a share
  * @example
- * const grant = await grantShareAccess("share-123", "mayarivera")
+ * const grant = await grantShareAccess("share-123", { username: "mayarivera" })
  */
 export async function grantShareAccess(
   shareId: string,
-  subject: { username?: string; groupId?: string }
+  subject: { username?: string; userId?: string; groupId?: string }
 ) {
   const url = (userId: string) =>
     `/api/v4/users/${userId}/shares/${encodeURIComponent(shareId)}/access`

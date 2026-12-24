@@ -4,6 +4,7 @@ import {
   createUniqueId,
   For,
   Show,
+  snapshot,
   untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -68,7 +69,7 @@ export function CodeProjectEditor(props: {
     initial?.repos.map(repoUrl) ?? []
   )
   const [resources, setResources] = createSignal<ProjectResource[]>(
-    initial?.resources ?? []
+    snapshot(initial?.resources ?? [])
   )
   const [repoInput, setRepoInput] = createSignal("")
   const [fileQuery, setFileQuery] = createSignal("")

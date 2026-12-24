@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Finish signup after a reload",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep campaign details while signup completes",
+          "description": "If signup reloads before it finishes, campaign attribution now remains available to complete the onboarding profile."
+        }
+      ]
+    }
+  ]
+}

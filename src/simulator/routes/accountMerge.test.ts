@@ -90,3 +90,20 @@ it("refuses approval once the target deleted the destination Space", async () =>
   )
   expect(getErrorCode(approved.err)).toBe("account_merge_invalid")
 })
+
+it("retries a failed pre-move account_merge_failed request in the simulator", async () => {
+  resetAccountMergeSimulatorState(["pre-move-failed"])
+  const retried = await fetchDittoAPI(
+    "/api/v5/account-merge/sim-merge-pre-move-failed/retry",
+    z
+      .object({ id: z.string(), status: z.string(), stage: z.string() })
+      .passthrough(),
+    { method: "POST" }
+  )
+  expect(retried.err).toBeUndefined()
+  expect(retried.ok).toMatchObject({
+    id: "sim-merge-pre-move-failed",
+    status: "running",
+    stage: "data_moved",
+  })
+})

@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 import { useVoices } from "@/hooks/useVoices"
+import { WakeWordSettings } from "./WakeWordSettings"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
@@ -234,6 +235,8 @@ const VoiceSettingsContent: Component = () => {
         title={<T>Voice</T>}
         description={<T>Choose how Ditto sounds and responds in Live mode.</T>}
       />
+
+      <WakeWordSettings />
 
       <div>
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

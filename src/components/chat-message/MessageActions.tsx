@@ -6,11 +6,20 @@ import {
   FileText,
   Link2,
   Loader2,
+  Reply,
   Share2,
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  lazy,
+  Loading,
+  onSettled,
+  Show,
+} from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
@@ -35,6 +44,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { engagement } from "@/lib/engagement"
 import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { ensureConversationMemoryShare } from "@/api/memoryShares"
@@ -42,7 +52,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { notifyError } from "@/lib/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
-import MemoryShareDialog from "./MemoryShareDialog"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
@@ -77,8 +87,17 @@ interface MessageActionsProps {
   canCopy?: boolean
   /** A rating requires an actual output to evaluate, not activity alone. */
   canEvaluate?: boolean
-  /** Assistant default: Copy + More, with feedback inside More. */
+  /** Assistant default: Copy + More. */
   compact?: boolean
+  /**
+   * Report lives in this overflow menu on web and desktop. The phone action
+   * sheet has its own Report response row, so the sheet hides this duplicate.
+   */
+  reportInMenu?: boolean
+  /** Opens the report dialog from the phone action sheet, which stays mounted. */
+  onBindReport?: (open: () => void) => void
+  /** The phone sheet closes once a report is stored. */
+  onReportSubmitted?: () => void
   /** Whether this row currently contains rendered Markdown that can be flattened. */
   canCopyUnformatted?: boolean
   /** Canonical final-answer Markdown, used even when its disclosure is collapsed. */
@@ -119,7 +138,12 @@ interface MessageActionsProps {
    */
   canEdit?: boolean
   onEdit?: () => void
+  /** Completed user/assistant messages with readable text can be replied to. */
+  canReply?: boolean
+  onReply?: () => void
 }
+
+const MemoryShareDialog = lazy(() => import("./MemoryShareDialog"))
 
 const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
 
@@ -242,8 +266,15 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
   let editFromMenu = false
+  let replyFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+  const handleReplyClick = () => {
+    triggerLightHaptic()
+    track("conversation", { action: "reply" })
+    props.onReply?.()
+  }
   const compactUserActions = () => props.isUser && props.compactUser === true
+  const inEnclosingDialog = Boolean(useDialogOverlayMount())
 
   const handleCopyLink = async () => {
     triggerLightHaptic()
@@ -378,6 +409,19 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     feedback.toggleFeedback(type)
   }
 
+  const canReport = () =>
+    !props.isUser && !props.hideActions.feedback && isWritable()
+
+  const openReportDialog = () => {
+    triggerLightHaptic()
+    setFlagDialogOpen(true)
+  }
+  // Bound after mount so the phone sheet can open this dialog without a
+  // second feedback hook. onSettled is a write location; setup is not.
+  onSettled(() => {
+    props.onBindReport?.(openReportDialog)
+  })
+
   const handleFlagSubmit = async (
     reason: Parameters<typeof feedback.submitFlag>[0],
     details?: string
@@ -385,6 +429,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     const success = await feedback.submitFlag(reason, details)
     if (success) {
       setFlagDialogOpen(false)
+      props.onReportSubmitted?.()
       toast.success(t(msg("Report submitted. Thank you.")))
     }
     return success
@@ -462,6 +507,28 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
+        {/* Reply button - quick inline action on completed user/assistant messages */}
+        <Show
+          when={
+            props.canReply &&
+            props.onReply &&
+            isWritable() &&
+            !compactUserActions()
+          }
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            data-testid="message-reply-action"
+            onClick={handleReplyClick}
+            disabled={props.isOptimistic}
+            aria-label={t(msg("Reply to message"))}
+          >
+            <Reply size={16} aria-hidden="true" />
+          </Button>
+        </Show>
+
         {/* Edit button - only for the latest user message pair. Starts a
             transactional composer state; deletion is deferred until Submit so
             Cancel leaves the original pair untouched. */}
@@ -535,9 +602,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
-        {/* Overflow menu - secondary actions */}
+        {/* Overflow menu - secondary actions. When opened inside a modal dialog
+            or phone action sheet, keep modal={true} so the menu un-hides itself
+            from the parent dialog's aria-hide-outside isolation. */}
         <DropdownMenu
-          modal={false}
+          modal={inEnclosingDialog}
+          gutter={6}
           onOpenChange={(open) => {
             if (open) props.onMenuOpen?.()
           }}
@@ -549,7 +619,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             as={Button}
             variant="ghost"
             size="icon"
-            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20 active:bg-background/30 data-[expanded]:bg-background/30 data-[expanded]:text-foreground transition-colors"
             disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
@@ -559,15 +629,17 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
-              // The report dialog owns focus after its menu item is selected.
+              // The report dialog or composer owns focus after its menu item is selected.
               if (
                 flagDialogOpen() ||
                 shareDialogOpen() ||
                 usageDialogOpen() ||
-                editFromMenu
+                editFromMenu ||
+                replyFromMenu
               )
                 event.preventDefault()
               editFromMenu = false
+              replyFromMenu = false
             }}
           >
             <Show when={props.usage}>
@@ -618,6 +690,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </div>
               <DropdownMenuSeparator />
             </Show>
+            <Show when={props.canReply && props.onReply && isWritable()}>
+              <DropdownMenuItem
+                class="gap-2"
+                data-testid="message-reply-menu-item"
+                disabled={props.isOptimistic}
+                onSelect={() => {
+                  replyFromMenu = true
+                  handleReplyClick()
+                }}
+              >
+                <Reply class="h-4 w-4" aria-hidden="true" />
+                <span>
+                  <T>Reply</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
             <Show when={compactUserActions()}>
               <Show when={props.canCopy !== false}>
                 <DropdownMenuItem
@@ -643,41 +731,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   </span>
                 </DropdownMenuItem>
               </Show>
-            </Show>
-            <Show
-              when={
-                !props.isUser &&
-                props.compact &&
-                props.canEvaluate !== false &&
-                !props.hideActions.feedback &&
-                isWritable()
-              }
-            >
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => handleFeedbackClick("like")}
-              >
-                <ResponseActionIcon name="positive" />
-                <span>
-                  {feedback.feedbackType() === "like"
-                    ? t(msg("Remove like"))
-                    : t(msg("Helpful response"))}
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => handleFeedbackClick("dislike")}
-              >
-                <ResponseActionIcon name="negative" />
-                <span>
-                  {feedback.feedbackType() === "dislike"
-                    ? t(msg("Remove dislike"))
-                    : t(msg("Unhelpful response"))}
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
             </Show>
             <Show when={!props.isUser && props.canCopyUnformatted}>
               <DropdownMenuItem
@@ -807,18 +860,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               />
             </Show>
 
-            <Show
-              when={
-                !props.isUser && !props.hideActions.feedback && isWritable()
-              }
-            >
+            {/* Play AI-Generated Content policy: every assistant reply must
+                be reportable from this menu (DITTO-3674). */}
+            <Show when={canReport() && props.reportInMenu !== false}>
               <DropdownMenuItem
                 class="gap-2"
+                data-testid="message-report-menu-item"
                 disabled={props.isOptimistic || feedback.isSubmitting()}
-                onSelect={() => {
-                  triggerLightHaptic()
-                  setFlagDialogOpen(true)
-                }}
+                onSelect={openReportDialog}
               >
                 <ResponseActionIcon name="flag" />
                 <span>
@@ -902,11 +951,29 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         </div>
       </Show>
       <Show when={canLinkMemory() && shareDialogMounted()}>
-        <MemoryShareDialog
-          open={shareDialogOpen()}
-          pairID={props.pairID}
-          onClose={() => setShareDialogOpen(false)}
-          returnFocus={() => moreActionsTrigger}
+        <OptionalLazyBoundary name="MemoryShareDialog">
+          <Loading fallback={null}>
+            <MemoryShareDialog
+              open={shareDialogOpen()}
+              pairID={props.pairID}
+              onClose={() => setShareDialogOpen(false)}
+              returnFocus={() => moreActionsTrigger}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
+      <Show when={flagDialogMounted()}>
+        <FeedbackFlagDialog
+          open={flagDialogOpen()}
+          onSubmit={handleFlagSubmit}
+          onClose={() => setFlagDialogOpen(false)}
+          returnFocus={() => {
+            const sheetReport = document.querySelector<HTMLElement>(
+              "[data-testid='message-action-sheet-report']"
+            )
+            if (sheetReport?.isConnected) return sheetReport
+            return moreActionsTrigger
+          }}
         />
       </Show>
       <Show when={usageDialogMounted() && props.usage}>
@@ -918,14 +985,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             returnFocus={() => moreActionsTrigger}
           />
         )}
-      </Show>
-      <Show when={flagDialogMounted()}>
-        <FeedbackFlagDialog
-          open={flagDialogOpen()}
-          onSubmit={handleFlagSubmit}
-          onClose={() => setFlagDialogOpen(false)}
-          returnFocus={() => moreActionsTrigger}
-        />
       </Show>
     </div>
   )

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Less interruption when Ditto updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Apply updates when you safely return",
+          "description": "The web app can now apply a waiting update silently when you return to a safe point, instead of interrupting your current work with a reload prompt. Updates that could disrupt an active session wait until it is safe to continue."
+        }
+      ]
+    }
+  ]
+}

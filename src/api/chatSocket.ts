@@ -1,4 +1,15 @@
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { MessageContextSchema } from "@/types/messageContext"
+import type { MessageMention } from "@/api/LLM"
+import {
+  MentionChainSchema,
+  MessageMentionSchema,
+  RespondingAgentSchema,
+} from "@/api/workflowSuggestions"
 /**
  * Realtime chat socket client for the v5 agent-chat WebSocket protocol.
  *
@@ -36,10 +47,9 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
-import {
-  desktopMusicLease,
-  withDesktopMusicMetadata,
-} from "@/desktop/desktopMusicTools"
+import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
+import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
+import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -92,6 +102,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "chat.progress",
   "chat.usage",
   "workflow.suggestion",
+  "chat.card.updated",
   "chat.compaction",
   "seed.memories",
   "reasoning.content",
@@ -110,10 +121,17 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.error",
   "prompt.status",
   "compaction.status",
+  "background.task.status",
+  "account_merge.updated",
   "connector.messages.updated",
   "connector.threads.updated",
   "connector.connection.updated",
   "connector.typing",
+  "group.message",
+  "group.stream.start",
+  "group.stream.delta",
+  "group.stream.done",
+  "group.participants.updated",
   "command.ack",
   "command.nack",
   "resume.miss",
@@ -155,6 +173,9 @@ export const ChatSocketEventSchema = z.object({
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
   messageContext: MessageContextSchema.optional().catch(undefined),
+  mentions: z.array(MessageMentionSchema).optional().catch(undefined),
+  respondingAgent: RespondingAgentSchema.optional().catch(undefined),
+  mentionChain: MentionChainSchema.optional().catch(undefined),
   // Server-owned delivery origins the live feed draws differently. Anything
   // else is dropped, never trusted as a label. approval_outcome is the turn
   // the backend starts once a card's decision lands (DITTO-2468);
@@ -166,6 +187,7 @@ export const ChatSocketEventSchema = z.object({
       "approval_outcome",
       "workflow_authoring",
       "system_notification",
+      "background_task",
     ])
     .optional()
     .catch(undefined),
@@ -176,6 +198,9 @@ export const ChatSocketEventSchema = z.object({
   // Error reference (backend request id / error_events.ref) for failures.
   ref: z.string().optional(),
   retryable: z.boolean().optional(),
+  // The turn failed on the person's own API key in a way Ditto billing
+  // fallback would answer; the failure card may offer to turn it on.
+  byokFallback: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
   failedAt: z.string().optional(),
@@ -223,6 +248,14 @@ export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
 export const CHAT_PROGRESS_CAPABILITY = "chat_progress_v1"
+export const CHAT_DRAFT_EMOTE_CAPABILITY = "draft_emote_v1"
+
+export interface DraftEmoteInput {
+  graphID: string
+  threadID: string
+  content: string
+  draftSeq: number
+}
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
@@ -235,6 +268,7 @@ export type ChatCommandName = (typeof CHAT_COMMAND_NAMES)[number]
 export interface ChatCommandTarget {
   graphID?: string
   threadID: string
+  agentOwner?: string
 }
 
 export interface ChatCommandInput {
@@ -332,6 +366,7 @@ export interface EnqueueChatMessageInput {
   clientMessageID: string
   content: string
   metadata?: Record<string, unknown>
+  mentions?: MessageMention[]
 }
 
 /** Idempotency key for enqueue verbs; server dedupes on clientMessageID. */
@@ -547,7 +582,14 @@ function musicCommand(
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined
-  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  const current = withXLocalChatAccountsMetadata(
+    withDesktopObsidianMetadata(
+      withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+      getAPIBaseURL(),
+      userID
+    ),
+    userID
+  )
   return {
     ...command,
     payload: {
@@ -628,6 +670,12 @@ export interface ChatSocketClient {
     messageID: string,
     status: ChatMessageTerminalStatus
   ): boolean
+  /**
+   * Ask the backend decision model to classify the caller's unsent composer
+   * draft over the open WebSocket. Ephemeral: never queued if the socket is
+   * closed; returns false when the caller should fall back or skip.
+   */
+  sendDraftEmote(input: DraftEmoteInput): boolean
 }
 
 const PERSIST_DEBOUNCE_MS = 250
@@ -1201,6 +1249,11 @@ export function createChatSocketClient(
           )
         }),
       ])
+      // Guard stale mint settlements before touching shared session state
+      // (TLA+ counterexamples: connect -> close -> mintResolve repopulated
+      // capabilities while idle; connect -> close -> connect -> mint1Resolve/Reject
+      // cleared dialing for the active session).
+      if (!started || session !== mySession) return
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
       // Capabilities are negotiated per dial. Clear stale capabilities when
@@ -1208,8 +1261,8 @@ export function createChatSocketClient(
       // server's ready frame can still add capabilities after the socket opens.
       setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
-      dialing = false
       if (!started || session !== mySession) return
+      dialing = false
       setStatus("degraded")
       if (handleChatReadError("ws-session", error) === "disabled") {
         // Backend build has no chat routes; stop hammering. connect() or an
@@ -1221,9 +1274,9 @@ export function createChatSocketClient(
     } finally {
       clearTimeout(mintTimer)
     }
-    if (!started || session !== mySession || isBackgrounded()) {
+    if (isBackgrounded()) {
       dialing = false
-      if (started && session === mySession) setStatus("degraded")
+      setStatus("degraded")
       return
     }
 
@@ -1363,10 +1416,12 @@ export function createChatSocketClient(
     if (event.type === "resume.miss" && event.streamID) {
       const state = streamSequences.get(event.streamID)
       streamSequences.delete(event.streamID)
+      const turnID = event.turnID || state?.turnID || ""
       emitEvent({
         ...event,
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
+        ...(turnID ? { turnID } : {}),
       })
       // The missed frames are gone; the completion is now the only signal.
       releaseQueueCompletions(event.streamID)
@@ -1540,6 +1595,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      setCapabilities([])
       setStatus("idle")
     },
     status: () => status,
@@ -1634,9 +1690,17 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: withDesktopMusicMetadata(
-          input.metadata,
-          getAPIBaseURL(),
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+        metadata: withXLocalChatAccountsMetadata(
+          withDesktopObsidianMetadata(
+            withDesktopMusicMetadata(
+              input.metadata,
+              getAPIBaseURL(),
+              options.userID
+            ),
+            getAPIBaseURL(),
+            options.userID
+          ),
           options.userID
         ),
       })
@@ -1648,6 +1712,31 @@ export function createChatSocketClient(
         messageID,
         status: statusValue,
       })
+    },
+    sendDraftEmote(input) {
+      if (
+        !started ||
+        !socket ||
+        !socketOpen ||
+        socket.readyState !== WS_OPEN ||
+        !negotiatedCapabilities.includes(CHAT_DRAFT_EMOTE_CAPABILITY)
+      ) {
+        return false
+      }
+      try {
+        socket.send(
+          JSON.stringify({
+            type: "draft.emote",
+            graphID: input.graphID,
+            threadID: input.threadID,
+            content: input.content,
+            draftSeq: input.draftSeq,
+          })
+        )
+        return true
+      } catch {
+        return false
+      }
     },
   }
 }
@@ -1669,6 +1758,59 @@ export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
   if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
   simulatorEmitFrame(partial)
   return true
+}
+
+const SIMULATOR_CAPABILITIES = [CHAT_DRAFT_EMOTE_CAPABILITY] as const
+
+function classifySimulatorDraftEmote(content: string): {
+  mood: string
+  motion: string
+} {
+  const lower = content.toLowerCase()
+  if (
+    /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(lower)
+  ) {
+    return { mood: "stern", motion: "" }
+  }
+  if (
+    /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+      lower
+    )
+  ) {
+    return { mood: "sad", motion: "" }
+  }
+  if (
+    /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+      lower
+    )
+  ) {
+    return { mood: "determined", motion: "" }
+  }
+  if (
+    /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(lower) &&
+    !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+  ) {
+    return { mood: "celebrate", motion: "hop" }
+  }
+  if (/urgent|outage|emergency|broken prod|deadline/.test(lower)) {
+    return { mood: "alarm", motion: "shake" }
+  }
+  if (/oh no|shocked|what\?!|unbelievable|no way/.test(lower)) {
+    return { mood: "shocked", motion: "hop" }
+  }
+  if (/tired|sleepy|exhausted|late night|yawn/.test(lower)) {
+    return { mood: "sleepy", motion: "lie" }
+  }
+  if (/love|thank|grateful|lifesaver|appreciate/.test(lower)) {
+    return { mood: "love", motion: "hop" }
+  }
+  if (/nervous|worried|anxious|scared|stress/.test(lower)) {
+    return { mood: "nervous", motion: "" }
+  }
+  if (/happy|awesome|excited|amazing|yay/.test(lower)) {
+    return { mood: "excited", motion: "hop" }
+  }
+  return { mood: "curious", motion: "" }
 }
 
 function createSimulatorChatSocketClient(
@@ -1715,7 +1857,11 @@ function createSimulatorChatSocketClient(
     connect() {
       if (status === "open") return
       setStatus("open")
-      emit({ type: "ready", topic: userTopic(options.userID) })
+      emit({
+        type: "ready",
+        topic: userTopic(options.userID),
+        capabilities: [...SIMULATOR_CAPABILITIES],
+      })
     },
     close() {
       setStatus("idle")
@@ -1728,11 +1874,12 @@ function createSimulatorChatSocketClient(
     },
     onCapabilities(listener) {
       capabilityListeners.add(listener)
-      listener([])
+      listener(SIMULATOR_CAPABILITIES)
       return () => capabilityListeners.delete(listener)
     },
-    capabilities: () => [],
-    supports: () => false,
+    capabilities: () => SIMULATOR_CAPABILITIES,
+    supports: (capability) =>
+      (SIMULATOR_CAPABILITIES as readonly string[]).includes(capability),
     onEvent(listener) {
       eventListeners.add(listener)
       return () => eventListeners.delete(listener)
@@ -1762,10 +1909,31 @@ function createSimulatorChatSocketClient(
         status: "queued",
         content: input.content,
         metadata: input.metadata,
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       })
       return true
     },
     sendStatus: () => true,
+    sendDraftEmote(input) {
+      if (status !== "open") return false
+      const trimmed = input.content.trim()
+      if (trimmed.length < 6) return true
+      const { mood, motion } = classifySimulatorDraftEmote(trimmed)
+      emit({
+        type: "chat.emote",
+        threadID: input.threadID,
+        agentID: input.threadID,
+        graphID: input.graphID,
+        seq: input.draftSeq,
+        data: {
+          mood,
+          phase: "draft",
+          motion,
+          confidence: 0.91,
+        },
+      })
+      return true
+    },
   }
 }
 
@@ -1776,37 +1944,86 @@ function createSimulatorChatSocketClient(
 const emptyChatHistory: ChatHistory = { items: [] }
 const emptyChatQueueSummaryList: ChatQueueSummaryList = { items: [] }
 
+function agentChatMessagesUrl(
+  agentID: string,
+  kgID: string,
+  messageID?: string,
+  ownerUid?: string
+): string {
+  const base = `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`
+  const path = messageID ? `${base}/${encodeURIComponent(messageID)}` : base
+  const params = new URLSearchParams({ kg: kgID })
+  if (!kgID) {
+    const sharedOwner = ownerUid || getSharedAgentForThread(agentID)?.ownerUid
+    if (sharedOwner) {
+      params.delete("kg")
+      params.set("agentOwner", sharedOwner)
+    }
+  }
+  return `${path}?${params}`
+}
+
+function needsSharedOwnerWait(
+  agentID: string,
+  kgID: string,
+  ownerUid?: string
+): boolean {
+  if (kgID || !agentID || agentID === "main" || ownerUid) return false
+  if (getSharedAgentForThread(agentID)?.ownerUid) return false
+  return isSharedAgentsLoading()
+}
+
 export function enqueueChatMessageREST(
   agentID: string,
   input: EnqueueChatMessageInput,
-  kgID: string
+  kgID: string,
+  ownerUid?: string
 ) {
-  return fetchDittoAPIOrThrow(
-    () => {
-      const path = `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages`
-      return `${path}?kg=${encodeURIComponent(kgID)}`
-    },
-    ChatSocketEventSchema,
-    {
-      method: "POST",
-      body: {
-        ...input,
-        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-      },
-    }
+  const send = async (resolvedOwner?: string) => {
+    // Desktop X accounts belong to the signed-in sender (not ownerUid, which
+    // on a shared agent is the agent's owner). Scope them to that uid so a
+    // publication left over from an account switch is never sent; with no
+    // signed-in uid, send none.
+    const token = await getToken()
+    const senderUid = token.ok?.userID
+    const metadata = withDesktopObsidianMetadata(
+      withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+      getAPIBaseURL()
+    )
+    return fetchDittoAPIOrThrow(
+      () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
+      ChatSocketEventSchema,
+      {
+        method: "POST",
+        body: {
+          ...input,
+          metadata: withXLocalChatAccountsMetadata(metadata, senderUid),
+        },
+      }
+    )
+  }
+  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    return send(ownerUid)
+  }
+  return waitForSharedAgentsRegistry().then(() =>
+    send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }
 
 export async function listChatMessagesREST(
   agentID: string,
-  kgID: string
+  kgID: string,
+  ownerUid?: string
 ): Promise<ChatHistory> {
-  const result = await fetchDittoAPI(() => {
-    const path = `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`
-    return `${path}?kg=${encodeURIComponent(kgID)}`
-  }, ChatHistorySchema)
+  let resolvedOwner = ownerUid
+  if (needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    await waitForSharedAgentsRegistry()
+    resolvedOwner = getSharedAgentForThread(agentID)?.ownerUid
+  }
+  const result = await fetchDittoAPI(
+    () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
+    ChatHistorySchema
+  )
   if (result.err) {
     handleChatReadError(`messages:${agentID || "main"}`, result.err)
     return emptyChatHistory
@@ -1818,24 +2035,36 @@ export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
   status: ChatMessageTerminalStatus,
-  kgID: string
+  kgID: string,
+  ownerUid?: string
 ) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    { method: "PATCH", body: { status } }
+  const send = (resolvedOwner?: string) =>
+    fetchDittoAPIOrThrow(
+      () => agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner),
+      ChatSocketEventSchema,
+      { method: "PATCH", body: { status } }
+    )
+  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    return send(ownerUid)
+  }
+  return waitForSharedAgentsRegistry().then(() =>
+    send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }
 
 export function cancelChatMessageREST(
   agentID: string,
   messageID: string,
-  kgID: string
+  kgID: string,
+  ownerUid?: string
 ) {
-  return updateChatMessageStatusREST(agentID, messageID, "canceled", kgID)
+  return updateChatMessageStatusREST(
+    agentID,
+    messageID,
+    "canceled",
+    kgID,
+    ownerUid
+  )
 }
 
 export async function listChatQueueSummariesREST(): Promise<ChatQueueSummaryList> {

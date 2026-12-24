@@ -1,12 +1,4 @@
-/**
- * What may leave the app for Plausible (DITTO-2772): the prop-key allowlist,
- * the value check, URL and path redaction, and the payload cleaner the
- * tracker runs on every request. Pure functions with no side effects;
- * `@/lib/analytics` wires them into the tracker and re-exports them.
- * `analytics.privacy.test.ts` scans every `track()` call against these rules.
- */
-import type { PlausibleRequestPayload } from "@plausible-analytics/tracker"
-
+/** Pure analytics privacy rules. The privacy test scans every track() call. */
 /**
  * Every prop key the app may send. Adding one is a privacy decision: it must
  * describe product behaviour (an action, a coarse category, a count, a
@@ -14,10 +6,13 @@ import type { PlausibleRequestPayload } from "@plausible-analytics/tracker"
  */
 export const ANALYTICS_PROP_KEYS = [
   "action",
+  "amount_usd",
   "agent",
   "app",
   "attempt",
   "auto_open",
+  // Closed 3-value enum ("x_in_app" | "in_app" | "browser"): spots X WebView auth failures.
+  "browser_context",
   "captureMode",
   "closeCode",
   "component",
@@ -58,6 +53,8 @@ export const ANALYTICS_PROP_KEYS = [
   // Paid-campaign labels (campaignOfDestination, DITTO-2748): which ad, not who.
   "utm_campaign",
   "utm_content",
+  "utm_medium",
+  "utm_source",
   "vendor",
   "verdict",
   "via",
@@ -72,7 +69,7 @@ export type AnalyticsProps = Partial<
 
 const PROP_KEYS: ReadonlySet<string> = new Set(ANALYTICS_PROP_KEYS)
 
-/** Plausible keeps at most 30 props per event. */
+/** Keep at most 30 props per event. */
 const MAX_PROPS = 30
 
 /**
@@ -124,6 +121,8 @@ const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
 const CAMPAIGN_KEYS: ReadonlySet<string> = new Set([
   "utm_campaign",
   "utm_content",
+  "utm_medium",
+  "utm_source",
 ])
 
 /** Whether a campaign value may be sent. */
@@ -159,8 +158,8 @@ function canonicalAnalyticsNumber(value: number): string | null {
 }
 
 /**
- * The props Plausible receives: allowlisted keys with safe scalar values,
- * stringified the way Plausible stores them. Anything else is dropped.
+ * Event props: allowlisted keys with safe scalar values,
+ * serialized as strings. Anything else is dropped.
  */
 export function sanitizeAnalyticsProps(
   props: Readonly<Record<string, unknown>> | null | undefined
@@ -201,8 +200,10 @@ export function sanitizeAnalyticsProps(
  */
 export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   // FullApp routes
+  "account-export",
   "login",
   "signup",
+  "auth",
   "onboarding",
   "rewards",
   "r",
@@ -229,6 +230,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "friends",
   "studio",
   "browser",
+  "build",
   "search",
   "temporary",
   "ai",
@@ -236,6 +238,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "customize",
   "settings",
   "memories",
+  "messages",
   "code",
   "tasks",
   "agents",
@@ -250,7 +253,10 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
 const PATH_PARAM_SLOTS: Readonly<
   Record<string, { placeholder: string; keep?: ReadonlySet<string> }>
 > = {
+  "account-export": { placeholder: ":id" },
+  build: { placeholder: ":id" },
   r: { placeholder: ":code" },
+  apps: { placeholder: ":app", keep: new Set(["invite", "tryout", "consent"]) },
   "apps/invite": { placeholder: ":token" },
   "apps/tryout": { placeholder: ":token" },
   "apps/consent": { placeholder: ":id" },
@@ -262,6 +268,9 @@ const PATH_PARAM_SLOTS: Readonly<
   // The connector is in the `connectors` event's `provider` prop instead.
   "connect/oauth": { placeholder: ":provider" },
   chat: { placeholder: ":id", keep: new Set(["archive"]) },
+  messages: { placeholder: ":provider" },
+  "messages/:provider": { placeholder: ":id" },
+  "settings/apps": { placeholder: ":app" },
 }
 
 /**
@@ -276,17 +285,26 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "about",
   "about-you",
   "account",
+  "account-export",
+  "action",
+  "admin",
   "agent",
   "agents",
   "all",
   "api-keys",
+  "app-store",
   "apps",
+  "approvals",
   "archive",
   "archived",
   "audio",
+  "auth",
   "automations",
   "billing",
+  "bittensor",
+  "build",
   "callback",
+  "chats",
   "claim",
   "claude",
   "cli-auth",
@@ -298,6 +316,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "consent",
   "consoles",
   "danger",
+  "desktop",
   "desktop-google",
   "desktop-sign-in",
   "dev",
@@ -309,6 +328,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "ditto-mcp",
   "dittos",
   "docs",
+  "email-sequences",
   "encryption",
   "endpoints",
   "facts",
@@ -322,6 +342,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "graph",
   "graphs",
   "groups",
+  "hardware-keys",
   "hermes",
   "hippius",
   "images",
@@ -332,6 +353,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "join",
   "keyboard",
   "kg",
+  "local-computer",
   "login",
   "map",
   "mcp",
@@ -344,8 +366,11 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "newkey",
   "notifications",
   "oauth",
+  "on-this-computer",
   "onboarding",
   "openclaw",
+  "partner",
+  "passkeys",
   "passport",
   "personality",
   "preferences",
@@ -362,6 +387,8 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "router",
   "secrets",
   "security",
+  "security-key",
+  "security-keys",
   "signup",
   "skills",
   "slack",
@@ -371,6 +398,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "talk",
   "tasks",
   "teleport",
+  "this-computer",
   "todos",
   "transfers",
   "tryout",
@@ -406,7 +434,7 @@ export function redactAnalyticsPath(pathname: string): string {
   return `/${out.join("/")}`
 }
 
-/** Campaign tags Plausible reads from the URL for its Sources report. */
+/** Campaign tags used for acquisition reporting. */
 const CAMPAIGN_PARAMS = [
   "utm_source",
   "utm_medium",
@@ -416,12 +444,12 @@ const CAMPAIGN_PARAMS = [
 ] as const
 
 /**
- * The URL Plausible receives: origin, redacted path, and safe `utm_*` tags
+ * The event URL: origin, redacted path, and safe `utm_*` tags
  * only. No other query parameter (`ref` referral codes, OAuth `code`/`state`,
  * Stripe `session_id`, `graph` ids), no hash, no credentials. Returns "" for
  * anything that is not an http(s) URL. Native builds (`capacitor://localhost`)
  * never reach this: they build with `--mode capacitor`, for which
- * `@/lib/analytics` loads no tracker, and Plausible ignores `localhost` too.
+ * `@/lib/analytics` skips local builds.
  */
 export function redactAnalyticsUrl(raw: string): string {
   try {
@@ -442,7 +470,7 @@ export function redactAnalyticsUrl(raw: string): string {
 }
 
 /** A referrer reduced to its origin: which site, never which page. */
-function cleanReferrer(raw: string | null | undefined): string | null {
+export function cleanReferrer(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
     const url = new URL(raw)
@@ -452,21 +480,41 @@ function cleanReferrer(raw: string | null | undefined): string | null {
   }
 }
 
-/**
- * The tracker's `transformRequest`: the last check before anything leaves the
- * browser. Drops the event when its URL cannot be made safe.
- */
-export function sanitizeAnalyticsPayload(
-  payload: PlausibleRequestPayload
-): PlausibleRequestPayload | null {
-  const u = redactAnalyticsUrl(payload.u)
-  if (!u || !isSafeAnalyticsEventName(payload.n)) return null
-  const { p, ...rest } = payload
-  const props = sanitizeAnalyticsProps(p)
-  return {
-    ...rest,
-    u,
-    r: cleanReferrer(payload.r),
-    ...(props ? { p: props } : {}),
+/** The first-party endpoint keeps at most 20 props per event. */
+const MAX_FIRST_PARTY_PROPS = 20
+
+/** One event as `POST /api/v5/analytics/events` receives it (DITTO-3472). */
+export interface FirstPartyAnalyticsEvent {
+  name: string
+  url: string
+  referrer?: string
+  props?: Record<string, string>
+}
+
+/** Drop unsafe labels and URLs. Retain only safe props and the referrer origin. */
+export function sanitizeFirstPartyEvent(
+  name: string,
+  rawUrl: string,
+  props?: Readonly<Record<string, unknown>> | null,
+  referrer?: string | null
+): FirstPartyAnalyticsEvent | null {
+  if (!isSafeAnalyticsEventName(name)) return null
+  // The packaged renderer uses a custom scheme. Only this event may
+  // report from it, and never with the current path, query or referrer.
+  const desktopDiscord =
+    name === "discord_connection" && rawUrl.startsWith("ditto-desktop://app/")
+  const url = desktopDiscord
+    ? "ditto-desktop://app/discord"
+    : redactAnalyticsUrl(rawUrl)
+  if (!url) return null
+  const event: FirstPartyAnalyticsEvent = { name, url }
+  const origin = desktopDiscord ? null : cleanReferrer(referrer)
+  if (origin) event.referrer = origin
+  const clean = sanitizeAnalyticsProps(props)
+  if (clean) {
+    event.props = Object.fromEntries(
+      Object.entries(clean).slice(0, MAX_FIRST_PARTY_PROPS)
+    )
   }
+  return event
 }

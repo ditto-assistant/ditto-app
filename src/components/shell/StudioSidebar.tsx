@@ -1,8 +1,9 @@
-import { FLAG_FOLD_THREADS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
-import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
-import { useAppearance } from "@/components/appearance-provider"
-import { brandPaletteFor, type Theme } from "@/lib/appearance"
+import { Gauge, Megaphone, Palette, ScreenShare } from "lucide-solid"
+import { useQuery } from "@tanstack/solid-query"
+import { getUsageForecast } from "@/api/usageForecast"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { queryData } from "@/lib/queryData"
+import { planForecast } from "./planForecast"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   createEffect,
@@ -13,14 +14,10 @@ import {
   Loading,
   Show,
 } from "solid-js"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
-import { AppMark, BrandIcon, Wordmark } from "./Brand"
+import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
+import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
@@ -35,27 +32,40 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  mainSurface,
-  settingsReturnSurface,
-  settingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
-import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
+import { useCourseHomeShowing } from "@/hooks/useSpaceCourse"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
-import { msg, T, useT } from "@/i18n"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  computerLiveAvailable,
+  desktopComputerEnabled,
+} from "@/desktop/liveLauncherState"
+import { msg, T, useAppLocale, useT } from "@/i18n"
+import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
+import BackToAgents from "./BackToAgents"
 import BotSidebar from "./BotSidebar"
+import MobileHomeSearch from "./MobileHomeSearch"
+import { sidebarDrill } from "./agentPane"
 import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
+import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import "./StudioSidebar.css"
+import "./MobileHome.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
 // when the Files panel opens, not with the shell.
+const CourseOutlineNav = lazy(
+  () => import("@/components/course/CourseOutlineNav")
+)
 const FilesSidebarDirectory = lazy(() =>
   import("../files/FilesSurface").then((module) => ({
     default: module.FilesSidebarDirectory,
@@ -69,16 +79,16 @@ const CodeSidebarPanel = lazy(() =>
 )
 
 /**
- * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code
- * and the other tools are in the launcher beside Search; apps and
- * coding clients too, so they are never mistaken for agents. The account
- * sits at the bottom of the pane.
+ * Chat owns Apps and Agents. Code owns Router history. The account menu
+ * keeps Settings reachable on desktop, mobile and the folded rail.
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
   /** Folded on desktop: show the icon rail in place of the panel. */
   rail?: boolean
   mobile?: boolean
+  returningToAgents?: boolean
+  onLeaveCodeList?: () => void
   onToggle?: () => void
   onNavigate?: () => void
 }) {
@@ -93,102 +103,160 @@ export default function StudioSidebar(props: {
       />
     )
   const t = useT()
-  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
-  const navigation = useShellNavigation()
-  const settingsActive = () => mainSurface() === "settings"
-  const showChatHistory = () => shouldShowChatHistory(mainSurface())
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
+  // A history pop returns to Agents. Opening the sidebar explicitly still
+  // exposes the Code task list. Neither path needs to open a different chat.
+  const agentsFromCode = () =>
+    destination() === "code" && props.returningToAgents
+  const showChatHistory = () =>
+    agentsFromCode() || shouldShowChatHistory(mainSurface())
+  const destination = () => destinationForSurface(mainSurface())
+  const filesActive = () => destination() === "files"
+  const codeActive = () =>
+    !isStudent() && destination() === "code" && !agentsFromCode()
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
   }
+  const [searchOpen, setSearchOpen] = createSignal(false)
+  // The "Agents" heading (screen readers only) heads the list itself, not an
+  // app's chats or a history drilled into from it.
+  const onAgentsList = () =>
+    showChatHistory() &&
+    mainSurface() !== "temporary" &&
+    !codeActive() &&
+    !sidebarDrill()
   return (
-    <div class="studio-sidebar is-mobile">
-      <header class="studio-brand-row">
-        <button
-          class="studio-brand"
-          type="button"
-          aria-label={t(msg("Ditto home"))}
-          onClick={() => navigate(surfaces.openMainAgent)}
-        >
-          <Wordmark label="Ditto" />
-          <AppMark size={28} />
-        </button>
-        <button
-          type="button"
-          class="studio-icon-button"
-          aria-label={t(msg("Search"))}
-          title={t(msg("Search Ditto"))}
-          onClick={navigation.openQuickSearch}
-        >
-          <BrandIcon name="search" />
-        </button>
-        <Launcher onNavigate={props.onNavigate} placement="bottom-end" />
-        <button
-          type="button"
-          class="studio-icon-button studio-sidebar-toggle"
-          aria-label={t(msg("Close app menu"))}
-          onClick={props.onToggle}
-        >
-          {/* The same glyph as the header button that opened the drawer, in
-              the same spot: it is one toggle, not an open and a close. */}
-          <BrandIcon name="sidebar" />
-        </button>
-      </header>
-      {/* One chat per agent under fold_threads (DITTO-2110). */}
-      <Show when={!threadsFolded()}>
-        <button
-          type="button"
-          class="studio-create"
-          title={t(msg("New chat"))}
-          onClick={() => navigate(() => surfaces.openNewChat())}
-        >
-          <BrandIcon name="chat-plus" />
-          <span>
-            <T>New chat</T>
-          </span>
-        </button>
-      </Show>
-      <div class="studio-sidebar-scroll">
-        <Show when={!showChatHistory()}>
-          <BackToAgents onNavigate={props.onNavigate} />
-        </Show>
-        <Loading
+    <div class="studio-sidebar is-mobile is-mobile-home">
+      {/* Phones have no drawer: this is the home screen (option A inbox).
+          The space you are in heads it, with Tools and your
+          account beside it; search sits at the bottom, within thumb reach. */}
+      <header class="mobile-home__bar">
+        <Show
+          when={chrome.shows("workspace")}
           fallback={
-            <p class="studio-sidebar-status" role="status">
-              <T>Loading agents…</T>
-            </p>
+            <button
+              class="studio-brand"
+              type="button"
+              aria-label={t(msg("Ditto home"))}
+              onClick={() => navigate(surfaces.openMainAgent)}
+            >
+              <AppMark size={28} />
+            </button>
           }
         >
-          <Show
-            when={mainSurface() === "temporary"}
-            fallback={<BotSidebar onNavigate={props.onNavigate} />}
-          >
-            <BackToAgents onNavigate={props.onNavigate} />
-            <TemporaryChatsSidebar onNavigate={props.onNavigate} />
-          </Show>
-        </Loading>
-      </div>
-      <footer class="studio-sidebar-footer studio-pane-foot">
-        <Show when={chrome.shows("settings")}>
-          <ConnectAppsCard onNavigate={props.onNavigate} />
+          <div class="mobile-home__space">
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+          </div>
         </Show>
-        <div class="studio-pane-account">
+        <div class="mobile-home__actions">
+          <Launcher
+            mobileHome
+            showApps={onAgentsList() && !isStudent()}
+            onNavigate={props.onNavigate}
+            placement="bottom-end"
+          />
           <Loading
             fallback={
               <div class="studio-account-placeholder" aria-hidden="true" />
             }
           >
-            <StudioAccount onNavigate={props.onNavigate} />
+            <StudioAccount compact onNavigate={props.onNavigate} />
           </Loading>
-          <Show when={chrome.shows("settings")}>
-            <SettingsButton
-              active={settingsActive()}
-              onNavigate={props.onNavigate}
-            />
-          </Show>
         </div>
-      </footer>
+      </header>
+      {/* Code lives in the Tools launcher; only a student space keeps the
+          Chat/Lessons switch. */}
+      <Show
+        when={
+          isStudent() &&
+          (showChatHistory() || filesActive()) &&
+          chrome.shows("navigation")
+        }
+      >
+        <WorkspaceModeTabs
+          mode={filesActive() ? "lessons" : "chat"}
+          mobile
+          onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
+          onSelectLessons={() =>
+            navigate(() => surfaces.openFiles({ workspaceId: null }))
+          }
+        />
+      </Show>
+      <Show when={onAgentsList()}>
+        <h1 class="sr-only">
+          <T>Agents</T>
+        </h1>
+      </Show>
+      <Show when={codeActive()}>
+        <h1 class="sr-only">
+          <T>Code</T>
+        </h1>
+      </Show>
+      <div class="studio-sidebar-scroll">
+        <Show when={!showChatHistory() || codeActive()}>
+          <BackToAgents
+            onBack={codeActive() ? props.onLeaveCodeList : undefined}
+            onNavigate={props.onNavigate}
+          />
+        </Show>
+        <Show
+          when={codeActive()}
+          fallback={
+            <Loading
+              fallback={
+                <p class="studio-sidebar-status" role="status">
+                  <T>Loading agents…</T>
+                </p>
+              }
+            >
+              <Show
+                when={mainSurface() === "temporary"}
+                fallback={<BotSidebar mobile onNavigate={props.onNavigate} />}
+              >
+                <BackToAgents onNavigate={props.onNavigate} />
+                <TemporaryChatsSidebar onNavigate={props.onNavigate} />
+              </Show>
+            </Loading>
+          }
+        >
+          <Errored
+            fallback={
+              <p class="studio-sidebar-status" role="alert">
+                <T>Couldn't load Code. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading fallback={null}>
+              <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+            </Loading>
+          </Errored>
+        </Show>
+      </div>
+      <Show when={chrome.shows("navigation")}>
+        <div class="mobile-home__search-dock">
+          <button
+            type="button"
+            class="mobile-home__search"
+            aria-haspopup="dialog"
+            aria-expanded={searchOpen() ? "true" : "false"}
+            onClick={() => setSearchOpen(true)}
+          >
+            <BrandIcon name="search" aria-hidden="true" />
+            <span>
+              <T>Search agents and chats</T>
+            </span>
+          </button>
+        </div>
+      </Show>
+      <Show when={searchOpen()}>
+        <MobileHomeSearch
+          onClose={() => setSearchOpen(false)}
+          onNavigate={props.onNavigate}
+        />
+      </Show>
     </div>
   )
 }
@@ -209,24 +277,27 @@ function StudioDesktopSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
+  const courseShowing = useCourseHomeShowing()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
-  const codeActive = () => destination() === "code"
+  const codeActive = () => !isStudent() && destination() === "code"
   const agentsActive = () =>
     !settingsActive() && !codeActive() && !studioActive() && !filesActive()
-  const configurationExitLabel = () =>
-    t(msg("Back to {{surface}}"), {
-      surface: t(settingsReturnLabel(settingsReturnSurface())),
-    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
       : codeActive()
         ? t(msg("Code"))
         : filesActive()
-          ? t(msg("Library"))
+          ? courseShowing()
+            ? t(msg("Course"))
+            : isStudent()
+              ? t(msg("Lessons"))
+              : t(msg("Library"))
           : studioActive()
             ? t(msg("Studio"))
             : destination() === "friends"
@@ -254,29 +325,54 @@ function StudioDesktopSidebar(props: {
         inert={props.collapsed}
       >
         <header class="studio-panel-head">
-          <h2>{panelTitle()}</h2>
+          {/* Agents live in a space, so the agents pane is headed by the
+              space you are in, and that title is where you change it. */}
+          <Show
+            when={
+              (agentsActive() || codeActive()) &&
+              destination() !== "friends" &&
+              chrome.shows("workspace")
+            }
+            fallback={<h2>{panelTitle()}</h2>}
+          >
+            <h2 class="sr-only">{panelTitle()}</h2>
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+          </Show>
           <button
             type="button"
             class="studio-icon-button studio-panel-search"
             aria-label={t(msg("Search"))}
             title={`${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`}
-            onClick={navigation.openQuickSearch}
+            onClick={() => navigation.openQuickSearch()}
           >
             <BrandIcon name="search" />
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        {/* Settings leaves for the chat (or page) it was opened from, and is
-          named for it (ditto-app#2962). */}
-        <Show when={settingsActive()}>
-          <button
-            type="button"
-            class="studio-nav-search"
-            onClick={() => navigate(surfaces.returnFromSettings)}
-          >
-            <BrandIcon name="back" />
-            <span>{configurationExitLabel()}</span>
-          </button>
+        <Show
+          when={
+            isStudent() &&
+            (agentsActive() || filesActive()) &&
+            destination() !== "friends" &&
+            chrome.shows("navigation")
+          }
+        >
+          <WorkspaceModeTabs
+            mode={filesActive() ? "lessons" : "chat"}
+            onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
+            onSelectLessons={() =>
+              navigate(() => surfaces.openFiles({ workspaceId: null }))
+            }
+          />
+        </Show>
+        <Show
+          when={
+            settingsActive() && !props.collapsed && chrome.shows("workspace")
+          }
+        >
+          <div class="studio-settings-space">
+            <SidebarSpaceSwitcher />
+          </div>
         </Show>
         {/* Folded, the rail carries the sections (one tablist, one set of
             tab ids). */}
@@ -322,7 +418,12 @@ function StudioDesktopSidebar(props: {
                   </p>
                 }
               >
-                <FilesSidebarDirectory />
+                <Show
+                  when={courseShowing()}
+                  fallback={<FilesSidebarDirectory />}
+                >
+                  <CourseOutlineNav />
+                </Show>
               </Loading>
             </Errored>
           </div>
@@ -350,7 +451,7 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
-          <Show when={chrome.shows("settings")}>
+          <Show when={chrome.shows("settings") && !isStudent()}>
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </Show>
           <div class="studio-pane-account">
@@ -361,32 +462,34 @@ function StudioDesktopSidebar(props: {
             >
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
-            <Show when={chrome.shows("settings")}>
-              <SettingsButton
-                active={settingsActive()}
-                onNavigate={props.onNavigate}
-              />
-            </Show>
+            <DesktopUpdateButton />
           </div>
         </footer>
       </section>
       <Show when={props.collapsed && props.rail}>
         <StudioRail
-          account={
-            <Loading
-              fallback={
-                <div class="studio-account-placeholder" aria-hidden="true" />
-              }
-            >
-              <StudioAccount collapsed onNavigate={props.onNavigate} />
-            </Loading>
+          student={isStudent()}
+          studentKgID={activeGraph().kgID}
+          space={
+            chrome.shows("workspace") ? (
+              <SidebarSpaceSwitcher
+                iconOnly
+                placement="right-start"
+                onNavigate={props.onNavigate}
+              />
+            ) : undefined
           }
-          settings={
-            <SettingsButton
-              active={settingsActive()}
-              rail
-              onNavigate={props.onNavigate}
-            />
+          account={
+            <>
+              <Loading
+                fallback={
+                  <div class="studio-account-placeholder" aria-hidden="true" />
+                }
+              >
+                <StudioAccount collapsed onNavigate={props.onNavigate} />
+              </Loading>
+              <DesktopUpdateButton rail />
+            </>
           }
           settingsNav={() => (
             <StudioSidebarSettings collapsed onNavigate={props.onNavigate} />
@@ -397,64 +500,45 @@ function StudioDesktopSidebar(props: {
   )
 }
 
-function BackToAgents(props: { onNavigate?: () => void }) {
-  const surfaces = useSurfaceCoordinator()
-  return (
-    <button
-      type="button"
-      class="studio-return-chats"
-      onClick={() => {
-        // Like the old Chats destination: back to the chat that was open,
-        // or the chat home when none was.
-        surfaces.openPrimary("chats")
-        props.onNavigate?.()
-      }}
-    >
-      <BrandIcon name="back" size={16} />
-      <T>Back to agents</T>
-    </button>
-  )
-}
-
-/**
- * Settings, which turns into Back while Settings is open. On the rail it is
- * named by a tooltip to its right, like the rail's other buttons.
- */
-function SettingsButton(props: {
-  active: boolean
-  rail?: boolean
-  onNavigate?: () => void
+/** A student space's Chat/Lessons switch. Code is in the Tools launcher. */
+function WorkspaceModeTabs(props: {
+  mode: "chat" | "lessons"
+  mobile?: boolean
+  onSelectChat: () => void
+  onSelectLessons: () => void
 }) {
   const t = useT()
-  const surfaces = useSurfaceCoordinator()
-  const label = () =>
-    props.active ? t(msg("Exit settings")) : t(msg("Settings"))
   return (
-    <Tooltip
-      placement="right"
-      gutter={10}
-      open={props.rail ? undefined : false}
+    <div
+      class={["studio-mode-tabs", { "is-mobile": !!props.mobile }]}
+      role="group"
+      aria-label={t(msg("Workspace mode"))}
     >
-      <TooltipTrigger
+      <button
         type="button"
-        class={[
-          "studio-icon-button studio-footer-settings-icon",
-          { "is-selected": props.active },
-        ]}
-        aria-label={label()}
-        title={props.rail ? undefined : label()}
-        onClick={() => {
-          if (props.active) surfaces.returnFromSettings()
-          else surfaces.openSettings()
-          props.onNavigate?.()
-        }}
+        class="studio-mode-tab"
+        aria-pressed={props.mode === "chat" ? "true" : "false"}
+        data-mode="chat"
+        onClick={() => props.onSelectChat()}
       >
-        <BrandIcon name={props.active ? "back" : "sliders"} />
-      </TooltipTrigger>
-      <Show when={props.rail}>
-        <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
-      </Show>
-    </Tooltip>
+        <BrandIcon name="chats" size={16} aria-hidden="true" />
+        <span>
+          <T>Chat</T>
+        </span>
+      </button>
+      <button
+        type="button"
+        class="studio-mode-tab"
+        aria-pressed={props.mode === "lessons" ? "true" : "false"}
+        data-mode="lessons"
+        onClick={() => props.onSelectLessons()}
+      >
+        <BrandIcon name="docs-folder" size={16} aria-hidden="true" />
+        <span>
+          <T>Lessons</T>
+        </span>
+      </button>
+    </div>
   )
 }
 
@@ -530,15 +614,39 @@ function StudioSidebarSettings(props: {
  */
 function StudioAccount(props: {
   collapsed?: boolean
+  /** The phone home's header: just the avatar, its menu dropping down. */
+  compact?: boolean
   onNavigate?: () => void
 }) {
   // Settings stays shut during conversational onboarding (DITTO-2778).
   const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
+  const credits = () => {
+    const balance = identity.balance()
+    return chrome.shows("settings") && balance != null
+      ? formatCredits(balance, t)
+      : undefined
+  }
+  const { locale } = useAppLocale()
+  const billing = useResourceBilling()
+  const plan = () => {
+    if (!credits() || billing.query.isPlaceholderData) return undefined
+    // queryData also keeps a successful, UID-scoped result on refetch error.
+    const current = queryData(billing.query)
+    return current?.status === "active" && current.payerScope === "personal"
+      ? current
+      : undefined
+  }
+  const allowance = () => plan()?.flexibleAllowance
+  const subtitle = () => {
+    const amount = credits()
+    if (!amount) return identity.detail()
+    const name = plan()?.planName
+    return name ? [name, amount].join(" · ") : amount
+  }
   const surfaces = useSurfaceCoordinator()
-  const appearance = useAppearance()
-  const { signOut, signOutAll } = useAuth()
+  const { user } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
   useRecordActiveAccountProfile()
   // Controlled so a switch can keep the menu open until the new account is
@@ -552,7 +660,44 @@ function StudioAccount(props: {
   // out of the composer the report starts in. Only skipped when the report
   // started: a leave guard's prompt, or a cancel, still gets the trigger.
   let focusingComposer = false
-  const dark = () => appearance.effectiveTheme() === "dark"
+  // Share Billing's display-only query. No polling or paid prediction on open.
+  const forecast = useQuery(() => ({
+    queryKey: ["billingUsageForecast", user()?.uid],
+    queryFn: getUsageForecast,
+    enabled:
+      menuOpen() &&
+      !!user()?.uid &&
+      !!credits() &&
+      !!plan()?.flexibleAllowance?.remaining,
+    retry: false,
+    staleTime: 60 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  }))
+  const outlook = () => {
+    const current = plan()
+    if (
+      !menuOpen() ||
+      !credits() ||
+      !current?.flexibleAllowance?.remaining ||
+      !forecast.isSuccess ||
+      forecast.isPlaceholderData
+    )
+      return undefined
+    return planForecast(
+      queryData(forecast),
+      current.planName,
+      current.periodEnd,
+      locale(),
+      t
+    )
+  }
+  // A plain accessor, not a ternary in JSX: Kobalte reads placement inside
+  // its positioning effect, where a compiled memo may not be created.
+  const menuPlacement = () => {
+    if (props.compact) return "bottom-end" as const
+    return props.collapsed ? ("right-end" as const) : ("top-start" as const)
+  }
   const go = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -562,16 +707,19 @@ function StudioAccount(props: {
       modal={false}
       open={menuOpen()}
       onOpenChange={setMenuOpen}
-      placement={props.collapsed ? "right-end" : "top-start"}
+      placement={menuPlacement()}
       // On the rail the menu clears the rail's edge (40px trigger centred
       // in the 60px rail: 10px to the edge, then the usual 4px).
       gutter={props.collapsed ? 14 : 6}
     >
       <DropdownMenuTrigger
-        class="studio-account"
+        class={props.compact ? "studio-account is-compact" : "studio-account"}
         aria-label={t(msg("Account menu for {{name}}"), {
           name: identity.name(),
         })}
+        aria-description={
+          props.compact || props.collapsed ? undefined : subtitle()
+        }
         title={identity.name()}
       >
         <span class="studio-avatar" aria-hidden="true">
@@ -588,14 +736,18 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <Show when={identity.detail()}>
-            <small>{identity.detail()}</small>
+          <Show when={subtitle()}>
+            <small>{subtitle()}</small>
           </Show>
         </span>
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        class="floating-menu portal-scope studio-account-menu"
+        class={
+          props.compact
+            ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
+            : "floating-menu portal-scope studio-account-menu"
+        }
         onCloseAutoFocus={(event: Event) => {
           if (!focusingComposer) return
           focusingComposer = false
@@ -619,53 +771,102 @@ function StudioAccount(props: {
           }}
           onClose={() => setMenuOpen(false)}
           onNavigate={props.onNavigate}
-        />
-        <DropdownMenuSeparator />
-        <Show when={chrome.shows("settings")}>
-          <DropdownMenuItem
-            onSelect={() => go(() => surfaces.openSettings("general"))}
-          >
-            <UserRound size={16} aria-hidden="true" />
-            <T>Account</T>
-          </DropdownMenuItem>
-        </Show>
-        <DropdownMenuItem
-          closeOnSelect={false}
-          aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
-          onSelect={() =>
-            appearance.setAppearance({
-              theme:
-                `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
-            })
-          }
         >
-          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
-            <Sun size={16} aria-hidden="true" />
+          <DropdownMenuSeparator />
+          <Show when={chrome.shows("settings")}>
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("usage"))}
+            >
+              <Gauge size={16} aria-hidden="true" />
+              <span class="studio-account-copy">
+                <span class="flex flex-wrap items-center justify-between gap-x-2">
+                  <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
+                  <span class="text-muted-foreground">
+                    {allowance()
+                      ? t(msg("{{amount}} top-up"), {
+                          amount: formatCreditAmount(identity.balance()),
+                        })
+                      : credits()}
+                  </span>
+                </span>
+                <Show when={allowance()}>
+                  {(included) => (
+                    <small class="studio-plan-forecast">
+                      {t(msg("{{amount}} plan credits remaining"), {
+                        amount: formatCreditAmount(included().remaining),
+                      })}
+                    </small>
+                  )}
+                </Show>
+                <Show when={outlook()}>
+                  <small class="studio-plan-forecast">{outlook()}</small>
+                </Show>
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("general"))}
+            >
+              <BrandIcon name="sliders" size={16} aria-hidden="true" />
+              <T>Settings</T>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => go(() => surfaces.openSettings("preferences"))}
+            >
+              <Palette size={16} aria-hidden="true" />
+              <T>Appearance</T>
+            </DropdownMenuItem>
           </Show>
-          <Show when={dark()} fallback={<T>Dark mode</T>}>
-            <T>Light mode</T>
-          </Show>
-        </DropdownMenuItem>
-        {/* Always reachable feedback (DITTO-1994): the same chat-drafted
+          {/* Always reachable feedback (DITTO-1994): the same chat-drafted
             report as Settings ▸ Feedback, reviewed before it is sent. */}
-        <DropdownMenuItem
-          onSelect={() => {
-            focusingComposer = startFeedbackReport()
-            props.onNavigate?.()
-          }}
-        >
-          <Megaphone size={16} aria-hidden="true" />
-          <T>Send feedback</T>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
-          <LogOut size={16} aria-hidden="true" />
-          <T>Log out</T>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
-          <LogOut size={16} aria-hidden="true" />
-          <T>Sign out of all accounts</T>
-        </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              focusingComposer = startFeedbackReport()
+              props.onNavigate?.()
+            }}
+          >
+            <Megaphone size={16} aria-hidden="true" />
+            <T>Send feedback</T>
+          </DropdownMenuItem>
+          {/* Ditto Desktop with `desktop_live_mode`: grant or revoke Computer Use
+            for the unified Live Mode session. */}
+          <Show when={computerLiveAvailable()}>
+            <DropdownMenuItem
+              onSelect={() =>
+                go(() => {
+                  const bridge = computerLiveBridge()
+                  if (!bridge) return
+                  const request = desktopComputerEnabled()
+                    ? bridge.revoke()
+                    : bridge.openSetup()
+                  void request.then(
+                    (result) => {
+                      if (!result?.ok) {
+                        toast.error(
+                          t(msg("Couldn't update Computer Use. Try again."))
+                        )
+                      }
+                    },
+                    () => {
+                      toast.error(
+                        t(msg("Couldn't update Computer Use. Try again."))
+                      )
+                    }
+                  )
+                })
+              }
+            >
+              <ScreenShare size={16} aria-hidden="true" />
+              <Show
+                when={desktopComputerEnabled()}
+                fallback={<T>Computer Use</T>}
+              >
+                <T>Disable Computer Use</T>
+              </Show>
+            </DropdownMenuItem>
+          </Show>
+          <DropdownMenuSeparator />
+        </SidebarAccountSwitcher>
       </DropdownMenuContent>
     </DropdownMenu>
   )

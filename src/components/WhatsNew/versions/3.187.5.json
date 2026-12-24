@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make Google Messages sign-in clearer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hide an irrelevant browser notice",
+          "description": "Google Messages sign-in in Ditto Desktop no longer shows Chrome's unsupported-flag notice, keeping the sign-in page easier to read."
+        }
+      ]
+    }
+  ]
+}

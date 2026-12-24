@@ -1,3 +1,4 @@
+import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
   AuthRequiredError,
@@ -157,6 +158,22 @@ function isTimeout(error: unknown): boolean {
   )
 }
 
+/**
+ * True when an async query or fetch was cancelled rather than failing:
+ * TanStack Query's CancelledError (e.g. an overlapping invalidation or
+ * cancelQueries) or an AbortError from an AbortSignal.
+ */
+export function isRequestCancelledError(error: unknown, depth = 0): boolean {
+  if (depth > 4) return false
+  if (isCancelledError(error)) return true
+  if (error instanceof DOMException && error.name === "AbortError") return true
+  if (error instanceof Error && error.name === "AbortError") return true
+  if (error instanceof Error && error.cause !== undefined) {
+    return isRequestCancelledError(error.cause, depth + 1)
+  }
+  return false
+}
+
 type Verdict = Omit<
   UserFacingError,
   "code" | "status" | "referenceId" | "technical"
@@ -168,6 +185,28 @@ const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
   "send_in_progress",
   "send_receipt_pending",
 ])
+
+/**
+ * Backend codes that mean the user's own Ditto credit balance or spending
+ * budget is exhausted (distinct from `provider_insufficient_credits`, which is
+ * an upstream/BYOK provider balance issue).
+ */
+export const OUT_OF_CREDITS_ERROR_CODES: ReadonlySet<string> = new Set([
+  "wallet_funds_exhausted",
+  "payment_required",
+  "resource_funds_exhausted",
+])
+
+export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
+  return !!code && OUT_OF_CREDITS_ERROR_CODES.has(code)
+}
+
+/**
+ * The org or member monthly spending limit was reached (backend DQ007).
+ */
+export function isSpendLimitErrorCode(code: string | undefined): boolean {
+  return code === "resource_spend_limit_reached"
+}
 
 /**
  * A connected-chat refusal the backend sends on purpose while a connection is
@@ -200,6 +239,7 @@ export function toUserFacingError(
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    code === "conversation_feed_invalid" ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -406,11 +446,112 @@ function classify(
       reportable: false,
     }
   }
+  // A course Space's student billing (DITTO-4055). The org-funded allowance
+  // for this student is used up: only the instructor can raise it.
+  if (code === "course_coach_limit_reached") {
+    return {
+      title: t(msg("Course coach limit reached")),
+      message: t(
+        msg(
+          "You've reached this course's monthly coach limit. Ask your instructor for more."
+        )
+      ),
+      action: "request_access",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  // The course bills the student's own credits and none are left.
+  if (code === "course_coach_credits_required") {
+    return {
+      title: t(msg("Add credits to keep using the coach")),
+      message: t(
+        msg(
+          "This course's coach uses your Ditto credits. Add credits to keep using the coach."
+        )
+      ),
+      action: "add_credits",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "course_coach_billing_refused") {
+    return {
+      title: t(msg("Coach billing changed")),
+      message: t(
+        msg("This course's coach billing changed. Send your message again.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  // An org's monthly spending limit (or this member's share of it) is used
+  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
+  // raises the limit. Before the 402 fallback below.
+  if (isSpendLimitErrorCode(code)) {
+    return {
+      title: t(msg("Monthly spending limit reached")),
+      message: t(
+        msg(
+          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "resource_access_denied") {
+    return {
+      title: t(msg("Organization license required")),
+      message: t(
+        msg(
+          "Ask an organization admin to assign you a license in Usage settings, then try again."
+        )
+      ),
+      action: "request_access",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_required") {
+    return {
+      title: t(msg("Organization funding requires a Pro plan")),
+      message: t(
+        msg(
+          "Ask the organization owner to activate an eligible Pro plan in Usage settings, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_subscription_expired") {
+    return {
+      title: t(msg("Subscription expired")),
+      message: t(msg("Renew your subscription in Usage settings to continue.")),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "resource_payment_hold") {
+    return {
+      title: t(msg("Billing needs attention")),
+      message: t(
+        msg("Resolve the payment hold in Usage settings to continue.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
-    code === "wallet_funds_exhausted" ||
+    isOutOfCreditsErrorCode(code) ||
     isUsageAccessError(error) ||
-    code === "payment_required" ||
     code === "provider_insufficient_credits"
   ) {
     return {
@@ -610,7 +751,7 @@ function classify(
   if (vault) return vault
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
-  if (code === "generation_failed" || code === "response_not_saved") {
+  if (code === "generation_failed") {
     return {
       title: t(msg("Ditto couldn't respond")),
       message: t(
@@ -618,6 +759,85 @@ function classify(
           "Your message is saved. Try again, or send feedback if it keeps happening."
         )
       ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "response_not_saved") {
+    return {
+      title: t(msg("Ditto couldn't save the response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_interrupted") {
+    return {
+      title: t(msg("Ditto was interrupted")),
+      message: t(
+        msg("Your message is saved. Try again to finish the response.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "moderation_unavailable") {
+    return {
+      title: t(msg("Safety checks are temporarily unavailable")),
+      message: t(
+        msg(
+          "Your message is saved. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "turn_setup_failed") {
+    return {
+      title: t(msg("Ditto couldn't start this response")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "provider_stream_incomplete") {
+    return {
+      title: t(msg("The response was cut off")),
+      message: t(
+        msg("Your message is saved. Try again to get a complete reply.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "inference_provider_unavailable") {
+    return {
+      title: t(msg("The AI provider is temporarily unavailable")),
+      message: t(msg("Your message is saved. Try again in a moment.")),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "worker_timeout") {
+    return {
+      title: t(msg("Ditto stopped before finishing")),
+      message: t(msg("Your message is saved. Try again to get a response.")),
       action: "retry",
       retryable: true,
       reportable: true,
@@ -833,6 +1053,32 @@ function classify(
       reportable: false,
     }
   }
+  if (code === "conversation_feed_invalid") {
+    return {
+      title: t(msg("Chat history is out of date")),
+      message: t(
+        msg(
+          "This page of chat history is out of date. Try again to refresh from the latest messages."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "conversation_feed_unavailable") {
+    return {
+      title: t(msg("Couldn't load chat history")),
+      message: t(
+        msg(
+          "Chat history couldn't be reached right now. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (code === "workspace_access_revoked" || status === 403) {
     return {
       title: t(msg("You don't have access to this")),
@@ -1019,6 +1265,30 @@ function vaultRefusal(
         ),
         action: "fix_input",
         retryable: false,
+        reportable: false,
+      }
+    case "bad_recovery_code":
+      return {
+        title: t(msg("Check your recovery code")),
+        message: t(
+          msg(
+            "That recovery code doesn't open this vault. Check it and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "recovery_kit_changed":
+      return {
+        title: t(msg("Recovery kit already replaced")),
+        message: t(
+          msg(
+            "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+          )
+        ),
+        action: "retry",
+        retryable: true,
         reportable: false,
       }
     case "vault_locked":

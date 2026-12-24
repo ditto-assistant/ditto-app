@@ -32,4 +32,11 @@ describe("provider display name splitting", () => {
       expect(lastNameFromDisplayName(value)).toBe("")
     }
   })
+
+  it("ignores synthetic short wallet display names", () => {
+    for (const value of ["5Grw…utQY", "5GrwvaEF…oHGKutQY"]) {
+      expect(firstNameFromDisplayName(value)).toBe("")
+      expect(lastNameFromDisplayName(value)).toBe("")
+    }
+  })
 })

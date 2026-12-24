@@ -3,6 +3,7 @@ import { DittoHTTPError } from "@/types/errors"
 import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_COMPLETION_REPLAY_GRACE_MS,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   CHAT_SOCKET_SUBPROTOCOL,
   ChatCommandError,
   type ChatSocketEvent,
@@ -28,6 +29,10 @@ import {
   clearDesktopMusicLease,
   setDesktopMusicLease,
 } from "@/desktop/desktopMusicTools"
+import {
+  clearXLocalChatAccounts,
+  publishXLocalChatAccounts,
+} from "@/desktop/xLocalChatAccounts"
 
 const mocks = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),
@@ -571,6 +576,80 @@ describe("createChatSocketClient", () => {
       })
     )
     expect(capabilityUpdates).toEqual([[], [CHAT_COMMAND_CAPABILITY]])
+    client.close()
+  })
+
+  it("sends draft.emote frames ephemerally only when open and negotiated", async () => {
+    const { client, sockets } = makeClient()
+    // Closed socket never queues draft.emote.
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    // Open socket without capability returns false and sends nothing.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+    expect(
+      sockets[0].sentFrames().filter((f) => f.type === "draft.emote")
+    ).toHaveLength(0)
+
+    // Once draft_emote_v1 is negotiated, draft.emote transmits immediately.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY, CHAT_DRAFT_EMOTE_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 4,
+      })
+    ).toBe(true)
+    expect(sockets[0].sentFrames().at(-1)).toEqual({
+      type: "draft.emote",
+      graphID: "graph-1",
+      threadID: "thread-2",
+      content: "I am furious about this!",
+      draftSeq: 4,
+    })
+
+    client.close()
+    expect(client.supports(CHAT_DRAFT_EMOTE_CAPABILITY)).toBe(false)
+
+    // Reconnecting must not reuse the closed session's capabilities before ready.
+    client.connect()
+    await flush()
+    sockets[1].open()
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 5,
+      })
+    ).toBe(false)
     client.close()
   })
 
@@ -1223,7 +1302,7 @@ describe("createChatSocketClient", () => {
     })
   })
 
-  it("restores graph scope on a resume miss", async () => {
+  it("restores graph scope and turnID on a resume miss", async () => {
     const { client, sockets } = makeClient()
     const events: ChatSocketEvent[] = []
     client.onEvent((event) => events.push(event))
@@ -1233,6 +1312,7 @@ describe("createChatSocketClient", () => {
     sockets[0].serverEvent({
       type: "stream.start",
       streamID: "stream-miss",
+      turnID: "turn-miss-1",
       graphID: "app_company_owner",
       threadID: "main",
       seq: 1,
@@ -1248,6 +1328,7 @@ describe("createChatSocketClient", () => {
       type: "resume.miss",
       graphID: "app_company_owner",
       threadID: "main",
+      turnID: "turn-miss-1",
     })
     client.close()
   })
@@ -1514,6 +1595,89 @@ describe("createChatSocketClient", () => {
     expect(sockets).toHaveLength(1)
   })
 
+  it("ignores stale mintTicket resolution after close() without repopulating capabilities", async () => {
+    let resolveMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    const { client, sockets, mintTicket } = makeClient()
+    mintTicket.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMint = resolve
+        })
+    )
+
+    client.connect()
+    client.close()
+    expect(client.status()).toBe("idle")
+    expect(client.capabilities()).toEqual([])
+
+    resolveMint({
+      ticket: "stale-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    await flush()
+
+    expect(client.status()).toBe("idle")
+    expect(client.capabilities()).toEqual([])
+    expect(sockets).toHaveLength(0)
+  })
+
+  it("ignores stale mintTicket settlement without clearing the active session dialing guard", async () => {
+    let resolveFirstMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    let resolveSecondMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    const { client, sockets, mintTicket } = makeClient()
+    mintTicket
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirstMint = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondMint = resolve
+          })
+      )
+
+    client.connect()
+    client.close()
+    client.connect()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+
+    // Stale first session mint resolves while second session is still dialing.
+    resolveFirstMint({
+      ticket: "stale-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+    })
+    await flush()
+
+    // Explicit connect() must still see dialing=true and must not start a third concurrent dial.
+    client.connect()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+
+    resolveSecondMint({
+      ticket: "fresh-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+    })
+    await flush()
+
+    expect(sockets).toHaveLength(1)
+    client.close()
+  })
+
   it("reports status transitions to subscribers", async () => {
     const { client, sockets } = makeClient()
     const statuses: ChatSocketStatus[] = []
@@ -1540,8 +1704,8 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
-  it("sends the canonical kg on non-main queue writes", () => {
-    enqueueChatMessageREST(
+  it("sends the canonical kg on non-main queue writes", async () => {
+    await enqueueChatMessageREST(
       "thread-1",
       {
         clientMessageID: "client-1",
@@ -1557,8 +1721,8 @@ describe("REST fallbacks", () => {
     )
   })
 
-  it("marks personal main as an explicit authoritative queue target", () => {
-    enqueueChatMessageREST(
+  it("marks personal main as an explicit authoritative queue target", async () => {
+    await enqueueChatMessageREST(
       "thread-1",
       { clientMessageID: "client-main", content: "follow up" },
       ""
@@ -1567,6 +1731,51 @@ describe("REST fallbacks", () => {
     const endpoint = mocks.fetchDittoAPIOrThrow.mock
       .calls[0]?.[0] as () => string
     expect(endpoint()).toBe("/api/v5/agents/thread-1/chat/messages?kg=")
+  })
+
+  it("sends the signed-in sender's Desktop X accounts on a shared agent's REST turn", async () => {
+    publishXLocalChatAccounts("u1", [
+      { app: "x", id: "11", username: "peyton" },
+    ])
+    try {
+      // ownerUid names the shared agent's owner, not the sender.
+      await enqueueChatMessageREST(
+        "thread-1",
+        { clientMessageID: "client-shared", content: "hi" },
+        "",
+        "agent-owner"
+      )
+      const body = mocks.fetchDittoAPIOrThrow.mock.calls[0]?.[2]?.body as {
+        metadata?: { localConnectedAccounts?: unknown }
+      }
+      expect(body.metadata?.localConnectedAccounts).toEqual([
+        { app: "x", id: "11", username: "peyton" },
+      ])
+    } finally {
+      clearXLocalChatAccounts()
+    }
+  })
+
+  it("never sends another account's leftover Desktop X accounts on a REST turn", async () => {
+    // Published for the previous signed-in account; the sender is u1.
+    publishXLocalChatAccounts("u0", [{ app: "x", id: "11", username: "old" }])
+    try {
+      await enqueueChatMessageREST(
+        "thread-1",
+        {
+          clientMessageID: "client-switch",
+          content: "hi",
+          metadata: { localConnectedAccounts: [{ app: "x", id: "11" }] },
+        },
+        ""
+      )
+      const body = mocks.fetchDittoAPIOrThrow.mock.calls[0]?.[2]?.body as {
+        metadata?: { localConnectedAccounts?: unknown }
+      }
+      expect(body.metadata?.localConnectedAccounts).toBeUndefined()
+    } finally {
+      clearXLocalChatAccounts()
+    }
   })
 
   it("returns queue summaries from the REST endpoint", async () => {
@@ -1634,15 +1843,17 @@ describe("delivery origin forward compatibility", () => {
       }).messageOrigin
     ).toBe("mcp")
   })
-  it.each(["mcp", "workflow_authoring", "system_notification"])(
-    "retains recognized %s origin",
-    (origin) => {
-      expect(
-        ChatSocketEventSchema.parse({
-          type: "stream.start",
-          messageOrigin: origin,
-        }).messageOrigin
-      ).toBe(origin)
-    }
-  )
+  it.each([
+    "mcp",
+    "workflow_authoring",
+    "system_notification",
+    "background_task",
+  ])("retains recognized %s origin", (origin) => {
+    expect(
+      ChatSocketEventSchema.parse({
+        type: "stream.start",
+        messageOrigin: origin,
+      }).messageOrigin
+    ).toBe(origin)
+  })
 })

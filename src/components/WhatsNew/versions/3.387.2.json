@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your current view in the browser tab",
+          "description": "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs."
+        }
+      ]
+    }
+  ]
+}

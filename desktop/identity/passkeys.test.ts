@@ -3,6 +3,7 @@ import {
   choosePasskeyAccount,
   isPasskeyChooserOrigin,
   passkeyAccountLabel,
+  passkeySettingsURL,
   touchIdKeychainGroup,
 } from "./passkeys"
 
@@ -79,5 +80,18 @@ describe("passkey account chooser", () => {
     expect(touchIdKeychainGroup("")).toBeNull()
     expect(touchIdKeychainGroup("not a group")).toBeNull()
     expect(touchIdKeychainGroup(undefined)).toBeNull()
+  })
+})
+
+describe("desktop passkey window", () => {
+  it("uses only the build's fixed web origin", () => {
+    expect(passkeySettingsURL("production")).toBe(
+      "https://app.heyditto.ai/settings/security-keys"
+    )
+    expect(passkeySettingsURL("staging")).toBe(
+      "https://staging-app.heyditto.ai/settings/security-keys"
+    )
+    expect(passkeySettingsURL("https://app.heyditto.ai.example.org")).toBeNull()
+    expect(passkeySettingsURL("dev")).toBeNull()
   })
 })

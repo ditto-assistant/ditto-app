@@ -1,10 +1,8 @@
-import { createSignal } from "solid-js"
 import { requestSettings } from "@/hooks/useHomeScreen"
 
-// Places inside a Customize page that other pages link to (DITTO-2124):
-// Teleport is a section of Ditto Code, and Ditto Code's instructions are a
-// scope of Instructions & style. Each request is pending until the target
-// page has shown it.
+// Places inside Settings pages that other pages link to: Ditto Code's
+// instructions are a scope of Instructions & style, and Teleport is a tab
+// under Data controls.
 
 /**
  * Scope value Instructions & style uses for Ditto Code's instructions. The
@@ -19,8 +17,6 @@ let requestedInstructionScope: string | null = null
 // navigation) expires instead of steering some later, unrelated visit.
 const REQUEST_TTL_MS = 10_000
 let instructionScopeTimer: ReturnType<typeof setTimeout> | undefined
-let teleportTimer: ReturnType<typeof setTimeout> | undefined
-const [teleportPending, setTeleportPending] = createSignal(false)
 
 /** Open Instructions & style with Apply to set to `scope`. */
 export function openInstructionScope(scope: string): void {
@@ -40,17 +36,7 @@ export function takeRequestedInstructionScope(): string | null {
   return scope
 }
 
-/** Open Ditto Code scrolled to its Teleport section. */
+/** Open Teleport under Data controls. */
 export function openTeleport(): void {
-  setTeleportPending(true)
-  clearTimeout(teleportTimer)
-  teleportTimer = setTimeout(() => setTeleportPending(false), REQUEST_TTL_MS)
-  requestSettings("ditto-code")
-}
-
-export const teleportRevealPending = teleportPending
-
-export function finishTeleportReveal(): void {
-  clearTimeout(teleportTimer)
-  setTeleportPending(false)
+  requestSettings("teleport")
 }

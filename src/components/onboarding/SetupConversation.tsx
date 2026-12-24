@@ -1,4 +1,11 @@
-import { createEffect, createUniqueId, lazy, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
@@ -9,6 +16,8 @@ import {
   takeSetupAsideFocus,
 } from "@/lib/setupAside"
 import InboxFirstSetup from "./InboxFirstSetup"
+import SetupEmailStep, { useSetupEmailStep } from "./SetupEmailStep"
+import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
 
 // Only a provider-key request in setup loads the keys form.
 const APIKeysTabContent = lazy(
@@ -31,6 +40,8 @@ export default function SetupConversation(props: { onSkip: () => void }) {
   // verification is this chat's to finish: this keeps checking the attempt
   // (it polls only while one is pending), after the card folds away too.
   useComposioConnectionCompletion()
+  const nameStep = useSetupNameStep()
+  const emailStep = useSetupEmailStep()
 
   return (
     <>
@@ -41,12 +52,21 @@ export default function SetupConversation(props: { onSkip: () => void }) {
         </p>
       </div>
 
-      <InboxFirstSetup />
+      <SetupNameStep state={nameStep} />
+
+      <Show when={!nameStep.holding()}>
+        <SetupEmailStep state={emailStep} />
+      </Show>
+
+      <Show when={!nameStep.holding() && !emailStep.holding()}>
+        <InboxFirstSetup />
+      </Show>
 
       <Show when={setupAside()?.kind === "provider-keys" && setupAside()}>
         {(aside) => (
           <SetupProviderKeys
             request={aside().request}
+            provider={aside().provider}
             onDone={closeSetupAside}
           />
         )}
@@ -69,15 +89,21 @@ export default function SetupConversation(props: { onSkip: () => void }) {
  * the card into view and moves focus to it, since it was asked for from
  * somewhere else (the model picker, which has closed).
  */
-function SetupProviderKeys(props: { request: number; onDone: () => void }) {
+function SetupProviderKeys(props: {
+  request: number
+  provider?: string
+  onDone: () => void
+}) {
+  const [target, setTarget] = createSignal<string>()
   const t = useT()
   const regionId = createUniqueId()
   createEffect(
-    () => props.request,
-    (request) => {
+    () => ({ request: props.request, provider: props.provider }),
+    ({ request, provider }) => {
       // Once per ask: the setup chat remounting with the card still open is
       // not one, and must not pull focus or scroll here.
       if (!takeSetupAsideFocus(request)) return
+      setTarget(provider)
       // After the card is drawn and whatever asked for it has closed.
       const frame = requestAnimationFrame(() => {
         const region = document.getElementById(regionId)
@@ -111,7 +137,11 @@ function SetupProviderKeys(props: { request: number; onDone: () => void }) {
               </p>
             }
           >
-            <APIKeysTabContent embedded />
+            <APIKeysTabContent
+              embedded
+              focusProvider={target()}
+              onProviderFocused={() => setTarget(undefined)}
+            />
           </Loading>
           <div class="ditto-welcome__actions mt-3">
             <Button

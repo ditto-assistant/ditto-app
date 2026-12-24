@@ -1,3 +1,8 @@
+import {
+  cancelFilePreviewFocusReturn,
+  clearPendingFilePreviewReturnFocusOrigin,
+  rememberFilePreviewReturnFocusOrigin,
+} from "@/components/files/filePreviewFocusReturn"
 import { queryData } from "@/lib/queryData"
 import { uploadFile } from "@/api/userContent"
 import {
@@ -7,9 +12,11 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  snapshot,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
 import {
   fileFolder,
   fileIdentity,
@@ -17,8 +24,28 @@ import {
   readFilePreferences,
   writeFilePreferences,
 } from "@/lib/filePreferences"
+import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  APP_CUSTOM_DOMAINS_FLAG,
+  type SiteAppDomainTarget,
+} from "@/api/appDomains"
+import { redeployAgentApp } from "@/api/agentJobs"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type { LibraryItem, LibrarySource } from "@/api/library"
+import { useFeature } from "@/hooks/useFeatures"
+import {
+  DOCX_CONTENT_TYPE,
+  DOCX_MAX_COMPRESSED_BYTES,
+  validateDocxFilename,
+} from "@/lib/docx"
+import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
+import { isDocxFile } from "@/lib/utils"
+import { getErrorMessage } from "@/types/errors"
 import {
   type LibraryPreferences,
   readLibraryPreferences,
@@ -57,12 +84,14 @@ import {
   sortArtifacts,
   sortProjects,
 } from "@/components/files/filesState"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { notifyError } from "@/lib/errors"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useCreateAgentArtifact,
   useRecentArtifactsInfinite,
   useRecentProjects,
+  useUploadSpaceAudioArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -162,9 +191,20 @@ interface FilesDirectory {
   openArtifactById: (artifactId: string, agentId: string | null) => void
   /** The file the previewer should show, once one has been requested. */
   previewTarget: Accessor<FilePreviewTarget | null>
+  previewProject: Accessor<ProjectSummary | undefined>
   /** Records a by-id open in Recents once its detail has resolved. */
   noteOpenedArtifact: (artifact: AgentArtifact) => void
   openProject: (project: ProjectSummary) => Promise<void>
+  canPublishProjects: Accessor<boolean>
+  isProjectPublishing: (project: ProjectSummary) => boolean
+  publishProject: (project: ProjectSummary) => Promise<void>
+  appDomainsEnabled: Accessor<boolean>
+  appDomainsProject: Accessor<{
+    name: string
+    target: SiteAppDomainTarget
+  } | null>
+  openAppDomains: (project: ProjectSummary) => void
+  closeAppDomains: () => void
   createDocument: (kind?: "spreadsheet") => Promise<void>
   openUploadPicker: () => void
   /** True while more rows exist behind the cursor. */
@@ -208,6 +248,7 @@ export interface FilePreviewTarget {
   /** `ALL_AGENT_ARTIFACTS_ID` when the caller did not know the owning agent. */
   agentId: string
   artifact: AgentArtifact | null
+  project?: Pick<ProjectSummary, "projectDir" | "agentId">
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -266,7 +307,6 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [category, setCategory] = createSignal<FileCategory>("recents")
   const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
   const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
-  const [sort, setSort] = createSignal<FileSort>("date")
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
   const [previewTarget, setPreviewTarget] =
@@ -284,8 +324,34 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const { sessions, sidebarAgents } = useThreads()
   const { user } = useAuth()
+  const t = useT()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const canPublishProjects = () =>
+    Boolean(user()?.uid && activeGraph().ready && activeGraph().canWrite)
+  // Acquire the lock synchronously, even before Solid commits the busy UI.
+  const publishingKeys = new Set<string>()
+  const [publishRevision, setPublishRevision] = createSignal(0)
+  const [domainsSelection, setDomainsSelection] = createSignal<{
+    name: string
+    target: SiteAppDomainTarget
+  } | null>(null)
+  const projectScopeMatches = (target: SiteAppDomainTarget) =>
+    canPublishProjects() &&
+    user()?.uid === target.userId &&
+    activeGraphKgID() === target.kgID
+  const appDomainsProject = () => {
+    const selection = domainsSelection()
+    return selection &&
+      appDomainsEnabled() &&
+      projectScopeMatches(selection.target)
+      ? selection
+      : null
+  }
+  const closeAppDomains = () => setDomainsSelection(null)
   const { handleImageClick } = useImageViewerHandler()
   const [preferences, setPreferences] = createSignal(
     readFilePreferences("", "")
@@ -297,13 +363,22 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   >(new Set())
   const [libraryPreferences, setLibraryPreferences] =
     createSignal<LibraryPreferences>(readLibraryPreferences())
-  const saveLibraryPreferences = (next: LibraryPreferences): void => {
-    if (!writeLibraryPreferences(next)) {
+  const updateLibraryPreferences = (
+    update: (current: LibraryPreferences) => LibraryPreferences
+  ): void => {
+    let saved = true
+    setLibraryPreferences((current) => {
+      const next = update(current)
+      saved = writeLibraryPreferences(next)
+      return next
+    })
+    if (!saved) {
       toast.error("Could not save your Library view on this device.")
     }
-    // The choice still applies for this session even if storage refused it.
-    setLibraryPreferences(next)
   }
+  const sort = (): FileSort => libraryPreferences().sort ?? "date"
+  const selectSort = (nextSort: FileSort): void =>
+    updateLibraryPreferences((current) => ({ ...current, sort: nextSort }))
   const toggleTypeFilter = (type: LibraryTypeFilter): void => {
     const next = new Set(typeFilter())
     if (next.has(type)) next.delete(type)
@@ -400,6 +475,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const recentFiles = createMemo(() => {
     recentRevision()
     const userId = user()?.uid
@@ -415,13 +491,26 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   // client-side makes a full page look short and a category look empty while
   // matching rows sit behind the cursor — an account whose newest 200 files
   // are all text would see an empty Images tab despite owning hundreds.
+  // Keep local matches responsive without sending every prefix to the server.
+  const [settledSearch, setSettledSearch] = createSignal("")
+  const searchTerm = () => (category() === "projects" ? "" : query().trim())
+  const settling = () => !!searchTerm() && searchTerm() !== settledSearch()
+  createEffect(searchTerm, (term) => {
+    if (!term) {
+      setSettledSearch("")
+      return
+    }
+    const timer = setTimeout(() => setSettledSearch(term), 250)
+    return () => clearTimeout(timer)
+  })
   const artifactsQuery = useRecentArtifactsInfinite({
-    enabled: directoryActive,
+    enabled: () => directoryActive() && !settling(),
     pageSize: () => 100,
     // Legacy standalone apps were stored at apps/*.html without projectDir.
     // Ask narrowly for that path family; the user's Projects search remains a
     // local filter over the resulting app rows and aggregated projects.
-    query: () => (category() === "projects" ? "apps/" : query().trim()),
+    query: () =>
+      category() === "projects" ? "apps/" : searchTerm() ? settledSearch() : "",
     // Mirrors artifactMatchesCategory exactly. "doc" is the server's name
     // for that function's default branch: not an image, not audio, not a
     // bookmark or memory.
@@ -467,6 +556,123 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     enabled: () => directoryActive() && category() === "projects",
   })
 
+  const appProjectTarget = (
+    project: ProjectSummary
+  ): SiteAppDomainTarget | null => {
+    const userId = user()?.uid
+    const kgID = activeGraphKgID()
+    if (
+      !userId ||
+      kgID === undefined ||
+      !canPublishProjects() ||
+      project.projectType !== "app"
+    )
+      return null
+    return { userId, kgID, projectDir: project.projectDir }
+  }
+
+  const projectPublishKey = ({
+    userId,
+    kgID,
+    projectDir,
+  }: SiteAppDomainTarget) => JSON.stringify([userId, kgID, projectDir])
+
+  const isProjectPublishing = (project: ProjectSummary): boolean => {
+    publishRevision()
+    const target = appProjectTarget(project)
+    return target !== null && publishingKeys.has(projectPublishKey(target))
+  }
+
+  const publishProjectTarget = async (
+    target: SiteAppDomainTarget
+  ): Promise<void> => {
+    if (!projectScopeMatches(target)) return
+    const key = projectPublishKey(target)
+    if (publishingKeys.has(key)) return
+    publishingKeys.add(key)
+    setPublishRevision((revision) => revision + 1)
+    const workspaceLabel = activeGraph().label
+    try {
+      await redeployAgentApp(target.userId, target.projectDir, target.kgID)
+      if (!projectScopeMatches(target)) return
+      await projectsQuery.refetch()
+      if (projectScopeMatches(target)) toast.success(t(msg("App published")))
+    } catch (error) {
+      if (!projectScopeMatches(target)) return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish the app")),
+        where: t(msg("Library")),
+        onRetry: () => {
+          if (user()?.uid !== target.userId) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
+          }
+          const graph = activeGraph()
+          if (!graph.ready) {
+            toast.error(
+              graph.status === "missing"
+                ? t(
+                    msg(
+                      "This workspace is unavailable. Choose another workspace."
+                    )
+                  )
+                : t(msg("Wait for the workspace to load, then try again."))
+            )
+            return false
+          }
+          if (graph.kgID !== target.kgID) {
+            toast.error(
+              t(
+                msg(
+                  "Workspace changed. Switch back to {{label}} and try again."
+                ),
+                {
+                  label: workspaceLabel,
+                }
+              )
+            )
+            return false
+          }
+          if (!graph.canWrite) {
+            toast.error(t(msg("This workspace is read-only.")))
+            return false
+          }
+          return publishProjectTarget(target)
+        },
+      })
+    } finally {
+      publishingKeys.delete(key)
+      setPublishRevision((revision) => revision + 1)
+    }
+  }
+
+  const publishProject = async (project: ProjectSummary): Promise<void> => {
+    const target = appProjectTarget(project)
+    if (target) await publishProjectTarget(target)
+  }
+
+  const openAppDomains = (project: ProjectSummary): void => {
+    const target = appProjectTarget(project)
+    if (
+      !target ||
+      !project.serviceURL ||
+      !appDomainsEnabled() ||
+      publishingKeys.has(projectPublishKey(target))
+    )
+      return
+    setDomainsSelection({ target, name: project.name })
+  }
+
+  const previewProject = () => {
+    const target = previewTarget()?.project
+    if (!target) return undefined
+    return queryData(projectsQuery)?.find(
+      (project) =>
+        project.projectDir === target.projectDir &&
+        project.agentId === target.agentId
+    )
+  }
+
   const matchesQuery = (value: string): boolean => {
     const term = query().trim().toLowerCase()
     return !term || value.toLowerCase().includes(term)
@@ -494,6 +700,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
 
   const unknownArtifactOwnerIds = createMemo(() => {
+    if (chatAgentsQuery.isPending) return []
     const known = new Set(baseAgentRoster().map((agent) => agent.id))
     return [
       ...new Set(
@@ -607,7 +814,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   createEffect(
     () => ({
       scope: `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}`,
-      nextArtifacts: fetchedArtifacts(),
+      nextArtifacts: fetchedArtifacts().map((artifact) => snapshot(artifact)),
     }),
     ({ scope, nextArtifacts }) => {
       if (scope !== folderArtifactScope) {
@@ -839,6 +1046,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
+    !settling() &&
     clientSideFilterActive() &&
     !artifactsQuery.isError &&
     !(driveListingActive() && library.isError()) &&
@@ -864,11 +1072,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   )
 
   const categoryPending = () =>
-    category() === "projects"
-      ? projectsQuery.isPending ||
-        artifactsQuery.isPending ||
-        artifactsQuery.isPending
-      : artifactsQuery.isPending
+    settling() ||
+    artifactsQuery.isPending ||
+    (category() === "projects" && projectsQuery.isPending)
   const categoryError = () =>
     category() === "projects"
       ? projectsQuery.isError || artifactsQuery.isError
@@ -985,8 +1191,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (refresh) setRecentRevision((revision) => revision + 1)
   }
 
-  const openArtifact = (artifact: AgentArtifact): void => {
-    if (deferSurfaceLeave(() => openArtifact(artifact))) return
+  const openArtifact = (
+    artifact: AgentArtifact,
+    project?: FilePreviewTarget["project"]
+  ): void => {
+    if (deferSurfaceLeave(() => openArtifact(artifact, project))) return
     invalidateProjectOpen()
     // `fileURL` is the durable storage address with its signature stripped,
     // so private buckets answer it with 403 (DITTO-2388). Show the signed or
@@ -1026,14 +1235,20 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     setRightSidebarOpen(false)
+    cancelFilePreviewFocusReturn()
+    if (!project) {
+      rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
+    }
     noteOpenedArtifact(artifact)
     persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
     publishRoute(artifact.id, artifact.agentId)
-    setSelectedArtifact(artifact)
+    const detached = snapshot(artifact)
+    setSelectedArtifact(detached)
     setPreviewTarget({
-      artifactId: artifact.id,
-      agentId: artifact.agentId,
-      artifact,
+      artifactId: detached.id,
+      agentId: detached.agentId,
+      artifact: detached,
+      project,
     })
     setView("editor")
     surfaces.openFiles({
@@ -1049,6 +1264,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (!id) return
     if (deferSurfaceLeave(() => openArtifactById(id, agentId))) return
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     persistSelection({ artifactId: id, agentId })
     publishRoute(id, agentId)
     // Without an owning agent the detail read fans out across every known
@@ -1080,9 +1297,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     (_value, previous) => {
       if (previous === undefined) return
       // Never carry a seeded file or pending selection into another principal/graph.
+      cancelFilePreviewFocusReturn()
+      clearPendingFilePreviewReturnFocusOrigin()
       setPreviewTarget(null)
       setSelectedArtifact(null)
       setView("list")
+      closeAppDomains()
     }
   )
 
@@ -1127,6 +1347,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const openProject = async (project: ProjectSummary): Promise<void> => {
     invalidateProjectOpen()
+    cancelFilePreviewFocusReturn()
+    rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
     const revision = projectOpenRevision
     const userId = user()?.uid
     const surface = mainSurface()
@@ -1134,6 +1356,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     // main's useActiveGraphKgID reports undefined until the alias resolves;
     // opening a project against an unresolved workspace would read the wrong graph.
     const kgID = activeGraphKgID()
+    const target = { projectDir: project.projectDir, agentId: project.agentId }
     const stillCurrent = (): boolean =>
       revision === projectOpenRevision &&
       user()?.uid === userId &&
@@ -1151,7 +1374,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         setProjectError(`${project.name} has no files to open.`)
         return
       }
-      openArtifact(artifact)
+      openArtifact(artifact, target)
     } catch (error) {
       if (!stillCurrent()) return
       console.error("Failed to open V2 project:", error)
@@ -1195,116 +1418,214 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (!files?.length) return
     const uid = user()?.uid
     const kgID = activeGraphKgID()
-    if (!uid || kgID === undefined) return
+    if (!uid || kgID === undefined) {
+      if (uploadInputRef) uploadInputRef.value = ""
+      return
+    }
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
     let nextCategory = category()
-    for (const file of Array.from(files)) {
-      const extension = file.name.includes(".")
-        ? file.name.split(".").pop()
-        : ""
-      const isTextFile =
-        file.type.startsWith("text/") ||
-        ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
-          extension?.toLowerCase() ?? ""
-        )
-      const textArtifactType =
-        file.type === "text/html" ||
-        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
-          ? "html"
-          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
-            ? "csv"
-            : "markdown"
-      const textSuffix =
-        textArtifactType === "markdown" ? "md" : textArtifactType
-      // Text imports become editable documents. The backend requires a suffix
-      // matching that document kind; retain the original name as the title.
-      const uploadPath =
-        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
-          ? `${file.name}.${textSuffix}`
-          : file.name
-      let createdArtifact: AgentArtifact
-      if (extension?.toLowerCase() === "xlsx") {
-        try {
-          const { readWorkbook, workbookLibrarySnapshot } =
-            await import("../workbook/workbookEngine")
-          const workbook = await readWorkbook(await file.arrayBuffer())
-          const principal = user()
-          if (!principal || !sameScope()) return
-          const uploaded = await uploadFile(file, "workbooks", {
-            user: principal,
-          })
-          if (uploaded instanceof Error) throw uploaded
-          if (!sameScope()) return
-          createdArtifact = await createArtifact.mutate({
-            kg: kgID,
-            agentId: "main",
-            title: file.name,
-            path: `workbooks/${newDocumentPathId()}.md`,
-            artifactType: "markdown",
-            fileType: "md",
-            contentType: "text/markdown",
-            content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
-            metadata: {
-              workbookFormat: "xlsx",
-              workbookFileURL: uploaded.fileURL,
-              workbookFilename: file.name,
-              workbookFileID: uploaded.fileID,
-            },
-          })
-        } catch (cause) {
-          if (sameScope())
-            toast.error(
-              cause instanceof Error
-                ? cause.message
-                : "Could not upload this workbook."
-            )
-          if (!sameScope()) return
+    let uploadedCount = 0
+    try {
+      for (const file of Array.from(files)) {
+        const wordFormatError = validateDocxFilename(file)
+        if (wordFormatError) {
+          if (sameScope()) toast.error(wordFormatError)
           continue
         }
-      } else {
-        const content = isTextFile
-          ? { content: await file.text() }
-          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        const isWordDoc = isDocxFile(file)
+        if (isWordDoc && !docxEnabled()) {
+          if (sameScope()) {
+            toast.error(
+              t(msg("Word (.docx) documents are not enabled on this account."))
+            )
+          }
+          continue
+        }
+        if (isWordDoc && file.size > DOCX_MAX_COMPRESSED_BYTES) {
+          if (sameScope()) {
+            toast.error(
+              t(msg("This Word file is larger than the 25 MB limit."))
+            )
+          }
+          continue
+        }
+        const extension = file.name.includes(".")
+          ? file.name.split(".").pop()
+          : ""
+        const isTextFile =
+          !isWordDoc &&
+          (file.type.startsWith("text/") ||
+            [
+              "css",
+              "csv",
+              "htm",
+              "html",
+              "js",
+              "json",
+              "md",
+              "ts",
+              "txt",
+            ].includes(extension?.toLowerCase() ?? ""))
+        const textArtifactType =
+          file.type === "text/html" ||
+          ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+            ? "html"
+            : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+              ? "csv"
+              : "markdown"
+        const textSuffix =
+          textArtifactType === "markdown" ? "md" : textArtifactType
+        // Text imports become editable documents. The backend requires a suffix
+        // matching that document kind; retain the original name as the title.
+        const uploadPath =
+          isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+            ? `${file.name}.${textSuffix}`
+            : file.name
+        let createdArtifact: AgentArtifact
+        if (extension?.toLowerCase() === "xlsx") {
+          try {
+            const { readWorkbook, workbookLibrarySnapshot } =
+              await import("../workbook/workbookEngine")
+            const workbook = await readWorkbook(await file.arrayBuffer())
+            const principal = user()
+            if (!principal || !sameScope()) return
+            const uploaded = await uploadFile(file, "workbooks", {
+              user: principal,
+            })
+            if (uploaded instanceof Error) throw uploaded
+            if (!sameScope()) return
+            createdArtifact = await createArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              title: file.name,
+              path: `workbooks/${newDocumentPathId()}.md`,
+              artifactType: "markdown",
+              fileType: "md",
+              contentType: "text/markdown",
+              content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
+              metadata: {
+                workbookFormat: "xlsx",
+                workbookFileURL: uploaded.fileURL,
+                workbookFilename: file.name,
+                workbookFileID: uploaded.fileID,
+              },
+            })
+          } catch (cause) {
+            if (sameScope())
+              toast.error(
+                cause instanceof Error
+                  ? cause.message
+                  : "Could not upload this workbook."
+              )
+            if (!sameScope()) return
+            continue
+          }
+        } else if (isAudioUploadFile(file)) {
+          if (file.size > MAX_AUDIO_ARTIFACT_UPLOAD_BYTES) {
+            if (sameScope()) {
+              toast.error(
+                t(msg("This audio file is larger than the 200 MiB limit."))
+              )
+            }
+            continue
+          }
+          try {
+            const uploadedAudio = await uploadAudioArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              file,
+              title: file.name,
+              path: uploadPath,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(kgID)),
+              suppressErrorToast: true,
+            })
+            if (!sameScope()) return
+            createdArtifact = uploadedAudio.artifact
+            if (uploadedAudio.ingestJob) {
+              toast.success(
+                `Uploaded ${file.name} and queued indexing for Course Coach`
+              )
+            } else if (uploadedAudio.ingestError) {
+              toast.error(
+                `Uploaded ${file.name}, but indexing could not start: ${uploadedAudio.ingestError}`
+              )
+            } else if (parseSpaceAppIdFromKg(kgID)) {
+              toast.error(
+                t(msg("Audio uploaded, but indexing status is unknown."))
+              )
+            }
+          } catch (cause) {
+            if (sameScope()) {
+              toast.error(getErrorMessage(cause))
+            }
+            if (!sameScope()) return
+            continue
+          }
+        } else {
+          try {
+            const content = isTextFile
+              ? { content: await file.text() }
+              : isWordDoc
+                ? { contentBase64: await encodeValidatedDocxFileInWorker(file) }
+                : {
+                    contentBase64: arrayBufferToBase64(
+                      await file.arrayBuffer()
+                    ),
+                  }
+            if (!sameScope()) return
+            createdArtifact = await createArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              title: file.name,
+              path: uploadPath,
+              artifactType: file.type.startsWith("image/")
+                ? "image"
+                : isTextFile
+                  ? textArtifactType
+                  : "attachment",
+              fileType: isWordDoc ? "docx" : extension || file.type,
+              contentType: isWordDoc
+                ? DOCX_CONTENT_TYPE
+                : file.type || "application/octet-stream",
+              originalFilename: file.name,
+              ...content,
+            })
+          } catch (cause) {
+            if (sameScope()) {
+              toast.error(getErrorMessage(cause))
+            }
+            if (!sameScope()) return
+            continue
+          }
+        }
         if (!sameScope()) return
-        createdArtifact = await createArtifact.mutate({
-          kg: kgID,
-          agentId: "main",
-          title: file.name,
-          path: uploadPath,
-          artifactType: file.type.startsWith("image/")
-            ? "image"
-            : isTextFile
-              ? textArtifactType
-              : "attachment",
-          fileType: extension || file.type,
-          contentType: file.type || "application/octet-stream",
-          originalFilename: file.name,
-          ...content,
-        })
+        uploadedCount += 1
+        if (uploadPath !== file.name) {
+          toast.success(`Imported ${file.name} as ${uploadPath}`)
+        }
+        const uploadedType = createdArtifact.contentType.trim().toLowerCase()
+        if (FOLDER_CATEGORIES.has(category())) {
+          // Inside a folder, follow the file to the folder that shows it.
+          // The server sniffs binary bytes; browser MIME may be empty or generic.
+          if (uploadedType.startsWith("image/")) nextCategory = "images"
+          else if (uploadedType.startsWith("audio/")) nextCategory = "audio"
+          else if (uploadedType.startsWith("video/")) nextCategory = "all"
+          else nextCategory = "docs"
+        } else if (
+          category() === "favorites" ||
+          category() === "folders" ||
+          (category() === "images" && !uploadedType.startsWith("image/"))
+        ) {
+          // A Library tab that would not list the new file hands over to All.
+          nextCategory = "all"
+        }
       }
-      if (!sameScope()) return
-      if (uploadPath !== file.name) {
-        toast.success(`Imported ${file.name} as ${uploadPath}`)
+      if (uploadedCount > 0 && sameScope()) {
+        selectCategory(nextCategory)
       }
-      const uploadedType = createdArtifact.contentType.trim().toLowerCase()
-      if (FOLDER_CATEGORIES.has(category())) {
-        // Inside a folder, follow the file to the folder that shows it.
-        // The server sniffs binary bytes; browser MIME may be empty or generic.
-        if (uploadedType.startsWith("image/")) nextCategory = "images"
-        else if (uploadedType.startsWith("audio/")) nextCategory = "audio"
-        else if (uploadedType.startsWith("video/")) nextCategory = "all"
-        else nextCategory = "docs"
-      } else if (
-        category() === "favorites" ||
-        category() === "folders" ||
-        (category() === "images" && !uploadedType.startsWith("image/"))
-      ) {
-        // A Library tab that would not list the new file hands over to All.
-        nextCategory = "all"
-      }
+    } finally {
+      if (uploadInputRef) uploadInputRef.value = ""
     }
-    if (uploadInputRef) uploadInputRef.value = ""
-    selectCategory(nextCategory)
   }
 
   const openUploadPicker = (): void => {
@@ -1330,7 +1651,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         // applies until one is made on this device.
         layout: () => libraryPreferences().layout ?? preferences().layout,
         selectLayout: (layout) =>
-          saveLibraryPreferences({ ...libraryPreferences(), layout }),
+          updateLibraryPreferences((current) => ({ ...current, layout })),
         starredOnly,
         setStarredOnly,
         isStarred,
@@ -1373,22 +1694,31 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         selectCategory,
         selectAgentFilter: setAgentFilter,
         selectSourceFilter: setSourceFilter,
-        selectSort: setSort,
+        selectSort,
         recentAccessedAt,
         openArtifact,
         openArtifactById,
         previewTarget,
+        previewProject,
         noteOpenedArtifact,
         openProject,
+        canPublishProjects,
+        isProjectPublishing,
+        publishProject,
+        appDomainsEnabled,
+        appDomainsProject,
+        openAppDomains,
+        closeAppDomains,
         createDocument,
         openUploadPicker,
-        hasMoreFiles: () => !!artifactsQuery.hasNextPage,
+        hasMoreFiles: () => !settling() && !!artifactsQuery.hasNextPage,
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
         // Explicit, not automatic. The old surface auto-paged to exhaustion,
         // which is how a 1000-row page per agent turned into the burst this
         // change exists to remove; the user asks for more rows instead.
         loadMoreFiles: () => {
           if (
+            !settling() &&
             artifactsQuery.hasNextPage &&
             !artifactsQuery.isFetchingNextPage
           ) {
@@ -1414,7 +1744,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         },
         showHidden: () => libraryPreferences().showHidden,
         setShowHidden: (showHidden) =>
-          saveLibraryPreferences({ ...libraryPreferences(), showHidden }),
+          updateLibraryPreferences((current) => ({ ...current, showHidden })),
       }}
     >
       {props.children}

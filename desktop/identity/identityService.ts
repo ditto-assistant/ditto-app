@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
-import { hostname } from "node:os"
+import { hostname, platform } from "node:os"
 import { type AccountVault, isAccountId, redactSecrets } from "./accountVault"
+import { DeviceKeyStore, type DevicePublicKeyInfo } from "./deviceKey"
 import {
   buildTailnetPairingUrl,
   callTailnetPeer,
@@ -8,9 +9,9 @@ import {
   DEFAULT_TAILNET_SERVE_PORT,
   probeTailnetPeer,
   TAILNET_METHODS,
-  TailnetEndpoint,
   type TailnetCallContext,
   type TailnetDispatchParams,
+  TailnetEndpoint,
   type TailnetGrant,
   type TailnetMethod,
   type TailnetPeer,
@@ -20,17 +21,29 @@ import {
   type WsModule,
 } from "./tailnet"
 
+export interface ComputerUseCapabilitiesSnapshot {
+  accessibility: boolean
+  screenRecording: boolean
+  checkedAt?: string
+  allowAutonomousLocalSocialWrites?: boolean
+  autonomousSocialOrigins?: string[]
+}
+
 /** The extracted ditto-desktop DesktopDevices surface this service drives. */
 export interface DevicesLike {
   hostId: string | null
   status(): unknown
   start(): unknown
   stop(): unknown
+  setPresence?(state: "online" | "idle" | "asleep" | "locked"): unknown
   list(): Promise<unknown>
   pairCode(): Promise<unknown>
   claim(code: unknown): Promise<unknown>
   unpair(peer: unknown): Promise<unknown>
   request(peer: unknown, method: unknown, params: unknown): Promise<unknown>
+  updateComputerUseCapabilities?(
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ): void
 }
 
 export interface RemoteLike {
@@ -62,6 +75,8 @@ export interface EngineMaintenanceLike {
 
 export interface IdentityDeps {
   vault: AccountVault
+  deviceKeyStore?: DeviceKeyStore
+  getDeviceId?: () => string
   apiBase: string
   version: string
   fetch?: typeof fetch
@@ -72,6 +87,11 @@ export interface IdentityDeps {
     getKey(): string
     getHostId(): string | null
     saveHostId(id: string | null): void
+    getComputerUseCapabilities?: () => ComputerUseCapabilitiesSnapshot | null
+    getDeviceId?(): string
+    getPublicKey?(): DevicePublicKeyInfo | null
+    signChallenge?(challenge: string): string | Promise<string>
+    onRevoked?(): void
     onStatus(status: unknown): void
     maintenance: EngineMaintenanceLike
   }): DevicesLike
@@ -108,12 +128,47 @@ export interface IdentityDeps {
       status: "running" | "completed" | "failed"
       detail?: string
     }): void
-  }): Promise<{ status?: "queued" | "running" | "completed" | "failed"; detail?: string }> | {
-    status?: "queued" | "running" | "completed" | "failed"
-    detail?: string
-  }
+  }):
+    | Promise<{
+        status?: "queued" | "running" | "completed" | "failed"
+        detail?: string
+      }>
+    | {
+        status?: "queued" | "running" | "completed" | "failed"
+        detail?: string
+      }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
+  /**
+   * Stops coding sessions Ditto started on this computer. They run with this
+   * account's key, so they stop with its other services, like Remote Control.
+   */
+  stopAccountSessions?(): void
+  /** Optional hook invoked only when the active desktop account actually changes. */
+  onAccountSwitch?: () => Promise<void> | void
+  /**
+   * Optional predicate evaluated on cold start (`active === null` -> `uid`).
+   * When true, `onAccountSwitch` is skipped so same-account local chat/app
+   * sessions survive desktop restarts and updates.
+   */
+  shouldSkipInitialAccountSwitch?: (incomingUid: string | null) => boolean
+  /** Optional hook invoked after an account becomes active (including cold start). */
+  onAccountActivated?: (uid: string) => Promise<void> | void
+  /** Optional hook invoked after the active account signs out. */
+  onAccountSignedOut?: (uid: string) => Promise<void> | void
+  /**
+   * Optional hook invoked when any account (active or not) is signed out of
+   * this computer, after its key and link are removed. Machine-level chat
+   * connectors revoke that account's grants here. Not called by `unlink`,
+   * which removes only this computer's device link while the person stays
+   * signed in to that Ditto account here.
+   */
+  onAccountForgotten?: (uid: string) => Promise<void> | void
+  /** Optional handler invoked when the renderer syncs `desktop_preserve_sessions_on_update`. */
+  setSessionPersistenceEnabled?: (
+    enabled: boolean,
+    activeUid: string | null
+  ) => Promise<{ enabled: boolean }> | { enabled: boolean }
   now?: () => number
 }
 
@@ -125,7 +180,12 @@ export interface TailnetRemoteTaskRecord {
   engine: string
   status: "queued" | "running" | "completed" | "cancelled" | "failed"
   detail?: string
-  attachments: { uploadId: string; bytes: number; sha256: string; mimeType: string }[]
+  attachments: {
+    uploadId: string
+    bytes: number
+    sha256: string
+    mimeType: string
+  }[]
   createdAt: string
   updatedAt: string
 }
@@ -165,6 +225,10 @@ interface PendingLink {
 }
 
 const ENDPOINT = /^[A-Za-z0-9_-]{1,100}$/
+const UUID_RE =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+
+export type DesktopPresenceState = "online" | "idle" | "asleep" | "locked"
 
 export class IdentityError extends Error {}
 
@@ -175,10 +239,14 @@ export class IdentityError extends Error {}
  */
 export class DesktopIdentity {
   private active: string | null = null
+  private hasActivatedOnce = false
   private pending: PendingLink | null = null
   private devices: DevicesLike | null = null
+  private computerUseCapabilities: ComputerUseCapabilitiesSnapshot | null = null
   private remote: RemoteLike | null = null
   private endpoint: TailnetEndpoint | null = null
+  private readonly deviceKeys: DeviceKeyStore
+  private currentPresence: DesktopPresenceState = "online"
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
   private readonly remoteTaskControllers = new Map<string, AbortController>()
   private readonly remoteTaskPendingPromises = new Set<string>()
@@ -189,7 +257,9 @@ export class DesktopIdentity {
   >()
   private closed = false
 
-  constructor(private readonly deps: IdentityDeps) {}
+  constructor(private readonly deps: IdentityDeps) {
+    this.deviceKeys = deps.deviceKeyStore ?? new DeviceKeyStore(deps.vault)
+  }
 
   private get fetch(): typeof fetch {
     return this.deps.fetch ?? fetch
@@ -211,6 +281,8 @@ export class DesktopIdentity {
         return this.signOut(args[0])
       case "account.unlink":
         return this.unlink()
+      case "session-persistence.set-enabled":
+        return this.setSessionPersistenceEnabled(args[0])
       case "link.start":
         return this.startLink()
       case "link.poll":
@@ -226,6 +298,12 @@ export class DesktopIdentity {
         return this.startDevices()
       case "devices.stop":
         return this.stopDevices()
+      case "devices.key-status":
+        return this.deviceKeyStatus()
+      case "devices.enroll-start":
+        return this.startDeviceEnrollment()
+      case "devices.enroll-status":
+        return this.pollDeviceEnrollment(args[0])
       case "devices.list":
         return this.requireDevices().list()
       case "devices.pair-code":
@@ -291,15 +369,51 @@ export class DesktopIdentity {
     return key
   }
 
+  async setSessionPersistenceEnabled(
+    enabled: unknown
+  ): Promise<{ enabled: boolean }> {
+    if (typeof enabled !== "boolean") {
+      throw new IdentityError("Session persistence flag must be a boolean.")
+    }
+    if (!this.deps.setSessionPersistenceEnabled) {
+      throw new IdentityError("Session persistence is not supported.")
+    }
+    return this.deps.setSessionPersistenceEnabled(enabled, this.active)
+  }
+
   async setActiveAccount(uid: unknown): Promise<IdentityStatus> {
     if (uid !== null && !isAccountId(uid))
       throw new IdentityError("Invalid Ditto account.")
     if (uid === this.active) return this.status()
+    const previousUid = this.active
+    const preserveOnColdStart =
+      !this.hasActivatedOnce &&
+      previousUid === null &&
+      uid !== null &&
+      this.deps.shouldSkipInitialAccountSwitch?.(uid) === true
     // Everything running belongs to the previous account; stop it before any
-    // state of the next account is read.
+    // state of the next account is read. Skip wiping local vaults only on the
+    // initial startup activation when the same Ditto account is restoring.
     await this.stopAccountServices()
+    if (!preserveOnColdStart) {
+      await this.notifyAccountSwitch()
+    }
     this.pending = null
     this.active = uid
+    this.hasActivatedOnce = true
+    try {
+      if (uid === null) {
+        if (previousUid !== null) {
+          await this.deps.onAccountSignedOut?.(previousUid)
+        }
+      } else {
+        await this.deps.onAccountActivated?.(uid)
+      }
+    } catch (error) {
+      this.active = null
+      this.hasActivatedOnce = true
+      throw error
+    }
     if (uid && this.deps.vault.hasKey(uid)) {
       const settings = this.deps.vault.readSettings(uid)
       if (settings.deviceNetworkEnabled) this.ensureDevices().start()
@@ -365,11 +479,23 @@ export class DesktopIdentity {
     if (uid === this.active) {
       const tailnet = this.deps.vault.readSettings(uid).tailnet
       await this.stopAccountServices()
+      await this.notifyAccountSwitch()
+      try {
+        await this.deps.onAccountSignedOut?.(uid)
+      } catch {
+        // The hook handles its own logging; sign-out must continue if it fails.
+      }
       if (tailnet?.enrolled)
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null
     }
+    await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
+    try {
+      await this.deps.onAccountForgotten?.(uid)
+    } catch {
+      // The hook handles its own logging; sign-out must complete.
+    }
     return this.publish()
   }
 
@@ -381,8 +507,13 @@ export class DesktopIdentity {
     await this.stopAccountServices()
     if (tailnet?.enrolled)
       await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
+    await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
     return this.publish()
+  }
+
+  private async notifyAccountSwitch(): Promise<void> {
+    await this.deps.onAccountSwitch?.()
   }
 
   private async stopAccountServices(): Promise<void> {
@@ -391,6 +522,11 @@ export class DesktopIdentity {
     this.devices = null
     this.remote?.stop()
     this.remote = null
+    try {
+      this.deps.stopAccountSessions?.()
+    } catch {
+      // Stopping must not block sign-out or an account switch.
+    }
     await this.endpoint?.close()
     this.endpoint = null
     this.remoteTasks.clear()
@@ -520,6 +656,235 @@ export class DesktopIdentity {
 
   // ---- Ditto device network ------------------------------------------------
 
+  updateComputerUseCapabilities(
+    snapshot: ComputerUseCapabilitiesSnapshot | null
+  ): void {
+    this.computerUseCapabilities = snapshot
+    this.devices?.updateComputerUseCapabilities?.(snapshot)
+  }
+
+  setPresence(state: DesktopPresenceState): void {
+    this.currentPresence = state
+    this.devices?.setPresence?.(state)
+  }
+
+  /** Signs a desktop_egress challenge for uid if this machine has an enrolled device key. */
+  async signEgressChallenge(
+    uid: string,
+    challenge: string
+  ): Promise<string | null> {
+    if (!isAccountId(uid)) return null
+    if (!this.deviceKeys.getKeyInfo(uid)) return null
+    try {
+      return await this.deviceKeys.signChallengeAsync(uid, challenge)
+    } catch {
+      return null
+    }
+  }
+
+  /** Signs a desktop_computer relay challenge for uid if this machine has an enrolled device key. */
+  async signComputerRelayChallenge(
+    uid: string,
+    challenge: string
+  ): Promise<string | null> {
+    if (!isAccountId(uid)) return null
+    if (!challenge.includes("\npurpose:desktop_computer\n")) return null
+    if (!this.deviceKeys.getKeyInfo(uid)) return null
+    try {
+      return await this.deviceKeys.signChallengeAsync(uid, challenge)
+    } catch {
+      return null
+    }
+  }
+
+  /** Returns the enrolled device identity metadata for uid (no private key material). */
+  getDeviceRelayIdentity(uid: string): {
+    hasKey: boolean
+    deviceId: string
+    hostId: string | null
+    keyAlg: "ed25519" | "p256" | null
+    publicKey: string | null
+  } {
+    const deviceId = this.deps.getDeviceId?.() ?? ""
+    if (!isAccountId(uid)) {
+      return {
+        hasKey: false,
+        deviceId,
+        hostId: null,
+        keyAlg: null,
+        publicKey: null,
+      }
+    }
+    const keyInfo = this.deviceKeys.getKeyInfo(uid)
+    const settings = this.deps.vault.readSettings(uid)
+    return {
+      hasKey: Boolean(keyInfo),
+      deviceId,
+      hostId: settings.hostId ?? null,
+      keyAlg: keyInfo?.keyAlg ?? null,
+      publicKey: keyInfo?.publicKey ?? null,
+    }
+  }
+
+  /** Wipes the local device keypair and disables auto-reconnect after server revocation. */
+  handleDeviceRevoked(uid: string): void {
+    if (!isAccountId(uid)) return
+    void this.deviceKeys.wipeKeyAsync(uid)
+    try {
+      const settings = this.deps.vault.readSettings(uid)
+      if (settings.hostId != null || settings.deviceNetworkEnabled) {
+        this.deps.vault.updateSettings(uid, {
+          hostId: null,
+          deviceNetworkEnabled: false,
+        })
+      }
+    } catch {
+      /* Ignore vault update errors during teardown. */
+    }
+    if (this.active === uid) {
+      this.publish()
+    }
+  }
+
+  private deviceKeyStatus(): {
+    hasKey: boolean
+    deviceId: string
+    hostId: string | null
+    keyAlg: "ed25519" | "p256" | null
+    fingerprint: string | null
+    storage: "secure_enclave" | "keychain" | null
+  } {
+    const uid = this.active
+    const deviceId = this.deps.getDeviceId?.() ?? ""
+    if (!uid) {
+      return {
+        hasKey: false,
+        deviceId,
+        hostId: null,
+        keyAlg: null,
+        fingerprint: null,
+        storage: null,
+      }
+    }
+    const info = this.deviceKeys.getKeyInfo(uid)
+    const hostId = this.deps.vault.readSettings(uid).hostId ?? null
+    return {
+      hasKey: Boolean(info),
+      deviceId,
+      hostId,
+      keyAlg: info?.keyAlg ?? null,
+      fingerprint: info?.fingerprint ?? null,
+      storage: info?.storage ?? null,
+    }
+  }
+
+  private async startDeviceEnrollment(): Promise<unknown> {
+    const uid = this.requireAccount()
+    const key = this.requireKey()
+    const keyInfo = await this.deviceKeys.ensureKeyAsync(uid)
+    const deviceId = this.deps.getDeviceId?.() ?? ""
+    const name = hostname()
+      .replace(/\.local$/, "")
+      .slice(0, 120)
+    const response = await this.fetch(
+      new URL("/api/v5/hosts/enrollments", this.deps.apiBase),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "X-Platform": "desktop",
+        },
+        body: JSON.stringify({
+          publicKey: keyInfo.publicKey,
+          keyAlg: keyInfo.keyAlg,
+          ...(deviceId ? { deviceId } : {}),
+          name: name || (platform() === "darwin" ? "Mac" : "Computer"),
+          platform: platform(),
+          version: this.deps.version,
+        }),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      }
+    )
+    const data = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >
+    if (response.status === 409 && data.code === "key_revoked") {
+      // Wipe the revoked keypair and clear saved host state so a fresh attempt
+      // mints a clean keypair and cannot reconnect with the stale hostId.
+      this.handleDeviceRevoked(uid)
+      throw new IdentityError(
+        "This computer's previous key was revoked. Try enrolling again to create a new key."
+      )
+    }
+    if (!response.ok) {
+      throw new IdentityError(
+        typeof data.message === "string" && data.message
+          ? redactSecrets(data.message)
+          : `Device enrollment could not start (HTTP ${response.status}).`
+      )
+    }
+    const host = data.host as { id?: unknown } | undefined
+    if (
+      data.status === "already_enrolled" &&
+      typeof host?.id === "string" &&
+      UUID_RE.test(host.id)
+    ) {
+      this.deps.vault.updateSettings(uid, { hostId: host.id })
+    }
+    return data
+  }
+
+  private async pollDeviceEnrollment(enrollmentId: unknown): Promise<unknown> {
+    const uid = this.requireAccount()
+    const key = this.requireKey()
+    if (typeof enrollmentId !== "string" || !UUID_RE.test(enrollmentId)) {
+      throw new IdentityError("Invalid enrollment request.")
+    }
+    const response = await this.fetch(
+      new URL(
+        `/api/v5/hosts/enrollments/${encodeURIComponent(enrollmentId)}/status`,
+        this.deps.apiBase
+      ),
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "X-Platform": "desktop",
+        },
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      }
+    )
+    const data = (await response.json().catch(() => null)) as {
+      enrollment?: { status?: string; host?: { id?: string } }
+    } | null
+    if (!response.ok || !data?.enrollment) {
+      throw new IdentityError(
+        `Could not check enrollment status (HTTP ${response.status}).`
+      )
+    }
+    const hostId = data.enrollment?.host?.id
+    if (
+      data.enrollment?.status === "approved" &&
+      typeof hostId === "string" &&
+      UUID_RE.test(hostId)
+    ) {
+      this.deps.vault.updateSettings(uid, { hostId })
+      if (
+        this.active === uid &&
+        this.deps.vault.readSettings(uid).deviceNetworkEnabled
+      ) {
+        this.devices?.stop()
+        this.devices = null
+        this.ensureDevices().start()
+      }
+    }
+    return data
+  }
+
   private ensureDevices(): DevicesLike {
     if (this.devices) return this.devices
     const uid = this.requireAccount()
@@ -538,8 +903,19 @@ export class DesktopIdentity {
         if (this.active === uid)
           this.deps.vault.updateSettings(uid, { hostId: id })
       },
+      getComputerUseCapabilities: () => this.computerUseCapabilities,
+      getDeviceId: () => this.deps.getDeviceId?.() ?? "",
+      getPublicKey: () =>
+        this.active === uid ? this.deviceKeys.getKeyInfo(uid) : null,
+      signChallenge: async (challenge) => {
+        if (this.active !== uid)
+          throw new IdentityError("Account changed during host authentication.")
+        return this.deviceKeys.signChallengeAsync(uid, challenge)
+      },
+      onRevoked: () => this.handleDeviceRevoked(uid),
       onStatus: (status) => this.deps.emit({ type: "devices", status }),
     })
+    this.devices.setPresence?.(this.currentPresence)
     return this.devices
   }
 
@@ -811,8 +1187,7 @@ export class DesktopIdentity {
     params: TailnetDispatchParams,
     context?: TailnetCallContext
   ): Omit<TailnetRemoteTaskRecord, "peerId"> {
-    if (!context?.peerId)
-      throw new IdentityError("Unauthorized tailnet peer.")
+    if (!context?.peerId) throw new IdentityError("Unauthorized tailnet peer.")
     if (!this.deps.onRemoteTask) {
       throw new IdentityError(
         "Remote task dispatch is not enabled on this computer."
@@ -824,7 +1199,9 @@ export class DesktopIdentity {
     }
     const rate = this.remoteTaskDispatchRate.get(context.peerId)
     if (rate && rate.count >= 30 && rate.resetAt > nowMs) {
-      throw new IdentityError("Too many remote tasks dispatched. Try again shortly.")
+      throw new IdentityError(
+        "Too many remote tasks dispatched. Try again shortly."
+      )
     }
     if (!rate || rate.resetAt <= nowMs) {
       this.remoteTaskDispatchRate.set(context.peerId, {
@@ -839,7 +1216,9 @@ export class DesktopIdentity {
     for (const uploadId of params.uploadIds ?? []) {
       const record = context.resolveUpload(uploadId)
       if (!record)
-        throw new IdentityError(`Attachment ${uploadId} was not found for this peer.`)
+        throw new IdentityError(
+          `Attachment ${uploadId} was not found for this peer.`
+        )
       resolvedUploads.push(record)
     }
     const nowIso = new Date(this.now()).toISOString()
@@ -870,7 +1249,9 @@ export class DesktopIdentity {
     this.remoteTasks.set(taskId, task)
     this.remoteTaskControllers.set(taskId, controller)
     if (resolvedUploads.length > 0) {
-      const uniqueIds = Array.from(new Set(resolvedUploads.map((u) => u.uploadId)))
+      const uniqueIds = Array.from(
+        new Set(resolvedUploads.map((u) => u.uploadId))
+      )
       for (const id of uniqueIds) {
         context.leaseUpload(id)
       }
@@ -919,7 +1300,10 @@ export class DesktopIdentity {
         typeof (outcome as PromiseLike<unknown>).then === "function"
       ) {
         this.remoteTaskPendingPromises.add(taskId)
-        if (!this.isTerminalTaskStatus(task.status) && task.status === "queued") {
+        if (
+          !this.isTerminalTaskStatus(task.status) &&
+          task.status === "queued"
+        ) {
           task.status = "running"
           task.updatedAt = new Date(this.now()).toISOString()
         }

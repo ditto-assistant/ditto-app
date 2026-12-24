@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Polish the love reaction",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Cleaner love reaction avatar",
+          "description": "Removed the eyebrows from the love reaction, giving the avatar a cleaner look."
+        }
+      ]
+    }
+  ]
+}

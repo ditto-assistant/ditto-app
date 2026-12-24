@@ -9,6 +9,8 @@ export interface DocumentAssistantRequest {
   systemPrompt: string
   prompt: string
   signal: AbortSignal
+  /** Plain text Q&A only. Structured proposals must validate before display. */
+  onText?: (text: string) => void
   model?: "gpt-4o" | "gpt-4.1"
 }
 
@@ -27,6 +29,7 @@ export async function requestDocumentAssistant({
   systemPrompt,
   prompt,
   signal,
+  onText,
   model = "gpt-4o",
 }: DocumentAssistantRequest): Promise<string> {
   if (!user?.uid) throw new AuthRequiredError()
@@ -94,8 +97,11 @@ export async function requestDocumentAssistant({
           )
         }
         output += decoder.decode(value, { stream: true })
+        if (response.ok && !controller.signal.aborted) onText?.(output)
       }
-      output += decoder.decode()
+      const tail = decoder.decode()
+      output += tail
+      if (tail && response.ok && !controller.signal.aborted) onText?.(output)
     } finally {
       reader.releaseLock()
     }

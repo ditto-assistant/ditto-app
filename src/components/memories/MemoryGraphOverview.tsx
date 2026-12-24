@@ -5,6 +5,7 @@ import {
   createSignal,
   For,
   lazy,
+  onCleanup,
   refresh,
   Show,
 } from "solid-js"
@@ -12,6 +13,7 @@ import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, Plural, T, useT } from "@/i18n"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
 import { useMemoryViewMode } from "./useMemoryViewMode"
@@ -46,6 +48,7 @@ const MemoryGraphOverview: Component<{
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
   let topicsHeading: HTMLHeadingElement | undefined = undefined
+  let topicSearchInput: HTMLInputElement | undefined = undefined
   let bypassCache = false
   const request = createMemo(async () => {
     const kg = activeKgID()
@@ -164,14 +167,23 @@ const MemoryGraphOverview: Component<{
       }
     }
   )
+  // The first topic opened waits for the map's lazy chunk, so the back button
+  // can mount well after the click. The window allows for a slow download.
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
     setStaleGraph(null)
     setSelected({ kg, cluster })
-    queueMicrotask(() => backButton?.focus())
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => backButton, {
+      preventScroll: true,
+      windowMs: 15_000,
+    })
   }
   const closeCluster = () => {
+    releaseFocus?.()
     const id = selected()?.cluster.id
     setSelected(null)
     queueMicrotask(() => {
@@ -270,6 +282,9 @@ const MemoryGraphOverview: Component<{
                         aria-hidden="true"
                       />
                       <input
+                        ref={(element) => {
+                          topicSearchInput = element
+                        }}
                         type="search"
                         value={topicSearch()}
                         onInput={(event) =>
@@ -312,7 +327,12 @@ const MemoryGraphOverview: Component<{
                       </p>
                       <button
                         type="button"
-                        onClick={() => setTopicSearch("")}
+                        onClick={() => {
+                          // The button unmounts with the empty state, so hand
+                          // focus back to the search before clearing it.
+                          topicSearchInput?.focus()
+                          setTopicSearch("")
+                        }}
                         class="min-h-11 rounded-lg border border-border px-4 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {t(msg("Clear search"))}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More dependable account merging",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See merge progress and recover from temporary errors",
+          "description": "Account merge requests now handle moved or unavailable history more clearly. You can retry supported temporary failures before a merge completes, and the request status updates as it progresses."
+        }
+      ]
+    }
+  ]
+}

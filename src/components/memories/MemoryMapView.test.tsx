@@ -11,6 +11,7 @@ import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { KGGraph } from "@/api/kg"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
+import SpaceGraph from "../space-graph/SpaceGraph"
 import MemoryMapView from "./MemoryMapView"
 
 type Handler = (payload: { node: string }) => void
@@ -244,6 +245,38 @@ it("offers nothing when the whole-graph subject search fails", async () => {
   fireEvent.input(search, { target: { value: "Biscuit" } })
   flush()
   await waitFor(() => expect(mocks.searchSubjects).toHaveBeenCalled())
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await Promise.resolve()
+  await Promise.resolve()
+  flush()
   expect(screen.queryByTestId("memory-map-off-map-matches")).toBeNull()
+})
+
+it("uses the same Sigma selection in a read-only host without personal search or edit actions", async () => {
+  const onSelect = vi.fn()
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <SpaceGraph
+        data={{
+          nodes: [
+            {
+              id: "n0",
+              title: "Novelty Search",
+              url: "https://example.org/paper",
+            },
+          ],
+          edges: [],
+        }}
+        onSelect={onSelect}
+      />
+    </TranslationProvider>
+  ))
+  await waitFor(() => expect(mocks.handlers.has("clickNode")).toBe(true))
+  mocks.handlers.get("clickNode")!({ node: "n0" })
+  expect(
+    await screen.findByRole("link", { name: "Open source" })
+  ).toHaveAttribute("href", "https://example.org/paper")
+  expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "n0" }))
+  expect(screen.queryByText("View full subject")).toBeNull()
+  expect(mocks.graph).not.toHaveBeenCalled()
+  expect(mocks.searchSubjects).not.toHaveBeenCalled()
 })

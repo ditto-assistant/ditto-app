@@ -168,6 +168,25 @@ describe("NewAgentSheet", () => {
     expect(onCreated).toHaveBeenCalledOnce()
   })
 
+  it("passes picked Pixel shape and color when customized", async () => {
+    render(() => <NewAgentSheet onClose={mocks.onClose} />)
+
+    typeInto(screen.getByTestId("v2-new-agent-name"), "Design helper")
+    fireEvent.click(screen.getByTestId("pixel-shape-ears"))
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    flush()
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+
+    await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
+    expect(mocks.createAgent).toHaveBeenCalledWith({
+      name: "Design helper",
+      kg: "work-kg",
+      avatar: { color: "rose", shape: "ears" },
+      welcome: true,
+    })
+  })
+
   it("refuses unresolved Space creation", () => {
     mocks.kg = undefined
     render(() => <NewAgentSheet onClose={mocks.onClose} />)

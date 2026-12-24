@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Troubleshoot Computer Use permissions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the right macOS permission entry",
+          "description": "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update."
+        }
+      ]
+    }
+  ]
+}

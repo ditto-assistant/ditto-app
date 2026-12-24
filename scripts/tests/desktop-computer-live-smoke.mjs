@@ -7,9 +7,10 @@
 import { strict as assert } from "node:assert"
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
-import { createServer } from "node:http"
 import { dirname, join, resolve } from "node:path"
+import { probeWithoutConsent } from "./desktop-release-consent.mjs"
 import { chromium } from "playwright"
+import computerLiveKeys from "./desktop-computer-live-keys.json" with { type: "json" }
 
 const executable = process.env.DITTO_DESKTOP_EXECUTABLE
 assert.ok(executable && existsSync(executable), "DITTO_DESKTOP_EXECUTABLE")
@@ -43,6 +44,7 @@ const asar = spawnSync(
 )
 assert.equal(asar.status, 0, asar.stderr)
 for (const entry of [
+  "/dist-renderer/index.html",
   "/desktop/runtime/computer-live-host.cjs",
   "/desktop/runtime/src/computer-helper.cjs",
   "/desktop/runtime/src/computer-setup.html",
@@ -56,18 +58,31 @@ for (const entry of [
 
 mkdirSync(".tmp", { recursive: true })
 const profile = mkdtempSync(resolve(".tmp/computer-live-smoke-"))
-const server = createServer((_request, response) => {
-  response.setHeader("content-type", "text/html")
-  response.end("<!doctype html><title>fixture</title><p>fixture</p>")
-})
-await new Promise((done) => server.listen(0, "127.0.0.1", done))
-const url = `http://127.0.0.1:${server.address().port}/`
+// Launch the packaged app with no DITTO_DESKTOP_URL override (and explicitly
+// try to pass a remote URL to prove packaged builds refuse it and still load
+// the locally bundled ditto-desktop://app/ renderer from app.asar).
+const expectedBundledOrigin = "ditto-desktop://app"
+function getURLOrigin(rawURL) {
+  const parsed = new URL(rawURL)
+  if (
+    parsed.protocol === "ditto-desktop:" &&
+    parsed.hostname === "app" &&
+    !parsed.port &&
+    !parsed.username &&
+    !parsed.password
+  ) {
+    return expectedBundledOrigin
+  }
+  return parsed.origin
+}
+const childEnv = {
+  ...process.env,
+  DITTO_DESKTOP_URL: "https://assistant.heyditto.ai/",
+  DITTO_DESKTOP_USER_DATA_DIR: profile,
+}
+delete childEnv.ELECTRON_RUN_AS_NODE
 const child = spawn(executable, ["--remote-debugging-port=0"], {
-  env: {
-    ...process.env,
-    DITTO_DESKTOP_URL: url,
-    DITTO_DESKTOP_USER_DATA_DIR: profile,
-  },
+  env: childEnv,
   stdio: ["ignore", "pipe", "pipe"],
 })
 let browser
@@ -91,35 +106,52 @@ try {
     page = browser
       .contexts()
       .flatMap((context) => context.pages())
-      .find((candidate) => candidate.url() === url)
+      .find((candidate) => {
+        try {
+          return getURLOrigin(candidate.url()) === expectedBundledOrigin
+        } catch {
+          return false
+        }
+      })
     if (!page) await new Promise((done) => setTimeout(done, 100))
   }
-  assert.ok(page, "main window loaded the fixture")
+  assert.ok(
+    page,
+    "main window loaded the locally bundled ditto-desktop://app renderer"
+  )
   await page.waitForFunction(() => window.dittoDesktop?.computerLive)
   const result = await page.evaluate(async () => {
     const bridge = window.dittoDesktop.computerLive
     return {
       keys: Object.keys(bridge).sort(),
       frozen: Object.isFrozen(bridge),
+      untrustedVoiceSocket: bridge.openVoiceSocket(
+        "wss://untrusted.invalid/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
+        () => {}
+      ),
       status: await bridge.status(),
       toggle: await bridge.liveToggle(),
       setup: await bridge.openSetup(),
       revoke: await bridge.revoke(),
+      // Before the flag: nothing that captures, reads or drives the screen
+      // may reach a host, and stop/close/update are no-ops.
+      sessionStart: await bridge.computerSessionStart(),
+      capture: await bridge.captureScreen({ maxWidth: 64 }),
+      frontmost: await bridge.frontmost(),
+      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
+      sessionStop: await bridge.computerSessionStop("smoke"),
+      overlayClose: await bridge.overlayClose(),
+      overlayUpdate: await bridge.overlayUpdate({ state: "idle" }),
+      signedOut: await bridge.setSignedIn(false),
       unknown: await window.require?.("electron"),
     }
   })
-  assert.deepEqual(result.keys, [
-    "liveClientContext",
-    "liveStatus",
-    "liveStop",
-    "liveToggle",
-    "liveTokenReply",
-    "onEvent",
-    "openSetup",
-    "revoke",
-    "setAvailable",
-    "status",
-  ])
+  // overlayOpen and focusMainWindow are deliberately not called: they are the
+  // signed-in floating Pixel overlay (no Computer Use flag, consent, helper,
+  // screen or input access; computer-live-host.cjs capability 1) and would
+  // open a window or steal focus. They are gated only by trustedSender.
+  assert.deepEqual(result.keys, computerLiveKeys)
+  assert.equal(result.untrustedVoiceSocket, null)
   assert.equal(result.frozen, true)
   assert.equal(result.status.ok, true)
   assert.equal(result.status.value.available, false)
@@ -127,20 +159,21 @@ try {
   assert.deepEqual(result.toggle, { ok: false, code: "unavailable" })
   assert.deepEqual(result.setup, { ok: false, code: "unavailable" })
   assert.deepEqual(result.revoke, { ok: false, code: "unavailable" })
+  for (const name of ["sessionStart", "capture", "frontmost", "tool"])
+    assert.deepEqual(
+      result[name],
+      { ok: false, code: "unavailable" },
+      `${name} denied before the flag`
+    )
+  for (const name of ["sessionStop", "overlayClose", "overlayUpdate"])
+    assert.deepEqual(result[name], { ok: true, value: false }, name)
+  assert.deepEqual(result.signedOut, { ok: true, value: false })
   assert.equal(result.unknown, undefined, "no Node require in the renderer")
   // Flag on: the host loads from the asar, but consent is still absent. This
   // never prepares the helper, so no TCC prompt and no window can appear.
-  const available = await page.evaluate(async () => {
-    const bridge = window.dittoDesktop.computerLive
-    const events = []
-    const stop = bridge.onEvent((event) => events.push(event))
-    const on = await bridge.setAvailable(true)
-    const revoked = await bridge.revoke()
-    const off = await bridge.setAvailable(false)
-    const after = await bridge.liveToggle()
-    stop()
-    return { on, revoked, off, after, events }
-  })
+  const available = await page.evaluate(probeWithoutConsent)
+  if (available.reset)
+    console.warn("Availability reset during startup, repeated consent probe")
   assert.equal(available.on.ok, true, JSON.stringify(available.on))
   assert.equal(available.on.value.available, true)
   assert.equal(
@@ -152,6 +185,18 @@ try {
   assert.equal(available.revoked.value.computer.enabled, false)
   assert.equal(available.off.value.available, false)
   assert.deepEqual(available.after, { ok: false, code: "unavailable" })
+  for (const [name, value] of Object.entries(available.denied))
+    assert.deepEqual(
+      value,
+      { ok: false, code: "computer-disabled" },
+      `${name} denied without consent`
+    )
+  for (const [name, value] of Object.entries(available.afterOff))
+    assert.deepEqual(
+      value,
+      { ok: false, code: "unavailable" },
+      `${name} denied after the flag turns off`
+    )
   assert.ok(
     available.events.every(
       (event) => event.type === "computer-enabled" && event.enabled === false
@@ -189,11 +234,12 @@ try {
   const closeStarted = Date.now()
   await browser?.close().catch(() => {})
   console.error(`CDP closed in ${Date.now() - closeStarted}ms`)
-  const exited = new Promise((done) => child.once("exit", done))
-  const quitStarted = Date.now()
-  child.kill()
-  await exited
-  console.error(`app exited ${Date.now() - quitStarted}ms after SIGTERM`)
-  server.close()
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((done) => child.once("exit", done))
+    const quitStarted = Date.now()
+    child.kill()
+    await exited
+    console.error(`app exited ${Date.now() - quitStarted}ms after SIGTERM`)
+  }
   rmSync(profile, { recursive: true, force: true })
 }

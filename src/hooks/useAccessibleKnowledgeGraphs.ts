@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import {
   type Accessor,
   createContext,
@@ -21,7 +21,10 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
+import {
+  useQueryCacheRevision,
+  withCachedQueryData,
+} from "@/lib/untrackedQueryData"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
 
@@ -81,6 +84,19 @@ export function useAccessibleKnowledgeGraphs() {
     useContext(AccessibleKnowledgeGraphsContext) ??
     createAccessibleKnowledgeGraphsQuery()
   )
+}
+
+// A new message row has no previously committed value for latest() to
+// return. Reading the observer's data here can hold the entire navigation
+// until a background access poll finishes. Share one UID-scoped cache
+// projection for the feed, retaining the live observer and its status flags.
+export function useFeedAccessibleKnowledgeGraphs() {
+  const { user } = useAuth()
+  const query = useAccessibleKnowledgeGraphs()
+  return withCachedQueryData(query, () => [
+    "accessibleKnowledgeGraphs",
+    user()?.uid,
+  ])
 }
 
 /**
@@ -242,13 +258,13 @@ export function selectedKgWritable(
 // same way the active-graph resolver does (`minos` == `@minos`) so a public graph
 // deep link cannot briefly mount writable controls.
 //
-// Every chat row's actions call this, and the query refetches on every mount
-// (`refetchOnMount: "always"`), so a row mounted by a send reads `.data` while
-// that fetch is in flight. A tracked read there registers the row with the
-// conversation's Suspense boundary, which then swaps the whole message list for
-// its skeleton when the fetch starts and again when it settles. Track the
-// query's plain store props and read the data untracked (AGENTS.md, Solid
-// Query: a guard does not fix ancestor suspension).
+// Every chat row's actions call this, and the query polls every 15 s (and
+// refetches on mount after ACCESS_REMOUNT_FRESH_MS). Reading `queryData` here
+// waited on any in-flight refetch and held ChatFeed's `<Loading>` boundary
+// across a space switch until `/api/v5/knowledge-graphs` answered. Serve the
+// committed list with `latestQueryData` while a refetch is in flight; cold
+// loads still fail closed via `kgQuery.isPending`, and settled updates still
+// re-evaluate immediately.
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
   return createMemo(() => {
@@ -257,28 +273,10 @@ export function useSelectedKgWritable() {
 
     return (
       findKnowledgeGraphByAlias(
-        queryData(kgQuery)?.knowledgeGraphs ?? [],
+        latestQueryData(kgQuery)?.knowledgeGraphs ?? [],
         alias
       )?.canWrite ?? false
     )
-  })
-}
-
-// The kg_id of the currently-selected graph, resolved from the accessible-graph
-// list alone: "" for Personal Main, undefined while the list is pending or the
-// alias is unknown. Cheaper than useActiveGraphState (no redirect query), so
-// always-mounted shell pieces can key requests on it without adding pending
-// queries to the app-wide Suspense boundary.
-export function useSelectedKgID(): Accessor<string | undefined> {
-  const kgQuery = useAccessibleKnowledgeGraphs()
-  return createMemo(() => {
-    const alias = activeGraphAlias()
-    if (!alias || alias === "main") return ""
-    if (kgQuery.isPending) return undefined
-    return findKnowledgeGraphByAlias(
-      queryData(kgQuery)?.knowledgeGraphs ?? [],
-      alias
-    )?.kgID
   })
 }
 

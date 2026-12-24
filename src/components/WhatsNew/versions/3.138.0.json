@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Connect desktop tools and computers",
+      "features": [
+        {
+          "type": "new",
+          "title": "Dispatch tasks to a computer on your Tailnet",
+          "description": "Ditto Desktop can securely send tasks to another computer on your Tailnet and stream media uploads as part of the task."
+        },
+        {
+          "type": "new",
+          "title": "Run tasks with the T3 CLI",
+          "description": "When the T3 CLI is available on your computer, Ditto Desktop can find it and dispatch tasks to the selected workspace."
+        }
+      ]
+    }
+  ]
+}

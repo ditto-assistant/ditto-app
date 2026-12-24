@@ -1253,6 +1253,13 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
           return false
         }
       },
+      handleDOMEvents: {
+        keydown: (view, event) =>
+          // Do not let ProseMirror's baseKeymap consume Escape with
+          // selectParentNode + preventDefault; let Escape bubble cleanly to
+          // document overlays, fullscreen exit, and preview dismiss.
+          !view.composing && !event.isComposing && event.key === "Escape",
+      },
       handleKeyDown: (view, event) => {
         if (
           !view.composing &&

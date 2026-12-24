@@ -138,3 +138,112 @@ test("LocalChatController streams env key reply, recalls and persists local Turs
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("LocalChatController gamma engine signs through main, threads the Router session, and keeps no local memory", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-gamma-"))
+  const store = new MemoryStore(dir)
+  const recalled = []
+  const saved = []
+  const harness = {
+    async searchMemories(_uid, query) {
+      recalled.push(query)
+      return [{ summary: "local secret memory" }]
+    },
+    async saveMemory(entry) {
+      saved.push(entry)
+      return entry
+    },
+  }
+  const calls = []
+  const controller = new LocalChatController({
+    fetchImpl: async () => {
+      throw new Error("the gamma engine must not use the plain fetch")
+    },
+    gammaTransport: {
+      chatTarget: async () => ({
+        baseUrl: "https://router.heyditto.ai/v1",
+        model: "ditto-auto",
+      }),
+      signedFetch: async (url, init) => {
+        calls.push({ url, init })
+        return new Response(
+          'data: {"choices":[{"delta":{"content":"Paid by gamma."}}]}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { "Content-Type": "text/event-stream" } }
+        )
+      },
+    },
+  })
+  try {
+    const result = await controller.send({
+      store,
+      harness,
+      workspace: dir,
+      stateDir: dir,
+      sessionId: "session-1234",
+      prompt: "hello",
+      engineId: "gamma",
+    })
+    assert.equal(result.assistantMessage.content, "Paid by gamma.")
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, "https://router.heyditto.ai/v1/chat/completions")
+    assert.equal(calls[0].init.method, "POST")
+    assert.equal(
+      calls[0].init.headers["X-Ditto-Session-Id"],
+      "ditto-desktop-session-1234"
+    )
+    assert.equal("Authorization" in calls[0].init.headers, false)
+    const body = JSON.parse(calls[0].init.body)
+    assert.equal(body.model, "ditto-auto")
+    assert.equal(body.stream, true)
+    assert.doesNotMatch(JSON.stringify(body), /local secret memory/)
+    assert.deepEqual(recalled, [])
+    assert.deepEqual(saved, [])
+  } finally {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("LocalChatController gamma engine reports 402 as insufficient_balance and leaves no orphan", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-gamma-402-"))
+  const store = new MemoryStore(dir)
+  const events = []
+  const controller = new LocalChatController({
+    emit: (ev) => events.push(ev),
+    gammaTransport: {
+      chatTarget: async () => ({ baseUrl: "https://router.heyditto.ai/v1", model: "m" }),
+      signedFetch: async () =>
+        new Response('{"error":"insufficient_balance","message":"x"}', {
+          status: 402,
+        }),
+    },
+  })
+  try {
+    await assert.rejects(
+      controller.send({
+        store,
+        harness: null,
+        workspace: dir,
+        stateDir: dir,
+        prompt: "hello",
+        engineId: "gamma",
+      }),
+      (error) => error.code === "insufficient_balance"
+    )
+    const failure = events.find((e) => e.type === "error")
+    assert.equal(failure.code, "insufficient_balance")
+    assert.match(failure.message, /HTTP 402/)
+    assert.equal(listLocalChatHistory(store).messages.length, 0)
+  } finally {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("LocalChatController refuses the gamma engine without a main-process signer", async () => {
+  const controller = new LocalChatController({})
+  await assert.rejects(
+    controller.send({ store: null, prompt: "hi", engineId: "gamma" }),
+    /not available/
+  )
+})

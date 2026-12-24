@@ -44,6 +44,12 @@ describe("applySimulatorUploadFault", () => {
       JSON.stringify({ filename: "bad.pdf" })
     )
     expect(presign?.status).toBe(403)
+    const presignObject = await applySimulatorUploadFault(
+      "/api/v2/users/u/upload/presigned",
+      "POST",
+      { filename: "bad.pdf" }
+    )
+    expect(presignObject?.status).toBe(403)
   })
 
   it("leaves other requests alone and delays uploads", async () => {

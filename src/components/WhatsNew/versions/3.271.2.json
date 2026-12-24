@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Control the simulator in Video Studio",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Apply simulator controls with multiple values",
+          "description": "Simulator actions that need more than one value now work correctly in Video Studio, including changing a response and emitting an event."
+        }
+      ]
+    }
+  ]
+}

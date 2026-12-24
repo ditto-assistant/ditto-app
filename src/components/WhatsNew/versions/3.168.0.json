@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat and Code in one workspace",
+      "features": [
+        {
+          "type": "new",
+          "title": "Switch between Chat and Code",
+          "description": "Use the new workspace tabs to move between Chat and Code. When an agent needs GitHub access, you can review and respond to its access request in an inline card."
+        }
+      ]
+    }
+  ]
+}

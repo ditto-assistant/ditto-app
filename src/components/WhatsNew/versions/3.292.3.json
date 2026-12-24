@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep sent messages sent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Do not restore a prompt after its reply finishes",
+          "description": "A prompt no longer reappears in the composer after you send it, even when a background reply finishes or the chat reconnects. Cleared prompts stay cleared while chat history catches up."
+        }
+      ]
+    }
+  ]
+}

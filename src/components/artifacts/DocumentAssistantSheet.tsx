@@ -185,18 +185,17 @@ export default function DocumentAssistantSheet(props: {
     if (!sheet) return
     const release = activateModalFocusTrap({
       modalElement: sheet,
-      initialFocusTarget: window.matchMedia("(prefers-reduced-motion: reduce)")
-        .matches
-        ? input
-        : sheet,
+      initialFocusTarget: input ?? sheet,
       returnFocusTo: returnFocus,
       onClose: props.onClose,
     })
-    const focusInput = (event: AnimationEvent) => {
-      if (event.target === sheet && document.activeElement === sheet)
-        input?.focus({ preventScroll: true })
-    }
-    sheet.addEventListener("animationend", focusInput)
+    // Focus the instruction composer immediately with preventScroll so early
+    // keystrokes are never dropped while the sheet's entrance animation runs.
+    queueMicrotask(() => {
+      if (input?.isConnected && sheet?.contains(document.activeElement)) {
+        input.focus({ preventScroll: true })
+      }
+    })
     const viewport = window.visualViewport
     const resize = () => {
       setViewportHeight(viewport?.height ?? window.innerHeight)
@@ -214,7 +213,6 @@ export default function DocumentAssistantSheet(props: {
     viewport?.addEventListener("scroll", resize)
     return () => {
       release()
-      sheet?.removeEventListener("animationend", focusInput)
       viewport?.removeEventListener("resize", resize)
       viewport?.removeEventListener("scroll", resize)
     }

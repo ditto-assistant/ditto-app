@@ -13,6 +13,7 @@ import { SignInSecuritySection } from "./SignInSecuritySection"
 type ReauthInput =
   | { kind: "password"; password: string }
   | { kind: "oauth"; providerID: string }
+  | { kind: "bittensor" }
 type ResolveReauth = () => Promise<ReauthInput>
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +30,13 @@ const mocks = vi.hoisted(() => ({
     })
   ),
   sendPasswordResetToSelf: vi.fn(async () => ({ email: "old@example.com" })),
+  sendEmailSignInLinkToSelf: vi.fn(async () => ({ email: "old@example.com" })),
+  linkSignInProvider: vi.fn(
+    async (_providerID: string, _resolveReauth: ResolveReauth) => ({
+      email: null as string | null,
+    })
+  ),
+  refreshUser: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
   unlinkSignInProvider: vi.fn(),
@@ -42,6 +50,7 @@ vi.mock("@/lib/firebase", async (importOriginal) => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => mocks.authUser,
+    refreshUser: mocks.refreshUser,
   }),
 }))
 
@@ -58,6 +67,8 @@ vi.mock("@/lib/authCredentials", async (importOriginal) => {
     changeEmail: mocks.changeEmail,
     changePassword: mocks.changePassword,
     createPassword: mocks.createPassword,
+    linkSignInProvider: mocks.linkSignInProvider,
+    sendEmailSignInLinkToSelf: mocks.sendEmailSignInLinkToSelf,
     sendPasswordResetToSelf: mocks.sendPasswordResetToSelf,
     unlinkSignInProvider: mocks.unlinkSignInProvider,
   }
@@ -590,5 +601,75 @@ describe("SignInSecuritySection", () => {
     await waitFor(() => {
       expect(mocks.toastInfo).toHaveBeenCalledOnce()
     })
+  })
+
+  it("shows Bittensor wallet badge, Add email copy, and wallet reauth for wallet-only accounts", async () => {
+    signedInAs({ providers: [], email: null })
+    let captured: ReauthInput | undefined
+    mocks.changeEmail.mockImplementation(async (email, resolveReauth) => {
+      captured = await resolveReauth()
+      return { pendingEmail: email.trim().toLowerCase() }
+    })
+    renderSection()
+
+    expect(screen.getByText("Bittensor wallet")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Add email" }))
+    flush()
+    typeInto(screen.getByLabelText("Email address"), "wallet@example.com")
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Send confirmation link" })
+    )
+    flush()
+
+    const confirm = await screen.findByRole("button", {
+      name: "Continue with Bittensor wallet",
+    })
+    fireEvent.click(confirm)
+    flush()
+
+    await waitFor(() => {
+      expect(captured).toEqual({ kind: "bittensor" })
+    })
+    expect(
+      await screen.findByText(/Your email is added once you open that link/)
+    ).toBeInTheDocument()
+  })
+
+  it("lets a wallet-only account link a social sign-in method even without an email", async () => {
+    signedInAs({ providers: [], email: null })
+    mocks.linkSignInProvider.mockImplementation(async (providerID: string) => {
+      const user = mocks.authUser as { providerData: { providerId: string }[] }
+      user.providerData = [...user.providerData, { providerId: providerID }]
+      return { email: null }
+    })
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Google" }))
+    flush()
+
+    await waitFor(() => {
+      expect(mocks.linkSignInProvider).toHaveBeenCalledWith(
+        "google.com",
+        expect.any(Function)
+      )
+      expect(mocks.refreshUser).toHaveBeenCalledOnce()
+      expect(mocks.toastSuccess).toHaveBeenCalledOnce()
+    })
+  })
+
+  it("lets an account with an email send itself a passwordless sign-in link", async () => {
+    signedInAs({ providers: [], email: "wallet@example.com" })
+    mocks.sendEmailSignInLinkToSelf.mockResolvedValue({
+      email: "wallet@example.com",
+    })
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Email sign-in link" }))
+    flush()
+
+    await waitFor(() => {
+      expect(mocks.sendEmailSignInLinkToSelf).toHaveBeenCalledOnce()
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledOnce()
   })
 })

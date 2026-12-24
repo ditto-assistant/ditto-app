@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your personal credits and plan forecast",
+      "features": [
+        {
+          "type": "new",
+          "title": "Check credits from the sidebar or account menu",
+          "description": "Your personal credit balance and on-demand plan forecast are now shown together in your account. Purchased credits remain clearly separate from forecasted plan allowance."
+        }
+      ]
+    }
+  ]
+}

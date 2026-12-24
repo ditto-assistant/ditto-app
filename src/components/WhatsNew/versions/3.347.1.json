@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep live computer sessions connected",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect to a live computer automatically",
+          "description": "If a live computer view loses its connection, Ditto now retries when the connection is available again. The window stays out of the message composer, and inactive tabs won’t unexpectedly take control of your screen."
+        }
+      ]
+    }
+  ]
+}

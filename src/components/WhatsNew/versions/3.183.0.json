@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share files in desktop Discord chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Send and view attachments",
+          "description": "Multi-account Discord conversations on desktop now support image and file attachments, so you can share and open files while chatting."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More accurate chat filtering",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep agent filters in sync with chat visibility",
+          "description": "Agent filters and folded chat groups now use current visibility data, so filter results better match the conversations available to you."
+        }
+      ]
+    }
+  ]
+}

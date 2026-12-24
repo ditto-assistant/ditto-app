@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { acquisitionForSetup } from "@/lib/acquisitionPrivacy"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -107,7 +108,12 @@ export const patchOnboardingProfile = (
 ) =>
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     method: "PATCH",
-    body: patch,
+    body: patch.acquisition
+      ? { ...patch, acquisition: acquisitionForSetup(patch.acquisition) }
+      : patch,
+    // Reloading after consent can cancel this small first-touch write before
+    // setup resumes. Leave unrelated patches out of the keepalive quota.
+    ...(patch.acquisition && expectedUserID ? { keepalive: true } : {}),
     ...(expectedUserID ? { expectedUserID } : {}),
   })
 

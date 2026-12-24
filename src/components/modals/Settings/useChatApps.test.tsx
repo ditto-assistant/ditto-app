@@ -16,6 +16,8 @@ import {
 } from "@/lib/connectorOAuth"
 
 const mocks = vi.hoisted(() => ({
+  uid: "actor",
+  client: {} as object,
   billing: undefined as BillingResources | undefined,
   billingError: false,
   connectProvider: vi.fn(),
@@ -58,8 +60,17 @@ vi.mock("@/api/connectors", () => ({
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+  useQueryClient: () => mocks.client,
 }))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+
+beforeEach(() => {
+  mocks.uid = "actor"
+  mocks.client = { invalidateQueries: mocks.invalidateQueries }
+})
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
@@ -85,6 +96,7 @@ vi.mock("@/hooks/useSlack", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@capacitor/inappbrowser", () => ({
@@ -176,9 +188,9 @@ describe("useChatApps error handling", () => {
     expect(chatApps!.billingError()).toBe(false)
   })
   it("waits for eligible billing instead of treating an unresolved plan as free", async () => {
-    const paid = resourcesFixture({
+    const free = resourcesFixture({
       billingModel: "flexible_credits",
-      planKey: "payg",
+      planKey: "free",
       features: {
         review: true,
         customDomains: false,
@@ -186,7 +198,7 @@ describe("useChatApps error handling", () => {
         paidChatConnections: true,
       },
     })
-    mocks.refetchBilling.mockResolvedValue({ data: paid })
+    mocks.refetchBilling.mockResolvedValue({ data: free })
     mocks.connectProvider.mockResolvedValue({
       ok: { connection: { id: "test" } },
     })
@@ -202,38 +214,28 @@ describe("useChatApps error handling", () => {
     expect(mocks.connectProvider).toHaveBeenCalledOnce()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
-  it.each([false, true])(
-    "keeps paid-plan recovery in the caller's flow, Settings=%s",
-    async (inSettings) => {
-      mocks.billing = resourcesFixture({
-        billingModel: "flexible_credits",
-        planKey: "free",
-        features: {
-          review: false,
-          customDomains: false,
-          remoteControl: false,
-          paidChatConnections: false,
-        },
-      })
-      let chatApps: ReturnType<typeof useChatApps> | undefined
-      const Probe = () => {
-        chatApps = useChatApps({ openBillingOnPaidPlanRequired: inSettings })
-        return <p>ready</p>
-      }
-      render(() => <Probe />)
-      flush()
-      await chatApps!.handleConnect("telegram", {})
-      expect(mocks.connectProvider).not.toHaveBeenCalled()
-      expect(chatApps!.requiresPaidPlan()).toBe(true)
-      expect(mocks.requestSettings).toHaveBeenCalledTimes(inSettings ? 1 : 0)
-      if (inSettings) {
-        expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-        expect(
-          mocks.setSettingsSurfaceTab.mock.invocationCallOrder[0]
-        ).toBeLessThan(mocks.requestSettings.mock.invocationCallOrder[0]!)
-      }
-    }
-  )
+  it("respects denied access without sending the user to checkout", async () => {
+    mocks.billing = resourcesFixture({
+      billingModel: "flexible_credits",
+      features: {
+        review: false,
+        customDomains: false,
+        remoteControl: false,
+        paidChatConnections: false,
+      },
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    expect(chatApps!.requiresPaidPlan()).toBe(true)
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+  })
 
   it("reports failed list loads as a retryable error without throwing", async () => {
     let boundaryError: unknown = null
@@ -275,12 +277,20 @@ describe("useChatApps error handling", () => {
     expect(mocks.listConnections).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps apps renderable (empty) after a failed load", async () => {
+  it("keeps apps renderable after a failed load", async () => {
     let chatApps: ReturnType<typeof useChatApps> | undefined
 
     const Probe = () => {
       chatApps = useChatApps()
-      return <p>apps: {chatApps.apps().length}</p>
+      return (
+        <p>
+          apps:{" "}
+          {chatApps
+            .apps()
+            .map((app) => app.id)
+            .join(",")}
+        </p>
+      )
     }
 
     render(() => (
@@ -291,7 +301,9 @@ describe("useChatApps error handling", () => {
     flush()
 
     await waitFor(() => expect(chatApps?.loading()).toBe(false))
-    expect(screen.getByText("apps: 0")).toBeTruthy()
+    // Only the Slack bot, which leads the list without a catalog entry now
+    // that its rollout flag is retired; Discord's bot is still flagged off.
+    expect(screen.getByText("apps: slack")).toBeTruthy()
   })
 })
 
@@ -329,14 +341,20 @@ describe("useChatApps diagnostics refresh", () => {
       })
 
     let chatApps: ReturnType<typeof useChatApps> | undefined
+    const telegram = (
+      apps: ReturnType<ReturnType<typeof useChatApps>["apps"]>
+    ) => apps.find((app) => app.id === "telegram")
     const Probe = () => {
       chatApps = useChatApps()
       return (
         <>
           <p>
-            status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+            status:{" "}
+            {telegram(chatApps.apps())?.connection?.status ?? "not connected"}
           </p>
-          <p>messages: {chatApps.apps()[0]?.connection?.messageCount ?? 0}</p>
+          <p>
+            messages: {telegram(chatApps.apps())?.connection?.messageCount ?? 0}
+          </p>
           <p>error: {chatApps.error()?.message ?? "none"}</p>
         </>
       )
@@ -596,6 +614,50 @@ describe("useChatApps connector thread refresh", () => {
     expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
   })
 
+  it("avoids repeated sidebar invalidations on remount but refreshes on sync or account change", async () => {
+    const mount = async (count: number) => {
+      mocks.listConnections.mockResolvedValue({
+        ok: [{ ...connection, messageCount: count }],
+      })
+      const view = render(() => {
+        const chatApps = useChatApps()
+        return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+      })
+      await screen.findByText("ready")
+      flush()
+      view.unmount()
+    }
+    await mount(1)
+    await mount(1)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(1)
+    await mount(2)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(2)
+    mocks.uid = "other"
+    await mount(2)
+    expect(mocks.invalidateQueries).toHaveBeenCalledTimes(3)
+  })
+
+  it("spares fresh live sidebar reads after sync but refreshes stale or hydrated lists", async () => {
+    const now = Date.now()
+    mocks.listConnections.mockResolvedValue({
+      ok: [{ ...connection, lastSyncedAt: new Date(now - 5000) }],
+    })
+    function Probe() {
+      const chat = useChatApps()
+      return <p>{chat.loading() ? "loading" : "ready"}</p>
+    }
+    render(() => <Probe />)
+    await screen.findByText("ready")
+    const { predicate } = mocks.invalidateQueries.mock.calls[0]![0]
+    const state = { dataUpdatedAt: now, dataUpdateCount: 1, status: "success" }
+    expect(predicate({ state })).toBe(false)
+    expect(predicate({ state: { ...state, dataUpdateCount: 0 } })).toBe(true)
+    expect(predicate({ state: { ...state, dataUpdatedAt: now - 9000 } })).toBe(
+      true
+    )
+    expect(predicate({ state: { ...state, isInvalidated: true } })).toBe(true)
+  })
+
   it("refreshes sessions for an already-paired connection on Apps load", async () => {
     mocks.listConnections.mockResolvedValue({ ok: [connection] })
 
@@ -726,5 +788,154 @@ describe("useChatApps connect failures", () => {
     expect(mocks.invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: ["connector-connections"],
     })
+  })
+})
+
+describe("bundled desktop chat connector OAuth", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.billing = resourcesFixture()
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+
+  it("rejects callbacks with missing or mismatched OAuth state before exchanging the code", async () => {
+    const originalLocation = window.location
+    const redirectUri = "https://assistant.heyditto.ai/slack/callback"
+    const authorizeUrl =
+      "https://slack.com/oauth/v2/authorize?" +
+      new URLSearchParams({ redirect_uri: redirectUri, state: "expected-s1" })
+    const authorize = vi.fn()
+    const toastError = vi.spyOn(toast, "error")
+
+    vi.stubGlobal("location", {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      oauth: { authorize, cancel: vi.fn(async () => ({ ok: true })) },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      let chatApps: ReturnType<typeof useChatApps> | undefined
+      render(() => {
+        chatApps = useChatApps()
+        return <p>ready</p>
+      })
+      flush()
+
+      for (const callbackUrl of [
+        `${redirectUri}?code=code-missing-state`,
+        `${redirectUri}?code=code-wrong-state&state=wrong-s2`,
+      ]) {
+        mocks.connectProvider.mockReset()
+        mocks.connectProvider.mockResolvedValueOnce({
+          ok: {
+            challenge: {
+              kind: "oauth",
+              prompt: authorizeUrl,
+              state: "encrypted-challenge",
+            },
+          },
+        })
+        authorize.mockResolvedValueOnce({ ok: true, callbackUrl })
+
+        const step = await chatApps!.handleConnect("slack", { redirectUri })
+        expect(step).toEqual({ kind: "error" })
+        expect(mocks.connectProvider).toHaveBeenCalledTimes(1)
+      }
+
+      // Matching state completes the exchange.
+      mocks.connectProvider.mockReset()
+      mocks.connectProvider
+        .mockResolvedValueOnce({
+          ok: {
+            challenge: {
+              kind: "oauth",
+              prompt: authorizeUrl,
+              state: "encrypted-challenge",
+            },
+          },
+        })
+        .mockResolvedValueOnce({
+          ok: {
+            connection: {
+              id: "slack-1",
+              provider: "slack",
+              name: "Slack",
+              displayName: "Slack",
+            },
+            connectionBonus: 0,
+          },
+        })
+      authorize.mockResolvedValueOnce({
+        ok: true,
+        callbackUrl: `${redirectUri}?code=good-code&state=expected-s1`,
+      })
+
+      const okStep = await chatApps!.handleConnect("slack", { redirectUri })
+      expect(okStep).toEqual({ kind: "done" })
+      expect(mocks.connectProvider).toHaveBeenLastCalledWith(
+        "slack",
+        {
+          code: "good-code",
+          oauthState: "expected-s1",
+          _state: "encrypted-challenge",
+        },
+        undefined
+      )
+      expect(toastError).toHaveBeenCalledTimes(2)
+    } finally {
+      delete window.dittoDesktop
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("fails visibly instead of falling back to web OAuth when bundled desktop has no OAuth bridge", async () => {
+    const originalLocation = window.location
+    const redirectUri = "https://assistant.heyditto.ai/slack/callback"
+    const authorizeUrl =
+      "https://slack.com/oauth/v2/authorize?" +
+      new URLSearchParams({ redirect_uri: redirectUri, state: "expected-s1" })
+    const toastError = vi.spyOn(toast, "error")
+    const locationMock = {
+      ...originalLocation,
+      origin: "ditto-desktop://app",
+      protocol: "ditto-desktop:",
+      href: "ditto-desktop://app/",
+    }
+    vi.stubGlobal("location", locationMock)
+    delete window.dittoDesktop
+    mocks.connectProvider.mockResolvedValueOnce({
+      ok: {
+        challenge: {
+          kind: "oauth",
+          prompt: authorizeUrl,
+          state: "encrypted-challenge",
+        },
+      },
+    })
+
+    try {
+      let chatApps: ReturnType<typeof useChatApps> | undefined
+      render(() => {
+        chatApps = useChatApps()
+        return <p>ready</p>
+      })
+      flush()
+
+      const step = await chatApps!.handleConnect("slack", { redirectUri })
+      expect(step).toEqual({ kind: "error" })
+      expect(locationMock.href).toBe("ditto-desktop://app/")
+      expect(toastError).toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

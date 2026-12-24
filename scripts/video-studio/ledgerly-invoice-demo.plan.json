@@ -1,0 +1,373 @@
+[
+  {
+    "tool": "video_sim_start",
+    "args": {
+      "repo": "ditto-assistant/ledgerly",
+      "scenario": "default"
+    }
+  },
+  {
+    "tool": "video_sim_snapshot",
+    "args": {
+      "simId": "${simId}",
+      "route": "/invoices"
+    }
+  },
+  {
+    "tool": "video_manifest_update",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "jsonPatch": [
+        {
+          "op": "add",
+          "path": "/slug",
+          "value": "invoice-demo"
+        },
+        {
+          "op": "add",
+          "path": "/output",
+          "value": "ledgerly-invoice-demo.mp4"
+        },
+        {
+          "op": "add",
+          "path": "/bpm",
+          "value": 90
+        },
+        {
+          "op": "add",
+          "path": "/tts",
+          "value": {
+            "provider": "kokoro",
+            "kokoroVoice": "af_heart",
+            "kokoroSpeed": 1.0
+          }
+        },
+        {
+          "op": "add",
+          "path": "/vo",
+          "value": {
+            "s1_list": "This is Ledgerly. Every invoice you have sent sits on one page, with what is outstanding and what is overdue at the top.",
+            "s2_client": "To bill a client, choose New invoice. Pick the client and the payment terms, and the due date follows.",
+            "s3_lines": "Add a line for the work, with a quantity and a price. Add another line if you need one. The total updates as you type.",
+            "s4_send": "Add a short note, then choose Create and send. The invoice is numbered and emailed to the client.",
+            "s5_sent": "Back on the list, it is marked Sent, and counts toward what you are owed."
+          }
+        },
+        {
+          "op": "add",
+          "path": "/chrome",
+          "value": {
+            "ledgerly": {
+              "tabs": [
+                {
+                  "icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23166534'/%3E%3Ctext x='8' y='12' font-size='11' text-anchor='middle' fill='white' font-family='sans-serif'%3EL%3C/text%3E%3C/svg%3E",
+                  "title": "Invoices - Ledgerly"
+                }
+              ],
+              "active": 0,
+              "url": "ledgerly.example.com/invoices"
+            }
+          }
+        },
+        {
+          "op": "add",
+          "path": "/music",
+          "value": {
+            "file": "audio/music.wav",
+            "gainDb": -20,
+            "loop": true,
+            "loopBars": {
+              "bpm": 90,
+              "beatsPerBar": 4
+            },
+            "fadeIn": 1.5,
+            "fadeOut": 3
+          }
+        },
+        {
+          "op": "add",
+          "path": "/scenes",
+          "value": [
+            {
+              "name": "s1_list",
+              "vo": "s1_list",
+              "voOffset": 0.4,
+              "chrome": "ledgerly"
+            },
+            {
+              "name": "s2_client",
+              "vo": "s2_client",
+              "voOffset": 0.3,
+              "chrome": "ledgerly"
+            },
+            {
+              "name": "s3_lines",
+              "vo": "s3_lines",
+              "voOffset": 0.3,
+              "chrome": "ledgerly"
+            },
+            {
+              "name": "s4_send",
+              "vo": "s4_send",
+              "voOffset": 0.3,
+              "chrome": "ledgerly"
+            },
+            {
+              "name": "s5_sent",
+              "vo": "s5_sent",
+              "voOffset": 0.3,
+              "chrome": "ledgerly"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "scene": "s1_list",
+      "steps": [
+        {
+          "url": "/invoices",
+          "show": "ledgerly.example.com/invoices"
+        },
+        {
+          "hold": 2500
+        },
+        {
+          "scroll": {
+            "role": "region",
+            "name": "Totals"
+          },
+          "block": "center"
+        },
+        {
+          "hold": 2500
+        },
+        {
+          "scroll": {
+            "role": "heading",
+            "name": "Invoices"
+          },
+          "block": "start"
+        },
+        {
+          "hold": 2500
+        },
+        {
+          "click": {
+            "role": "link",
+            "name": "New invoice"
+          },
+          "ms": 800
+        },
+        {
+          "hold": 600
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "scene": "s2_client",
+      "steps": [
+        {
+          "hold": 1200
+        },
+        {
+          "select": {
+            "label": "Client"
+          },
+          "option": "Tidewater Ceramics"
+        },
+        {
+          "hold": 900
+        },
+        {
+          "select": {
+            "label": "Payment terms"
+          },
+          "option": "Net 14"
+        },
+        {
+          "hold": 2600
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "scene": "s3_lines",
+      "steps": [
+        {
+          "type": "Glaze studio photography, half day",
+          "into": {
+            "label": "Description 1"
+          },
+          "min": 35,
+          "max": 80
+        },
+        {
+          "hold": 300
+        },
+        {
+          "type": "1200",
+          "into": {
+            "label": "Unit price 1"
+          }
+        },
+        {
+          "hold": 700
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "+ Add line"
+          }
+        },
+        {
+          "type": "Image retouching",
+          "into": {
+            "label": "Description 2"
+          },
+          "min": 35,
+          "max": 80
+        },
+        {
+          "type": "12",
+          "into": {
+            "label": "Quantity 2"
+          },
+          "clear": true
+        },
+        {
+          "type": "45",
+          "into": {
+            "label": "Unit price 2"
+          }
+        },
+        {
+          "hold": 1800
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "scene": "s4_send",
+      "steps": [
+        {
+          "type": "Thanks for having us in the studio.",
+          "into": {
+            "label": "Notes (optional)"
+          },
+          "min": 35,
+          "max": 80
+        },
+        {
+          "hold": 600
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Create and send"
+          },
+          "ms": 800
+        },
+        {
+          "ev": "send"
+        },
+        {
+          "hold": 3500
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_write",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "scene": "s5_sent",
+      "steps": [
+        {
+          "click": {
+            "role": "link",
+            "name": "Invoices",
+            "exact": true
+          },
+          "ms": 800
+        },
+        {
+          "hold": 1500
+        },
+        {
+          "ev": "success"
+        },
+        {
+          "hold": 3500
+        }
+      ]
+    }
+  },
+  {
+    "tool": "video_scene_record",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "simId": "${simId}"
+    }
+  },
+  {
+    "tool": "video_voice_render",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly"
+    }
+  },
+  {
+    "tool": "video_music_render",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "strudel": "setcpm(90/4)\nstack(\n  note(\"<[c3,e3,g3,b3] [a2,c3,e3,g3] [f2,a2,c3,e3] [g2,b2,d3,f3]>\").s(\"triangle\").lpf(1400).attack(0.3).release(1.5).gain(0.22),\n  note(\"<c2 a1 f1 g1>\").s(\"sine\").gain(0.4),\n  note(\"[c5 g4 e5 g4]*2\").s(\"sine\").gain(0.06).delay(0.25)\n)"
+    },
+    "continueOnError": true
+  },
+  {
+    "tool": "video_cut_build",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly"
+    }
+  },
+  {
+    "tool": "video_cut_qa",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly"
+    },
+    "continueOnError": true
+  },
+  {
+    "tool": "video_cut_inspect",
+    "args": {
+      "slug": "invoice-demo",
+      "repo": "ditto-assistant/ledgerly",
+      "at": "scenes"
+    }
+  }
+]

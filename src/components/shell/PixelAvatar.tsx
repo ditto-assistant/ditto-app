@@ -1,59 +1,31 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-} from "solid-js"
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import { MemoryOrb, preloadMemoryOrbSprites } from "@/components/chat/MemoryOrb"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
+import {
+  PIXEL_SHAPES,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "./pixelAvatarCustomization"
 import "./PixelAvatar.css"
+
+export {
+  PIXEL_COLORS,
+  PIXEL_SHAPES,
+  storedPixelLook,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "./pixelAvatarCustomization"
 
 /**
  * Pixel as many Dittos (Alex handoff, 17–19 Nov 2026):
- * 8 holographic colours × 7 head shapes × 10 optional props/outfits.
+ * 8 matte colours × 7 head shapes × 10 optional props/outfits.
  * Main Ditto is always tide · round · no prop. Other agents receive a stable,
  * immediately distinguishable Pixel look from stored metadata, semantic role
  * cues in their name/description, and a deterministic hash of their id.
- * Mouth is white by default (19 Nov decision).
- *
- * Size-adaptive rendering:
- * - Compact sizes (`size <= 44`, used in sidebars, rails, headers, launchers)
- *   render a clean, high-contrast silhouette with minimal FX: tight viewBox,
- *   luminous satin fill, crisp rim, bold 3-stroke Pixel face, and no micro-grid,
- *   glow blur, or sub-pixel props that turn muddy at small icon sizes.
- * - Larger sizes (`size > 44`) graduate to the fuller holographic treatment
- *   with subtle inner grid, eyebrows, and readable role props.
+ * Both sizes share a flat silhouette and ink face. Large avatars add role props.
  */
-
-export const PIXEL_COLORS = [
-  "tide",
-  "signal",
-  "amber",
-  "coral",
-  "violet",
-  "sky",
-  "rose",
-  "silver",
-] as const
-
-export type PixelColor = (typeof PIXEL_COLORS)[number]
-
-export const PIXEL_SHAPES = [
-  "round",
-  "squircle",
-  "tall",
-  "wide",
-  "drop",
-  "ears",
-  "bean",
-] as const
-
-export type PixelShape = (typeof PIXEL_SHAPES)[number]
 
 export const PIXEL_PROPS = [
   "none",
@@ -77,14 +49,33 @@ export type PixelLook = {
   prop: PixelProp
 }
 
+export const PIXEL_COLOR_LABELS: Record<PixelColor, string> = {
+  tide: "Tide",
+  signal: "Signal",
+  amber: "Amber",
+  coral: "Coral",
+  violet: "Violet",
+  sky: "Sky",
+  rose: "Rose",
+  silver: "Silver",
+}
+
+export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
+  round: "Round",
+  squircle: "Squircle",
+  tall: "Tall",
+  wide: "Wide",
+  drop: "Drop",
+  ears: "Ears",
+  bean: "Bean",
+}
+
 interface PaletteSpec {
   rim: string
   mid: string
   core: string
-  /** Brighter satin top/bottom stops tuned for crisp small sidebar icons. */
+  /** Flat head colour, also used by the picker. */
   compactTop: string
-  compactBottom: string
-  grid: string
   glow: string
   accent: string
 }
@@ -95,8 +86,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#24AEB9",
     core: "#0B2236",
     compactTop: "#44D7DF",
-    compactBottom: "#145D6D",
-    grid: "rgba(123, 242, 245, 0.22)",
     glow: "rgba(92, 225, 230, 0.52)",
     accent: "#5CE1E6",
   },
@@ -105,8 +94,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#1FA661",
     core: "#0A2E1D",
     compactTop: "#41D484",
-    compactBottom: "#135D38",
-    grid: "rgba(115, 242, 172, 0.22)",
     glow: "rgba(90, 232, 154, 0.48)",
     accent: "#5AE89A",
   },
@@ -115,8 +102,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#C4841B",
     core: "#352408",
     compactTop: "#EEBA43",
-    compactBottom: "#7E5110",
-    grid: "rgba(250, 210, 112, 0.22)",
     glow: "rgba(245, 196, 81, 0.48)",
     accent: "#F5C451",
   },
@@ -125,8 +110,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#C4553B",
     core: "#381813",
     compactTop: "#EB7B62",
-    compactBottom: "#7E3022",
-    grid: "rgba(248, 159, 135, 0.22)",
     glow: "rgba(242, 136, 110, 0.48)",
     accent: "#F2886E",
   },
@@ -135,8 +118,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#7855D4",
     core: "#21163E",
     compactTop: "#9B7DF2",
-    compactBottom: "#462E92",
-    grid: "rgba(196, 171, 255, 0.24)",
     glow: "rgba(167, 139, 250, 0.48)",
     accent: "#A78BFA",
   },
@@ -145,8 +126,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#347CDD",
     core: "#0E2240",
     compactTop: "#5AA8F5",
-    compactBottom: "#1B4C94",
-    grid: "rgba(142, 201, 255, 0.22)",
     glow: "rgba(107, 180, 255, 0.48)",
     accent: "#6BB4FF",
   },
@@ -155,8 +134,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#C54982",
     core: "#381427",
     compactTop: "#EC78AE",
-    compactBottom: "#7F2852",
-    grid: "rgba(250, 168, 204, 0.22)",
     glow: "rgba(244, 137, 184, 0.48)",
     accent: "#F489B8",
   },
@@ -165,8 +142,6 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
     mid: "#7A8BA1",
     core: "#1C232F",
     compactTop: "#A4B4C7",
-    compactBottom: "#445164",
-    grid: "rgba(223, 232, 244, 0.22)",
     glow: "rgba(200, 212, 226, 0.44)",
     accent: "#C8D4E2",
   },
@@ -310,18 +285,25 @@ function mapLegacyPaperProp(paper?: Partial<PaperLook>): PixelProp | undefined {
   return undefined
 }
 
-/** Deterministic Pixel identity for any agent (Main Ditto is always tide/round/none). */
+/** Deterministic Pixel identity for any agent (Main Ditto defaults to tide/round/none, with explicit overrides respected). */
 export function pixelLookFor(opts: {
   id: string
   kind?: string
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
+  /** Public template variant, projected from the original agent without sharing its ID. */
+  variant?: number
+  pixelLook?: PixelAvatarCustomization
 }): PixelLook {
   if (opts.kind === "main") {
-    return { color: "tide", shape: "round", prop: "none" }
+    return {
+      color: opts.pixelLook?.color ?? "tide",
+      shape: opts.pixelLook?.shape ?? "round",
+      prop: "none",
+    }
   }
-  const h = fnv1a(opts.id || "agent")
+  const h = opts.variant ?? fnv1a(opts.id || "agent")
   const trimmedName = (opts.name ?? "").trim()
   const isCanonicalSingleWord =
     trimmedName.length > 0 && !/\s/.test(trimmedName)
@@ -330,19 +312,19 @@ export function pixelLookFor(opts: {
     ? ROLE_HINTS.find((entry) => entry.pattern.test(text))
     : undefined
 
-  // Stored PaperLook takes precedence for body/tint if present; exact
-  // single-word canonical role names ("Code", "Writer", "Music", ...) take
-  // Alex's signature combo; multi-word agents inherit the matching prop while
-  // keeping per-id colour and shape variety so lists of similar agents stay
-  // distinct at a glance.
+  // Explicit Pixel customization takes top precedence; then stored PaperLook
+  // for body/tint; then exact single-word canonical role names ("Code",
+  // "Writer", "Music", ...); then deterministic id hash.
   const storedColor =
-    opts.paperLook?.tint !== undefined
+    opts.pixelLook?.color ??
+    (opts.paperLook?.tint !== undefined
       ? PAPER_TINT_TO_PIXEL[opts.paperLook.tint % PAPER_TINT_TO_PIXEL.length]
-      : undefined
+      : undefined)
   const storedShape =
-    opts.paperLook?.body !== undefined
+    opts.pixelLook?.shape ??
+    (opts.paperLook?.body !== undefined
       ? PIXEL_SHAPES[opts.paperLook.body % PIXEL_SHAPES.length]
-      : undefined
+      : undefined)
   const storedProp = mapLegacyPaperProp(opts.paperLook)
 
   // Non-main default hash picks from all 8 colours with a slight bias toward
@@ -672,437 +654,49 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
   )
 }
 
-/**
- * Cute, clean Pixel face tuned for 24–40px sidebar icons — matching the exact
- * facial proportions of the large Pixel companion (generous forehead, closer
- * delicate hollow eyes, soft arched eyebrows, subtle cheek blushes, and a
- * compact warm smile) without sub-pixel pupil dots or visual clutter.
- */
-function PixelFaceCompact(props: { face: FaceKind; rimColor: string }) {
-  const eyeShiftY = () => (props.face === "thinking" ? -2.4 : 0)
-  const eyeShiftX = () => (props.face === "thinking" ? 2.2 : 0)
-
+// Move the features together so the head appears to turn. Keep the eyes
+// inside the lenses when the agent wears reading glasses.
+export function PixelFace(props: { face: FaceKind; readers: boolean }) {
   return (
-    <g class="pixel-avatar__face">
-      {/* Soft arched eyebrows — turns hollow eyes from blank/staring into warm & expressive */}
-      <Switch
-        fallback={
-          <g
-            fill="none"
-            stroke={props.rimColor}
-            stroke-width="2.6"
-            stroke-linecap="round"
-            opacity="0.85"
-          >
-            <path d="M 32 39 Q 37.5 36.2 43 38.5" />
-            <path d="M 57 38.5 Q 62.5 36.2 68 39" />
-          </g>
-        }
-      >
-        <Match when={props.face === "thinking"}>
-          <g
-            fill="none"
-            stroke={props.rimColor}
-            stroke-width="2.6"
-            stroke-linecap="round"
-            opacity="0.88"
-          >
-            <path d="M 32 38 Q 37.5 35.5 43 37.5" />
-            <path d="M 57 36 Q 62.5 33 68 36" />
-          </g>
-        </Match>
-        <Match when={props.face === "joy" || props.face === "surprised"}>
-          <g
-            fill="none"
-            stroke={props.rimColor}
-            stroke-width="2.6"
-            stroke-linecap="round"
-            opacity="0.9"
-          >
-            <path d="M 31 36.5 Q 37.5 33 43 36" />
-            <path d="M 57 36 Q 62.5 33 69 36.5" />
-          </g>
-        </Match>
-        <Match when={props.face === "sleepy"}>
-          <g
-            fill="none"
-            stroke={props.rimColor}
-            stroke-width="2.5"
-            stroke-linecap="round"
-            opacity="0.72"
-          >
-            <path d="M 32 42 Q 37.5 40.5 43 42" />
-            <path d="M 57 42 Q 62.5 40.5 68 42" />
-          </g>
-        </Match>
-      </Switch>
-
-      {/* Eyes positioned slightly below center for Pixel's cute forehead ratio.
-          Outer group applies SVG user-unit gaze offset so the CSS blink
-          animation on `.pixel-avatar__eyes` does not override it. */}
-      <g transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}>
-        <g class="pixel-avatar__eyes">
-          <Switch
-            fallback={
-              <>
-                <ellipse
-                  cx="37.5"
-                  cy="53"
-                  rx="5.2"
-                  ry="6.1"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  stroke-width="3.2"
-                />
-                <ellipse
-                  cx="62.5"
-                  cy="53"
-                  rx="5.2"
-                  ry="6.1"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  stroke-width="3.2"
-                />
-              </>
-            }
-          >
-            <Match when={props.face === "joy"}>
-              <path
-                d="M 32 54 Q 37.5 46.5 43 54"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.5"
-                stroke-linecap="round"
-              />
-              <path
-                d="M 57 54 Q 62.5 46.5 68 54"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.5"
-                stroke-linecap="round"
-              />
-            </Match>
-            <Match when={props.face === "surprised"}>
-              <ellipse
-                cx="37.5"
-                cy="52"
-                rx="6"
-                ry="7"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.2"
-              />
-              <ellipse
-                cx="62.5"
-                cy="52"
-                rx="6"
-                ry="7"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.2"
-              />
-            </Match>
-            <Match when={props.face === "sleepy"}>
-              <path
-                d="M 32 54 Q 37.5 57.5 43 54"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.2"
-                stroke-linecap="round"
-              />
-              <path
-                d="M 57 54 Q 62.5 57.5 68 54"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.2"
-                stroke-linecap="round"
-              />
-            </Match>
-          </Switch>
-        </g>
+    <g
+      class="pixel-avatar__face"
+      data-readers={props.readers ? "" : undefined}
+      fill="#191827"
+      stroke="#191827"
+      stroke-linecap="round"
+    >
+      <g class="pixel-avatar__eyes">
+        <Switch fallback={<path d="M38 46v9 M62 46v9" stroke-width="9" />}>
+          <Match when={props.face === "joy"}>
+            <path
+              d="M32 53q6-11 12 0 M56 53q6-11 12 0"
+              fill="none"
+              stroke-width="5"
+            />
+          </Match>
+          <Match when={props.face === "sleepy"}>
+            <path
+              d="M32 51q6 6 12 0 M56 51q6 6 12 0"
+              fill="none"
+              stroke-width="5"
+            />
+          </Match>
+          <Match when={props.face === "surprised"}>
+            <path d="M38 44v12 M62 44v12" stroke-width="11" />
+          </Match>
+        </Switch>
       </g>
-
-      {/* Subtle soft cheek blushes matching PixelCompanion */}
-      <ellipse
-        cx="26.5"
-        cy="63.5"
-        rx="4.4"
-        ry="2.5"
-        fill="#FFFFFF"
-        opacity="0.22"
-      />
-      <ellipse
-        cx="73.5"
-        cy="63.5"
-        rx="4.4"
-        ry="2.5"
-        fill="#FFFFFF"
-        opacity="0.22"
-      />
-
-      {/* Compact, sweet white smile (never overly wide) */}
       <Switch
-        fallback={
-          <path
-            d="M 43 68 Q 50 74 57 68"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.2"
-            stroke-linecap="round"
-          />
-        }
+        fallback={<path d="M44 65q6 6 12-1" fill="none" stroke-width="4" />}
       >
-        <Match when={props.face === "joy"}>
-          <path
-            d="M 41 66.5 Q 50 76 59 66.5"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.4"
-            stroke-linecap="round"
-          />
-        </Match>
-        <Match when={props.face === "thinking"}>
-          <ellipse
-            cx="51.5"
-            cy="69.5"
-            rx="3.6"
-            ry="3"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3"
-          />
-        </Match>
         <Match when={props.face === "surprised"}>
-          <circle
-            cx="50"
-            cy="70"
-            r="4.2"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.1"
-          />
+          <ellipse cx="50" cy="66" rx="4" ry="5" />
         </Match>
-        <Match when={props.face === "sleepy"}>
-          <path
-            d="M 44 69 Q 50 71 56 69"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3"
-            stroke-linecap="round"
-          />
-        </Match>
-      </Switch>
-    </g>
-  )
-}
-
-/** Detailed face reserved for larger cards/rosters (> 44px). */
-function PixelFaceDetailed(props: { face: FaceKind }) {
-  const eyeShiftY = () => (props.face === "thinking" ? -3 : 0)
-  const eyeShiftX = () => (props.face === "thinking" ? 2.5 : 0)
-
-  return (
-    <g class="pixel-avatar__face">
-      <Switch
-        fallback={
-          <g
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.2"
-            stroke-linecap="round"
-            opacity="0.92"
-          >
-            <path d="M 29 36 Q 36 32 43 35" />
-            <path d="M 57 35 Q 64 32 71 36" />
-          </g>
-        }
-      >
         <Match when={props.face === "thinking"}>
-          <g
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.2"
-            stroke-linecap="round"
-            opacity="0.95"
-          >
-            <path d="M 29 35 Q 36 31 43 34" />
-            <path d="M 57 32 Q 64 28 71 32" />
-          </g>
+          <path d="M47 66l7-2" stroke-width="4" />
         </Match>
-        <Match when={props.face === "joy" || props.face === "surprised"}>
-          <g
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.2"
-            stroke-linecap="round"
-            opacity="0.95"
-          >
-            <path d="M 28 33 Q 36 28 43 32" />
-            <path d="M 57 32 Q 64 28 72 33" />
-          </g>
-        </Match>
-        <Match when={props.face === "sleepy"}>
-          <g
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3"
-            stroke-linecap="round"
-            opacity="0.78"
-          >
-            <path d="M 29 39 Q 36 37 43 39" />
-            <path d="M 57 39 Q 64 37 71 39" />
-          </g>
-        </Match>
-      </Switch>
-
-      <g transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}>
-        <g class="pixel-avatar__eyes">
-          <Switch
-            fallback={
-              <>
-                <circle
-                  cx="36"
-                  cy="51"
-                  r="7.2"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  stroke-width="3.2"
-                />
-                <circle cx="37.8" cy="49.5" r="2.2" fill="#FFFFFF" />
-                <circle
-                  cx="64"
-                  cy="51"
-                  r="7.2"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  stroke-width="3.2"
-                />
-                <circle cx="65.8" cy="49.5" r="2.2" fill="#FFFFFF" />
-              </>
-            }
-          >
-            <Match when={props.face === "joy"}>
-              <path
-                d="M 28 53 Q 36 43 44 53"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.8"
-                stroke-linecap="round"
-              />
-              <path
-                d="M 56 53 Q 64 43 72 53"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.8"
-                stroke-linecap="round"
-              />
-            </Match>
-            <Match when={props.face === "surprised"}>
-              <circle
-                cx="36"
-                cy="50"
-                r="8.4"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.4"
-              />
-              <circle cx="36" cy="50" r="2.6" fill="#FFFFFF" />
-              <circle
-                cx="64"
-                cy="50"
-                r="8.4"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.4"
-              />
-              <circle cx="64" cy="50" r="2.6" fill="#FFFFFF" />
-            </Match>
-            <Match when={props.face === "sleepy"}>
-              <path
-                d="M 29 52 Q 36 56 43 52"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.4"
-                stroke-linecap="round"
-              />
-              <path
-                d="M 57 52 Q 64 56 71 52"
-                fill="none"
-                stroke="#FFFFFF"
-                stroke-width="3.4"
-                stroke-linecap="round"
-              />
-            </Match>
-          </Switch>
-        </g>
-      </g>
-
-      <ellipse
-        cx="25"
-        cy="61"
-        rx="4.2"
-        ry="2.4"
-        fill="#FFFFFF"
-        opacity="0.22"
-      />
-      <ellipse
-        cx="75"
-        cy="61"
-        rx="4.2"
-        ry="2.4"
-        fill="#FFFFFF"
-        opacity="0.22"
-      />
-
-      <Switch
-        fallback={
-          <path
-            d="M 39 66 Q 50 75 61 66"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.4"
-            stroke-linecap="round"
-          />
-        }
-      >
         <Match when={props.face === "joy"}>
-          <path
-            d="M 37 64 Q 50 78 63 64"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.8"
-            stroke-linecap="round"
-          />
-        </Match>
-        <Match when={props.face === "thinking"}>
-          <ellipse
-            cx="52"
-            cy="68"
-            rx="4.2"
-            ry="3.4"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.2"
-          />
-        </Match>
-        <Match when={props.face === "surprised"}>
-          <circle
-            cx="50"
-            cy="69"
-            r="5"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.4"
-          />
-        </Match>
-        <Match when={props.face === "sleepy"}>
-          <path
-            d="M 43 68 Q 50 70 57 68"
-            fill="none"
-            stroke="#FFFFFF"
-            stroke-width="3.1"
-            stroke-linecap="round"
-          />
+          <path d="M41 62h18q-9 17-18 0" />
         </Match>
       </Switch>
     </g>
@@ -1116,18 +710,16 @@ export interface PixelAvatarProps {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
+  /** Explicit user-selected Pixel color/shape override. */
+  /** Public template variant, projected from the original agent without sharing its ID. */
+  variant?: number
+  pixelLook?: PixelAvatarCustomization
+  /** Suppress role props (used in the shape/color picker preview & swatches). */
+  hideProp?: boolean
   /** A reply is in flight: Pixel switches to working motion. */
   working?: boolean
   /** Selected/current agent. */
   active?: boolean
-  /**
-   * This agent has burrowed down out of its sidebar slot to appear live in the
-   * chat composer (Phase 1 "zup!" -> Phase 2 "zoot!"), leaving the animated
-   * Memory Orb artifact in its sidebar slot while on stage.
-   */
-  departed?: boolean
-  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
-  memoryPulse?: number
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -1135,81 +727,11 @@ export interface PixelAvatarProps {
 /**
  * Size-adaptive Pixel avatar for sidebar lists, rails, chat headers, and
  * agent rosters. Compact sizes (`<= 44px`) stay minimal and razor-sharp without
- * sub-pixel noise; larger sizes show fuller holographic detail and props.
+ * sub-pixel noise. Larger sizes also show props.
  */
 export default function PixelAvatar(props: PixelAvatarProps) {
-  const uid = `pxa-${createUniqueId()}`
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
-  createEffect(visible, (onScreen) => {
-    if (onScreen) preloadMemoryOrbSprites()
-  })
-
-  const prefersReducedMotion = () =>
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-
-  // Track burrow transitions so an already-departed mount renders settled
-  // while live clicks play the crisp "zup!" dive-down -> Memory Orb bloom or
-  // orb fade -> "zoot!" surface-up.
-  const [burrowAnim, setBurrowAnim] = createSignal<
-    "idle" | "diving" | "rising"
-  >("idle")
-  let hadInitialDeparted = false
-  let prevDeparted = false
-  let burrowTimer: ReturnType<typeof setTimeout> | undefined
-
-  createEffect(
-    () => !!props.departed,
-    (departed) => {
-      if (!hadInitialDeparted) {
-        hadInitialDeparted = true
-        prevDeparted = departed
-        return
-      }
-      if (departed === prevDeparted) return
-      prevDeparted = departed
-      if (burrowTimer !== undefined) clearTimeout(burrowTimer)
-      if (prefersReducedMotion()) {
-        setBurrowAnim("idle")
-        return
-      }
-      setBurrowAnim(departed ? "diving" : "rising")
-      // Keep diving active past the orb bloom (110ms delay + 260ms duration).
-      burrowTimer = setTimeout(() => setBurrowAnim("idle"), 380)
-    }
-  )
-  onCleanup(() => {
-    if (burrowTimer !== undefined) clearTimeout(burrowTimer)
-  })
-
-  const showOrb = () => !!props.departed || burrowAnim() === "rising"
-  const orbSize = () => Math.max(20, Math.round(props.size * 0.92))
-
-  // Capture the pulse counter synchronously as the orb mounts so historical
-  // recalls from earlier in the session do not replay when switching agents.
-  let wasShowingOrb = false
-  let orbPulseBaseline = 0
-  createEffect(
-    () => showOrb(),
-    (showing) => {
-      if (!showing) wasShowingOrb = false
-    }
-  )
-  const orbPulseDelta = createMemo(() => {
-    const showing = showOrb()
-    const pulse = props.memoryPulse ?? 0
-    if (!showing) {
-      wasShowingOrb = false
-      return 0
-    }
-    if (!wasShowingOrb || pulse < orbPulseBaseline) {
-      wasShowingOrb = true
-      orbPulseBaseline = pulse
-      return 0
-    }
-    return pulse - orbPulseBaseline
-  })
 
   const look = createMemo(() =>
     pixelLookFor({
@@ -1218,6 +740,8 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       name: props.name,
       description: props.description,
       paperLook: props.paperLook,
+      pixelLook: props.pixelLook,
+      variant: props.variant,
     })
   )
 
@@ -1239,9 +763,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
-          "pixel-avatar--departed": !!props.departed,
-          "pixel-avatar--diving": burrowAnim() === "diving",
-          "pixel-avatar--rising": burrowAnim() === "rising",
         },
       ]}
       data-pixel-color={look().color}
@@ -1249,14 +770,12 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       data-pixel-prop={look().prop}
       data-pixel-face={face()}
       data-pixel-tier={compact() ? "compact" : "detailed"}
-      data-departed={props.departed ? "true" : undefined}
       data-working={props.working ? "" : undefined}
       data-motion={visible() ? "running" : "paused"}
       style={{
         width: `${props.size}px`,
         height: `${props.size}px`,
-        "--px-rim": palette().rim,
-        "--px-glow": palette().glow,
+        "--px-look-delay": `-${(fnv1a(props.id) % 137) / 10}s`,
         "--px-accent": palette().accent,
         "--px-blink-delay": blinkDelay(),
       }}
@@ -1270,223 +789,22 @@ export default function PixelAvatar(props: PixelAvatarProps) {
         overflow="visible"
         aria-hidden="true"
       >
-        <defs>
-          <Show
-            when={compact()}
-            fallback={
-              <radialGradient
-                id={`${uid}-fill`}
-                cx="36%"
-                cy="30%"
-                r="72%"
-                fx="34%"
-                fy="28%"
-              >
-                <stop
-                  offset="0%"
-                  stop-color={palette().mid}
-                  stop-opacity="0.92"
-                />
-                <stop
-                  offset="68%"
-                  stop-color={palette().core}
-                  stop-opacity="0.96"
-                />
-                <stop
-                  offset="100%"
-                  stop-color={palette().mid}
-                  stop-opacity="0.72"
-                />
-              </radialGradient>
-            }
-          >
-            {/* Soft holographic glass radial matching PixelCompanion without outer blur or grid noise */}
-            <radialGradient id={`${uid}-fill`} cx="50%" cy="46%" r="64%">
-              <stop
-                offset="0%"
-                stop-color={palette().accent}
-                stop-opacity="0.62"
-              />
-              <stop
-                offset="52%"
-                stop-color={palette().mid}
-                stop-opacity="0.72"
-              />
-              <stop
-                offset="88%"
-                stop-color={palette().core}
-                stop-opacity="0.88"
-              />
-              <stop
-                offset="100%"
-                stop-color={palette().accent}
-                stop-opacity="0.58"
-              />
-            </radialGradient>
+        {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
+        <g data-sway="">
+          <Show when={!compact() && !props.hideProp}>
+            <PixelPropBehind prop={look().prop} palette={palette()} />
           </Show>
-          <radialGradient id={`${uid}-rim-glow`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color={palette().accent} stop-opacity="0" />
-            <stop offset="72%" stop-color={palette().accent} stop-opacity="0" />
-            <stop
-              offset="92%"
-              stop-color={palette().accent}
-              stop-opacity="0.28"
-            />
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.45" />
-          </radialGradient>
-          <clipPath id={`${uid}-clip`}>
-            <path d={shapePath()} />
-          </clipPath>
-          {/* Horizon clip for the "zup!" burrow-down / "zoot!" surface-up animation */}
-          <clipPath id={`${uid}-burrow-clip`}>
-            <rect x="-24" y="-28" width="148" height="106" />
-          </clipPath>
-        </defs>
 
-        {/* Transient portal ripple shown briefly as Pixel dives down into the slot */}
-        <g class="pixel-avatar__burrow" aria-hidden="true">
-          <ellipse
-            class="pixel-avatar__burrow-ripple"
-            cx="50"
-            cy="72"
-            rx="32"
-            ry="10"
-            fill="none"
-            stroke={palette().rim}
-            stroke-width="2.2"
+          <path d={shapePath()} fill={palette().compactTop} />
+          <PixelFace
+            face={face()}
+            readers={!compact() && !props.hideProp && look().prop === "readers"}
           />
+          <Show when={!compact() && !props.hideProp}>
+            <PixelPropFront prop={look().prop} palette={palette()} />
+          </Show>
         </g>
-
-        {/* Soft halo ring only for larger cards or while compact agent is working */}
-        <Show
-          when={
-            !props.departed && (props.working || (!compact() && props.active))
-          }
-        >
-          <circle
-            class="pixel-avatar__halo"
-            cx="50"
-            cy="50"
-            r={compact() ? "47" : "48"}
-            fill="none"
-            stroke={palette().rim}
-            stroke-width={props.working ? "2.6" : "1.8"}
-            opacity={props.working ? "0.52" : "0.26"}
-          />
-        </Show>
-
-        {/* Clip at the burrow horizon only while departed/animating so idle/hover stays unclipped */}
-        <g
-          clip-path={
-            props.departed || burrowAnim() !== "idle"
-              ? `url(#${uid}-burrow-clip)`
-              : undefined
-          }
-        >
-          <g class="pixel-avatar__burrow-body">
-            {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
-            <g data-sway="">
-              <Show when={!compact()}>
-                <PixelPropBehind prop={look().prop} palette={palette()} />
-              </Show>
-
-              {/* Head body + subtle holographic inner rim */}
-              <path d={shapePath()} fill={`url(#${uid}-fill)`} />
-              <Show when={compact()}>
-                <path d={shapePath()} fill={`url(#${uid}-rim-glow)`} />
-              </Show>
-
-              {/* Subtle grid + gloss only at larger sizes (> 44px) */}
-              <Show when={!compact()}>
-                <g clip-path={`url(#${uid}-clip)`} opacity="0.9">
-                  <path
-                    d="M 24 0 V 100 M 41 0 V 100 M 59 0 V 100 M 76 0 V 100 M 0 26 H 100 M 0 43 H 100 M 0 60 H 100 M 0 77 H 100"
-                    stroke={palette().grid}
-                    stroke-width="1.35"
-                    fill="none"
-                  />
-                  <ellipse
-                    cx="36"
-                    cy="25"
-                    rx="22"
-                    ry="10"
-                    transform="rotate(-18 36 25)"
-                    fill="#FFFFFF"
-                    opacity="0.14"
-                  />
-                </g>
-              </Show>
-
-              {/* Crisp silhouette rim */}
-              <path
-                d={shapePath()}
-                fill="none"
-                stroke={palette().rim}
-                stroke-width={compact() ? "3" : "3.6"}
-                stroke-linejoin="round"
-              />
-
-              <Show
-                when={compact()}
-                fallback={<PixelFaceDetailed face={face()} />}
-              >
-                <PixelFaceCompact face={face()} rimColor={palette().rim} />
-              </Show>
-
-              <Show when={!compact()}>
-                <PixelPropFront prop={look().prop} palette={palette()} />
-              </Show>
-            </g>
-          </g>
-        </g>
-
-        {/* Ambient pixel sparkles only on larger avatars (> 44px) */}
-        <Show when={!compact() && !props.departed}>
-          <g class="pixel-avatar__bits">
-            <rect
-              class="pixel-avatar__bit pixel-avatar__bit--a"
-              x="92"
-              y="8"
-              width="5"
-              height="5"
-              rx="1"
-              fill={palette().rim}
-            />
-            <rect
-              class="pixel-avatar__bit pixel-avatar__bit--b"
-              x="2"
-              y="14"
-              width="4"
-              height="4"
-              rx="1"
-              fill={palette().rim}
-            />
-            <Show when={props.working}>
-              <rect
-                class="pixel-avatar__bit pixel-avatar__bit--c"
-                x="95"
-                y="22"
-                width="3.5"
-                height="3.5"
-                rx="0.8"
-                fill="#FFFFFF"
-              />
-            </Show>
-          </g>
-        </Show>
       </svg>
-      <Show when={showOrb()}>
-        <span class="pixel-avatar__orb-stage" aria-hidden="true">
-          <MemoryOrb
-            size={orbSize()}
-            loopIdle
-            pulse={orbPulseDelta()}
-            paused={!visible()}
-            testId="sidebar-memory-orb"
-            class="pixel-avatar__orb"
-          />
-        </span>
-      </Show>
     </span>
   )
 }

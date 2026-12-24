@@ -1,0 +1,52 @@
+{
+  "repository": "pingdotgg/t3code",
+  "branch": "main",
+  "revision": "4486ca2462680419078d820f6ca87bab9561d630",
+  "license": "MIT (c) 2026 T3 Tools Inc., see src/lib/t3code/LICENSE",
+  "ports": [
+    {
+      "local": "src/lib/t3code/git.ts",
+      "header": "src/lib/t3code/git.header.ts.txt",
+      "sections": [
+        {
+          "upstream": "packages/shared/src/path.ts",
+          "start": "const LATIN_FOLDS",
+          "end": "/** Lowercases and folds"
+        },
+        {
+          "upstream": "packages/shared/src/git.ts",
+          "start": "export const WORKTREE_BRANCH_PREFIX",
+          "end": "const stripGitSuffix"
+        }
+      ]
+    },
+    {
+      "local": "src/lib/t3code/git.test.ts",
+      "header": "src/lib/t3code/git.test.header.ts.txt",
+      "sections": [
+        {
+          "upstream": "packages/shared/src/git.test.ts",
+          "describe": "isTemporaryWorktreeBranch"
+        },
+        {
+          "upstream": "packages/shared/src/git.test.ts",
+          "describe": "sanitizeFeatureBranchName"
+        },
+        {
+          "upstream": "packages/shared/src/git.test.ts",
+          "describe": "resolveAutoFeatureBranchName"
+        },
+        {
+          "upstream": "packages/shared/src/git.test.ts",
+          "describe": "formatGeneratedBranchName"
+        }
+      ]
+    }
+  ],
+  "vendored": [
+    {
+      "local": "desktop/runtime/vendor/provider-t3",
+      "note": "Provider runtime vendored through ditto-assistant/ditto-desktop (docs/desktop-migration/sources/provider-runtime-port.json). It carries Ditto changes, so the sync reports upstream drift per file instead of overwriting it."
+    }
+  ]
+}

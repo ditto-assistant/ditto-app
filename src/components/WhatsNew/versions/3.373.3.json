@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Billing during onboarding",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Billing when you run out of usage",
+          "description": "If you run out of usage during onboarding, open Billing directly from the out-of-usage card."
+        }
+      ]
+    }
+  ]
+}

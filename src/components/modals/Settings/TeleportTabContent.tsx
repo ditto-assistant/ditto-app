@@ -21,6 +21,7 @@ import {
   lazy,
   Loading,
   Show,
+  snapshot,
 } from "solid-js"
 import {
   formatTeleportBytes,
@@ -34,6 +35,7 @@ import {
   teleportMirrorLabel,
   teleportSessionGraphAlias,
 } from "@/api/teleport"
+import { FLAG_TELEPORT_SESSION_HANDOFF } from "@/api/features"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -49,6 +51,7 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { SettingsPage } from "@/components/shell/SettingsPrimitives"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   mainSurface,
   returnFromSettings,
@@ -76,9 +79,14 @@ const DesktopTeleport = lazy(
   () => import("@/components/desktop/DesktopTeleport")
 )
 
-const HARNESSES: { value: TeleportHarness; label: string }[] = [
+const BASE_HARNESSES: { value: TeleportHarness; label: string }[] = [
   { value: "claude-code", label: "Claude Code" },
   { value: "codex", label: "Codex" },
+]
+
+const HANDOFF_HARNESSES: { value: TeleportHarness; label: string }[] = [
+  ...BASE_HARNESSES,
+  { value: "pi", label: "Ditto Code (Pi)" },
 ]
 
 function formatDate(value: Date | string | null | undefined): string {
@@ -141,8 +149,10 @@ const CapsuleCard: Component<{
 }> = (props) => {
   const t = useT()
   // Mirrors live on the status endpoint, not the list, and settle in the
-  // background; the status hook polls while the card is mounted.
-  const status = useTeleportCapsuleStatus(() => props.capsule.id)
+  // background; the status hook polls while the card is mounted and unlocked.
+  const status = useTeleportCapsuleStatus(() => props.capsule.id, {
+    enabled: () => !props.locked,
+  })
   const mirrors = createMemo(() =>
     status.isSuccess ? (queryData(status)?.mirrors ?? []) : []
   )
@@ -204,7 +214,9 @@ const CapsuleCard: Component<{
           <Button
             size="sm"
             onClick={props.onOpenCloud}
-            disabled={props.locked || props.busy}
+            disabled={
+              props.locked || props.busy || props.capsule.headGeneration <= 0
+            }
             aria-label={t(msg("Open {{name}} in Ditto Code"), {
               name: props.capsule.name || props.capsule.id,
             })}
@@ -212,6 +224,14 @@ const CapsuleCard: Component<{
             <Cloud class="h-4 w-4" />
             <T>Open in Ditto Code</T>
           </Button>
+          <Show when={props.capsule.headGeneration <= 0}>
+            <span
+              class="self-center text-xs text-muted-foreground"
+              role="status"
+            >
+              <T>Push a generation before launching a cloud session</T>
+            </span>
+          </Show>
           <Button
             size="sm"
             variant="outline"
@@ -244,8 +264,32 @@ const CapsuleCard: Component<{
           when={mirrors().length > 0}
           fallback={
             <span class="text-xs text-muted-foreground">
-              <Show when={status.isSuccess} fallback={<T>Checking mirrors…</T>}>
-                <T>No mirrors recorded yet.</T>
+              <Show
+                when={props.locked}
+                fallback={
+                  <Show
+                    when={status.isSuccess}
+                    fallback={
+                      <Show
+                        when={status.isError}
+                        fallback={<T>Checking mirrors…</T>}
+                      >
+                        <T>Mirror status unavailable.</T>{" "}
+                        <button
+                          class="underline"
+                          type="button"
+                          onClick={() => void status.refetch()}
+                        >
+                          <T>Try again</T>
+                        </button>
+                      </Show>
+                    }
+                  >
+                    <T>No mirrors recorded yet.</T>
+                  </Show>
+                }
+              >
+                <T>Mirror status unavailable while locked.</T>
               </Show>
             </span>
           }
@@ -286,8 +330,8 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
   const targetsQuery = useTeleportTargets()
-  const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
+  const handoffEnabled = useFeature(FLAG_TELEPORT_SESSION_HANDOFF)
   const tierName = usePlanTierName(TELEPORT_TIER)
   const verifyMutation = useVerifyTeleportCapsule()
   const deleteMutation = useDeleteTeleportCapsule()
@@ -304,23 +348,33 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const userTier = createMemo(() =>
     userQuery.isSuccess ? (queryData(userQuery)?.planTier ?? 0) : 0
   )
-  // Locked below the teleport tier, or when the server reports no capsule
-  // allowance for this plan (capsuleLimit 0; -1 is unlimited).
+  // Authoritative lock state comes from the server's capsuleLimit (Plus/Pro
+  // usage-billing plans grant capsule slots at tiers below the legacy Hero
+  // tier). Fall back to the legacy tier gate only while targets are loading.
   // An API without the teleport routes (targets fails) disables every action
   // instead of surfacing raw request errors.
   const unavailable = createMemo(() => targetsQuery.isError)
-  const locked = createMemo(
-    () =>
-      unavailable() ||
-      (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
-      (targetsQuery.isSuccess && queryData(targetsQuery)?.capsuleLimit === 0)
-  )
+  const locked = createMemo(() => {
+    if (unavailable()) return true
+    if (targetsQuery.isSuccess) {
+      return (queryData(targetsQuery)?.capsuleLimit ?? 0) === 0
+    }
+    return userQuery.isSuccess && userTier() < TELEPORT_TIER
+  })
   const targets = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.targets ?? []) : []
   )
   const quotaGb = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.quotaGb ?? 0) : 0
   )
+  const endpointsQuery = useInferenceEndpoints(
+    undefined,
+    () =>
+      targetsQuery.isSuccess &&
+      !locked() &&
+      capsules().some((c) => c.headGeneration > 0)
+  )
+  const [pageSize, setPageSize] = createSignal(8)
   const endpoints = createMemo(() =>
     endpointsQuery.isSuccess ? (queryData(endpointsQuery)?.endpoints ?? []) : []
   )
@@ -333,18 +387,30 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [cloudCapsule, setCloudCapsule] = createSignal<TeleportCapsule | null>(
     null
   )
+  const harnesses = createMemo(() =>
+    handoffEnabled() || cloudCapsule()?.harnessKind === "pi"
+      ? HANDOFF_HARNESSES
+      : BASE_HARNESSES
+  )
   const [harness, setHarness] = createSignal<TeleportHarness>("claude-code")
-  const [endpointId, setEndpointId] = createSignal("")
+  const [chosenEndpoint, setEndpointId] = createSignal("")
+  const endpointId = () => chosenEndpoint() || endpoints()[0]?.id || ""
+  const validEndpoint = () =>
+    endpoints().some((endpoint) => endpoint.id === endpointId())
   const [prompt, setPrompt] = createSignal("")
   const [copied, setCopied] = createSignal(false)
 
   const openCloudDialog = (capsule: TeleportCapsule) => {
     setHarness(
-      capsule.harnessKind === "codex" ? "codex" : ("claude-code" as const)
+      capsule.harnessKind === "codex"
+        ? "codex"
+        : capsule.harnessKind === "pi"
+          ? "pi"
+          : ("claude-code" as const)
     )
     setEndpointId(endpoints()[0]?.id ?? "")
     setPrompt("")
-    setCloudCapsule(capsule)
+    setCloudCapsule(snapshot(capsule))
   }
 
   const openThread = (session: TeleportCloudSession) => {
@@ -367,13 +433,17 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   const launch = async () => {
     const capsule = cloudCapsule()
-    if (!capsule) return
+    if (!capsule || !validEndpoint()) return
     try {
+      const selectedHarness =
+        harness() === "pi" && !handoffEnabled() && capsule.harnessKind !== "pi"
+          ? "claude-code"
+          : harness()
       const session = await launchMutation.mutate({
         id: capsule.id,
         session: {
-          harness: harness(),
-          endpointId: endpointId() || undefined,
+          harness: selectedHarness,
+          endpointId: endpointId(),
           prompt: prompt(),
         },
       })
@@ -519,7 +589,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
               </div>
             }
           >
-            <For each={capsules()}>
+            <For each={capsules().slice(0, pageSize())}>
               {(capsule) => (
                 <CapsuleCard
                   capsule={capsule}
@@ -531,6 +601,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 />
               )}
             </For>
+            <Show when={capsules().length > pageSize()}>
+              <Button
+                variant="outline"
+                onClick={() => setPageSize((n) => n + 8)}
+              >
+                <T>Show more capsules</T>
+              </Button>
+            </Show>
           </Show>
         </Show>
       </section>
@@ -618,7 +696,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 <T>Harness</T>
               </span>
               <div class="mt-2 flex gap-2" role="radiogroup">
-                <For each={HARNESSES}>
+                <For each={harnesses()}>
                   {(option) => (
                     <button
                       type="button"
@@ -649,13 +727,37 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                   when={endpoints().length > 0}
                   fallback={
                     <span class="text-xs text-muted-foreground">
-                      <T>No endpoints yet; one is created for you on launch.</T>
+                      <Show
+                        when={endpointsQuery.isError}
+                        fallback={
+                          <Show
+                            when={endpointsQuery.isPending}
+                            fallback={
+                              <T>
+                                Create an inference endpoint before launching a
+                                cloud session.
+                              </T>
+                            }
+                          >
+                            <T>Loading inference endpoints…</T>
+                          </Show>
+                        }
+                      >
+                        <T>Could not load inference endpoints.</T>
+                      </Show>
                     </span>
                   }
                 >
                   <ThemedSelect
                     id="teleport-endpoint"
-                    value={endpointId()}
+                    value={validEndpoint() ? endpointId() : ""}
+                    placeholder={t(msg("Choose another inference endpoint"))}
+                    aria-invalid={!validEndpoint()}
+                    aria-describedby={
+                      validEndpoint()
+                        ? undefined
+                        : "teleport-endpoint-unavailable"
+                    }
                     options={endpoints().map((endpoint) => ({
                       value: endpoint.id,
                       label: `${endpoint.slug} · ${endpoint.model}`,
@@ -663,6 +765,18 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                     onChange={setEndpointId}
                     aria-label={t(msg("Inference endpoint"))}
                   />
+                  <Show when={!validEndpoint()}>
+                    <p
+                      role="alert"
+                      id="teleport-endpoint-unavailable"
+                      class="mt-2 text-sm text-destructive"
+                    >
+                      <T>
+                        The selected endpoint is no longer available. Choose
+                        another to launch.
+                      </T>
+                    </p>
+                  </Show>
                 </Show>
               </div>
             </div>
@@ -688,7 +802,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Button>
             <Button
               onClick={launch}
-              disabled={launchMutation.isPending}
+              disabled={launchMutation.isPending || !validEndpoint()}
               aria-label={t(msg("Launch cloud session"))}
             >
               <Show

@@ -85,6 +85,7 @@ export default function TermsStep(props: {
 }) {
   const t = useT()
   const terms = useAcceptTerms({ updateOnly: () => props.updateOnly })
+  const hasEmail = () => terms.hasEmail?.() ?? true
   const tosService = terms.tos
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
@@ -213,7 +214,7 @@ export default function TermsStep(props: {
         </Disclosure>
       </div>
 
-      <Show when={!props.updateOnly && !props.accepted}>
+      <Show when={!props.updateOnly && !props.accepted && hasEmail()}>
         <SignupEmailChoices
           value={emailChoices()}
           onChange={setEmailChoices}

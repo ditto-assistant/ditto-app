@@ -39,6 +39,18 @@ const RENDERER_METHODS = new Set([
   "omnisynth.set-chat-access",
   "omnisynth.link",
   "omnisynth.unlink",
+  "obsidian.status",
+  "obsidian.set-enabled",
+  "obsidian.install-cli",
+  "obsidian.remove-vault",
+  "obsidian.link",
+  "obsidian.unlink",
+  "localHarness.status",
+  "localHarness.set-enabled",
+  "localHarness.search",
+  "localHarness.run",
+  "localHarness.link",
+  "localHarness.unlink",
   "localChat.env",
   "localChat.history",
   "localChat.send",
@@ -51,16 +63,105 @@ const RENDERER_METHODS = new Set([
   "t3.show",
 ])
 
+// Video Studio (`video-studio` capability): Mac-local opt-in, off by default,
+// plus the repo checkouts cloud agents may record from. The service itself
+// lives in the main process next to the computer relay that carries video_*
+// tool calls (desktop/runtime/src/video-service.cjs).
+const VIDEO_STUDIO_METHODS = new Set([
+  "videoStudio.status",
+  "videoStudio.set-enabled",
+  "videoStudio.choose-repo",
+  "videoStudio.remove-repo",
+  "videoStudio.projects",
+  "videoStudio.read-cut",
+  "videoStudio.qa",
+  "videoStudio.deliver",
+])
+
+// The local video agent (desktop/runtime/src/video-agent.cjs): runs an
+// approved storyboard's tool loop on a local OpenAI-compatible model through
+// the same VideoService session the relay uses.
+const VIDEO_AGENT_METHODS = new Set([
+  "videoStudio.agent-status",
+  "videoStudio.set-agent-settings",
+  "videoStudio.run-local",
+  "videoStudio.cancel-local",
+])
+
+// Video tool error codes the Studio view explains in its own words.
+const videoErrorCode = (value: unknown): string =>
+  typeof value === "string" && /^(video|local)_[a-z_]{1,64}$/.test(value)
+    ? value
+    : "local-operation-failed"
+
+export interface VideoServiceLike {
+  readonly enabled: boolean
+  status(): unknown
+  details?(): Promise<unknown>
+  setEnabled(enabled: boolean): unknown
+  addRepo(dir: string): Promise<unknown>
+  removeRepo(key: string): unknown
+  projects?(): Promise<unknown>
+  readCut?(repo: string, slug: string): Promise<unknown>
+  call?(
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{
+    isError?: boolean
+    structuredContent?: Record<string, unknown>
+  }>
+  cancelAll(reason?: string): void
+  close(): Promise<void>
+}
+
+export interface VideoAgentLike {
+  status(): unknown
+  setSettings(patch: Record<string, unknown>): unknown
+  start(storyboard: unknown): unknown
+  cancel(episodeId: string, reason?: string): boolean
+  cancelAll(reason?: string): void
+}
+
 interface CapabilityRuntime {
   call(method: string, uid: unknown, ...args: unknown[]): Promise<unknown>
   close(): Promise<void>
 }
 
 interface Registration {
+  /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
+  gamma?: {
+    chatTarget(): Promise<{ baseUrl: string; model: string }>
+    signedFetch(
+      url: string,
+      init?: {
+        method?: string
+        body?: string | Uint8Array | null
+        headers?: Record<string, string>
+        signal?: AbortSignal
+      }
+    ): Promise<Response>
+  }
   trustedSender(event: IpcMainInvokeEvent): boolean
   isAppContents(contents: WebContents): boolean
   logError(message: string, error?: unknown): void
   busy?: () => boolean
+  getVideoService?: () => VideoServiceLike
+  getVideoAgent?: () => VideoAgentLike
+  getMacRunnerStatus?: () => Promise<unknown>
+  getChannelRuntime?: () => unknown
+  approveChannelAction?: (
+    details: {
+      action: string
+      service: string
+      accountId: string
+      accountLabel?: string
+      channelId: string
+      guildId?: string
+      replyToId?: string
+      content: string
+    },
+    signal?: AbortSignal
+  ) => Promise<"accept" | "decline">
 }
 
 function runtimePath(file: string): string {
@@ -112,7 +213,10 @@ export function registerDesktopCapabilities(options: Registration): void {
               "../../desktop/runtime/native/bin/ditto-harness.node"
             ),
         emit,
+        gammaTransport: options.gamma ?? null,
         externalBusy: options.busy,
+        getChannelRuntime: options.getChannelRuntime,
+        approveChannelAction: options.approveChannelAction,
         createBrowser: (partition: string, onState: (s: unknown) => void) => {
           const window = appWindow(options.isAppContents)
           return window ? new DesktopBrowser(window, onState, partition) : null
@@ -143,6 +247,124 @@ export function registerDesktopCapabilities(options: Registration): void {
       )
         return { ok: false, code: "unauthorized" }
       try {
+        if (method === "macRunner.status") {
+          if (!options.getMacRunnerStatus)
+            return { ok: false, code: "invalid-operation" }
+          return { ok: true, value: await options.getMacRunnerStatus() }
+        }
+        if (VIDEO_AGENT_METHODS.has(method)) {
+          const agent = options.getVideoAgent?.()
+          if (!agent) return { ok: false, code: "invalid-operation" }
+          try {
+            switch (method) {
+              case "videoStudio.agent-status":
+                return { ok: true, value: agent.status() }
+              case "videoStudio.set-agent-settings":
+                if (!args[0] || typeof args[0] !== "object")
+                  return { ok: false, code: "invalid-operation" }
+                return {
+                  ok: true,
+                  value: agent.setSettings(args[0] as Record<string, unknown>),
+                }
+              case "videoStudio.run-local":
+                return { ok: true, value: agent.start(args[0]) }
+              case "videoStudio.cancel-local":
+                if (typeof args[0] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                return { ok: true, value: agent.cancel(args[0], "user") }
+            }
+          } catch (error) {
+            // Storyboard, settings and busy refusals keep their code.
+            const code = (error as { code?: unknown } | null)?.code
+            if (typeof code === "string" && code.startsWith("video_"))
+              return { ok: false, code: videoErrorCode(code) }
+            throw error
+          }
+        }
+        if (VIDEO_STUDIO_METHODS.has(method)) {
+          const video = options.getVideoService?.()
+          if (!video) return { ok: false, code: "invalid-operation" }
+          switch (method) {
+            case "videoStudio.status":
+              return {
+                ok: true,
+                value: video.details ? await video.details() : video.status(),
+              }
+            case "videoStudio.set-enabled":
+              return { ok: true, value: video.setEnabled(args[0] === true) }
+            case "videoStudio.choose-repo": {
+              const folder = await choose("Choose a repository checkout")
+              if (!folder) return { ok: true, value: null }
+              try {
+                return { ok: true, value: await video.addRepo(folder) }
+              } catch (error) {
+                // Known refusals keep their code so Settings can say what to
+                // fix; the message stays in the main process.
+                const code = (error as { code?: unknown } | null)?.code
+                if (
+                  code === "video-repo-not-checkout" ||
+                  code === "video-repo-no-origin"
+                )
+                  return { ok: false, code }
+                throw error
+              }
+            }
+            case "videoStudio.remove-repo":
+              if (typeof args[0] !== "string")
+                return { ok: false, code: "invalid-operation" }
+              return { ok: true, value: video.removeRepo(args[0]) }
+            case "videoStudio.projects":
+              if (!video.projects)
+                return { ok: false, code: "invalid-operation" }
+              return { ok: true, value: await video.projects() }
+            case "videoStudio.read-cut":
+              if (
+                !video.readCut ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              try {
+                return {
+                  ok: true,
+                  value: await video.readCut(args[0], args[1]),
+                }
+              } catch (error) {
+                const code = (error as { code?: unknown } | null)?.code
+                if (typeof code === "string" && code.startsWith("video_"))
+                  return { ok: false, code: videoErrorCode(code) }
+                throw error
+              }
+            case "videoStudio.qa":
+            case "videoStudio.deliver": {
+              // The same tool calls agents make, so local STOP, the on/off
+              // switch and the action log apply to the Studio view too.
+              if (
+                !video.call ||
+                typeof args[0] !== "string" ||
+                typeof args[1] !== "string"
+              )
+                return { ok: false, code: "invalid-operation" }
+              const input: Record<string, unknown> = {
+                repo: args[0],
+                slug: args[1],
+              }
+              if (method === "videoStudio.deliver") {
+                if (typeof args[2] !== "string")
+                  return { ok: false, code: "invalid-operation" }
+                input.title = args[2]
+              }
+              const result = await video.call(
+                method === "videoStudio.qa" ? "video_cut_qa" : "video_deliver",
+                input
+              )
+              const structured = result.structuredContent ?? {}
+              if (result.isError)
+                return { ok: false, code: videoErrorCode(structured.code) }
+              return { ok: true, value: structured }
+            }
+          }
+        }
         const local = getRuntime()
         switch (method) {
           case "memory.choose-root": {
@@ -167,6 +389,15 @@ export function registerDesktopCapabilities(options: Registration): void {
               ok: true,
               value: folder
                 ? await local.call("pi.set-workspace", uid, folder)
+                : null,
+            }
+          }
+          case "obsidian.choose-vault": {
+            const folder = await choose("Choose an Obsidian vault folder")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("obsidian.add-vault", uid, folder)
                 : null,
             }
           }

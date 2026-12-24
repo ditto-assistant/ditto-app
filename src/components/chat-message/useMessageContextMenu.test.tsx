@@ -53,9 +53,10 @@ describe("useMessageContextMenu", () => {
     cleanup()
   })
 
-  it("opens message context menu on right-click and invokes Copy, Bookmark, and Delete", () => {
+  it("opens message context menu on right-click and invokes Copy, Bookmark, and two-step inline Delete", () => {
     const onCopy = vi.fn(async () => true)
     const onDelete = vi.fn()
+    const onDeleteDirect = vi.fn()
 
     function Harness() {
       const { openMessageContextMenu } = useMessageContextMenu()
@@ -70,6 +71,7 @@ describe("useMessageContextMenu", () => {
               canDelete: true,
               onCopy,
               onDelete,
+              onDeleteDirect,
             })
           }
         >
@@ -101,11 +103,24 @@ describe("useMessageContextMenu", () => {
     flush()
     expect(toggleBookmark).toHaveBeenCalledWith("pair-1")
 
+    // First click on Delete arms inline confirmation without closing or deleting.
     fireEvent.contextMenu(bubble, { clientX: 200, clientY: 200 })
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
     flush()
-    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(onDeleteDirect).not.toHaveBeenCalled()
+    expect(onDelete).not.toHaveBeenCalled()
+    const confirmDelete = screen.getByRole("menuitem", {
+      name: "Confirm delete?",
+    })
+    expect(confirmDelete).toHaveAttribute("data-confirming", "true")
+
+    // Second click executes direct deletion and closes the menu.
+    fireEvent.click(confirmDelete)
+    flush()
+    expect(onDeleteDirect).toHaveBeenCalledTimes(1)
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
 
     // Right-clicking a link inside the bubble preserves native browser link menu.
     const link = screen.getByRole("link", { name: "link" })
@@ -117,5 +132,57 @@ describe("useMessageContextMenu", () => {
     flush()
     expect(linkEvent.defaultPrevented).toBe(false)
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("shows a single Reply entry for a replyable assistant message", () => {
+    const onReply = vi.fn()
+
+    function Harness() {
+      const { openMessageContextMenu } = useMessageContextMenu()
+      return (
+        <div
+          data-testid="msg-bubble"
+          onContextMenu={(event) =>
+            openMessageContextMenu(event, {
+              pairID: "pair-1",
+              isUser: false,
+              canCopy: true,
+              canReply: true,
+              canDelete: true,
+              onCopy: vi.fn(async () => true),
+              onReply,
+              onDelete: vi.fn(),
+            })
+          }
+        >
+          Assistant answer
+        </div>
+      )
+    }
+
+    render(() => (
+      <AppTranslationProvider>
+        <ContextMenuProvider>
+          <Harness />
+        </ContextMenuProvider>
+      </AppTranslationProvider>
+    ))
+    flush()
+
+    fireEvent.contextMenu(screen.getByTestId("msg-bubble"), {
+      clientX: 200,
+      clientY: 200,
+    })
+    flush()
+
+    const items = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim() ?? "")
+    const replyItems = items.filter((label) => /reply/i.test(label))
+    expect(replyItems).toEqual(["Reply"])
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Reply" }))
+    flush()
+    expect(onReply).toHaveBeenCalledTimes(1)
   })
 })

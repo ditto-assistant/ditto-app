@@ -71,7 +71,11 @@ import {
 } from "@/api/orgInference"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
-import { findApp, resetWorkspaceSimulatorState } from "./workspaceState"
+import {
+  findApp,
+  resetWorkspaceSimulatorState,
+  workspace,
+} from "./workspaceState"
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
 
@@ -231,12 +235,12 @@ describe("simulator companies", () => {
     const base = "/api/v5/companies/sim-company"
     const invited = await ok(`${base}/members`, AddMemberResultSchema, {
       method: "POST",
-      body: { email: "sam@northstarlabs.ai", role: "member" },
+      body: { email: "sam@northstar.example", role: "member" },
     })
     expect(invited.acceptURL).toContain("/companies/join/")
     let invites = await ok(`${base}/invites`, CompanyInvitesListSchema)
     const invite = invites.invites.find(
-      (i) => i.email === "sam@northstarlabs.ai"
+      (i) => i.email === "sam@northstar.example"
     )
     expect(invite).toBeDefined()
     await ok(`${base}/invites/${invite!.id}`, z.unknown(), { method: "DELETE" })
@@ -258,18 +262,18 @@ describe("simulator companies", () => {
 
     const domain = await ok(`${base}/domains`, CompanyDomainSchema, {
       method: "POST",
-      body: { domain: "NorthstarLabs.ai" },
+      body: { domain: "Northstar.Example" },
     })
-    expect(domain.domain).toBe("northstarlabs.ai")
+    expect(domain.domain).toBe("northstar.example")
     await ok(`${base}/domains/sim-domain-1`, z.unknown(), { method: "DELETE" })
     const domains = await ok(`${base}/domains`, CompanyDomainsListSchema)
-    expect(domains.domains.map((d) => d.domain)).toEqual(["northstarlabs.ai"])
+    expect(domains.domains.map((d) => d.domain)).toEqual(["northstar.example"])
 
     const link = await ok(`${base}/invite-links`, CompanyInviteLinkSchema, {
       method: "POST",
       body: {
         audience: "domains",
-        allowedDomains: ["northstarlabs.ai"],
+        allowedDomains: ["northstar.example"],
         role: "member",
       },
     })
@@ -304,6 +308,17 @@ describe("simulator companies", () => {
       CompanySubscriberMetricsSchema
     )
     expect(metrics.currentSubscribers).toBe(7)
+    expect(metrics.activity?.[0]).toMatchObject({
+      reached: 5,
+      agents: 2,
+      fetches: 4,
+    })
+    expect(metrics.series.map((row) => row.agents)).toEqual([1, 2])
+    const personal = await ok(
+      "/api/v5/me/metrics/subscribers",
+      CompanySubscriberMetricsSchema
+    )
+    expect(personal.currentSubscribers).toBe(0)
   })
 
   it("accepts and declines incoming invitations", async () => {
@@ -592,6 +607,35 @@ describe("simulator apps and dedicated graphs", () => {
       false
     )
   })
+
+  it("enforces company manager authorization when inheriting company ownership from a parent Space", async () => {
+    // Manager can create a subspace under a company Space they manage.
+    const allowed = await ok("/api/v5/graphs", AppResponseSchema, {
+      method: "POST",
+      body: {
+        name: "Legal",
+        description: "Manage corporate legal matters",
+        parent: "omniaura/ditto",
+      },
+    })
+    expect(allowed.alias).toBe("omniaura/ditto/legal")
+    expect(allowed.description).toBe("Manage corporate legal matters")
+
+    // Non-manager member cannot inherit company ownership via parentGroupId.
+    const company = workspace.companies.find((c) => c.id === "sim-company")
+    if (!company) throw new Error("expected seeded sim-company")
+    company.role = "member"
+
+    const deniedById = await fetchWithDittoHeaders("/api/v5/graphs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Unauthorized Subspace",
+        parentGroupId: "ditto",
+      }),
+    })
+    expect(deniedById.status).toBe(403)
+  })
 })
 
 describe("simulator Router, keys and catalogs", () => {
@@ -792,5 +836,39 @@ describe("simulator Space archive", () => {
     if (!child) throw new Error("fixture: subnet")
     child.kind = "app"
     expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+  })
+
+  it("reads and partially patches Space thread privacy settings", async () => {
+    const schema = z.object({
+      appId: z.string(),
+      adminCanViewPrivateThreads: z.boolean(),
+      privateMemberThreads: z.boolean(),
+    })
+    const initial = await ok("/api/v5/graphs/ditto/settings", schema)
+    expect(initial).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: false,
+    })
+    const afterFirst = await ok("/api/v5/graphs/ditto/settings", schema, {
+      method: "PATCH",
+      body: { privateMemberThreads: true },
+    })
+    expect(afterFirst).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: true,
+    })
+    const afterSecond = await ok("/api/v5/graphs/ditto/settings", schema, {
+      method: "PATCH",
+      body: { adminCanViewPrivateThreads: true },
+    })
+    expect(afterSecond).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: true,
+      privateMemberThreads: true,
+    })
+    const readBack = await ok("/api/v5/graphs/ditto/settings", schema)
+    expect(readBack).toEqual(afterSecond)
   })
 })

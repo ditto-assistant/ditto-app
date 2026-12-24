@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage workflows by owner and follow their runs",
+      "features": [
+        {
+          "type": "new",
+          "title": "Assign workflows to an agent",
+          "description": "Choose an owning agent for a workflow and route its output to the right place. Ditto groups workflows assigned to an agent so you can find and manage them."
+        },
+        {
+          "type": "improved",
+          "title": "Follow workflow progress and approvals",
+          "description": "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history."
+        }
+      ]
+    }
+  ]
+}

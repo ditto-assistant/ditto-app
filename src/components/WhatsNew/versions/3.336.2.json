@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your installed app up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh installed web apps reliably",
+          "description": "Installed Ditto web apps now recover more safely when an update changes their files, helping you get the latest version on supported hosts."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer approval card updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep dismissed and expired approvals settled",
+          "description": "Approval cards now stay dismissed or expired instead of returning to a pending state when an older update arrives."
+        }
+      ]
+    }
+  ]
+}

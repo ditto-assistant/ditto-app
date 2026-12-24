@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review compute charges",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See more details on your receipts",
+          "description": "Compute receipts now show the machine size, runtime, and rate for each charge, making it easier to understand how the total was calculated."
+        }
+      ]
+    }
+  ]
+}

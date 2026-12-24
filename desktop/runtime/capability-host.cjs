@@ -12,11 +12,21 @@ const {
   resolveWorkspace,
 } = require("./src/workspace.cjs")
 const { binaryFor } = require("./src/code-providers.cjs")
+const {
+  detectCliProxy,
+  pickPreferredModel,
+  STATUS_TIMEOUT_MS,
+  LAUNCH_TIMEOUT_MS,
+} = require("./src/cliproxy.cjs")
 const { cancelLocalTask } = require("./src/local-task.cjs")
 const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
+const { LocalObsidian } = require("./src/obsidian-cli.cjs")
+const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
+const { LocalHarness } = require("./src/local-harness.cjs")
+const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
 const { detectLocalEnvironment } = require("./src/local-env.cjs")
 const {
   LocalChatController,
@@ -116,7 +126,57 @@ function piSignedIn(execPath, piScript, agentDir) {
   })
 }
 
-async function defaultPiModel({ execPath, piScript, agentDir, prepare }) {
+async function cliProxyModel(agentDir, prepare, detectProxy = detectCliProxy) {
+  try {
+    const detection = await detectProxy({
+      timeoutMs: prepare ? LAUNCH_TIMEOUT_MS : STATUS_TIMEOUT_MS,
+    })
+    if (!detection || detection.state !== "ready" || !detection.models?.length)
+      return null
+    const model = pickPreferredModel(detection.models, "pi")
+    if (!model) return null
+    if (!prepare) return model
+    await fsp.mkdir(agentDir, { recursive: true, mode: 0o700 })
+    await fsp.writeFile(
+      path.join(agentDir, "models.json"),
+      JSON.stringify(
+        {
+          providers: {
+            cliproxy: {
+              baseUrl: detection.baseUrl,
+              api: "openai-completions",
+              apiKey: detection.apiKey || "cliproxy",
+              models: detection.models.map((item) => ({ id: item.id })),
+            },
+          },
+        },
+        null,
+        2
+      ),
+      { mode: 0o600 }
+    )
+    return model
+  } catch {
+    return null
+  }
+}
+
+async function defaultPiModel({
+  execPath,
+  piScript,
+  agentDir,
+  prepare,
+  detectProxy = detectCliProxy,
+}) {
+  const proxyModel = await cliProxyModel(agentDir, prepare, detectProxy)
+  if (proxyModel)
+    return {
+      ready: true,
+      model: `CLIProxy ${proxyModel}`,
+      localModel: null,
+      cliProxyModel: proxyModel,
+      viaCliProxy: true,
+    }
   const localModel = await ollamaModel(agentDir, prepare)
   if (localModel)
     return { ready: true, model: `Local ${localModel}`, localModel }
@@ -157,7 +217,11 @@ class CapabilityRuntime {
     createTerminal = (onEvent) => new DesktopTerminal({ onEvent }),
     maintenance,
     omnisynth = new OmniSynth(),
+    getChannelRuntime = () => null,
+    approveChannelAction,
     externalBusy = () => false,
+    gammaTransport = null,
+    localHarnessOptions = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
   }) {
@@ -174,7 +238,10 @@ class CapabilityRuntime {
       runPi,
       createBrowser,
       omnisynth,
+      getChannelRuntime,
+      approveChannelAction,
       externalBusy,
+      localHarnessOptions,
       resolveBinary,
       writeCommand,
     })
@@ -196,6 +263,7 @@ class CapabilityRuntime {
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
     this.localChat = new LocalChatController({
+      gammaTransport,
       emit: (event) => {
         if (event.accountKey && event.accountKey !== this.active?.key) return
         const { accountKey: _acct, ...publicEvent } = event
@@ -243,14 +311,23 @@ class CapabilityRuntime {
       }
       this.accounts.set(key, context)
     }
-    if (this.active && this.active !== context) this.deactivate(this.active)
-    this.active = context
+    if (this.active !== context) {
+      if (this.active) this.deactivate(this.active)
+      this.active = context
+      this.syncChannelRelayLocalHarness()
+    }
     return context
   }
   // Switching accounts stops the previous account's live surfaces; its stored
   // data stays in its own directory for when that account returns.
   deactivate(context) {
     context.omnisynthRelay?.stop()
+    context.obsidianRelay?.stop()
+    context.localHarnessRelay?.stop()
+    if (this.active === context) {
+      this.active = null
+      if (!this.closing) this.syncChannelRelayLocalHarness()
+    }
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -261,14 +338,75 @@ class CapabilityRuntime {
         this.terminal.close(key)
     context.browser?.hide()
   }
-  harness(context) {
-    context.harness ||= this.openHarness(
-      this.harnessBinding,
-      context.dir
-    ).catch(() => {
-      context.harness = null
-      return null
+  syncChannelRelayLocalHarness() {
+    const channelRuntime =
+      typeof this.getChannelRuntime === "function"
+        ? this.getChannelRuntime()
+        : null
+    if (
+      !channelRuntime ||
+      typeof channelRuntime.setLocalHarnessBridge !== "function"
+    ) {
+      return
+    }
+    channelRuntime.setLocalHarnessBridge({
+      localHarness: (uid) =>
+        uid && this.active?.uid === uid ? this.localHarness(this.active) : null,
+      localHarnessPolicy: (uid) => {
+        if (!uid || this.active?.uid !== uid) {
+          return { enabled: false, memorySearch: false, modelRun: false }
+        }
+        const remoteAccess =
+          this.setting(this.active, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(this.active, "localHarnessModelAccess", false) === true
+        return {
+          enabled: remoteAccess,
+          memorySearch: remoteAccess,
+          modelRun: remoteAccess && modelAccess,
+        }
+      },
     })
+  }
+  localHarness(context) {
+    if (!context.localHarnessAdapter) {
+      const cfg = this.setting(context, "localHarnessConfig", {})
+      const safeCfg =
+        cfg && typeof cfg === "object" && !Array.isArray(cfg) ? cfg : {}
+      context.localHarnessAdapter = new LocalHarness({
+        dbPath: path.join(context.dir, "ditto-harness.sqlite"),
+        bindingPath: this.harnessBinding,
+        embedder: safeCfg.embedder || "auto",
+        ollamaBaseUrl: safeCfg.ollamaBaseUrl || undefined,
+        openaiCompatBaseUrl: safeCfg.openaiCompatBaseUrl || "",
+        embedModel: safeCfg.embedModel || undefined,
+        defaultModel: safeCfg.defaultModel || "",
+        fallbackStore: () => (context.exists ? context.store : null),
+        ...(this.localHarnessOptions &&
+        typeof this.localHarnessOptions === "object"
+          ? this.localHarnessOptions
+          : {}),
+      })
+    }
+    return context.localHarnessAdapter
+  }
+  harness(context) {
+    if (this.openHarness !== openRustHarness) {
+      context.harness ||= this.openHarness(
+        this.harnessBinding,
+        context.dir
+      ).catch(() => {
+        context.harness = null
+        return null
+      })
+      return context.harness
+    }
+    context.harness ||= this.localHarness(context)
+      .ensureOpen()
+      .catch(() => {
+        context.harness = null
+        return null
+      })
     return context.harness
   }
   browser(context) {
@@ -298,7 +436,18 @@ class CapabilityRuntime {
       if (typeof method !== "string")
         throw new Error("Unsupported local operation.")
       if (method === "omnisynth.unlink") {
-        if (this.active?.key === accountKey(uid)) this.active.omnisynthRelay?.stop()
+        if (this.active?.key === accountKey(uid))
+          this.active.omnisynthRelay?.stop()
+        return true
+      }
+      if (method === "obsidian.unlink") {
+        if (this.active?.key === accountKey(uid))
+          this.active.obsidianRelay?.stop()
+        return true
+      }
+      if (method === "localHarness.unlink") {
+        if (this.active?.key === accountKey(uid))
+          this.active.localHarnessRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -422,6 +571,24 @@ class CapabilityRuntime {
         if (!this.piScript || !fs.existsSync(this.piScript))
           throw new Error("Ditto Code is not included in this build.")
         fs.mkdirSync(context.agentDir, { recursive: true, mode: 0o700 })
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, "Set up Ditto Code model.cmd")
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              `set "PI_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              `set "DITTO_CODING_AGENT_DIR=${escapeCmd(context.agentDir)}"`,
+              "set ELECTRON_RUN_AS_NODE=1",
+              `"${escapeCmd(this.execPath)}" "${escapeCmd(this.piScript)}"`,
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, "Set up Ditto Code model.command")
         await this.writeCommand(
           file,
@@ -443,6 +610,23 @@ class CapabilityRuntime {
         if (!binary) throw new Error("This coding engine is not installed.")
         // The engine's own sign-in runs in Terminal under its own credential
         // store; Ditto never sees or stores the provider credential.
+        if (process.platform === "win32") {
+          const escapeCmd = (v) => String(v).replaceAll("%", "%%")
+          const file = path.join(context.dir, `Sign in to ${provider}.cmd`)
+          await this.writeCommand(
+            file,
+            [
+              "@echo off",
+              "setlocal",
+              `cd /d "${escapeCmd(os.homedir())}"`,
+              [binary, ...LOGIN_ARGS[provider]]
+                .map((part) => `"${escapeCmd(part)}"`)
+                .join(" "),
+              "",
+            ].join("\r\n")
+          )
+          return { command: file }
+        }
         const file = path.join(context.dir, `Sign in to ${provider}.command`)
         await this.writeCommand(
           file,
@@ -498,11 +682,13 @@ class CapabilityRuntime {
         return {
           ...(await this.omnisynth.status({ includeTools: false })),
           access: this.setting(context, "omnisynthAccess", false) === true,
-          chatAccess: this.setting(context, "omnisynthChatAccess", false) === true,
+          chatAccess:
+            this.setting(context, "omnisynthChatAccess", false) === true,
           cloudConnected: Boolean(context.omnisynthRelay?.status().connected),
         }
       case "omnisynth.set-chat-access":
-        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may use Strudel.")
+        if (typeof args[0] !== "boolean")
+          throw new Error("Choose whether chat agents may use Strudel.")
         store.get().setSetting("omnisynthChatAccess", args[0])
         if (!args[0]) context.omnisynthRelay?.stop()
         this.emit({ scope: "omnisynth", type: "access", enabled: args[0] })
@@ -510,8 +696,14 @@ class CapabilityRuntime {
       case "omnisynth.link":
         context.omnisynthRelay ||= new OmniSynthRelay({
           omnisynth: this.omnisynth,
-          enabled: () => !this.closing && this.active === context && this.setting(context, "omnisynthChatAccess", false) === true,
-          onChange: (status) => { if (this.active === context) this.emit({ scope: "omnisynth", type: "relay", ...status }) },
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "omnisynthChatAccess", false) === true,
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "omnisynth", type: "relay", ...status })
+          },
         })
         return context.omnisynthRelay.link(context.uid, args[0], args[1])
       case "omnisynth.set-access":
@@ -520,9 +712,210 @@ class CapabilityRuntime {
         store.get().setSetting("omnisynthAccess", args[0])
         return args[0]
       case "omnisynth.launch":
-        if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
+        if (
+          this.setting(context, "omnisynthAccess", false) !== true &&
+          this.setting(context, "omnisynthChatAccess", false) !== true
+        )
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
+      case "obsidian.status": {
+        this.localObsidian ||= new LocalObsidian()
+        const customVaults = this.setting(context, "obsidianCustomVaults", [])
+        const mode = this.setting(context, "obsidianMode", "auto")
+        return {
+          ...this.localObsidian.detect(),
+          enabled: this.setting(context, "obsidianLocalAccess", false) === true,
+          mode,
+          vaults: this.localObsidian
+            .listVaults(customVaults)
+            .map(({ id, name, path: vPath, open, source }) => ({
+              id,
+              name,
+              path: vPath,
+              open,
+              source,
+            })),
+          cloudConnected: Boolean(context.obsidianRelay?.status().connected),
+        }
+      }
+      case "obsidian.set-enabled": {
+        if (typeof args[0] !== "boolean")
+          throw new Error(
+            "Choose whether chat agents may access local Obsidian vaults."
+          )
+        store.get().setSetting("obsidianLocalAccess", args[0])
+        if (
+          args[1] === "auto" ||
+          args[1] === "cli" ||
+          args[1] === "filesystem"
+        ) {
+          store.get().setSetting("obsidianMode", args[1])
+        }
+        if (!args[0]) context.obsidianRelay?.stop()
+        this.emit({ scope: "obsidian", type: "access", enabled: args[0] })
+        return args[0]
+      }
+      case "obsidian.install-cli": {
+        this.localObsidian ||= new LocalObsidian()
+        const result = await this.localObsidian.installCli()
+        this.emit({ scope: "obsidian", type: "cli", ...result })
+        return result
+      }
+      case "obsidian.add-vault": {
+        const folder = projectFolder(args[0])
+        if (!folder) {
+          throw new Error(
+            "Choose an existing vault folder instead of your home or root directory."
+          )
+        }
+        const existing = this.setting(context, "obsidianCustomVaults", [])
+        if (!existing.some((v) => v.path === folder)) {
+          if (existing.length >= MAX_ROOTS) {
+            throw new Error(
+              `You can add at most ${MAX_ROOTS} custom Obsidian vault folders.`
+            )
+          }
+          const next = [
+            ...existing,
+            { id: randomUUID(), name: path.basename(folder), path: folder },
+          ]
+          store.get().setSetting("obsidianCustomVaults", next)
+        }
+        this.emit({ scope: "obsidian", type: "vaults" })
+        return true
+      }
+      case "obsidian.remove-vault": {
+        const vaultId = typeof args[0] === "string" ? args[0] : ""
+        const existing = this.setting(context, "obsidianCustomVaults", [])
+        const next = existing.filter((v) => v.id !== vaultId)
+        store.get().setSetting("obsidianCustomVaults", next)
+        this.emit({ scope: "obsidian", type: "vaults" })
+        return true
+      }
+      case "obsidian.link": {
+        this.localObsidian ||= new LocalObsidian()
+        context.obsidianRelay ||= new ObsidianRelay({
+          obsidian: this.localObsidian,
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "obsidianLocalAccess", false) === true,
+          getConfig: () => ({
+            customVaults: this.setting(context, "obsidianCustomVaults", []),
+            mode: this.setting(context, "obsidianMode", "auto"),
+          }),
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "obsidian", type: "relay", ...status })
+          },
+        })
+        return context.obsidianRelay.link(context.uid, args[0], args[1])
+      }
+      case "localHarness.status": {
+        const adapter = this.localHarness(context)
+        const probeEndpoints = args[0]?.probeEndpoints !== false
+        const status = await adapter.status({ probeEndpoints })
+        return {
+          ...status,
+          remoteAccess:
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          modelAccess:
+            this.setting(context, "localHarnessModelAccess", false) === true,
+          cloudConnected: Boolean(
+            context.localHarnessRelay?.status().connected
+          ),
+        }
+      }
+      case "localHarness.set-enabled": {
+        const patch = args[0] && typeof args[0] === "object" ? args[0] : {}
+        if (
+          patch.remoteAccess !== undefined &&
+          typeof patch.remoteAccess !== "boolean"
+        ) {
+          throw new Error(
+            "Choose whether remote agents may query the local harness."
+          )
+        }
+        if (
+          patch.modelAccess !== undefined &&
+          typeof patch.modelAccess !== "boolean"
+        ) {
+          throw new Error("Choose whether remote agents may run local models.")
+        }
+        const adapter = this.localHarness(context)
+        const configPatch = {}
+        for (const key of [
+          "embedder",
+          "ollamaBaseUrl",
+          "openaiCompatBaseUrl",
+          "embedModel",
+          "defaultModel",
+        ]) {
+          if (patch[key] !== undefined) configPatch[key] = patch[key]
+        }
+        if (Object.keys(configPatch).length > 0) {
+          adapter.configure(configPatch)
+          const existing = this.setting(context, "localHarnessConfig", {})
+          const merged = {
+            ...(existing && typeof existing === "object" ? existing : {}),
+            ...configPatch,
+          }
+          store.get().setSetting("localHarnessConfig", merged)
+          context.harness = null
+        }
+        if (patch.remoteAccess !== undefined) {
+          store.get().setSetting("localHarnessRemoteAccess", patch.remoteAccess)
+          if (!patch.remoteAccess) {
+            context.localHarnessRelay?.stop()
+          }
+        }
+        if (patch.modelAccess !== undefined) {
+          store.get().setSetting("localHarnessModelAccess", patch.modelAccess)
+        }
+        this.syncChannelRelayLocalHarness()
+        const remoteAccess =
+          this.setting(context, "localHarnessRemoteAccess", false) === true
+        const modelAccess =
+          this.setting(context, "localHarnessModelAccess", false) === true
+        this.emit({
+          scope: "localHarness",
+          type: "access",
+          remoteAccess,
+          modelAccess,
+        })
+        return { remoteAccess, modelAccess }
+      }
+      case "localHarness.search": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).searchMemories(req)
+      }
+      case "localHarness.run": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.localHarness(context).runModel(req)
+      }
+      case "localHarness.link": {
+        const adapter = this.localHarness(context)
+        context.localHarnessRelay ||= new LocalHarnessRelay({
+          localHarness: adapter,
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "localHarnessRemoteAccess", false) === true,
+          getPolicy: () => ({
+            memorySearch:
+              this.setting(context, "localHarnessRemoteAccess", false) === true,
+            modelRun:
+              this.setting(context, "localHarnessRemoteAccess", false) ===
+                true &&
+              this.setting(context, "localHarnessModelAccess", false) === true,
+          }),
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "localHarness", type: "relay", ...status })
+          },
+        })
+        return context.localHarnessRelay.link(context.uid, args[0], args[1])
+      }
       case "localChat.env":
         return detectLocalEnvironment({
           harnessAvailable: Boolean(
@@ -534,8 +927,7 @@ class CapabilityRuntime {
           ? listLocalChatHistory(store.get(), args[0])
           : { sessions: [], activeSession: null, messages: [] }
       case "localChat.send": {
-        const req =
-          args[0] && typeof args[0] === "object" ? args[0] : {}
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
         const harness = await this.harness(context)
         return this.localChat.send({
           accountKey: context.key,
@@ -573,15 +965,17 @@ class CapabilityRuntime {
             // Fall through to the local SQLite store so the note is not lost.
           }
         }
-        const saved = store.get().addDoc(
-          "local-note",
-          `note:${randomUUID()}`,
-          0,
-          "user",
-          prompt.slice(0, 80),
-          response ? `${prompt}\n\n${response}` : prompt,
-          new Date().toISOString()
-        )
+        const saved = store
+          .get()
+          .addDoc(
+            "local-note",
+            `note:${randomUUID()}`,
+            0,
+            "user",
+            prompt.slice(0, 80),
+            response ? `${prompt}\n\n${response}` : prompt,
+            new Date().toISOString()
+          )
         return { saved: Boolean(saved), fallback: true }
       }
       case "t3.status":
@@ -693,6 +1087,11 @@ class CapabilityRuntime {
           this.setting(context, "omnisynthAccess", false) === true
             ? this.omnisynth
             : null,
+        channelRuntime:
+          typeof this.getChannelRuntime === "function"
+            ? this.getChannelRuntime()
+            : null,
+        approveChannelAction: this.approveChannelAction,
         check,
         onBrowserOpen: () => this.emit({ scope: "browser", type: "open" }),
         onEvent: (event) => {
@@ -716,7 +1115,11 @@ class CapabilityRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
-    for (const context of this.accounts.values()) context.omnisynthRelay?.stop()
+    for (const context of this.accounts.values()) {
+      context.omnisynthRelay?.stop()
+      context.obsidianRelay?.stop()
+      context.localHarnessRelay?.stop()
+    }
     if (this.task?.child) cancelLocalTask(this.task.child)
     this.terminal.closeAll()
     this.closed = Promise.allSettled([
@@ -725,6 +1128,7 @@ class CapabilityRuntime {
     ]).then(async () => {
       for (const context of this.accounts.values()) {
         context.browser?.close?.()
+        await context.localHarnessAdapter?.close?.()
         const harness = await context.harness
         await harness?.close?.()
         context.opened?.close()

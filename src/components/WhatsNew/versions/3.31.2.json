@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A tidier desktop window",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the window title concise",
+          "description": "Ditto Desktop now uses a shorter window title, making it easier to identify the app at a glance."
+        }
+      ]
+    }
+  ]
+}

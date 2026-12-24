@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more responsive composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce unnecessary updates while you type",
+          "description": "The rich-text composer can skip redundant work when its settings and mentions have not changed, helping keep typing responsive."
+        }
+      ]
+    }
+  ]
+}

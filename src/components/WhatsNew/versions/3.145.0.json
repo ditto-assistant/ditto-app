@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use your computer’s network for cloud browsing",
+      "features": [
+        {
+          "type": "new",
+          "title": "Route cloud browser traffic through Ditto Desktop",
+          "description": "When Ditto Desktop offers this option, you can route a cloud browser through your computer’s network, locale, and time zone. Web traffic remains encrypted, and Ditto blocks local network addresses and non-web ports."
+        }
+      ]
+    }
+  ]
+}

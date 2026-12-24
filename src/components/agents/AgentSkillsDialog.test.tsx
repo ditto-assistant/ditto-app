@@ -9,6 +9,7 @@ import {
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 import type { AgentSkillsView } from "@/api/agentSkills"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
@@ -58,11 +59,12 @@ vi.mock("@/api/agentSkills", async (importOriginal) => ({
 }))
 import { AgentSkillsDialog } from "./AgentSkillsDialog"
 
-function show() {
+function show(drawerPriority = false) {
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
       <ConfirmationDialogProvider>
         <AgentSkillsDialog
+          drawerPriority={drawerPriority}
           agentId="main"
           agentName="Main Ditto"
           onClose={mocks.closed}
@@ -267,4 +269,18 @@ describe("AgentSkillsDialog", () => {
       screen.queryByText("Saved. Available to this Ditto in all its chats.")
     ).not.toBeInTheDocument()
   })
+})
+
+it("opens Skills above the active agent editor and returns its drawer slot", async () => {
+  const parent = createTopDrawerDialogSlot()
+  parent.request()
+  try {
+    show(true)
+    expect(await screen.findByRole("dialog", { name: /Skills/ })).toBeVisible()
+    expect(parent.isActive()).toBe(false)
+    cleanup()
+    await waitFor(() => expect(parent.isActive()).toBe(true))
+  } finally {
+    parent.release()
+  }
 })

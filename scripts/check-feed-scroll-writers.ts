@@ -159,12 +159,6 @@ export const ALLOWED: Allowed[] = [
     reason: "Live mode's notes panel",
   },
   {
-    file: "src/components/LiveMode.tsx",
-    kind: "scrollTop=",
-    receiver: "transcriptContainerRef",
-    reason: "Live mode's own transcript",
-  },
-  {
     file: "src/lib/scroll-reset-guard.ts",
     kind: "scrollTop=",
     receiver: "el",

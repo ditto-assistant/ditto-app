@@ -27,6 +27,7 @@ import {
   For,
   Match,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js"
@@ -240,8 +241,9 @@ export default function PersonalityAssessmentOverlay() {
         )
       )
 
-      // Refetch job status to show processing state
-      jobStatusQuery.refetch()
+      // Refetch job status and rate limit to reflect the newly started job
+      void jobStatusQuery.refetch()
+      void lastSyncQuery.refetch()
     } catch (err) {
       console.error("Failed to start personality assessment:", err)
       toast.error(
@@ -1235,7 +1237,9 @@ export default function PersonalityAssessmentOverlay() {
                                             action: "view_details",
                                             context: assessment.name,
                                           })
-                                          setSelectedAssessment(assessment)
+                                          setSelectedAssessment(
+                                            snapshot(assessment)
+                                          )
                                         }}
                                       >
                                         <T>View Full Details</T>

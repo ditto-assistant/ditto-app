@@ -28,6 +28,19 @@ html:not(.dark) .chat-assistant-who {
   animation: chat-typing-dot 1s ease-in-out infinite;
 }
 
+/* FB-116: the same dots, inline in a one-line folded agent row. */
+.chat-typing-dots.chat-typing-dots-inline {
+  display: inline-flex;
+  gap: 3px;
+  height: auto;
+  padding: 0;
+}
+
+.chat-typing-dots.chat-typing-dots-inline > span {
+  width: 4px;
+  height: 4px;
+}
+
 .chat-typing-dots > span:nth-child(2) {
   animation-delay: 0.15s;
 }
@@ -50,7 +63,9 @@ html:not(.dark) .chat-assistant-who {
 }
 
 /* Single-line rolling agent progress bar with overlapping app icons and
-   left-to-right muted-gray -> bright-white shimmer wave (Claude Code / Grok style). */
+   left-to-right muted-gray -> bright-white shimmer wave (Claude Code / Grok style).
+   When a multi-stage operation (such as an initial Gmail scan) supplies a step
+   counter or time-expectation detail, expands cleanly into a compact progress card. */
 .chat-progress-line {
   display: flex;
   align-items: center;
@@ -59,6 +74,118 @@ html:not(.dark) .chat-assistant-who {
   min-width: 0;
   height: 1.5rem;
   padding: 2px 0;
+}
+
+.chat-progress-line.has-detail {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  height: auto;
+  width: 100%;
+  max-width: min(100%, 24rem);
+  padding: 10px 13px;
+  margin-top: 2px;
+  border-radius: 12px;
+  border: 1px solid
+    color-mix(in oklch, var(--app-ink, var(--foreground)) 11%, transparent);
+  background: color-mix(
+    in oklch,
+    var(--app-raised, var(--secondary)) 55%,
+    transparent
+  );
+}
+
+.chat-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-progress-step {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-progress-bar-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 12%,
+    transparent
+  );
+}
+
+.chat-progress-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ea5e9 0%, #5ce1e6 100%);
+  transition: width 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+html:not(.dark) .chat-progress-bar-fill {
+  background: linear-gradient(90deg, #0284c7 0%, #0e7490 100%);
+}
+
+.chat-progress-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: chat-progress-bar-sheen 1.8s ease-in-out infinite;
+}
+
+.chat-progress-bar-fill.is-indeterminate {
+  width: 38%;
+  transition: none;
+  animation: chat-progress-bar-indeterminate 1.6s ease-in-out infinite;
+}
+
+.chat-progress-bar-fill.is-indeterminate::after {
+  animation: none;
+  display: none;
+}
+
+.chat-progress-detail {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+@keyframes chat-progress-bar-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes chat-progress-bar-sheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 .chat-progress-icons {
@@ -104,6 +231,7 @@ html:not(.dark) .chat-assistant-who {
 .chat-progress-text-track {
   position: relative;
   display: grid;
+  flex: 1 1 auto;
   align-items: center;
   min-width: 0;
   max-width: 100%;
@@ -238,12 +366,11 @@ html:not(.dark) .chat-memory-card-title {
 }
 
 .chat-memory-card-pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   vertical-align: middle;
-  max-width: min(260px, 100%);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: min(320px, 100%);
   padding: 4px 11px;
   border-radius: 999px;
   border: 0;
@@ -254,11 +381,66 @@ html:not(.dark) .chat-memory-card-title {
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease;
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.chat-memory-card-pill--muted {
+  opacity: 0.78;
+}
+
+.chat-memory-card-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.chat-memory-card-badge {
+  flex: 0 0 auto;
+  font-size: 0.66rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(92, 225, 230, 0.16);
+  color: #5ce1e6;
+}
+
+html:not(.dark) .chat-memory-card-badge {
+  background: rgba(14, 116, 144, 0.12);
+  color: #0e7490;
+}
+
+.chat-memory-card-badge--temporal-muted {
+  background: color-mix(in oklch, var(--app-ink, #eef2ff) 11%, transparent);
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-memory-card-badge--temporal-current {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+html:not(.dark) .chat-memory-card-badge--temporal-current {
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+.chat-memory-card-badge--hint {
+  background: rgba(129, 140, 248, 0.15);
+  color: #a5b4fc;
+}
+
+html:not(.dark) .chat-memory-card-badge--hint {
+  background: rgba(79, 70, 229, 0.1);
+  color: #4338ca;
 }
 
 .chat-memory-card-pill:hover {
   background: rgba(92, 225, 230, 0.16);
+  opacity: 1;
 }
 
 .chat-memory-card-more {
@@ -343,6 +525,19 @@ html:not(.dark) .chat-memory-card-title {
     -webkit-text-fill-color: currentColor;
   }
   .chat-progress-text-out {
+    display: none;
+  }
+  .chat-progress-bar-fill {
+    transition: none;
+  }
+  .chat-progress-bar-fill.is-indeterminate {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.55;
+  }
+  .chat-progress-bar-fill::after {
+    animation: none;
     display: none;
   }
 }

@@ -23,6 +23,7 @@ import {
 import { BrandIcon } from "@/components/shell/Brand"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { msg, useT } from "@/i18n"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { guardStrayInput } from "@/lib/strayInputGuard"
@@ -35,6 +36,48 @@ import type { JSX } from "@solidjs/web"
 
 /** The same feedback every composer control gives on press. */
 const vibrateLight = () => triggerHaptic(HapticPattern.Light)
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
+/**
+ * Focused editable element (typically the composer textarea), or null when
+ * focus is elsewhere. Touch interactions with the attach menu keep focus there
+ * only while the mobile soft keyboard is actually open; when the keyboard was
+ * dismissed while the field kept DOM focus (Android Chrome / interactive iOS
+ * dismissal), touch taps drop that leftover focus instead so the browser does
+ * not pop the keyboard back open. Keyboard-driven opens (Tab -> Enter /
+ * ArrowDown) and desktop mouse clicks leave focus management to the menu.
+ */
+const getFocusedEditable = (): HTMLElement | null => {
+  if (typeof document === "undefined") return null
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return null
+  if (active instanceof HTMLTextAreaElement) {
+    return !active.readOnly && !active.disabled ? active : null
+  }
+  if (active instanceof HTMLInputElement) {
+    return !active.readOnly &&
+      !active.disabled &&
+      !NON_TEXT_INPUT_TYPES.has(active.type)
+      ? active
+      : null
+  }
+  return active.isContentEditable ||
+    active.matches("[contenteditable]:not([contenteditable='false'])")
+    ? active
+    : null
+}
 
 /**
  * Upper bound on waiting for the menu to unmount before the camera opens
@@ -196,6 +239,28 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
     disarmPickerReturn?.()
   })
 
+  // Set while this menu session was opened via non-mouse pointer (touch/pen)
+  // with an editable field focused and the soft keyboard open, so the mobile
+  // soft keyboard stays open without breaking desktop mouse -> ArrowDown menu
+  // navigation or summoning a dismissed keyboard back open on Android Chrome.
+  let preserveTouchEditableFocus = false
+  const shouldPreserveTouchEditableFocus = (): boolean =>
+    preserveTouchEditableFocus &&
+    getFocusedEditable() !== null &&
+    softKeyboardOpen()
+  const keepTouchEditableFocus = (event: Event): void => {
+    if (shouldPreserveTouchEditableFocus()) {
+      event.preventDefault()
+    }
+  }
+  const dropDismissedKeyboardFocus = (event: PointerEvent): void => {
+    if (event.pointerType === "mouse") return
+    const activeEditable = getFocusedEditable()
+    if (!activeEditable || softKeyboardOpen()) return
+    preserveTouchEditableFocus = false
+    activeEditable.blur()
+  }
+
   // A new menu session starts clean: a camera request from a close that never
   // reported must not fire on this session's close.
   const handleOpenChange = (isOpen: boolean): void => {
@@ -205,10 +270,15 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
   }
 
   const handleCloseAutoFocus = (event: Event): void => {
+    const keepEditable = shouldPreserveTouchEditableFocus()
+    preserveTouchEditableFocus = false
     props.onCloseAutoFocus?.(event)
-    // Focus would go back to the trigger, behind the camera surface.
+    // Focus would go back to the trigger, behind the camera surface or
+    // pulling focus out of the composer textarea (collapsing mobile keyboard).
     const ranCamera = runAfterClose()
-    if (ranCamera || cameraThisSession) event.preventDefault()
+    if (ranCamera || cameraThisSession || keepEditable) {
+      event.preventDefault()
+    }
     cameraThisSession = false
   }
 
@@ -234,7 +304,12 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
 
   return (
     <>
-      <DropdownMenu onOpenChange={handleOpenChange}>
+      <DropdownMenu
+        modal={false}
+        placement="top-start"
+        gutter={14}
+        onOpenChange={handleOpenChange}
+      >
         <DropdownMenuTrigger
           disabled={props.disabled}
           aria-label={
@@ -245,12 +320,26 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           title={props.disabledReason || undefined}
           class={props.triggerClass}
           data-testid={props.testId ?? "composer-attach"}
-          onPointerDown={vibrateLight}
+          onPointerDown={(event) => {
+            if (props.disabled) return
+            const activeEditable = getFocusedEditable()
+            const isNonMouse = event.pointerType !== "mouse"
+            const preserve =
+              isNonMouse && activeEditable !== null && softKeyboardOpen()
+            preserveTouchEditableFocus = preserve
+            if (preserve) {
+              event.preventDefault()
+            } else {
+              dropDismissedKeyboardFocus(event)
+            }
+            vibrateLight()
+          }}
+          onMouseDown={keepTouchEditableFocus}
+          onKeyDown={() => {
+            preserveTouchEditableFocus = false
+          }}
         >
-          <Switch fallback={<BrandIcon name="chat-plus" />}>
-            <Match when={props.trigger === "plain-plus"}>
-              <BrandIcon name="plus" />
-            </Match>
+          <Switch fallback={<BrandIcon name="plus" />}>
             <Match when={props.trigger === "paperclip"}>
               <BrandIcon name="paperclip" size={18} />
             </Match>
@@ -262,7 +351,10 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           </Show>
         </DropdownMenuTrigger>
         <DropdownMenuContent
+          onOpenAutoFocus={keepTouchEditableFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
+          onPointerDown={dropDismissedKeyboardFocus}
+          onMouseDown={keepTouchEditableFocus}
           align="start"
           class={
             props.contentClass ??

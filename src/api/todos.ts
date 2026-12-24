@@ -24,6 +24,48 @@ export type TodoLink = z.infer<typeof TodoLinkSchema>
 /** Jira's five priorities: 1 Highest .. 5 Lowest. */
 export const TODO_PRIORITIES = [1, 2, 3, 4, 5] as const
 
+// Provider identity is attribution supplied by the importer. It never identifies
+// the authenticated actor who wrote the event.
+const TodoSourceSchema = z.object({
+  provider: z.string(),
+  id: z.string(),
+  url: z.string(),
+  author: z.string().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  mode: z.string().optional(),
+  artifactId: z.string().optional(),
+  fileName: z.string().optional(),
+})
+export type TodoSource = z.infer<typeof TodoSourceSchema>
+
+export function originalIssue(source: TodoSource) {
+  try {
+    const url = new URL(source.url)
+    if (url.protocol !== "https:" || url.port || url.username || url.password)
+      return
+    let ref: string | undefined
+    if (source.provider === "github" && url.hostname === "github.com") {
+      const parts = /^\/([\w.-]+)\/([\w.-]+)\/issues\/([1-9]\d*)\/?$/.exec(
+        url.pathname
+      )
+      if (parts) ref = parts[2] + "#" + parts[3]
+    } else if (
+      source.provider === "jira" &&
+      /^[a-z0-9-]+\.atlassian\.net$/.test(url.hostname)
+    ) {
+      ref = /^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/.exec(url.pathname)?.[1]
+    } else if (source.provider === "linear" && url.hostname === "linear.app") {
+      ref =
+        /^\/[A-Za-z0-9_-]+\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/[^/]*)?\/?$/.exec(
+          url.pathname
+        )?.[1]
+    }
+    if (ref) return { ref, href: url.origin + url.pathname }
+  } catch {
+    // Imported text may be incomplete. Keep the issue readable without a link.
+  }
+}
 export const TodoSchema = z.object({
   id: z.string(),
   kgId: z.string().optional().default(""),
@@ -33,6 +75,7 @@ export const TodoSchema = z.object({
   origin: z.string().optional().default("user"),
   title: z.string(),
   notes: z.string().optional().default(""),
+  source: TodoSourceSchema.optional(),
   sourceText: z.string().optional(),
   sourcePairId: z.string().optional(),
   sourceKind: z.string().optional(),
@@ -59,6 +102,9 @@ export type TodoList = z.infer<typeof TodoListSchema>
 
 export function createTodo(input: {
   title: string
+  notes?: string
+  graph?: string
+  parentId?: string
   dueAt?: string
   projectKey?: string
   priority?: number
@@ -70,6 +116,7 @@ export function createTodo(input: {
 }
 
 export interface TodoPatch {
+  parentId?: string
   status?: TodoStatus
   priority?: number
   projectKey?: string
@@ -79,11 +126,15 @@ export interface TodoPatch {
   dueAt?: string | null
 }
 
-export function updateTodo(id: string, patch: TodoPatch) {
+export function updateTodo(
+  id: string,
+  patch: TodoPatch,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     `/api/v5/todos/${encodeURIComponent(id)}`,
     TodoSchema,
-    { method: "PATCH", body: patch }
+    { method: "PATCH", body: patch, expectedUserID }
   )
 }
 
@@ -141,3 +192,63 @@ export function linkLabel(link: TodoLink): string {
     return link.url
   }
 }
+
+const TodoEventSchema = z.object({
+  source: TodoSourceSchema.optional(),
+  at: z.string(),
+  actorUid: z.string().optional(),
+  field: z.string(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+})
+export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
+export function commentTodo(id: string, body: string, expectedUserID?: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/comments`,
+    TodoEventSchema,
+    { method: "POST", body: { body }, expectedUserID }
+  )
+}
+
+const AuditPageSchema = z.object({
+  events: z.array(
+    TodoEventSchema.extend({
+      id: z.string(),
+      todoId: z.string(),
+      key: z.string(),
+    }).passthrough()
+  ),
+  nextBefore: z.string().optional(),
+})
+// Do not persist audit records in the query cache or download a partial export.
+export async function exportTodoAudit(
+  graph: string,
+  expectedUserID: string,
+  signal: AbortSignal
+) {
+  const params = new URLSearchParams({ graph: graph === "main" ? "" : graph })
+  const seen = new Set<string>()
+  const chunks: BlobPart[] = [
+    JSON.stringify({ graph }).slice(0, -1) + ',"events":[',
+  ]
+  for (;;) {
+    signal.throwIfAborted()
+    const page = await fetchDittoAPIOrThrow(
+      `/api/v5/todos/audit?${params}`,
+      AuditPageSchema,
+      { expectedUserID, signal, cache: "no-store" }
+    )
+    if (page.events.length) {
+      if (chunks.length > 1) chunks.push(",")
+      chunks.push(JSON.stringify(page.events).slice(1, -1))
+    }
+    if (!page.nextBefore) break
+    if (seen.has(page.nextBefore)) throw new Error("Repeated audit cursor")
+    seen.add(page.nextBefore)
+    params.set("before", page.nextBefore)
+  }
+  chunks.push("]}")
+  return new Blob(chunks, { type: "application/json" })
+}
+
+export const todoPageSize = 200

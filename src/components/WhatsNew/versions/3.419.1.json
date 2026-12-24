@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Google Messages more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See message details and send controls",
+          "description": "Ditto Desktop now more reliably shows sender and time details in Google Messages conversations and identifies the correct Send control when preparing a reply."
+        }
+      ]
+    }
+  ]
+}

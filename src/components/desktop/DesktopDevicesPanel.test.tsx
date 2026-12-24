@@ -7,11 +7,17 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
 import type {
   DesktopIdentityStatus,
   DittoDesktopIdentityAPI,
 } from "@/types/desktop"
 import DesktopDevicesPanel from "./DesktopDevicesPanel"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 const state = vi.hoisted(() => ({
   verify: vi.fn(),
@@ -99,6 +105,7 @@ async function enabledButton(name: string): Promise<HTMLElement> {
 
 describe("DesktopDevicesPanel", () => {
   beforeEach(() => {
+    setTestFlags({})
     vi.useFakeTimers({ shouldAdvanceTime: true })
     state.verify.mockReset()
     state.confirm.mockReset()
@@ -169,5 +176,62 @@ describe("DesktopDevicesPanel", () => {
   it("renders nothing outside the desktop shell", () => {
     const { container } = render(() => <DesktopDevicesPanel />)
     expect(container.textContent).toBe("")
+  })
+
+  it("hides local computer enrollment until local_computers is enabled and shows code when started", async () => {
+    const { api } = bridge(baseStatus({ linked: true }))
+    const apiWithEnroll = {
+      ...api,
+      deviceKeyStatus: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          hasKey: false,
+          deviceId: "dev-1",
+          alg: null,
+          storage: null,
+          fingerprint: null,
+          secureEnclaveAvailable: false,
+        },
+      })),
+      startDeviceEnrollment: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          status: "pending" as const,
+          enrollment: {
+            id: "enr-1",
+            code: "482910",
+            status: "pending" as const,
+            keyAlg: "ed25519",
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+            deviceName: "Peyton's MacBook",
+            keyFingerprint: "sha256:abcdef123456",
+          },
+        },
+      })),
+      pollDeviceEnrollment: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          enrollment: {
+            id: "enr-1",
+            status: "pending" as const,
+            deviceName: "Peyton's MacBook",
+            keyFingerprint: "sha256:abcdef123456",
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          },
+        },
+      })),
+    } as unknown as DittoDesktopIdentityAPI
+    window.dittoDesktop = { identity: apiWithEnroll } as never
+
+    render(() => <DesktopDevicesPanel />)
+    await screen.findByTestId("desktop-linked")
+    expect(screen.queryByTestId("desktop-local-computer-enrollment")).toBeNull()
+
+    cleanup()
+    setTestFlags({ local_computers: true })
+    render(() => <DesktopDevicesPanel />)
+    await screen.findByTestId("desktop-local-computer-enrollment")
+    fireEvent.click(await enabledButton("Enroll this computer"))
+    expect(await screen.findByText("482910")).toBeTruthy()
   })
 })

@@ -10,6 +10,7 @@ import {
   knowledgeGraphLabel,
   MAIN_KG_ALIAS,
 } from "@/api/accessibleKnowledgeGraphs"
+import { canMoveChatAgent } from "@/components/agents/agentMoveMerge"
 import MoveAgentDialog from "@/components/agents/MoveAgentDialog"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
@@ -47,6 +48,8 @@ export const AgentModelField: Component<{
   threadId: string
   /** The graph the editor is scoped to ("" = main memory). */
   kgId: string
+  /** Called after the agent moves to another Space. */
+  onMoved?: () => void
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
@@ -136,7 +139,9 @@ export const AgentModelField: Component<{
   })
   const chatAgent = createMemo(() => {
     const id = view()?.agentId
-    return id ? queryData(agents)?.agents.find((a) => a.id === id) : undefined
+    if (!id) return undefined
+    const found = queryData(agents)?.agents.find((a) => a.id === id)
+    return canMoveChatAgent(found) ? found : undefined
   })
 
   return (
@@ -319,6 +324,7 @@ export const AgentModelField: Component<{
                   agent={agent()}
                   currentKgID={current().kgId}
                   open
+                  onMoved={() => props.onMoved?.()}
                   onOpenChange={(open) => {
                     setMoving(open)
                     if (!open)

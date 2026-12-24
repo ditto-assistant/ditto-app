@@ -2,8 +2,11 @@ import { AlertCircle, RefreshCw } from "lucide-solid"
 import {
   type Component,
   createEffect,
+  createSignal,
   Errored,
+  onCleanup,
   onSettled,
+  Show,
   untrack,
 } from "solid-js"
 import {
@@ -30,13 +33,14 @@ interface ChatFeedErrorBoundaryProps {
    * user after they navigate elsewhere.
    */
   resetKey?: string
+  personalPR?: boolean
 }
 
 function OptionalLazyFallback(props: {
   name: string
   error: Error
   reset: () => void
-  fallback?: JSX.Element
+  fallback?: JSX.Element | ((retry: () => void) => JSX.Element)
 }) {
   const error = untrack(() => props.error)
   const name = untrack(() => props.name)
@@ -72,7 +76,10 @@ function OptionalLazyFallback(props: {
     return () => window.removeEventListener("online", retryOnOnline)
   })
 
-  return props.fallback ?? null
+  const fallback = untrack(() => props.fallback)
+  return typeof fallback === "function"
+    ? fallback(() => props.reset())
+    : (fallback ?? null)
 }
 
 /**
@@ -82,7 +89,8 @@ function OptionalLazyFallback(props: {
  */
 export function OptionalLazyBoundary(props: {
   name: string
-  fallback?: JSX.Element
+  /** What stands in for the failed widget; a function also gets a retry. */
+  fallback?: JSX.Element | ((retry: () => void) => JSX.Element)
   children: JSX.Element
 }) {
   return (
@@ -101,13 +109,111 @@ export function OptionalLazyBoundary(props: {
   )
 }
 
+/**
+ * Solid throws "Stale read from <Show>." when a branch's narrowed value is read
+ * after its condition already turned false: a query or effect inside a closing
+ * branch noticing late. The branch is gone by the time the error lands, so
+ * drawing the conversation again is the whole fix. Following a link to a
+ * missing chat did this to Main Ditto, which then stayed on "Something went
+ * wrong" until a reload (DITTO-3828).
+ */
+export function isStaleBranchRead(error: Error): boolean {
+  return /^Stale read from <\w+>\.$/.test(error.message)
+}
+
+// One silent retry per boundary per window: a stale read that keeps coming
+// back is a real fault, and gets the error screen instead of a render loop.
+// Each boundary keeps its own window, so a redraw in one feed never uses up
+// another's retry.
+const STALE_READ_RETRY_WINDOW_MS = 5_000
+
+interface StaleReadRetry {
+  prKey?: string
+  lastAt: number
+}
+
 const ChatFeedFallback: Component<{
   error: Error
   reset: () => void
   resetKey?: string
+  personalPR?: boolean
+  /** Set once a silent redraw has already been tried for this error. */
+  redrawn?: boolean
+  /** The owning boundary's retry window. */
+  staleRetry: StaleReadRetry
 }> = (props) => {
   const error = untrack(() => props.error)
   const outdated = isOutdatedChunkError(error)
+  const staleRetry = untrack(() => props.staleRetry)
+  const route = untrack(() => props.resetKey)
+  // Retry the render only. No network replay, draft clearing or auto-send.
+  // A second failure on this route remains visible and manually recoverable.
+  const prRetry =
+    untrack(() => props.personalPR) && !!route && staleRetry.prKey !== route
+  if (
+    !untrack(() => props.redrawn) &&
+    !outdated &&
+    (prRetry ||
+      (!props.personalPR &&
+        isStaleBranchRead(error) &&
+        Date.now() - staleRetry.lastAt > STALE_READ_RETRY_WINDOW_MS))
+  ) {
+    if (prRetry) staleRetry.prKey = route
+    staleRetry.lastAt = Date.now()
+    console.warn("[ChatFeedErrorBoundary] retrying a failed render", error)
+    track("error", {
+      component: "ChatFeed",
+      context: prRetry ? "pr_thread_render_retry" : "stale_read_retry",
+      error_type: analyticsErrorType(error),
+    })
+    // A redraw that works unmounts this fallback. One that throws the same
+    // error again leaves it mounted (the boundary's error value is unchanged),
+    // so still being here after the redraw means it is time for the screen.
+    const [recurred, setRecurred] = createSignal(false)
+    let disposed = false
+    let check: ReturnType<typeof setTimeout> | undefined
+    onCleanup(() => {
+      disposed = true
+      clearTimeout(check)
+    })
+    const redraw = () => {
+      if (disposed) return
+      props.reset()
+      if (!disposed)
+        check = setTimeout(() => {
+          if (!disposed) setRecurred(true)
+        }, 0)
+    }
+    onSettled(() => {
+      // On history hydration a stale branch can remain in the same flush.
+      // Wait for the old card subtree to leave before the single redraw.
+      if (prRetry && isStaleBranchRead(error)) {
+        check = setTimeout(redraw, 250)
+      } else {
+        redraw()
+      }
+    })
+    createEffect(
+      () => props.resetKey,
+      (nextKey) => {
+        if (nextKey !== route && !disposed) {
+          clearTimeout(check)
+          props.reset()
+        }
+      }
+    )
+    return (
+      <Show when={recurred()}>
+        <ChatFeedFallback
+          error={error}
+          reset={props.reset}
+          resetKey={props.resetKey}
+          staleRetry={staleRetry}
+          redrawn
+        />
+      </Show>
+    )
+  }
   // Mark the build outdated synchronously before AppUpdatingScreen mounts so
   // recoverFromBrokenBuild and UpdateNotification see the outdated state.
   if (outdated) handleLazyLoadError(error)
@@ -216,15 +322,23 @@ const ChatFeedFallback: Component<{
 export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   props
 ) => {
+  const staleRetry: StaleReadRetry = { lastAt: Number.NEGATIVE_INFINITY }
   return (
     <Errored
-      fallback={(error, reset) => (
-        <ChatFeedFallback
-          error={normalizeError(error())}
-          reset={reset}
-          resetKey={props.resetKey}
-        />
-      )}
+      fallback={(error, reset) => {
+        // Read the boundary while this branch is valid. The retry fallback
+        // may outlive the original accessor during a route transition.
+        const caught = normalizeError(untrack(error))
+        return (
+          <ChatFeedFallback
+            error={caught}
+            reset={reset}
+            resetKey={props.resetKey}
+            personalPR={props.personalPR}
+            staleRetry={staleRetry}
+          />
+        )
+      }}
     >
       {props.children}
     </Errored>

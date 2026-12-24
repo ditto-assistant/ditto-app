@@ -30,6 +30,20 @@ vi.mock("@/i18n", () => ({
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationTools: () => ({ isSuccess: false, isRefetchError: false }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    ready: true,
+    canWrite: true,
+  }),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipe: () => ({
     get isSuccess() {
@@ -60,7 +74,9 @@ vi.mock("@/hooks/useRecipes", () => ({
     },
   }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
+  useWorkflowStatus: () => ({ isSuccess: false, data: undefined }),
   useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useSetRecipeArchived: () => ({ isPending: false, mutate: vi.fn() }),
   usePreauthorizeRecipeStep: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/workflows/startGuide", () => ({

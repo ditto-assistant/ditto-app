@@ -6,6 +6,7 @@ import { useUnifiedMemorySearch } from "./useUnifiedMemorySearch"
 
 const mocks = vi.hoisted(() => ({
   searchSubjects: vi.fn(),
+  linked: vi.fn(),
   searchMemories: vi.fn(),
 }))
 
@@ -17,7 +18,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 vi.mock("@/api/kg", () => ({
   searchSubjects: mocks.searchSubjects,
-  getPairIdsBySubjectId: vi.fn(),
+  getPairIdsBySubjectId: mocks.linked,
   getComprehensivePairDetails: vi.fn(),
 }))
 vi.mock("@/api/memories", () => ({
@@ -36,6 +37,18 @@ describe("useUnifiedMemorySearch cancellation", () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.searchSubjects.mockResolvedValue({ ok: { results: [] } })
+  })
+
+  it("does not expand subjects when the search was cleared", async () => {
+    mocks.searchSubjects.mockResolvedValue({
+      ok: { results: [{ id: "ignored" }] },
+    })
+    mocks.searchMemories.mockResolvedValue({ memories: [], details: {} })
+    const { result } = renderHook(useUnifiedMemorySearch)
+    const current = result.search("retired")
+    result.clear()
+    await current
+    expect(mocks.linked).not.toHaveBeenCalled()
   })
 
   it.each(["success", "failure"] as const)(

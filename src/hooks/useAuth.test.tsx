@@ -57,6 +57,7 @@ const firebaseMocks = vi.hoisted(() => {
       async (_accountID: string): Promise<unknown> => null
     ),
     setActiveAccountSession: vi.fn(),
+    syncActiveAccountSession: vi.fn(),
   }
 })
 
@@ -139,7 +140,7 @@ vi.mock("@/lib/firebase", () => ({
   removeAllAccountSessions: firebaseMocks.removeAllAccountSessions,
   restoreAccountSessionUser: firebaseMocks.restoreAccountSessionUser,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
-  syncActiveAccountSession: vi.fn(),
+  syncActiveAccountSession: firebaseMocks.syncActiveAccountSession,
 }))
 
 vi.mock("../lib/sharedSession", () => ({
@@ -1303,6 +1304,24 @@ describe("AuthProvider email drift", () => {
     })
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
+
+  it("refreshes the token and profile when a wallet-only account adds its first email", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-123", email: null },
+    ]
+    const getIdToken = signedInWith("wallet-added@example.com")
+
+    renderProvider()
+
+    await waitFor(() => {
+      expect(getIdToken).toHaveBeenCalledWith(true)
+    })
+    await waitFor(() => {
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-123"],
+      })
+    })
+  })
 })
 
 // ============================================================================
@@ -1546,5 +1565,295 @@ describe("AuthProvider shared roster enrollment", () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     expect(enrolledUIDs()).toEqual([])
+  })
+})
+
+describe("refreshUser", () => {
+  beforeEach(() => {
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "pat@example.com",
+      emailVerified: false,
+    }
+    firebaseMocks.state.sessions = []
+    vi.clearAllMocks()
+  })
+
+  it("re-publishes the same Firebase User reference when emailVerified flips to true in place", async () => {
+    function VerificationProbe() {
+      const auth = useAuth()
+      return (
+        <div>
+          <span data-testid="verified">
+            {String(auth.user()?.emailVerified ?? false)}
+          </span>
+          <button type="button" onClick={() => auth.refreshUser()}>
+            Refresh
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <AuthProvider>
+        <VerificationProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("verified")).toHaveTextContent("false")
+    )
+
+    // Firebase mutates the same User object during reload() without firing
+    // onAuthStateChanged.
+    firebaseMocks.auth.currentUser!.emailVerified = true
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("verified")).toHaveTextContent("true")
+    )
+  })
+
+  it("does not bypass a held cross-account transition when currentUser switches UIDs", async () => {
+    let composing = true
+    let finish!: () => void
+    let remove = () => {}
+    let auth!: ReturnType<typeof useAuth>
+
+    function PrincipalProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? "none"}</span>
+    }
+
+    try {
+      render(() => (
+        <AuthProvider>
+          <PrincipalProbe />
+        </AuthProvider>
+      ))
+
+      await waitFor(() =>
+        expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+      )
+
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+
+      const nextUser = {
+        uid: "user-2",
+        email: "other@example.com",
+        emailVerified: true,
+      }
+      firebaseMocks.auth.currentUser = nextUser
+      firebaseMocks.state.observer!(nextUser)
+
+      await waitFor(() => expect(auth.isCurrentPrincipal()).toBe(false))
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+
+      // Calling refreshUser while the transition is held must not publish user-2
+      // or overwrite the active session before the observer's guarded path runs.
+      firebaseMocks.syncActiveAccountSession.mockClear()
+      auth.refreshUser()
+      await Promise.resolve()
+
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+      expect(firebaseMocks.syncActiveAccountSession).not.toHaveBeenCalled()
+
+      // Sign-out (null) is also left to the observer's guarded path.
+      firebaseMocks.auth.currentUser = null
+      auth.refreshUser()
+      await Promise.resolve()
+
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+
+      firebaseMocks.auth.currentUser = nextUser
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(screen.getByTestId("uid")).toHaveTextContent("user-2")
+      )
+    } finally {
+      remove()
+    }
+  })
+
+  it("reconciles an in-place email change during refreshUser", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.sessions = [{ id: "default", email: "old@example.com" }]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "old@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function EmailProbe() {
+      auth = useAuth()
+      return <span data-testid="email">{auth.user()?.email ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <EmailProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("email")).toHaveTextContent("old@example.com")
+    )
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    // Unchanged email does not trigger reconciliation.
+    auth.refreshUser()
+    await Promise.resolve()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+
+    // In-place reload updating email triggers forced token refresh & profile invalidation.
+    firebaseMocks.auth.currentUser!.email = "new@example.com"
+    auth.refreshUser()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("email")).toHaveTextContent("new@example.com")
+    )
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledWith(true))
+    await waitFor(() =>
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-1"],
+      })
+    )
+  })
+
+  it("re-publishes in-place displayName and photoURL profile changes on refreshUser", async () => {
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "pat@example.com",
+      emailVerified: true,
+      displayName: "Pat Old",
+      photoURL: "https://example.com/old.png",
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function ProfileProbe() {
+      auth = useAuth()
+      return (
+        <div>
+          <span data-testid="name">{auth.user()?.displayName ?? ""}</span>
+          <span data-testid="photo">{auth.user()?.photoURL ?? ""}</span>
+        </div>
+      )
+    }
+
+    render(() => (
+      <AuthProvider>
+        <ProfileProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("name")).toHaveTextContent("Pat Old")
+    )
+
+    firebaseMocks.auth.currentUser!.displayName = "Pat New"
+    firebaseMocks.auth.currentUser!.photoURL = "https://example.com/new.png"
+    auth.refreshUser()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("name")).toHaveTextContent("Pat New")
+    )
+    expect(screen.getByTestId("photo")).toHaveTextContent(
+      "https://example.com/new.png"
+    )
+  })
+
+  it("does not overwrite a newly active slot or reconcile its email when slot UID disagrees", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.activeAccountID = "slot-1"
+    firebaseMocks.state.sessions = [
+      { id: "slot-1", uid: "user-1", email: "user1@example.com" },
+      { id: "slot-2", uid: "user-2", email: "user2@example.com" },
+    ]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "user1@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function SlotProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <SlotProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+    )
+    firebaseMocks.syncActiveAccountSession.mockClear()
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    // Active slot switched to slot-2 (owned by user-2) before auth publication
+    // caught up; refreshUser must not write user-1 into slot-2 or reconcile
+    // against user2@example.com.
+    firebaseMocks.state.activeAccountID = "slot-2"
+    auth.refreshUser()
+    await Promise.resolve()
+
+    expect(firebaseMocks.syncActiveAccountSession).not.toHaveBeenCalled()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("reconciles profile when a stored email is removed on refreshUser", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.activeAccountID = "slot-1"
+    firebaseMocks.state.sessions = [
+      { id: "slot-1", uid: "user-1", email: "user1@example.com" },
+    ]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "user1@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function EmailProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <EmailProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+    )
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    firebaseMocks.auth.currentUser!.email = null
+    auth.refreshUser()
+
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledWith(true))
+    expect(queryClientMocks.invalidateQueries).toHaveBeenCalled()
   })
 })

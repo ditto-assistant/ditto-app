@@ -22,6 +22,22 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
+import { timestampMs } from "@/lib/chatTimeDistance"
+import {
+  agentsHomeAgentPatchEpoch,
+  agentsHomeDirectoryEpoch,
+  agentsHomeSnapshotClearGeneration,
+  bumpAgentsHomeDirectoryEpoch,
+  clearAgentUnreadInHomeSnapshot,
+  patchAgentReadInHomeSnapshot,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
+import {
+  isOptimisticAgentCreationPending,
+  isOptimisticAgentId,
+} from "@/lib/optimisticAgentCreation"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -39,7 +55,7 @@ export const AGENT_DIRECTORY_NEXT_PAGE = 500
 export const isAgentDirectoryKey = (key: QueryKey): boolean =>
   key[0] === "sessions" && key[3] === "agent-directory"
 
-function fetchAgentDirectoryPage(
+export async function fetchAgentDirectoryPage(
   key: QueryKey,
   cursor: string
 ): Promise<ChatSidebarList> {
@@ -48,11 +64,14 @@ function fetchAgentDirectoryPage(
   if (typeof uid !== "string" || !uid || typeof kg !== "string")
     return Promise.reject(new Error("Agent scope is not resolved"))
   const q = typeof key[4] === "string" ? key[4] : ""
-  return fetchDittoAPIOrThrow(
+  const clearGen = agentsHomeSnapshotClearGeneration(uid)
+  const dirEpoch = agentsHomeDirectoryEpoch(uid, kg)
+  const result = await fetchDittoAPIOrThrow(
     () =>
       chatSidebarListUrl(uid, {
         kgID: kg,
         view: "agents",
+        excludeConnectors: true,
         agentLimit: cursor
           ? AGENT_DIRECTORY_NEXT_PAGE
           : AGENT_DIRECTORY_FIRST_PAGE,
@@ -62,6 +81,18 @@ function fetchAgentDirectoryPage(
     ChatSidebarListSchema,
     { expectedUserID: uid }
   )
+  if (
+    !cursor &&
+    !q &&
+    Array.isArray(result?.agents) &&
+    headRefreshesInFlight === 0 &&
+    agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+    agentsHomeDirectoryEpoch(uid, kg) === dirEpoch &&
+    getActiveAuth().currentUser?.uid === uid
+  ) {
+    writeAgentsHomeDirectorySnapshot(uid, kg, result)
+  }
+  return result
 }
 
 /**
@@ -80,16 +111,72 @@ export function mergeAgentDirectoryHead(
   head: ChatSidebarList
 ): InfiniteData<ChatSidebarList> {
   const [first, ...rest] = old.pages
-  if (!first || rest.length === 0)
-    return { pages: [head], pageParams: old.pageParams.slice(0, 1) }
+  const pendingOptimistic =
+    first?.agents.filter(
+      (agent) =>
+        isOptimisticAgentId(agent.id) &&
+        isOptimisticAgentCreationPending(agent.id)
+    ) ?? []
+  const withPendingOptimistic = (
+    agents: ChatSidebarList["agents"]
+  ): { agents: ChatSidebarList["agents"]; added: number } => {
+    if (pendingOptimistic.length === 0) return { agents, added: 0 }
+    const existing = new Set(agents.map((agent) => agent.id))
+    const missing = pendingOptimistic.filter((agent) => !existing.has(agent.id))
+    if (missing.length === 0) return { agents, added: 0 }
+    let insertAt = 0
+    while (
+      insertAt < agents.length &&
+      (agents[insertAt]!.kind === "main" || agents[insertAt]!.pinned)
+    ) {
+      insertAt += 1
+    }
+    return {
+      agents: [
+        ...agents.slice(0, insertAt),
+        ...missing,
+        ...agents.slice(insertAt),
+      ],
+      added: missing.length,
+    }
+  }
+  if (!first || rest.length === 0) {
+    const pending = withPendingOptimistic(head.agents)
+    return {
+      pages: [
+        {
+          ...head,
+          agents: pending.agents,
+          ...(typeof head.agentsTotal === "number" && pending.added > 0
+            ? { agentsTotal: head.agentsTotal + pending.added }
+            : {}),
+        },
+      ],
+      pageParams: old.pageParams.slice(0, 1),
+    }
+  }
   const fresh = new Set(head.agents.map((agent) => agent.id))
   const notFresh = (agent: { id: string }) => !fresh.has(agent.id)
+  const pending = withPendingOptimistic(head.agents)
   return {
     pageParams: old.pageParams,
     pages: [
       {
         ...head,
-        agents: [...head.agents, ...first.agents.filter(notFresh)],
+        agents: [
+          ...pending.agents,
+          ...first.agents.filter(
+            (agent) =>
+              notFresh(agent) &&
+              !(
+                isOptimisticAgentId(agent.id) &&
+                isOptimisticAgentCreationPending(agent.id)
+              )
+          ),
+        ],
+        ...(typeof head.agentsTotal === "number" && pending.added > 0
+          ? { agentsTotal: head.agentsTotal + pending.added }
+          : {}),
         agentNextCursor: first.agentNextCursor,
       },
       ...rest.map((page) => ({
@@ -169,6 +256,11 @@ async function refreshDirectoryHead(
   query: Query<unknown, Error, unknown, QueryKey>
 ): Promise<void> {
   const key = query.queryKey
+  const keyKg = typeof key[1] === "string" ? key[1] : ""
+  const keyUid = typeof key[2] === "string" ? key[2] : ""
+  const keyQ = typeof key[4] === "string" ? key[4] : ""
+  const clearGen = keyUid ? agentsHomeSnapshotClearGeneration(keyUid) : 0
+  const agentPatchEpoch = keyUid ? agentsHomeAgentPatchEpoch(keyUid, keyKg) : 0
   const readsBefore = localReadSeq
   // Settled now so a failure cannot go unhandled while the merge waits.
   const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
@@ -178,15 +270,47 @@ async function refreshDirectoryHead(
     if (!(await directorySettled(client, query))) break
     const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
     if (!loaded?.pages.length) break
-    client.setQueryData<InfiniteData<ChatSidebarList>>(
+    // A local rename or agent mutation landed while the head request was in
+    // flight: skip merging the pre-mutation page and let invalidation refetch.
+    if (keyUid && agentsHomeAgentPatchEpoch(keyUid, keyKg) !== agentPatchEpoch)
+      break
+    const next = keepLocalReads(
+      mergeAgentDirectoryHead(loaded, page),
+      loaded,
       key,
-      keepLocalReads(
-        mergeAgentDirectoryHead(loaded, page),
-        loaded,
-        key,
-        readsBefore
-      )
+      readsBefore
     )
+    client.setQueryData<InfiniteData<ChatSidebarList>>(key, next)
+    if (
+      !keyQ &&
+      keyUid &&
+      agentsHomeSnapshotClearGeneration(keyUid) === clearGen &&
+      getActiveAuth().currentUser?.uid === keyUid &&
+      Array.isArray(page.agents) &&
+      Array.isArray(next.pages[0]?.agents)
+    ) {
+      bumpAgentsHomeDirectoryEpoch(keyUid, keyKg)
+      const mergedById = new Map(
+        next.pages[0]!.agents.map((current) => [current.id, current])
+      )
+      const mergedAppsById = new Map(
+        (next.pages[0]!.firstPartyApps ?? []).map((current) => [
+          current.id,
+          current,
+        ])
+      )
+      writeAgentsHomeDirectorySnapshot(keyUid, keyKg, {
+        ...page,
+        agents: page.agents.map((agent) => mergedById.get(agent.id) ?? agent),
+        ...(page.firstPartyApps !== undefined
+          ? {
+              firstPartyApps: page.firstPartyApps.map(
+                (app) => mergedAppsById.get(app.id) ?? app
+              ),
+            }
+          : {}),
+      })
+    }
     if (query.state.fetchStatus === "idle") return
   }
   await client.invalidateQueries({ queryKey: key, exact: true })
@@ -222,6 +346,7 @@ export async function refreshSessionsKeepingDirectoryPages(
 type AgentSnapshot = {
   unreadChats: number
   unreadMessages: number
+  pendingApprovals: number
   lastActivityAt: number | null
   lastMessageAt: number | null
 }
@@ -229,17 +354,21 @@ type LocalRead = AgentSnapshot & { seq: number }
 const snapshotOf = (agent: {
   unreadChats?: number
   unreadMessages?: number
+  pendingApprovals?: number
   lastActivityAt?: Date | null
   lastMessage?: { at: Date }
 }): AgentSnapshot => ({
   unreadChats: agent.unreadChats ?? 0,
   unreadMessages: agent.unreadMessages ?? 0,
-  lastActivityAt: agent.lastActivityAt?.getTime() ?? null,
-  lastMessageAt: agent.lastMessage?.at.getTime() ?? null,
+  pendingApprovals: agent.pendingApprovals ?? 0,
+  // Dates restored from the persisted cache can be strings.
+  lastActivityAt: timestampMs(agent.lastActivityAt),
+  lastMessageAt: timestampMs(agent.lastMessage?.at),
 })
 const sameSnapshot = (a: AgentSnapshot, b: AgentSnapshot): boolean =>
   a.unreadChats === b.unreadChats &&
   a.unreadMessages === b.unreadMessages &&
+  a.pendingApprovals === b.pendingApprovals &&
   a.lastActivityAt === b.lastActivityAt &&
   a.lastMessageAt === b.lastMessageAt
 let localReadSeq = 0
@@ -258,27 +387,34 @@ function keepLocalReads(
   if (localReadSeq === readsBefore) return merged
   const cached = new Map(
     before.pages
-      .flatMap((page) => page.agents)
+      .flatMap((page) => [...page.agents, ...(page.firstPartyApps ?? [])])
       .map((agent) => [agent.id, agent])
   )
+  const keepAgentRead = <T extends ChatSidebarList["agents"][number]>(
+    agent: T
+  ): T => {
+    const read = localReads
+      .get(localReadKey(key[1], key[2], agent.id))
+      ?.find((entry) => entry.seq > readsBefore)
+    const prior = cached.get(agent.id)
+    if (!read || !prior) return agent
+    return sameSnapshot(snapshotOf(agent), read)
+      ? {
+          ...agent,
+          unreadChats: prior.unreadChats,
+          unreadMessages: prior.unreadMessages,
+          pendingApprovals: prior.pendingApprovals,
+        }
+      : agent
+  }
   return {
     ...merged,
     pages: merged.pages.map((page) => ({
       ...page,
-      agents: page.agents.map((agent) => {
-        const read = localReads
-          .get(localReadKey(key[1], key[2], agent.id))
-          ?.find((entry) => entry.seq > readsBefore)
-        const prior = cached.get(agent.id)
-        if (!read || !prior) return agent
-        return sameSnapshot(snapshotOf(agent), read)
-          ? {
-              ...agent,
-              unreadChats: prior.unreadChats,
-              unreadMessages: prior.unreadMessages,
-            }
-          : agent
-      }),
+      agents: page.agents.map(keepAgentRead),
+      ...(page.firstPartyApps !== undefined
+        ? { firstPartyApps: page.firstPartyApps.map(keepAgentRead) }
+        : {}),
     })),
   }
 }
@@ -305,7 +441,7 @@ export function markAgentDirectoryChatRead(
     },
     (old) => {
       const target = old?.pages
-        .flatMap((page) => page.agents)
+        .flatMap((page) => [...page.agents, ...(page.firstPartyApps ?? [])])
         .find((agent) => agent.id === agentId && hasUnread(agent))
       if (!old || !target) return undefined
       if (headRefreshesInFlight > 0) {
@@ -321,26 +457,32 @@ export function markAgentDirectoryChatRead(
           ].slice(-LOCAL_READS_PER_AGENT)
         )
       }
+      const decrementUnread = <T extends ChatSidebarList["agents"][number]>(
+        agent: T
+      ): T =>
+        agent.id === agentId && hasUnread(agent)
+          ? {
+              ...agent,
+              unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
+              unreadMessages: Math.max(
+                0,
+                (agent.unreadMessages ?? 0) - unreadMessages
+              ),
+            }
+          : agent
       return {
         ...old,
         pages: old.pages.map((page) => ({
           ...page,
-          agents: page.agents.map((agent) =>
-            agent.id === agentId && hasUnread(agent)
-              ? {
-                  ...agent,
-                  unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
-                  unreadMessages: Math.max(
-                    0,
-                    (agent.unreadMessages ?? 0) - unreadMessages
-                  ),
-                }
-              : agent
-          ),
+          agents: page.agents.map(decrementUnread),
+          ...(page.firstPartyApps !== undefined
+            ? { firstPartyApps: page.firstPartyApps.map(decrementUnread) }
+            : {}),
         })),
       }
     }
   )
+  patchAgentReadInHomeSnapshot(scope.uid, scope.kgID, agentId, unreadMessages)
 }
 
 /**
@@ -353,13 +495,34 @@ export function clearAgentDirectoryUnread(
   options?: { agentId?: string }
 ): void {
   const targetAgentId = options?.agentId?.trim() || ""
+  // Mark all read also acknowledges the approval cards the agent parked so
+  // far (the backend stops counting them toward "Needs you"); the approvals
+  // themselves stay pending and decidable in the thread.
+  // "main" is how the menu and the backend name the Space's Main agent; its
+  // directory row can carry the Space-scoped id `main:<kgID>`.
+  const isTarget = (agent: {
+    id: string
+    kind?: string
+    kgId?: string
+  }): boolean =>
+    !targetAgentId ||
+    agent.id === targetAgentId ||
+    (targetAgentId === "main" &&
+      (agent.kgId || "") === scope.kgID &&
+      (agent.kind === "main" ||
+        (!!scope.kgID && agent.id === `main:${scope.kgID}`)))
   const matches = (agent: {
     id: string
+    kind?: string
+    kgId?: string
     unreadChats?: number
     unreadMessages?: number
+    pendingApprovals?: number
   }): boolean =>
-    ((agent.unreadChats ?? 0) > 0 || (agent.unreadMessages ?? 0) > 0) &&
-    (!targetAgentId || agent.id === targetAgentId)
+    ((agent.unreadChats ?? 0) > 0 ||
+      (agent.unreadMessages ?? 0) > 0 ||
+      (agent.pendingApprovals ?? 0) > 0) &&
+    isTarget(agent)
 
   client.setQueriesData<InfiniteData<ChatSidebarList>>(
     {
@@ -367,14 +530,23 @@ export function clearAgentDirectoryUnread(
     },
     (old) => {
       if (
-        !old?.pages.some((page) => page.agents.some((agent) => matches(agent)))
+        !old?.pages.some(
+          (page) =>
+            page.agents.some((agent) => matches(agent)) ||
+            (page.firstPartyApps ?? []).some((agent) => matches(agent))
+        )
       ) {
         return undefined
       }
       if (headRefreshesInFlight > 0) {
+        const seen = new Set<string>()
         for (const page of old.pages) {
-          for (const agent of page.agents) {
-            if (!matches(agent)) continue
+          for (const agent of [
+            ...page.agents,
+            ...(page.firstPartyApps ?? []),
+          ]) {
+            if (!matches(agent) || seen.has(agent.id)) continue
+            seen.add(agent.id)
             localReadSeq += 1
             const readKey = localReadKey(scope.kgID, scope.uid, agent.id)
             localReads.set(
@@ -387,19 +559,32 @@ export function clearAgentDirectoryUnread(
           }
         }
       }
+      const zeroUnread = <T extends ChatSidebarList["agents"][number]>(
+        agent: T
+      ): T =>
+        matches(agent)
+          ? {
+              ...agent,
+              unreadChats: 0,
+              unreadMessages: 0,
+              ...(agent.pendingApprovals !== undefined
+                ? { pendingApprovals: 0 }
+                : {}),
+            }
+          : agent
       return {
         ...old,
         pages: old.pages.map((page) => ({
           ...page,
-          agents: page.agents.map((agent) =>
-            matches(agent)
-              ? { ...agent, unreadChats: 0, unreadMessages: 0 }
-              : agent
-          ),
+          agents: page.agents.map(zeroUnread),
+          ...(page.firstPartyApps !== undefined
+            ? { firstPartyApps: page.firstPartyApps.map(zeroUnread) }
+            : {}),
         })),
       }
     }
   )
+  clearAgentUnreadInHomeSnapshot(scope.uid, scope.kgID, options)
 }
 
 /** Query actions that can change a directory's data or reset its status. */
@@ -414,7 +599,8 @@ export function useChatAgentDirectory(
   enabled: Accessor<boolean>,
   search: Accessor<string>
 ) {
-  const { user } = useAuth()
+  const auth = useAuth()
+  const { user } = auth
   const kgID = useActiveGraphKgID()
   const client = useQueryClient()
   const [queryText, setQueryText] = createSignal("")
@@ -467,36 +653,111 @@ export function useChatAgentDirectory(
   // so an event for another directory costs one re-derive and nothing else.
   onCleanup(
     client.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" && event.type !== "removed") return
+      if (
+        event.type !== "updated" &&
+        event.type !== "removed" &&
+        event.type !== "added"
+      )
+        return
       if (!isAgentDirectoryKey(event.query.queryKey)) return
       if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
         return
+      if (event.type === "added" && event.query.state.data === undefined) return
       setRevision((value) => value + 1)
     })
   )
+  // During cold boot while Firebase Auth is restoring from IndexedDB, the
+  // active account registry in localStorage already knows the signed-in uid.
+  // Use it strictly for read-only local snapshot display until auth settles;
+  // once auth settles signed-out, it immediately clears.
+  const bootSnapshotUid = (): string => {
+    const liveUid = user()?.uid
+    if (liveUid) return liveUid
+    if (!auth.isLoading?.()) return ""
+    const activeID = auth.activeAccountID?.()
+    if (!activeID) return ""
+    return (
+      auth.accountSessions?.().find((account) => account.id === activeID)
+        ?.uid ?? ""
+    )
+  }
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }
     | undefined
   const agents = createMemo(() => {
     revision()
     const key = queryKey()
+    const kg = kgID()
+    const liveUid = user()?.uid ?? ""
     const scope = JSON.stringify(key)
-    if (retained?.scope !== scope || kgID() === undefined || !user()?.uid)
+    if (retained?.scope !== scope || kg === undefined || !liveUid)
       retained = undefined
-    const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
-    if (data) retained = { scope, data }
-    // A reset clears the cache before Solid Query's pending flag changes.
-    // Keep same-scope settled rows through that transient; never retain an
-    // authoritative empty response or leak rows across users/spaces/searches.
-    const visible =
-      data ??
-      (client.getQueryState(key)?.status === "pending"
-        ? retained?.data
-        : undefined)
-    return dedupeAgents(visible?.pages.flatMap((page) => page.agents) ?? [])
+    if (liveUid && kg !== undefined) {
+      const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+      if (data) {
+        retained = { scope, data }
+        return dedupeAgents(data.pages.flatMap((page) => page.agents))
+      }
+      // A reset clears the cache before Solid Query's pending flag changes.
+      // Keep same-scope settled rows through that transient; never retain an
+      // authoritative empty response or leak rows across users/spaces/searches.
+      const status = client.getQueryState(key)?.status
+      if (status === "pending" && retained?.data) {
+        return dedupeAgents(retained.data.pages.flatMap((page) => page.agents))
+      }
+      if (!queryText() && status !== "error") {
+        const snapshot = readAgentsHomeSnapshot(liveUid, kg)
+        if (snapshot?.agents) return dedupeAgents(snapshot.agents)
+      }
+      return []
+    }
+    if (!liveUid && kg !== undefined && !queryText()) {
+      const uid = bootSnapshotUid()
+      if (uid) {
+        const snapshot = readAgentsHomeSnapshot(uid, kg)
+        if (snapshot?.agents) return dedupeAgents(snapshot.agents)
+      }
+    }
+    return []
+  })
+  const firstPartyApps = createMemo(() => {
+    revision()
+    const key = queryKey()
+    const kg = kgID()
+    const liveUid = user()?.uid ?? ""
+    const scope = JSON.stringify(key)
+    if (retained?.scope !== scope || kg === undefined || !liveUid)
+      retained = undefined
+    if (liveUid && kg !== undefined) {
+      const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+      if (data) {
+        retained = { scope, data }
+        return dedupeAgents(data.pages[0]?.firstPartyApps ?? [])
+      }
+      const status = client.getQueryState(key)?.status
+      if (status === "pending" && retained?.data) {
+        return dedupeAgents(retained.data.pages[0]?.firstPartyApps ?? [])
+      }
+      if (!queryText() && status !== "error") {
+        const snapshot = readAgentsHomeSnapshot(liveUid, kg)
+        if (snapshot?.firstPartyApps)
+          return dedupeAgents(snapshot.firstPartyApps)
+      }
+      return []
+    }
+    if (!liveUid && kg !== undefined && !queryText()) {
+      const uid = bootSnapshotUid()
+      if (uid) {
+        const snapshot = readAgentsHomeSnapshot(uid, kg)
+        if (snapshot?.firstPartyApps)
+          return dedupeAgents(snapshot.firstPartyApps)
+      }
+    }
+    return []
   })
   return {
     agents,
+    firstPartyApps,
     isPending: () => query.isPending,
     isError: () => query.isError,
     // Read fetchStatus directly so sidebar/rail chrome never subscribes to

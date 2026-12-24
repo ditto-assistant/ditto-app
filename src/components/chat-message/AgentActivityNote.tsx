@@ -12,6 +12,9 @@ import {
 import { msg, T, useT } from "@/i18n"
 import type { AgentActivityNoteKind } from "@/lib/agentActivityNote"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { joinSpokenParts, spokenPreview } from "@/lib/spokenLabel"
+
+import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
 
 /**
  * Machine-to-machine traffic resting in a human transcript (DITTO-2089): one
@@ -62,11 +65,13 @@ export function AgentActivityNote(props: {
         class="agent-activity-row agent-activity-note-trigger"
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
-        aria-label={
-          props.preview
-            ? `${props.label}. ${props.preview}. ${action()}`
-            : `${props.label}. ${action()}`
-        }
+        aria-label={joinSpokenParts([
+          props.label,
+          props.live && t(msg("Ditto is replying")),
+          spokenPreview(props.preview),
+          action(),
+        ])}
+        aria-busy={props.live ? "true" : undefined}
         data-testid="agent-activity-note-trigger"
         onClick={() => {
           setOpen(true)
@@ -75,9 +80,7 @@ export function AgentActivityNote(props: {
         <Bot size={14} aria-hidden="true" class="shrink-0" />
         <span class="agent-activity-note-label">{props.label}</span>
         <Show when={props.live}>
-          <span class="agent-activity-note-live">
-            <T>replying…</T>
-          </span>
+          <AgentReplyingIndicator />
         </Show>
         <span class="agent-activity-note-preview" aria-hidden="true">
           {props.preview}

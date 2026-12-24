@@ -1,3 +1,4 @@
+import { onSettled } from "solid-js"
 import { Monitor } from "lucide-solid"
 import {
   type BrowserSession,
@@ -5,11 +6,37 @@ import {
 } from "@/api/browserSessions"
 import { requestBrowser } from "@/hooks/useHomeScreen"
 import { Button } from "@/components/ui/button"
+import {
+  registerBrowserSessionCard,
+  scheduleBrowserSessionCardReconcile,
+} from "@/lib/browserSessionCardDedupe"
+import { isAboutBlankBrowserSession } from "@/lib/browserToolResult"
 
 export function BrowserSessionCard(props: { session: BrowserSession }) {
   const isDesktop = () => isDesktopBrowserSession(props.session)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let rootRef!: HTMLDivElement
+  // A later card for the same session supersedes this one (FB-112).
+  onSettled(() => {
+    if (!rootRef) return
+    return registerBrowserSessionCard(
+      rootRef,
+      () => props.session.id,
+      () => isAboutBlankBrowserSession(props.session)
+    )
+  })
+  onSettled(() => {
+    void props.session.id
+    void props.session.page.url
+    void props.session.page.title
+    scheduleBrowserSessionCardReconcile()
+  })
   return (
-    <div class="rounded-xl border border-border/70 bg-card p-4 shadow-sm">
+    <div
+      ref={rootRef}
+      data-browser-session-card={props.session.id}
+      class="rounded-xl border border-border/70 bg-card p-4 shadow-sm"
+    >
       <div class="flex items-start gap-3">
         <div class="rounded-lg bg-primary/10 p-2 text-primary">
           <Monitor size={18} />

@@ -18,11 +18,11 @@ vi.mock("@/lib/apiBase", () => ({
 
 import {
   enrollAccount,
-  remintActiveSession,
   mirrorRemove,
   mirrorSignIn,
   mirrorSwitch,
   readSharedSession,
+  remintActiveSession,
   requestHandoff,
   sharedSessionSupported,
 } from "./sharedSession"

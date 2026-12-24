@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Trust the reaction you just chose",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show only confirmed reaction updates",
+          "description": "An update from an earlier reaction can no longer make a later tap look successful when it failed. Your reaction stays accurate when requests arrive out of order."
+        }
+      ]
+    }
+  ]
+}

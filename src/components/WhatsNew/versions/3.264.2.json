@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Improve local video recording",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Handle simulator setup and screenshots more reliably",
+          "description": "Video Studio now supports simulators that need their own port and health-check page. It also preserves complete screenshots if a recording stops unexpectedly and handles canceled recordings more consistently."
+        },
+        {
+          "type": "improved",
+          "title": "Keep local tool calls responsive",
+          "description": "Desktop now avoids unnecessary waits when a local session cannot provide a refreshed sign-in token, allowing Video Studio to continue with its available credentials."
+        }
+      ]
+    }
+  ]
+}

@@ -285,7 +285,7 @@ const RewardTable: Component<{ rewards: ReferralReward[] }> = (props) => {
                   {planTierDisplayName(reward.planTier, reward.planName)}
                   <Show when={!reward.planVersion}>
                     <span class="block text-xs font-normal text-muted-foreground">
-                      <T>Legacy or native plan</T>
+                      <T>Other plan</T>
                     </span>
                   </Show>
                   <Show

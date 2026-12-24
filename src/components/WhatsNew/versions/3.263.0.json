@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Video Studio to Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Opt in to Video Studio on your Mac",
+          "description": "When Video Studio is available, enable it in Ditto Desktop to connect its video tools through your computer. Choose a project folder on your Mac, and turn Video Studio off whenever you want to disconnect it."
+        }
+      ]
+    }
+  ]
+}

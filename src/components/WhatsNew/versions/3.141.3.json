@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A less crowded chat header",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Home in the navigation",
+          "description": "The extra Home button has left the chat header. You can still open Home from the sidebar or the mobile agent menu."
+        }
+      ]
+    }
+  ]
+}

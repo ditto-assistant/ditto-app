@@ -14,9 +14,15 @@
 import { describeRosterOverride } from "../preview-test-accounts"
 
 try {
-  console.log(
-    "preview-accounts: " + describeRosterOverride(process.env.PR_BODY)
-  )
+  const body = process.env.PR_BODY ?? ""
+  if (body.length > 16_384)
+    throw new Error(
+      "preview-accounts: the override must be at most 16384 characters"
+    )
+  if (body && !/^<!--\s*preview-accounts\b[\s\S]*-->$/i.test(body))
+    throw new Error("preview-accounts: expected one forwarded roster block")
+  if (process.env.PREVIEW_ACTION !== "destroy")
+    console.log("preview-accounts: " + describeRosterOverride(body))
 } catch (error) {
   console.error(
     (error instanceof Error ? error.message : String(error)) +

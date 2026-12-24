@@ -1,7 +1,13 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
-import { offeredOptInScopes, optInConsentFields } from "@/lib/oauthOptInScopes"
+import {
+  offeredOptInScopes,
+  offersChatApps,
+  optInConsentFields,
+} from "@/lib/oauthOptInScopes"
+import { CHAT_SELECTION_CHANGED, picksFor } from "@/api/mcpChatApps"
+import { ChatAppPicker } from "@/components/chatApps/ChatAppPicker"
 import {
   isPartnerGuideScope,
   isRetiredPartnerRequest,
@@ -17,6 +23,7 @@ import {
 import { ChatAgentsResponseSchema } from "@/api/chatAgents"
 import {
   approveAccountLink,
+  classifyRedirectOrigin,
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
@@ -57,7 +64,7 @@ import {
   spendingConsentFields,
   TOKENS_PER_USD,
 } from "@/lib/oauthSpendingConsent"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorCode, getErrorMessage } from "@/types/errors"
 
 type ConsentState =
   | "idle"
@@ -71,20 +78,20 @@ type ConsentState =
   | "linkIncomplete"
 
 import {
-  CONSENT_DURATION,
+  buildConsentRequest,
   connectionLastsUntilRevoked,
-  skipsConsent,
-  urlClientHosts,
-  oauthClientDisplayName,
+  CONSENT_DURATION,
+  consentCanLinkAccounts,
   consentScopeLine,
   grantedConsentScopes,
-  orgScopeNarrowedTo,
-  isAccountAgentID,
-  usesAgentConnection,
-  MAX_LINKED_ACCOUNTS,
-  consentCanLinkAccounts,
   hasMemoryReadWriteScopes,
-  buildConsentRequest,
+  isAccountAgentID,
+  MAX_LINKED_ACCOUNTS,
+  oauthClientDisplayName,
+  orgScopeNarrowedTo,
+  skipsConsent,
+  urlClientHosts,
+  usesAgentConnection,
 } from "@/lib/oauthConsent"
 export {
   CONSENT_DURATION,
@@ -174,6 +181,8 @@ export default function OAuthConsent() {
     code_challenge_method?: string
     scope?: string
     resource?: string
+    required_connectors?: string
+    optional_connectors?: string
     _api_base?: string
   }>()
   const { user, isLoading, accountSessions } = useAuth()
@@ -218,6 +227,42 @@ export default function OAuthConsent() {
   const partnerConsent = () => isPartnerGuideScope(scope())
   const retiredPartner = () => isRetiredPartnerRequest(scope(), resource())
 
+  // Direct links can contain repeated providers. One provider means one
+  // decision. Required always wins over optional.
+  const requestedProviders = (field?: string | string[]) => [
+    ...new Set(
+      (Array.isArray(field) ? field : [field ?? ""])
+        .flatMap((value) => value.split(","))
+        .map((provider) => provider.trim())
+        .filter(Boolean)
+    ),
+  ]
+  const required = createMemo(() =>
+    requestedProviders(searchParams.required_connectors)
+  )
+  const optional = createMemo(() =>
+    requestedProviders(searchParams.optional_connectors).filter(
+      (provider) => !required().includes(provider)
+    )
+  )
+  const providers = createMemo(() => [...required(), ...optional()])
+  const connectorRequest = () => ({
+    required_connectors: required().join(",") || undefined,
+    optional_connectors: optional().join(",") || undefined,
+  })
+  const hasConnectorRequest = () => providers().length > 0
+  const sharing = () =>
+    hasConnectorRequest() &&
+    signInOnly() &&
+    !partnerConsent() &&
+    scope().split(/\s+/).includes("openid") &&
+    providers().every(
+      (provider) =>
+        provider === "google_analytics" || provider === "google_search_console"
+    )
+  // Agent and partner grants are a separate audience. Never silently
+  // downgrade a required report to a normal sign-in.
+  const incompatibleReportRequest = () => required().length > 0 && !sharing()
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
   // organization trusts the app. Re-keyed on the account so a switch asks again.
@@ -227,14 +272,25 @@ export default function OAuthConsent() {
       clientId(),
       user()?.uid ?? "",
       apiBase() ?? "",
+      connectorRequest(),
     ],
-    queryFn: () => getConsentContext(clientId(), apiBase()),
-    enabled: !!user()?.uid && !!clientId() && !/^https?:\/\//i.test(clientId()),
+    queryFn: () =>
+      sharing()
+        ? getConsentContext(clientId(), apiBase(), connectorRequest())
+        : getConsentContext(clientId(), apiBase()),
+    // Asked for a client-metadata URL too, but only for its chat apps: such a
+    // client is never an app, so everything else it says is ignored below.
+    enabled: !!user()?.uid && !!clientId(),
     staleTime: 0,
     retry: false,
   }))
   const consentContext = () =>
-    contextQuery.isSuccess ? contextQuery.data : null
+    contextQuery.isSuccess && !/^https?:\/\//i.test(clientId())
+      ? contextQuery.data
+      : null
+  // Connected chats (DITTO-2804): whether chats:read may be offered, and the
+  // person's chat apps, for any MCP connector including a metadata URL.
+  const chatContext = () => (contextQuery.isSuccess ? contextQuery.data : null)
   // Not a registered app: a client-metadata URL never is, and the context
   // says so for anything else. Unknown (still loading, or an older backend)
   // keeps every requested scope on screen.
@@ -254,7 +310,8 @@ export default function OAuthConsent() {
     consentContext()?.allowed === true && consentContext()?.external === true
   const ownerName = () =>
     consentContext()?.ownerName || profile()?.ownerName || ""
-  const trustedSkip = () => skipsConsent(consentContext(), scope())
+  const trustedSkip = () =>
+    !hasConnectorRequest() && skipsConsent(consentContext(), scope())
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
@@ -303,12 +360,17 @@ export default function OAuthConsent() {
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
   )
+  // Chat apps ticked under chats:read: nothing until the person chooses.
+  const [pickedChatApps, setPickedChatApps] = createSignal<string[]>([])
+  const [chatAppsChanged, setChatAppsChanged] = createSignal(false)
   // Optional access is one account holder's consent: switching the acting
   // account starts over rather than carrying a tick or a cap to the next one.
   createEffect(
     () => user()?.uid,
     () => {
       setConfirmedOptIns([])
+      setPickedChatApps([])
+      setChatAppsChanged(false)
       setSpendingEnabled(false)
       setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
     },
@@ -371,6 +433,14 @@ export default function OAuthConsent() {
     queryData(consentFeatures)?.features?.partner_program === true
   const offeredOptIns = () =>
     partnerConsent() ? [] : offeredOptInScopes(scope(), partnerProgram())
+  const chatAppsOffered = () =>
+    !partnerConsent() &&
+    offersChatApps(scope(), chatContext()?.chatsEnabled === true)
+  const chatApps = () => chatContext()?.chatApps ?? []
+  // Only apps still offered and available are sent, each with the binding
+  // the screen showed; with none, chats:read is not asked for at all.
+  const chatPicks = () =>
+    chatAppsOffered() ? picksFor(chatApps(), pickedChatApps()) : []
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -394,7 +464,55 @@ export default function OAuthConsent() {
             : "",
     }))
   }
-  const selectionReady = () =>
+  const [checkedAccounts, setCheckedAccounts] = createSignal<string[]>([])
+  // A different request or acting user needs a fresh decision.
+  createEffect(
+    () => [
+      clientId(),
+      user()?.uid,
+      codeChallenge(),
+      redirectUri(),
+      state(),
+      nonce(),
+      scope(),
+      apiBase(),
+      providers(),
+    ],
+    () => {
+      setCheckedAccounts([])
+    },
+    { defer: true }
+  )
+  // The server binds each choice to a provider and account. A repeated
+  // handle is ambiguous, so do not offer either copy.
+  const uniqueChoices = createMemo(() => {
+    const choices = consentContext()?.connectorChoices ?? []
+    const counts = new Map<string, number>()
+    for (const { choice } of choices)
+      counts.set(choice, (counts.get(choice) ?? 0) + 1)
+    return choices.filter((c) => c.choice && counts.get(c.choice) === 1)
+  })
+  const offeredAccounts = (provider: string) =>
+    sharing() && consentContext()?.allowed && consentContext()?.isApp
+      ? uniqueChoices().filter((c) => c.provider === provider)
+      : []
+  const selectedAccounts = () =>
+    providers()
+      .flatMap((provider) => offeredAccounts(provider).map((c) => c.choice))
+      .filter((choice) => checkedAccounts().includes(choice))
+  const missingProvider = () =>
+    sharing() &&
+    !contextLoading() &&
+    required().some((provider) => offeredAccounts(provider).length === 0)
+  const connectorReady = () =>
+    !incompatibleReportRequest() &&
+    required().every((provider) =>
+      offeredAccounts(provider).some((account) =>
+        checkedAccounts().includes(account.choice)
+      )
+    )
+  const selectionReady = () => connectorReady() && agentReady()
+  const agentReady = () =>
     !usesAgentConnection(scope()) ||
     automaticRouting() ||
     creatingAgent() ||
@@ -423,7 +541,8 @@ export default function OAuthConsent() {
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds(),
       automaticRouting(),
-      confirmedOptIns().filter((s) => offeredOptIns().includes(s))
+      confirmedOptIns().filter((s) => offeredOptIns().includes(s)),
+      chatPicks()
     )
   )
 
@@ -510,7 +629,15 @@ export default function OAuthConsent() {
   // not race them (its buttons are disabled too, through busy()).
   let approvingLinks = false
   const handleAllow = async () => {
-    const body = request()
+    const original = request()
+    const body =
+      original && sharing()
+        ? {
+            ...original,
+            ...connectorRequest(),
+            connector_choices: selectedAccounts(),
+          }
+        : original
     const actingUser = user()
     if (
       retiredPartner() ||
@@ -536,6 +663,18 @@ export default function OAuthConsent() {
     if (cancelRequested) return
 
     if (result.err) {
+      // Keep valid choices on transient failures. A changed identity
+      // produces a different opaque handle and will no longer be submitted.
+      if (sharing()) void contextQuery.refetch()
+      // A chat app was disconnected or reconnected as another account since
+      // the screen showed it: reload the list and let the person pick again.
+      if (getErrorCode(result.err) === CHAT_SELECTION_CHANGED) {
+        setPickedChatApps([])
+        setChatAppsChanged(true)
+        setConsentState("idle")
+        void contextQuery.refetch()
+        return
+      }
       setConsentState("error")
       setErrorMessage(getErrorMessage(result.err))
       return
@@ -740,6 +879,71 @@ export default function OAuthConsent() {
               </Show>
               {profile()?.description}
             </p>
+          </Show>
+          <Show when={profile()?.verified === true}>
+            <div
+              class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              data-testid="oauth-app-verified-badge"
+            >
+              <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Verified by Ditto</T>
+            </div>
+          </Show>
+          <Show
+            when={
+              !retiredPartner() &&
+              hasValidParams() &&
+              profile()?.verified !== true
+            }
+          >
+            <div
+              class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-left text-xs text-amber-900 dark:text-amber-200"
+              data-testid="oauth-app-unverified-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <div>
+                <p class="font-medium">
+                  <T>Unverified app</T>
+                </p>
+                <p class="mt-0.5 text-amber-800/90 dark:text-amber-200/80 [overflow-wrap:anywhere]">
+                  <T>
+                    Ditto has not verified this developer app. Access will be
+                    delivered to{" "}
+                    <Var>
+                      {classifyRedirectOrigin(redirectUri())?.origin ??
+                        redirectUri()}
+                    </Var>
+                    .
+                  </T>
+                </p>
+              </div>
+            </div>
+          </Show>
+          <Show when={classifyRedirectOrigin(redirectUri())?.isDeviceCallback}>
+            <div
+              class="mt-2 flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-left text-xs text-muted-foreground"
+              data-testid="oauth-device-callback-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <p class="[overflow-wrap:anywhere]">
+                <T>
+                  This connection returns to an app on your device (
+                  <Var>
+                    {classifyRedirectOrigin(redirectUri())?.origin ??
+                      redirectUri()}
+                  </Var>
+                  ). Only continue if you launched this app yourself.
+                </T>
+              </p>
+            </div>
           </Show>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -1191,6 +1395,165 @@ export default function OAuthConsent() {
                       </fieldset>
                     </Show>
                     <Show
+                      when={!retiredPartner() && incompatibleReportRequest()}
+                    >
+                      <p role="alert" class="text-sm text-destructive">
+                        <T>
+                          This request cannot share reports. Cancel and ask the
+                          app to request access separately through Sign in with
+                          Ditto.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={!retiredPartner() && sharing() && !contextLoading()}
+                    >
+                      <section class="space-y-3 rounded-lg border border-border p-4">
+                        <h3 class="text-sm font-medium">
+                          <T>Share reports from your accounts</T>
+                        </h3>
+                        <p class="text-sm text-muted-foreground">
+                          <T>
+                            For up to 30 days this app can read reports across
+                            all sites and properties available to the accounts
+                            you select. It can share reports with agents you
+                            authorize in the app. It can't change data or see
+                            your Google credentials. Each report request the app
+                            sends to Google uses your personal Ditto credits,
+                            even if the report fails. Revoke access any time in
+                            Settings → Agents.
+                          </T>
+                        </p>
+                        <For each={providers()}>
+                          {(provider) => (
+                            <fieldset disabled={busy()} class="space-y-1">
+                              <legend class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                <Show
+                                  when={provider === "google_analytics"}
+                                  fallback={
+                                    <T>Search Console · daily performance</T>
+                                  }
+                                >
+                                  <T>Google Analytics · event counts</T>
+                                </Show>
+                                <span class="text-xs text-muted-foreground">
+                                  <Show
+                                    when={required().includes(provider)}
+                                    fallback={<T>Optional</T>}
+                                  >
+                                    <T>Required</T>
+                                  </Show>
+                                </span>
+                              </legend>
+                              <For
+                                each={offeredAccounts(provider)}
+                                fallback={
+                                  <p class="text-xs text-muted-foreground">
+                                    <T>
+                                      No eligible accounts available for this
+                                      app.
+                                    </T>
+                                  </p>
+                                }
+                              >
+                                {(account) => (
+                                  <label class="flex min-h-11 cursor-pointer items-center gap-3 break-all text-sm">
+                                    <input
+                                      type="checkbox"
+                                      class="h-4 w-4 shrink-0 accent-primary"
+                                      checked={checkedAccounts().includes(
+                                        account.choice
+                                      )}
+                                      onChange={(e) =>
+                                        setCheckedAccounts((prev) =>
+                                          e.currentTarget.checked
+                                            ? [...prev, account.choice]
+                                            : prev.filter(
+                                                (choice) =>
+                                                  choice !== account.choice
+                                              )
+                                        )
+                                      }
+                                    />
+                                    <bdi>{account.label}</bdi>
+                                  </label>
+                                )}
+                              </For>
+                            </fieldset>
+                          )}
+                        </For>
+                        <Show when={missingProvider()}>
+                          <p role="alert" class="text-sm text-destructive">
+                            <T>
+                              A required service is unavailable. Check that your
+                              account is connected and the app has approval.
+                              Retry or cancel this sign-in.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy() || contextQuery.isFetching}
+                            onClick={() => void contextQuery.refetch()}
+                          >
+                            <T>Retry accounts</T>
+                          </Button>
+                        </Show>
+                        <Show when={!missingProvider() && !connectorReady()}>
+                          <p class="text-xs">
+                            <T>
+                              Select at least one account for each required
+                              service to continue.
+                            </T>
+                          </p>
+                        </Show>
+                      </section>
+                    </Show>
+                    <Show when={!retiredPartner() && chatAppsOffered()}>
+                      <fieldset
+                        class="space-y-2 rounded-lg border border-border p-3"
+                        disabled={busy()}
+                        aria-describedby="oauth-chat-apps-description"
+                        data-testid="oauth-chat-apps-group"
+                      >
+                        <legend class="px-1 text-sm font-medium">
+                          <T>Chat apps</T>
+                        </legend>
+                        <p class="text-sm">
+                          {consentScopeLine("chats:read", t)}
+                        </p>
+                        <p
+                          id="oauth-chat-apps-description"
+                          class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <T>
+                            Off unless you choose apps. This app can read
+                            messages only in the apps you tick and can't send
+                            them. Apps you connect later are not added; change
+                            this any time in Settings → Agents.
+                          </T>
+                        </p>
+                        <Show when={chatAppsChanged()}>
+                          <p role="alert" class="text-xs text-destructive">
+                            <T>
+                              Your chat apps changed since this page loaded.
+                              Choose them again.
+                            </T>
+                          </p>
+                        </Show>
+                        <ChatAppPicker
+                          idPrefix="oauth"
+                          choices={chatApps()}
+                          selected={pickedChatApps()}
+                          onChange={(ids) => {
+                            setChatAppsChanged(false)
+                            setPickedChatApps(ids)
+                          }}
+                          disabled={busy()}
+                        />
+                      </fieldset>
+                    </Show>
+                    <Show
                       when={
                         !retiredPartner() &&
                         usesAgentConnection(scope()) &&
@@ -1458,7 +1821,7 @@ export default function OAuthConsent() {
                         />
                       </fieldset>
                     </Show>
-                    <Show when={!retiredPartner()}>
+                    <Show when={!retiredPartner() && !sharing()}>
                       <p class="text-xs leading-relaxed text-muted-foreground">
                         <Show
                           when={usesAgentConnection(scope())}
@@ -1531,23 +1894,25 @@ export default function OAuthConsent() {
                       </p>
                     </Show>
                     <div class="flex gap-3">
-                      <Button
-                        class="flex-1 min-h-11"
-                        onClick={handleAllow}
-                        disabled={
-                          retiredPartner() ||
-                          busy() ||
-                          !request() ||
-                          !selectionReady() ||
-                          contextLoading()
-                        }
-                      >
-                        {consentState() === "authorizing" ? (
-                          <T>Authorizing...</T>
-                        ) : (
-                          <T>Continue</T>
-                        )}
-                      </Button>
+                      <Show when={!incompatibleReportRequest()}>
+                        <Button
+                          class="flex-1 min-h-11"
+                          onClick={handleAllow}
+                          disabled={
+                            retiredPartner() ||
+                            busy() ||
+                            !request() ||
+                            !selectionReady() ||
+                            contextLoading()
+                          }
+                        >
+                          {consentState() === "authorizing" ? (
+                            <T>Authorizing...</T>
+                          ) : (
+                            <T>Continue</T>
+                          )}
+                        </Button>
+                      </Show>
                       <Button
                         variant="outline"
                         class="flex-1 min-h-11"

@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import { createSignal, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import { TELEPORT_CAPSULES_QUERY_KEY } from "@/hooks/useTeleport"
 import { msg, T, useT } from "@/i18n"
 import {
   desktopIdentity,
@@ -16,6 +18,7 @@ interface TeleportPlan {
 /** Teleports the project chosen in Ditto Code on this computer. */
 export default function DesktopTeleport() {
   const t = useT()
+  const queryClient = useQueryClient()
   const api = desktopIdentity()
   const [plan, setPlan] = createSignal<TeleportPlan>()
   const [progress, setProgress] = createSignal("")
@@ -80,6 +83,9 @@ export default function DesktopTeleport() {
                 void run(async () => {
                   setDone(false)
                   await unwrapIdentity(api!.teleportPush(false))
+                  void queryClient.invalidateQueries({
+                    queryKey: [TELEPORT_CAPSULES_QUERY_KEY],
+                  })
                   setDone(true)
                 })
               }

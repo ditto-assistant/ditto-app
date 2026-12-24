@@ -26,6 +26,7 @@ export const AgentArtifactShareStateSchema = z.object({
   contentType: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
+  publicCopyNotice: z.string().optional(),
 })
 
 export type AgentArtifactShareState = z.infer<

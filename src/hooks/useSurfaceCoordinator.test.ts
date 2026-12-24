@@ -7,6 +7,7 @@ import { SessionSchema } from "@/api/sessions"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
+  pendingAgentThreadResetSeq,
   setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
@@ -16,6 +17,8 @@ import {
   showCards,
 } from "@/components/files/cardSurfaceState"
 import { setSettingsHeld } from "@/lib/settingsHold"
+import { setActivePersonalPRThreadId } from "@/lib/codeThreads"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
@@ -28,7 +31,6 @@ const mocks = vi.hoisted(() => ({
     mainThreadId?: string
   }>,
   kgID: "" as string | undefined,
-  genUIEnabled: true,
   requestAgentTasks: vi.fn(),
   requestArchive: vi.fn(),
   requestBrowser: vi.fn(),
@@ -62,7 +64,7 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isLoading: false,
     isPending: false,
-    data: { features: { gen_ui: mocks.genUIEnabled } },
+    data: { features: {} },
   }),
 }))
 
@@ -88,6 +90,61 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("announces each navigation command, even to the current destination, but not URL syncing", () => {
+    // The phone home steps aside on these (DITTO-3169).
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      const start = surfaceNavigationRequests()
+      runWithOwner(null, () => surfaces.openThread("chat-1"))
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 1)
+      runWithOwner(null, () => surfaces.openThread("chat-1"))
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 2)
+      runWithOwner(null, () => surfaces.openSettings())
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
+      // The address bar being mirrored (first load, back/forward) is not a
+      // command, or it would cancel the cold-start landing on home.
+      runWithOwner(null, () =>
+        surfaces.applyView({
+          surface: "chat",
+          threadId: "chat-2",
+          settingsTab: null,
+          memoriesTab: null,
+        })
+      )
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
+      // Initial default launch mirrors boot state rather than an explicit user
+      // command, so it must not announce and dismiss the mobile Agents home.
+      runWithOwner(null, () => surfaces.openMainLaunch())
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
+      // A Live Mode view command asks to be announced.
+      runWithOwner(null, () =>
+        surfaces.applyView(
+          {
+            surface: "chat",
+            threadId: "chat-3",
+            settingsTab: null,
+            memoriesTab: null,
+          },
+          { announce: true }
+        )
+      )
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 4)
+      dispose()
+    })
+  })
+
   it("routes the sidebar Back action through the settings return command", () => {
     createRoot((dispose) => {
       runWithOwner(null, () => {
@@ -132,6 +189,51 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("allows explicit Billing after consent while keeping generic Cmd+, and pre-consent Billing held", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => surfaces.openNewChat())
+      flush()
+      flush()
+      expect(pendingAgentThread()?.agentId).toBe("main")
+
+      // Pre-consent: Billing stays held and does not leave the setup chat.
+      runWithOwner(null, () => setSettingsHeld(true, { awaitingConsent: true }))
+      flush()
+      mocks.requestSettings.mockClear()
+      try {
+        runWithOwner(null, () => surfaces.openSettings("usage"))
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledWith("usage")
+        expect(pendingAgentThread()?.agentId).toBe("main")
+
+        // Post-consent: generic openSettings() (Cmd+,) stays held with no tab,
+        // so a remembered `usage` last-tab cannot bypass the hold.
+        runWithOwner(null, () => setSettingsHeld(true))
+        flush()
+        mocks.requestSettings.mockClear()
+        runWithOwner(null, () => surfaces.openSettings())
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith()
+        expect(pendingAgentThread()?.agentId).toBe("main")
+
+        // Post-consent: explicit Billing ("usage") leaves the draft and opens Settings.
+        mocks.requestSettings.mockClear()
+        runWithOwner(null, () => surfaces.openSettings("usage"))
+        flush()
+        flush()
+        expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+        expect(pendingAgentThread()).toBeNull()
+      } finally {
+        runWithOwner(null, () => setSettingsHeld(false))
+        flush()
+      }
+      dispose()
+    })
+  })
+
   it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
@@ -156,6 +258,31 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
+
+  it("signals a fresh draft reset when opening an explicit New Thread (DITTO-2586)", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      const before = pendingAgentThreadResetSeq()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before)
+
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before + 1)
+
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      expect(pendingAgentThreadResetSeq()).toBe(before + 2)
       dispose()
     })
   })
@@ -184,7 +311,6 @@ describe("useSurfaceCoordinator", () => {
     mocks.sessions = []
     mocks.agents = []
     mocks.kgID = ""
-    mocks.genUIEnabled = true
     sessionStorage.clear()
     setCardSurfaceScope(`reset:${crypto.randomUUID()}`)
     flush()
@@ -866,6 +992,36 @@ describe("useSurfaceCoordinator", () => {
       flush()
       expect(pendingAgentThread()).toBeNull()
       dispose()
+    })
+  })
+
+  it("leaves an active personal PR thread for Main Ditto when opening Chats", () => {
+    mocks.activeThreadID = "pr-thread-99"
+    mocks.agents = [{ id: "main", name: "Ditto", mainThreadId: "main-1" }]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        setActivePersonalPRThreadId("pr-thread-99")
+      })
+      flush()
+      vi.clearAllMocks()
+      try {
+        runWithOwner(null, () => {
+          surfaces.openPrimary("chats")
+        })
+        flush()
+        flush()
+        expect(mocks.setActiveThreadId).toHaveBeenCalledWith("main-1", {
+          resolvedIn: "",
+        })
+        expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
+      } finally {
+        runWithOwner(null, () => {
+          setActivePersonalPRThreadId(null)
+        })
+        flush()
+        dispose()
+      }
     })
   })
 })

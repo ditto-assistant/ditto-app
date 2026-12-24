@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Choose what private memories you share",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review memory excerpts before sending",
+          "description": "When Sovereign Memory is available, chats with a personal agent can find relevant memories on your device and let you review selected excerpts before sharing them. Ditto checks your sharing choice again before sending, and keeps private chat turns encrypted across devices paired for recall."
+        },
+        {
+          "type": "improved",
+          "title": "Recall memories across conversations",
+          "description": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
+        }
+      ]
+    },
+    {
+      "title": "Move between screens more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep settings steady while they load",
+          "description": "Opening screens takes less styling work, and Profile and Billing stay in place while their information loads instead of jumping around."
+        }
+      ]
+    },
+    {
+      "title": "Top up with a TAO wallet",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use familiar credit amounts with detected wallets",
+          "description": "When Pay with TAO is available, credit top-ups can now use the same preset amounts with detected TAO wallets, making it easier to choose how much to add."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "slug": "weekly-topic-watch",
+  "name": "Weekly topic watch",
+  "description": "Gather recent notes and web updates on tracked topics, summarize what changed, and save a weekly brief.",
+  "steps": [
+    {
+      "key": "gather",
+      "name": "Gather memories and web results",
+      "kind": "script",
+      "script": "                               \n                    \n               \n \n\nfunction gather()               {\n  const memories = tools.search_memories({\n    queries: [\"topics I am tracking\", \"open research questions\"],\n    since: \"7 days ago\",\n  });\n  const web = tools.search_web({\n    queries: [\"AI agent workflows release notes this week\"],\n  });\n  return { memories, web };\n}\nconst __step = gather;\nreturn __step(typeof context === 'undefined' ? undefined : context);\n",
+      "allowed_tools": [
+        "search_memories",
+        "search_web"
+      ],
+      "timeout_seconds": 120,
+      "max_tool_calls": 4
+    },
+    {
+      "key": "summarize",
+      "name": "Summarize changes",
+      "kind": "agentic",
+      "goal": "Read the gathered memories and web results in context.\nUse `read_links` only on the 2 or 3 most relevant URLs.\nReturn a JSON object with this shape and nothing else:\n\n{\n\"title\": \"Short headline for this week\",\n\"summary\": \"Three concise bullet points with source links\"\n}\n",
+      "allowed_tools": [
+        "read_links",
+        "search_memories"
+      ],
+      "timeout_seconds": 300,
+      "max_tool_calls": 10,
+      "max_turns": 6
+    },
+    {
+      "key": "deliver",
+      "name": "Save brief and notify",
+      "kind": "script",
+      "script": "                         \n                 \n                   \n \n\n                       \n                                            \n \n\nfunction parseSummary(raw                          )                {\n  if (typeof raw === \"string\") {\n    const start = raw.indexOf(\"{\");\n    const end = raw.lastIndexOf(\"}\");\n    if (start >= 0 && end > start) {\n      return JSON.parse(raw.slice(start, end + 1))                 ;\n    }\n    return { title: \"Weekly topic watch\", summary: raw };\n  }\n  return raw ?? {};\n}\n\nfunction deliver(context             ) {\n  const brief = parseSummary(context.summarize);\n  const title = brief.title ?? \"Weekly topic watch\";\n  const body = brief.summary ?? \"No updates found this week.\";\n\n  tools.save_memory({\n    content: `${title}\\n\\n${body}`,\n    source_context: \"weekly-topic-watch\",\n  });\n  tools.notify_me({ title, body, severity: \"info\" });\n\n  return { delivered: true, title };\n}\nconst __step = deliver;\nreturn __step(typeof context === 'undefined' ? undefined : context);\n",
+      "allowed_tools": [
+        "save_memory",
+        "notify_me"
+      ],
+      "timeout_seconds": 120,
+      "max_tool_calls": 4
+    }
+  ],
+  "schedule": {
+    "cron": "0 8 * * 1",
+    "timezone": "UTC"
+  },
+  "enabled": true,
+  "dry_run": false
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand preference learning in Main Ditto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why learning paused or saved nothing",
+          "description": "Instructions & style now shows the last learning check, why a preference was or was not saved, and when another check is expected. The status also explains pauses and inactive agents, and refreshes when you open the page."
+        }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,21 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
+import { afterNextPaint } from "@/lib/deferredOpen"
 import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
+import { clearAllTermsConsentSnapshots } from "@/lib/tosConsentSnapshot"
+import {
+  deserializePersistedCache,
+  serializeQuerySnapshot,
+} from "@/lib/persistedCacheSerializer"
+import { isTerminalPollError } from "@/types/errors"
+import {
+  bindSubjectUnlockQueryClient,
+  clearSubjectUnlock,
+  isSubjectPrivacyQuery,
+  subjectUnlockSessionHeld,
+} from "@/lib/subjectUnlock"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -18,7 +32,12 @@ const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
 // v6 discards legacy snapshots that could include plaintext mutation variables.
-const CACHE_BUSTER = "v6"
+// v7 switches to the Date-preserving serializer (DITTO-3228); older snapshots
+// restored Dates as strings and are dropped once.
+// v8 scopes the agent-directory query with excludeConnectors=1 so synced
+// messaging connector rows cannot crowd out Ditto agents; older cached
+// directory pages carry unscoped cursors that the server rejects with 400.
+const CACHE_BUSTER = "v8"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -27,6 +46,7 @@ const DB_VERSION = 1
 const QUERY_CACHE_KEY = `ditto-solid-query:${getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")}`
 
 // Track IndexedDB availability and initialization state
+let cacheGeneration = 0
 let dbUnavailable = false
 let dbChecked = false
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -121,13 +141,20 @@ const indexedDBStorage = {
     }
   },
 
-  setItem: async (key: string, value: string): Promise<void> => {
+  setItem: async (
+    key: string,
+    value: string,
+    generation = cacheGeneration
+  ): Promise<void> => {
     if (dbUnavailable) {
       return
     }
     try {
       const db = await openDatabase()
 
+      // A clear can race both serialization and opening IndexedDB. Once
+      // started, readwrite transactions on this store execute in order.
+      if (generation !== cacheGeneration) return
       return new Promise((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, "readwrite")
         const store = transaction.objectStore(STORE_NAME)
@@ -182,23 +209,103 @@ export const queryClient = new QueryClient({
       // that would be restored from disk must not be GC-able sooner in memory.
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: (failureCount, error) =>
+        !isTerminalPollError(error) && failureCount < 1,
+      // TanStack's default index-based `replaceEqualDeep` aliases identical
+      // empty arrays/objects (`[]`, `{}`) across different entities whenever an
+      // array shifts (prepends, inserts, removals). `@tanstack/solid-query`
+      // already reconciles query data inside a Solid 2 `createProjection`
+      // (keyed by `id`), whose `fam.map` maps raw references 1-to-1 to store
+      // targets — so cross-entity aliasing causes an update on one item to
+      // leak into unrelated siblings. Per-query functions still override this.
+      structuralSharing: false,
     },
   },
 })
+bindSubjectUnlockQueryClient(queryClient)
 
-/**
- * Async storage persister using native IndexedDB.
- * Built-in 1-second throttling prevents excessive writes.
- * Gracefully degrades to no-op if IndexedDB is unavailable.
- * Defers initial access to allow Firebase auth to initialize first.
- *
- * @public - Used by App.tsx for query persistence
- */
-export const persister = createAsyncStoragePersister({
-  storage: indexedDBStorage,
-  key: QUERY_CACHE_KEY,
-})
+// TanStack throttles writes but runs the first serialize() synchronously
+// inside the query notification. Both the Date-aware walk and IDB put can
+// block a route change. Yield inside the throttle, once per actual write.
+function createCacheWriter(generation: number) {
+  return createAsyncStoragePersister({
+    storage: {
+      ...indexedDBStorage,
+      setItem: (key, value) => indexedDBStorage.setItem(key, value, generation),
+    },
+    key: QUERY_CACHE_KEY,
+    serialize: async (client) => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        typeof requestAnimationFrame === "function" &&
+        generation === cacheGeneration
+      ) {
+        const queued = performance.now()
+        await new Promise<void>((resolve) => afterNextPaint(resolve))
+        // A lazy page can still be loading at the first frame. Give its
+        // module one more frame to mount before a large synchronous encode.
+        // Do not extend a stalled frame or delay a hidden tab's flush.
+        if (
+          client.clientState.queries.length &&
+          generation === cacheGeneration &&
+          document.visibilityState === "visible" &&
+          performance.now() - queued < 80
+        )
+          await new Promise<void>((resolve) =>
+            afterNextPaint(resolve, { lastResortMs: 80 })
+          )
+      }
+      // A retired writer cannot store this result. Avoid walking its data.
+      if (generation !== cacheGeneration) return ""
+      const value = await serializeQuerySnapshot(
+        client,
+        () => generation === cacheGeneration
+      )
+      // IndexedDB can itself take tens of milliseconds to clone a large
+      // string. Give pending input a turn between the final slice and put.
+      if (
+        value.length >= 256 * 1024 &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+      return value
+    },
+    deserialize: deserializePersistedCache,
+  })
+}
+
+// Only the device store and verified relay responses should establish vault
+// state. In particular, local device queries have an infinite stale time.
+const sovereignRoots = new Set<unknown>([
+  "sovereignStatus",
+  "sovereignRoster",
+  "sovereignLocalDevice",
+])
+
+let writer = createCacheWriter(cacheGeneration)
+export const persister: ReturnType<typeof createAsyncStoragePersister> = {
+  persistClient: (client) => writer.persistClient(client),
+  restoreClient: async () => {
+    const snapshot = await writer.restoreClient()
+    if (snapshot) {
+      // Older clients included device metadata in their startup snapshot.
+      snapshot.clientState.queries = snapshot.clientState.queries.filter(
+        (query) => !sovereignRoots.has(query.queryKey[0])
+      )
+    }
+    return snapshot
+  },
+  removeClient: () => {
+    // Retire queued and in-flight writes, including the throttle's trailing
+    // call. New sessions must not wait behind an old session's timer.
+    const previous = writer
+    writer = createCacheWriter(++cacheGeneration)
+    return previous.removeClient()
+  },
+}
 
 /**
  * Query roots kept in memory but never written to IndexedDB. The persister
@@ -211,23 +318,63 @@ export const persister = createAsyncStoragePersister({
  * paint the app on boot; they refetch when their screen opens.
  */
 const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
+  // Keep owner-only account labels and grant handles out of IndexedDB.
+  "oauth-consent-context",
+  "oauthGrants",
   "recipe-run",
+  // Names of hidden/locked subjects (Settings -> Security).
+  "subject-privacy",
   "recipe-runs",
   "automation-tools",
   // Large settings/catalog/memories/files caches not needed for first-paint
   // main chat boot; keeping them out of IndexedDB makes startup cache restore
-  // fast and avoids multi-megabyte JSON.parse pauses before queries start.
+  // fast, avoids multi-megabyte JSON.parse pauses before queries start, and
+  // prevents a scrolled multi-page Composio catalog from triggering a 30+ page
+  // sequential refetch storm on reload (DITTO-3844).
+  "composio-apps",
   "openRouterModels",
   "modelsV5",
   "agent-artifacts",
+  // The approval preview contains the complete unpublished HTML source.
+  "page-link-preview",
+  // Always recheck publication before showing an external Space.
+  "public-space",
+  "public-space-graph",
   "memory-search",
   "memory-graph",
   "memory-facts",
+  // Composer drafts already have a synchronous localStorage mirror
+  // (composerDrafts.ts); keeping them out of IndexedDB stops draft updates
+  // from triggering full-cache re-serialization while typing.
+  "agentDraft",
+  // Shared boards and their discussion must not outlive Space access.
+  "todos",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
+  // Never write subject answers to disk while locked subjects are open: the
+  // persisted cache outlives the unlock session.
+  if (subjectUnlockSessionHeld() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
+  if (sovereignRoots.has(root)) return false
+  // Retain the last successful flag map after a failed background refresh.
+  if (
+    root === "features" &&
+    query.state.status === "error" &&
+    query.state.data !== undefined
+  )
+    return true
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
+    if (root === "agentDraft") {
+      try {
+        if (typeof localStorage === "undefined") {
+          return defaultShouldDehydrateQuery(query)
+        }
+        void localStorage
+      } catch {
+        return defaultShouldDehydrateQuery(query)
+      }
+    }
     return false
   }
   return defaultShouldDehydrateQuery(query)
@@ -261,9 +408,12 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
  * entries (persister.removeClient) so the next login fetches fresh data.
  */
 export function clearQueryCaches() {
+  clearSubjectUnlock()
   queryClient.clear()
   persister.removeClient()
   clearAllMainFeedSnapshots()
+  clearAllAgentsHomeSnapshots()
+  clearAllTermsConsentSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

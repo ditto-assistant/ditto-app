@@ -9,10 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -87,7 +85,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   localStorage.clear()
   vi.clearAllMocks()
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
   const [uid, updateUid] = createSignal("tile-lifecycle-user")
   setUid = updateUid
   mocks.user = () => ({ uid: uid() })
@@ -380,3 +378,75 @@ it.each(["EXPIRED", "INITIATED", "INITIALIZING", "ACTIVE"])(
     )
   }
 )
+
+it("returns an abandoned expired-account reconnect to Reconnect when backend temporarily reports connecting (DITTO-2550)", async () => {
+  serverStatus = "needs_attention"
+  mocks.list.mockImplementation(async () => ({
+    ok: {
+      apps: [
+        {
+          ...catalogApp(serverStatus),
+          connections: [
+            {
+              id: "ca-expired",
+              status: serverStatus === "connecting" ? "INITIATED" : "EXPIRED",
+              alias: "Work",
+              isDefault: true,
+            },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  }))
+  mocks.reconnect.mockImplementation(async () => {
+    serverStatus = "connecting"
+    return {
+      ok: {
+        redirectUrl: "https://provider.example/reconnect",
+        connectedAccountId: "ca-expired",
+      },
+    }
+  })
+  mount()
+  const tile = await screen.findByRole("button", {
+    name: "Reconnect Airtable",
+  })
+  fireEvent.click(tile)
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+
+  // Closing the reconnect popup immediately recovers the Reconnect action
+  // instead of staying stuck in Connecting until backend timeout.
+  popup.closed = true
+  await screen.findByRole("button", { name: "Reconnect Airtable" })
+  expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("stops POST /complete polling when the OAuth popup is abandoned and across full reloads (DITTO-3705)", async () => {
+  mount()
+  fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+
+  // Abandon the popup without finishing sign-in.
+  popup.closed = true
+  await vi.advanceTimersByTimeAsync(300)
+  mocks.complete.mockClear()
+
+  await vi.advanceTimersByTimeAsync(15_000)
+  window.dispatchEvent(new Event("focus"))
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(mocks.complete).not.toHaveBeenCalled()
+
+  // Simulate full page reload: unmount and mount a fresh tree with a fresh QueryClient.
+  cleanup()
+  client.clear()
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  mount()
+  await vi.advanceTimersByTimeAsync(15_000)
+  window.dispatchEvent(new Event("focus"))
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(mocks.complete).not.toHaveBeenCalled()
+})

@@ -5,6 +5,7 @@
   border-radius: 50%;
   flex: none;
   overflow: hidden;
+  contain: strict;
   background: radial-gradient(
     circle at 42% 38%,
     rgba(92, 225, 230, 0.32),
@@ -17,6 +18,27 @@
     box-shadow 420ms ease,
     filter 420ms ease;
   filter: saturate(0.88) brightness(0.92);
+}
+
+/* 10x8 sprite sheet scaled 1.1x and centered (-5% offset) so frame steps
+   run purely on GPU-composited transform without JS rAF or layout churn. */
+.ditto-memory-orb-idle {
+  position: absolute;
+  top: -5%;
+  left: -5%;
+  width: 1100%;
+  height: 880%;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  display: block;
+  transform: translate3d(0%, 0%, 0);
+  will-change: transform;
+  animation: ditto-memory-orb-idle-frames 2.6s step-end infinite;
+  animation-play-state: paused;
+}
+
+.ditto-memory-orb[data-motion="running"] .ditto-memory-orb-idle {
+  animation-play-state: running;
 }
 
 .ditto-memory-orb canvas {
@@ -51,9 +73,250 @@
   filter: none;
 }
 
+@keyframes ditto-memory-orb-idle-frames {
+  0% {
+    transform: translate3d(0%, 0%, 0);
+  }
+  1.2821% {
+    transform: translate3d(-10%, 0%, 0);
+  }
+  2.5641% {
+    transform: translate3d(-20%, 0%, 0);
+  }
+  3.8462% {
+    transform: translate3d(-30%, 0%, 0);
+  }
+  5.1282% {
+    transform: translate3d(-40%, 0%, 0);
+  }
+  6.4103% {
+    transform: translate3d(-50%, 0%, 0);
+  }
+  7.6923% {
+    transform: translate3d(-60%, 0%, 0);
+  }
+  8.9744% {
+    transform: translate3d(-70%, 0%, 0);
+  }
+  10.2564% {
+    transform: translate3d(-80%, 0%, 0);
+  }
+  11.5385% {
+    transform: translate3d(-90%, 0%, 0);
+  }
+  12.8205% {
+    transform: translate3d(0%, -12.5%, 0);
+  }
+  14.1026% {
+    transform: translate3d(-10%, -12.5%, 0);
+  }
+  15.3846% {
+    transform: translate3d(-20%, -12.5%, 0);
+  }
+  16.6667% {
+    transform: translate3d(-30%, -12.5%, 0);
+  }
+  17.9487% {
+    transform: translate3d(-40%, -12.5%, 0);
+  }
+  19.2308% {
+    transform: translate3d(-50%, -12.5%, 0);
+  }
+  20.5128% {
+    transform: translate3d(-60%, -12.5%, 0);
+  }
+  21.7949% {
+    transform: translate3d(-70%, -12.5%, 0);
+  }
+  23.0769% {
+    transform: translate3d(-80%, -12.5%, 0);
+  }
+  24.3590% {
+    transform: translate3d(-90%, -12.5%, 0);
+  }
+  25.6410% {
+    transform: translate3d(0%, -25%, 0);
+  }
+  26.9231% {
+    transform: translate3d(-10%, -25%, 0);
+  }
+  28.2051% {
+    transform: translate3d(-20%, -25%, 0);
+  }
+  29.4872% {
+    transform: translate3d(-30%, -25%, 0);
+  }
+  30.7692% {
+    transform: translate3d(-40%, -25%, 0);
+  }
+  32.0513% {
+    transform: translate3d(-50%, -25%, 0);
+  }
+  33.3333% {
+    transform: translate3d(-60%, -25%, 0);
+  }
+  34.6154% {
+    transform: translate3d(-70%, -25%, 0);
+  }
+  35.8974% {
+    transform: translate3d(-80%, -25%, 0);
+  }
+  37.1795% {
+    transform: translate3d(-90%, -25%, 0);
+  }
+  38.4615% {
+    transform: translate3d(0%, -37.5%, 0);
+  }
+  39.7436% {
+    transform: translate3d(-10%, -37.5%, 0);
+  }
+  41.0256% {
+    transform: translate3d(-20%, -37.5%, 0);
+  }
+  42.3077% {
+    transform: translate3d(-30%, -37.5%, 0);
+  }
+  43.5897% {
+    transform: translate3d(-40%, -37.5%, 0);
+  }
+  44.8718% {
+    transform: translate3d(-50%, -37.5%, 0);
+  }
+  46.1538% {
+    transform: translate3d(-60%, -37.5%, 0);
+  }
+  47.4359% {
+    transform: translate3d(-70%, -37.5%, 0);
+  }
+  48.7179% {
+    transform: translate3d(-80%, -37.5%, 0);
+  }
+  50.0000% {
+    transform: translate3d(-90%, -37.5%, 0);
+  }
+  51.2821% {
+    transform: translate3d(0%, -50%, 0);
+  }
+  52.5641% {
+    transform: translate3d(-10%, -50%, 0);
+  }
+  53.8462% {
+    transform: translate3d(-20%, -50%, 0);
+  }
+  55.1282% {
+    transform: translate3d(-30%, -50%, 0);
+  }
+  56.4103% {
+    transform: translate3d(-40%, -50%, 0);
+  }
+  57.6923% {
+    transform: translate3d(-50%, -50%, 0);
+  }
+  58.9744% {
+    transform: translate3d(-60%, -50%, 0);
+  }
+  60.2564% {
+    transform: translate3d(-70%, -50%, 0);
+  }
+  61.5385% {
+    transform: translate3d(-80%, -50%, 0);
+  }
+  62.8205% {
+    transform: translate3d(-90%, -50%, 0);
+  }
+  64.1026% {
+    transform: translate3d(0%, -62.5%, 0);
+  }
+  65.3846% {
+    transform: translate3d(-10%, -62.5%, 0);
+  }
+  66.6667% {
+    transform: translate3d(-20%, -62.5%, 0);
+  }
+  67.9487% {
+    transform: translate3d(-30%, -62.5%, 0);
+  }
+  69.2308% {
+    transform: translate3d(-40%, -62.5%, 0);
+  }
+  70.5128% {
+    transform: translate3d(-50%, -62.5%, 0);
+  }
+  71.7949% {
+    transform: translate3d(-60%, -62.5%, 0);
+  }
+  73.0769% {
+    transform: translate3d(-70%, -62.5%, 0);
+  }
+  74.3590% {
+    transform: translate3d(-80%, -62.5%, 0);
+  }
+  75.6410% {
+    transform: translate3d(-90%, -62.5%, 0);
+  }
+  76.9231% {
+    transform: translate3d(0%, -75%, 0);
+  }
+  78.2051% {
+    transform: translate3d(-10%, -75%, 0);
+  }
+  79.4872% {
+    transform: translate3d(-20%, -75%, 0);
+  }
+  80.7692% {
+    transform: translate3d(-30%, -75%, 0);
+  }
+  82.0513% {
+    transform: translate3d(-40%, -75%, 0);
+  }
+  83.3333% {
+    transform: translate3d(-50%, -75%, 0);
+  }
+  84.6154% {
+    transform: translate3d(-60%, -75%, 0);
+  }
+  85.8974% {
+    transform: translate3d(-70%, -75%, 0);
+  }
+  87.1795% {
+    transform: translate3d(-80%, -75%, 0);
+  }
+  88.4615% {
+    transform: translate3d(-90%, -75%, 0);
+  }
+  89.7436% {
+    transform: translate3d(0%, -87.5%, 0);
+  }
+  91.0256% {
+    transform: translate3d(-10%, -87.5%, 0);
+  }
+  92.3077% {
+    transform: translate3d(-20%, -87.5%, 0);
+  }
+  93.5897% {
+    transform: translate3d(-30%, -87.5%, 0);
+  }
+  94.8718% {
+    transform: translate3d(-40%, -87.5%, 0);
+  }
+  96.1538% {
+    transform: translate3d(-50%, -87.5%, 0);
+  }
+  97.4359% {
+    transform: translate3d(-60%, -87.5%, 0);
+  }
+  98.7179% {
+    transform: translate3d(-70%, -87.5%, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ditto-memory-orb,
   .ditto-memory-orb .ditto-memory-orb-rec {
     transition: none;
+  }
+
+  .ditto-memory-orb-idle {
+    animation: none;
   }
 }

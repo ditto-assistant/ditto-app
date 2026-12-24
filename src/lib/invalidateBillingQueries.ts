@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/solid-query"
 
 const ACCOUNT_BILLING_KEYS = new Set([
   "billingResources",
+  "billingUsageForecast",
   "resourceSubscription",
   "paygBilling",
   "autoTopUp",
@@ -22,14 +23,20 @@ const COMPANY_BILLING_KEY_LENGTH: Record<string, number> = {
 export function invalidateBillingQueries(
   client: QueryClient,
   uid: string,
-  companyIds: readonly string[] = []
+  companyIds: readonly string[] = [],
+  options?: { exclude?: readonly string[] }
 ) {
+  const excluded = options?.exclude ? new Set(options.exclude) : undefined
   return client.invalidateQueries({
-    predicate: ({ queryKey }) =>
-      queryKey[0] === "resourceBillingPlans" ||
-      (ACCOUNT_BILLING_KEYS.has(String(queryKey[0])) &&
-        queryKey.includes(uid)) ||
-      companyBillingKeyFor(queryKey, uid, companyIds),
+    predicate: ({ queryKey }) => {
+      const root = String(queryKey[0])
+      if (excluded?.has(root)) return false
+      return (
+        root === "resourceBillingPlans" ||
+        (ACCOUNT_BILLING_KEYS.has(root) && queryKey.includes(uid)) ||
+        companyBillingKeyFor(queryKey, uid, companyIds)
+      )
+    },
   })
 }
 

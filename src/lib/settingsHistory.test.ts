@@ -86,16 +86,19 @@ describe("planSettingsHistoryStep", () => {
     ["/chat/t1?graph=team%20a", "/chat/t1?graph=team+a"],
     ["/chat/t1?b=2&graph=a", "/chat/t1?graph=a&b=2"],
     ["/chat/t%C3%A9", "/chat/t\u00e9"],
-  ])("pops when the return path %s and the exit %s are the same place", (recorded, desired) => {
-    expect(
-      planSettingsHistoryStep({
-        current: "/settings/apps",
-        desired,
-        normalize: false,
-        entryState: from(recorded),
-      })
-    ).toEqual({ kind: "back" })
-  })
+  ])(
+    "pops when the return path %s and the exit %s are the same place",
+    (recorded, desired) => {
+      expect(
+        planSettingsHistoryStep({
+          current: "/settings/apps",
+          desired,
+          normalize: false,
+          entryState: from(recorded),
+        })
+      ).toEqual({ kind: "back" })
+    }
+  )
 
   it("pops when Settings was opened on an explicit ?graph=main and exits to Main", () => {
     expect(
@@ -155,20 +158,19 @@ describe("planSettingsHistoryStep", () => {
   // A Memory space switch inside Settings (review on #3934): popping would
   // land on the old space's entry and switch back, so the exit writes over
   // the Settings entry and Back reaches the opener instead of Settings.
-  it.each([
-    ["/chat/t1?graph=b"],
-    ["/?graph=b"],
-    ["/chat?graph=b"],
-  ])("leaving after a space switch replaces the entry (%s)", (desired) => {
-    expect(
-      planSettingsHistoryStep({
-        current: "/settings/models?graph=b",
-        desired,
-        normalize: false,
-        entryState: from("/chat/t1?graph=a"),
-      })
-    ).toEqual({ kind: "navigate", replace: true })
-  })
+  it.each([["/chat/t1?graph=b"], ["/?graph=b"], ["/chat?graph=b"]])(
+    "leaving after a space switch replaces the entry (%s)",
+    (desired) => {
+      expect(
+        planSettingsHistoryStep({
+          current: "/settings/models?graph=b",
+          desired,
+          normalize: false,
+          entryState: from("/chat/t1?graph=a"),
+        })
+      ).toEqual({ kind: "navigate", replace: true })
+    }
+  )
 
   it("leaving after switching back to Main replaces too", () => {
     expect(

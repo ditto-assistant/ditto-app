@@ -28,7 +28,7 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       .getByRole("button", { name: "Back to agents", exact: true })
       .filter({ visible: true })
     if (await back.count()) await back.first().click()
-    const exit = page.getByRole("button", { name: "Exit settings" })
+    const exit = page.locator('[data-testid="configuration-exit"]:visible')
     if (await exit.isVisible()) await exit.click()
   }
   const state = () =>
@@ -81,7 +81,7 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       const railButtons = rail
         ? [
             ...rail.querySelectorAll<HTMLElement>(
-              ".studio-rail__item, .launcher__trigger, .studio-account, .studio-footer-settings-icon, .studio-settings-link"
+              ".studio-rail__item, .launcher__trigger, .studio-account, .studio-settings-link"
             ),
           ].filter((element) => element.getClientRects().length > 0)
         : []
@@ -136,7 +136,8 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
     },
     {
       name: "Code",
-      open: () => launch("Ditto Code"),
+      // Code is in the Tools launcher (DITTO-4076).
+      open: () => launch("Code"),
       ready: ".studio-panel .code-panel",
     },
     {
@@ -146,14 +147,16 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
     },
     {
       name: "Settings",
-      open: () =>
-        page.getByRole("button", { name: "Settings", exact: true }).click(),
+      open: async () => {
+        await page.locator(".studio-account:visible").click()
+        await page
+          .getByRole("menuitem", { name: "Settings", exact: true })
+          .click()
+      },
       ready: "#studio-settings-content",
     },
     {
       // A former Customize page, which is a Settings page now (DITTO-2472).
-      // Opened last: the footer's Settings button is not offered while
-      // Settings is already open.
       name: "Settings: Models",
       open: () =>
         page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models")),

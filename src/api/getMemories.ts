@@ -8,6 +8,7 @@ export const CreateImageResultSchema = z.object({
   title: z.string(),
   displayed: z.boolean().optional(),
   presented: z.boolean().optional(),
+  pdfPreview: z.boolean().optional(),
   artifactId: z.string().optional(),
   agentId: z.string().optional(),
   artifactURI: z.string().optional(),

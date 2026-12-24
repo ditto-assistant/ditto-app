@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add credits with TAO or staked $DITTO",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pay with TAO in Usage settings",
+          "description": "If your account has Pay with TAO, open Settings → Usage to link a wallet payment key and add credits with TAO. You can also use eligible SN118 $DITTO stake, finish a pending deposit, and follow the provided command-line instructions when needed."
+        }
+      ]
+    }
+  ]
+}

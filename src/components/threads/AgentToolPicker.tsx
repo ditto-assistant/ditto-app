@@ -97,6 +97,7 @@ const groupToolsByAccess = (tools: AgentTool[]) =>
 const DITTO_CATEGORIES = [
   { id: "browser", label: "Browser" },
   { id: "memory", label: "Memory" },
+  { id: "spaces", label: "Spaces" },
   { id: "research", label: "Research" },
   { id: "images", label: "Images" },
   { id: "documents", label: "Documents" },
@@ -108,6 +109,9 @@ const dittoCategoryId = (toolName: string) => {
   if (toolName.startsWith("browser_")) return "browser"
   if (toolName.includes("memor") || toolName.includes("subject")) {
     return "memory"
+  }
+  if (toolName.includes("space")) {
+    return "spaces"
   }
   if (
     toolName === "read_links" ||

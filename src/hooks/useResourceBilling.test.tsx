@@ -18,6 +18,45 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe("resource billing authority after refresh", () => {
+  it("publishes a warm answer without a Retry and drops it for a cold workspace", async () => {
+    const client = new QueryClient()
+    const personal = resourcesFixture()
+    client.setQueryData(["billingResources", "actor", "personal"], personal)
+    let reject!: (error: Error) => void
+    read.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    const [company, setCompany] = createSignal<string>()
+    let billing!: ReturnType<typeof useResourceBilling>
+    render(() => (
+      <QueryClientProvider client={client}>
+        {(() => {
+          billing = useResourceBilling(company)
+          return null
+        })()}
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(billing.snapshot()).toEqual(personal))
+    flush()
+    expect(billing.snapshot()).toEqual(personal)
+    expect(read).not.toHaveBeenCalled()
+    setCompany("new-space")
+    flush()
+    expect(billing.snapshot()).toBeUndefined()
+    await waitFor(() => expect(read).toHaveBeenCalledWith("new-space"))
+    expect(billing.snapshot()).toBeUndefined()
+    reject(new Error("offline"))
+    await waitFor(() => expect(billing.query.isError).toBe(true))
+    expect(billing.snapshot()).toBeUndefined()
+    setCompany(undefined)
+    flush()
+    expect(billing.snapshot()).toEqual(personal)
+    client.clear()
+  })
+
   it("keeps one personal snapshot when an empty company ID becomes undefined", async () => {
     const value = resourcesFixture()
     read.mockResolvedValue(value)

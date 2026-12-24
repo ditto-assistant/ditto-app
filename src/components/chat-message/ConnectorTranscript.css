@@ -148,8 +148,16 @@
   color: var(--connector-accent-5);
 }
 
+/* `max-width` caps the bubble at its column. A right-aligned (own) bubble is
+   otherwise sized to its content's min-content width, and a fenced code block
+   (`pre` is `width: max-content`) makes that its longest line, so the bubble
+   grew past the column and overflowed off the left edge of the transcript.
+   Capped, the code block's own `.code-container` scrolls horizontally. */
 .connector-bubble {
   position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   padding: 7px 12px;
   border-radius: 14px;
   background-color: var(--muted);

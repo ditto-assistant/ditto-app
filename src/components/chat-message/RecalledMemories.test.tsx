@@ -164,4 +164,243 @@ describe("RecalledMemories", () => {
         ?.memories
     ).toEqual([{ pairID: "kept", preview: "User: hi" }])
   })
+
+  it("renders subtle provenance and chronological cues without cluttering direct memories", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "direct-only",
+            preview: "Plain direct memory",
+            matchKind: "direct",
+          },
+          {
+            pairID: "bridged-current",
+            preview: "Cedarpoint Clinic moved to Maple Ave",
+            matchKind: "entity_bridge",
+            bridgeTerm: "Cedarpoint Clinic",
+            temporalState: "current",
+          },
+          {
+            pairID: "date-superseded",
+            preview: "Old clinic address on Oak St",
+            matchKind: "date_backlink",
+            linkedDate: "2026-03-14",
+            temporalState: "superseded",
+            supersededBy: "bridged-current",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    // Direct memory carries no extra badge clutter.
+    expect(pills[0]).not.toHaveAttribute("data-match-kind")
+    expect(pills[0]).not.toHaveAttribute("data-temporal-state")
+    expect(pills[0]).not.toHaveClass("chat-memory-card-pill--muted")
+
+    // Bridged current memory shows entity link and Latest cue.
+    expect(pills[1]).toHaveAttribute("data-match-kind", "entity_bridge")
+    expect(pills[1]).toHaveTextContent("Linked via Cedarpoint Clinic")
+    expect(pills[1]).toHaveTextContent("Latest")
+
+    // Superseded date-linked memory shows Date link + muted Updated later cue.
+    expect(pills[2]).toHaveAttribute("data-match-kind", "date_backlink")
+    expect(pills[2]).toHaveAttribute("data-temporal-state", "superseded")
+    expect(pills[2]).toHaveClass("chat-memory-card-pill--muted")
+    expect(pills[2]).toHaveTextContent("Date link")
+    expect(pills[2]).toHaveTextContent("Updated later")
+  })
+
+  it("renders Similar phrase, Relationship chain, and Fuzzy match cues cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "echo-1",
+            preview: "Plumber fixed the leaking shutoff valve",
+            matchKind: "descriptive_echo",
+            bridgeTerm: "leaking shutoff valve under the sink",
+          },
+          {
+            pairID: "chain-1",
+            preview: "Maya Chen adopted Mochi",
+            matchKind: "relationship_chain",
+            bridgeTerm: "Elena → Maya Chen",
+          },
+          {
+            pairID: "fuzzy-1",
+            preview: "Hotel confirmation ORD-3753",
+            matchKind: "fuzzy_match",
+            bridgeTerm: "3753",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "descriptive_echo")
+    expect(pills[0]).toHaveTextContent("Similar phrase")
+
+    expect(pills[1]).toHaveAttribute("data-match-kind", "relationship_chain")
+    expect(pills[1]).toHaveTextContent("Relationship chain")
+
+    expect(pills[2]).toHaveAttribute("data-match-kind", "fuzzy_match")
+    expect(pills[2]).toHaveTextContent("Fuzzy match")
+  })
+
+  it("renders Entity timeline cues cleanly while keeping direct matches uncluttered", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "direct-1",
+            preview: "Maya Lin joined the design team in Austin",
+            matchKind: "direct",
+          },
+          {
+            pairID: "timeline-1",
+            preview: "Maya Lin left the company last week",
+            matchKind: "entity_timeline",
+            bridgeTerm: "Maya Lin",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).not.toHaveAttribute("data-match-kind")
+    expect(pills[1]).toHaveAttribute("data-match-kind", "entity_timeline")
+    expect(pills[1]).toHaveTextContent("Entity timeline")
+  })
+
+  it("renders Corrects earlier note and Corrected by later note cues cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "corr-1",
+            preview: "Correction on Jon Smyth: works in Austin",
+            temporalState: "current",
+            correctsMemoryID: "orig-1",
+          },
+          {
+            pairID: "orig-1",
+            preview: "Jon Smyth works in Denver",
+            temporalState: "superseded",
+            supersededBy: "corr-1",
+            correctedByMemoryID: "corr-1",
+          },
+          {
+            pairID: "neighbor-1",
+            preview: "Jon Smith works in Boston",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(3)
+
+    expect(pills[0]).toHaveAttribute("data-correction-link", "corrects")
+    expect(pills[0]).toHaveTextContent("Corrects earlier note")
+    expect(pills[0]).not.toHaveClass("chat-memory-card-pill--muted")
+
+    expect(pills[1]).toHaveAttribute("data-correction-link", "corrected_by")
+    expect(pills[1]).toHaveTextContent("Corrected by later note")
+    expect(pills[1]).toHaveClass("chat-memory-card-pill--muted")
+
+    expect(pills[2]).not.toHaveAttribute("data-correction-link")
+    expect(pills[2]).not.toHaveAttribute("data-temporal-state")
+  })
+
+  it("renders Timeline anchor badge and disambiguated_names hint chips without cluttering direct memories", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "anchor-1",
+            preview: "Trip to Denver after Austin move",
+            matchKind: "temporal_anchor",
+            bridgeTerm: "moved to Austin",
+            disambiguated_names: [
+              { mention: "Alex", resolved_full_name: "Alex Chen" },
+            ],
+          },
+          {
+            pairID: "plain-1",
+            preview: "Regular direct match",
+            matchKind: "direct",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "temporal_anchor")
+    expect(pills[0]).toHaveTextContent("Timeline anchor")
+    expect(pills[0]).toHaveTextContent("Alex → Alex Chen")
+    expect(pills[0].getAttribute("title")).toContain("moved to Austin")
+    expect(pills[0].getAttribute("title")).toContain("Alex Chen")
+
+    const hintChips = screen.getAllByTestId("recalled-memory-disambiguation")
+    expect(hintChips).toHaveLength(1)
+    expect(hintChips[0]).toHaveTextContent("Alex → Alex Chen")
+
+    expect(pills[1]).not.toHaveAttribute("data-match-kind")
+    expect(pills[1]).not.toHaveTextContent("Timeline anchor")
+    expect(pills[1]).not.toHaveTextContent("→")
+  })
+
+  it("renders taxonomic_match and canonical_gloss provenance badges cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "tax-1",
+            preview: "Booked a tasting in Bordeaux",
+            matchKind: "taxonomic_match",
+            bridgeTerm: "wine region",
+          },
+          {
+            pairID: "gloss-1",
+            preview: "Order 5 kg of Cu wire",
+            matchKind: "canonical_gloss",
+            bridgeTerm: "copper",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "taxonomic_match")
+    expect(pills[0]).toHaveTextContent("Category match")
+    expect(pills[0].getAttribute("title")).toContain("wine region")
+
+    expect(pills[1]).toHaveAttribute("data-match-kind", "canonical_gloss")
+    expect(pills[1]).toHaveTextContent("Alternate form")
+    expect(pills[1].getAttribute("title")).toContain("copper")
+  })
 })

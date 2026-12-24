@@ -17,7 +17,8 @@ import {
   MAX_LINKED_ACCOUNTS,
   usesAgentConnection,
 } from "@/lib/oauthConsent"
-import { offeredOptInScopes } from "@/lib/oauthOptInScopes"
+import { offeredOptInScopes, offersChatApps } from "@/lib/oauthOptInScopes"
+import type { ChatAppPick } from "@/api/mcpChatApps"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
   MAX_DAILY_SPEND_TOKENS,
@@ -45,7 +46,45 @@ export function oauthFormCapabilities(page: AuthPageData) {
     hasMemoryReadWriteScopes(scope) &&
     usesAgentConnection(scope)
   const partnerConsent = isPartnerGuideScope(scope)
+  const required = params.required_connectors?.split(",") ?? []
+  const providers = [
+    ...required,
+    ...(params.optional_connectors?.split(",") ?? []),
+  ]
+  const accountOptions = oauth?.context?.connectorChoices ?? []
+  const canShare =
+    !partnerConsent &&
+    !usesAgentConnection(scope) &&
+    scope.split(/\s+/).includes("openid") &&
+    oauth?.context?.allowed &&
+    oauth.context.isApp &&
+    !urlClient
+  const reports = providers.map((provider) => ({
+    provider,
+    required: required.includes(provider),
+    accounts: canShare
+      ? accountOptions.filter(
+          (option) =>
+            option.provider === provider &&
+            !!option.choice &&
+            accountOptions.filter((other) => other.choice === option.choice)
+              .length === 1
+        )
+      : [],
+  }))
+  // Match the authorization endpoint. Duplicate providers are invalid
+  // even across required and optional fields. Never repair a malformed
+  // authorization request into a broader or weaker one.
+  const invalidReports =
+    (required.length > 0 && !canShare) ||
+    new Set(providers).size !== providers.length ||
+    providers.some(
+      (p) => p !== "google_analytics" && p !== "google_search_console"
+    )
   return {
+    reports,
+    canShare,
+    invalidReports,
     scope,
     bareClient,
     contextReady,
@@ -61,7 +100,53 @@ export function oauthFormCapabilities(page: AuthPageData) {
           scope,
           oauth?.features?.features?.partner_program === true
         ),
+    chatAppsOffered:
+      !partnerConsent &&
+      offersChatApps(scope, oauth?.chatContext?.chatsEnabled === true),
+    chatApps: oauth?.chatContext?.chatApps ?? [],
   }
+}
+
+/** A chat app as the form carries it: its id and the binding shown. */
+export function chatAppFormValue(pick: ChatAppPick): string {
+  return `${pick.connection_id}:${pick.account_binding}`
+}
+
+/**
+ * The chat apps the person ticked, each with the binding the page showed.
+ * "Select all" (`chat_all`) means every app the page listed as available
+ * (`chat_shown`), not whatever is connected by the time the form is posted.
+ * Only apps this account still has are accepted; the backend re-checks every
+ * binding and refuses one that changed. Null for a malformed form.
+ */
+export function parseChatAppPicks(
+  form: FormData,
+  page: AuthPageData
+): ChatAppPick[] | null {
+  const capability = oauthFormCapabilities(page)
+  const ticked = strings(form, "chat_connection")
+  const shown = strings(form, "chat_shown")
+  const all = scalar(form, "chat_all")
+  if (!ticked || !shown || all === null || (all !== "" && all !== "yes"))
+    return null
+  if (!capability.chatAppsOffered) return []
+  const values = all === "yes" ? shown : ticked
+  const picks: ChatAppPick[] = []
+  const seen = new Set<string>()
+  for (const value of values) {
+    const [id, binding, ...rest] = value.split(":")
+    if (
+      rest.length > 0 ||
+      !id ||
+      !/^[0-9a-f]{64}$/.test(binding ?? "") ||
+      seen.has(id) ||
+      !capability.chatApps.some((c) => c.connection_id === id)
+    )
+      return null
+    seen.add(id)
+    picks.push({ connection_id: id, account_binding: binding })
+  }
+  return picks
 }
 
 function scalar(form: FormData, name: string, fallback = ""): string | null {
@@ -151,6 +236,27 @@ export function parseOAuthConsentForm(
   )
     return null
   const params = page.oauth.params
+  // Recompute offerings from the authenticated server context on every
+  // submission, including terms acceptance. Never trust a posted provider.
+  const accounts = strings(form, "connector_choice")
+  const offered = new Set(
+    capability.reports.flatMap((group) =>
+      group.accounts.map((account) => account.choice)
+    )
+  )
+  if (
+    capability.invalidReports ||
+    !accounts ||
+    accounts.length > 20 ||
+    new Set(accounts).size !== accounts.length ||
+    accounts.some((id) => !offered.has(id)) ||
+    capability.reports.some(
+      (group) =>
+        group.required &&
+        !group.accounts.some((account) => accounts.includes(account.choice))
+    )
+  )
+    return null
   const name = scalar(form, "connection_name")
   const cooldown = scalar(form, "session_cooldown_seconds", "600")
   const mode = scalar(form, "agent_mode", "existing")
@@ -159,6 +265,7 @@ export function parseOAuthConsentForm(
   const writer = scalar(form, "agent_id", MAIN_AGENT_ID)
   const optIns = strings(form, "confirmed_scope")
   const spending = scalar(form, "spending_enabled")
+  const chatPicks = parseChatAppPicks(form, page)
   if (
     name === null ||
     name.length > 200 ||
@@ -171,6 +278,7 @@ export function parseOAuthConsentForm(
     !selected ||
     !writer ||
     !optIns ||
+    !chatPicks ||
     new Set(optIns).size !== optIns.length ||
     optIns.some((scope) => !capability.offeredOptIns.includes(scope)) ||
     (spending !== "" && spending !== "yes")
@@ -234,11 +342,21 @@ export function parseOAuthConsentForm(
     dailyTokens,
     creating ? undefined : selected,
     capability.automaticRouting,
-    optIns
+    optIns,
+    chatPicks
   )
   if (!request) return null
   const links = selectedLinkAccountIDs(form, page, request.scope ?? "")
   if (links === null) return null
+  if (capability.canShare && capability.reports.length) {
+    if (links.length) return null
+    return {
+      ...request,
+      required_connectors: params.required_connectors || undefined,
+      optional_connectors: params.optional_connectors || undefined,
+      connector_choices: accounts,
+    }
+  }
   return links.length > 0
     ? { ...request, link_accounts: links.length }
     : request
@@ -257,4 +375,56 @@ export function parseAppConsentForm(
     selected.every((scope) => request.requestedScopes.includes(scope))
     ? selected
     : null
+}
+
+/** Group key for a CLI device permission, falling back to its id prefix. */
+export function devicePermissionGroupID(entry: {
+  id: string
+  group?: string
+}): string {
+  const explicit = entry.group?.trim().toLowerCase()
+  if (explicit) return explicit
+  const colon = entry.id.indexOf(":")
+  return colon > 0 ? entry.id.slice(0, colon).toLowerCase() : "other"
+}
+
+/**
+ * The extra permissions a CLI sign-in may carry: exactly the ticked boxes
+ * (plus any group whose "Allow all" checkbox was ticked for no-JS submission),
+ * each one the CLI asked for, deduplicated in catalog order (DITTO-3976,
+ * DITTO-4008). The backend refuses anything else too (`device_permissions_invalid`).
+ */
+export function parseDevicePermissionsForm(
+  form: FormData,
+  page: AuthPageData
+): string[] | null {
+  const device = page.device?.context
+  if (!page.session?.canAccess || !device || device.status !== "pending")
+    return null
+  const requested = new Set(device.permissions.map((entry) => entry.id))
+  const requestedGroups = new Set(
+    device.permissions.map((entry) => devicePermissionGroupID(entry))
+  )
+  const selected = strings(form, "permission")
+  const allGroups = strings(form, "permission_group_all")
+  if (
+    !selected ||
+    !allGroups ||
+    new Set(selected).size !== selected.length ||
+    new Set(allGroups).size !== allGroups.length ||
+    selected.some((id) => !requested.has(id)) ||
+    allGroups.some((group) => !requestedGroups.has(group))
+  )
+    return null
+  const picked = new Set(selected)
+  if (allGroups.length > 0) {
+    const allowedGroups = new Set(allGroups)
+    for (const entry of device.permissions) {
+      if (allowedGroups.has(devicePermissionGroupID(entry)))
+        picked.add(entry.id)
+    }
+  }
+  return device.permissions
+    .map((entry) => entry.id)
+    .filter((id) => picked.has(id))
 }

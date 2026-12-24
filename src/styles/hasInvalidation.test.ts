@@ -105,6 +105,8 @@ function pseudoArguments(compound: string): string[] {
 
 /** A compound led by a type selector or `*`, here or inside :is()/:where(). */
 function isBroadCompound(compound: string): boolean {
+  // An unqualified negation matches nearly every element, even :not(.class).
+  if (compound.startsWith(":not(")) return true
   if (/^(\*|[a-z][a-z0-9]*)(?![a-z0-9-])/.test(compound)) return true
   return pseudoArguments(compound).some((argument) =>
     compounds(argument).some(isBroadCompound)
@@ -176,6 +178,8 @@ describe(":has() invalidation cost", () => {
     expect(hasBroadNonSubjectHas(".a .b > button:not(:has(.c))")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(> svg)")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(.b):hover")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a:has(.b) > :not(.c)")).toBe(true)
+    expect(hasBroadNonSubjectHas(".a:has(.b) > .d:not(.c)")).toBe(false)
     expect(hasBroadNonSubjectHas(".a:has(.b) :not(span)")).toBe(true)
     expect(hasBroadNonSubjectHas('.a:has(.b) :is([title="a)b"], span)')).toBe(
       true

@@ -1,15 +1,6 @@
-import { createSignal, Show } from "solid-js"
+import { createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,11 +8,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { BrandIcon } from "@/components/shell/Brand"
+import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useThreads } from "@/hooks/useThreads"
+import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { JSX } from "@solidjs/web"
@@ -31,9 +23,8 @@ import type { JSX } from "@solidjs/web"
  * it, matching FileRowMenu, so the row stays a single tab stop and the menu
  * gets its own.
  *
- * Archiving asks first. It removes a chat from the sidebar, and the row menu
- * sits directly under the pointer while scrolling a long list — an undo toast
- * alone puts the burden of noticing on the user, and it expires.
+ * Archiving is reversible (chats stay in Archive and an Undo toast is shown),
+ * so it runs immediately without a confirmation dialog.
  *
  * Rename and Pin live here because this menu is now the ONLY per-chat menu in
  * the app. Retiring the legacy shell (#2178) deleted TopBar and
@@ -64,6 +55,7 @@ function MakeWorkflowItem(props: { disabled: boolean; onSelect: () => void }) {
 
 /** How long drafting runs before its status is shown. */
 export const DRAFTING_STATUS_DELAY_MS = 600
+const LOCAL_PIN_ERROR_CLEAR_MS = 8_000
 
 export default function ThreadRowMenu(props: {
   session: Session
@@ -76,11 +68,32 @@ export default function ThreadRowMenu(props: {
   onNavigate?: () => void
 }) {
   const t = useT()
-  const { activeThreadId, setActiveThreadId, updateThread, setEditingSession } =
-    useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    updateThread,
+    setEditingSession,
+    captureThreadWriteScope,
+    pinErrorFor,
+    pinWriteSequence,
+  } = useThreads()
   const modal = useModal()
-  const [confirming, setConfirming] = createSignal(false)
   const [archiving, setArchiving] = createSignal(false)
+  const [localPinError, setLocalPinError] = createSignal<string | undefined>()
+  const [localPinErrorTimer, setLocalPinErrorTimer] = createSignal<
+    ReturnType<typeof setTimeout> | undefined
+  >()
+  const clearLocalPinError = () => {
+    const timer = localPinErrorTimer()
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      setLocalPinErrorTimer(undefined)
+    }
+    setLocalPinError(undefined)
+  }
+  onCleanup(clearLocalPinError)
+  const pinError = () =>
+    pinErrorFor ? pinErrorFor(props.session.id) : localPinError()
   const workflow = useSaveAsWorkflow()
 
   const makeWorkflow = async (): Promise<void> => {
@@ -121,17 +134,38 @@ export default function ThreadRowMenu(props: {
 
   const togglePinned = async () => {
     const pinned = !props.session.pinned
+    const sessionId = props.session.id
+    const guard = createPinWriteGuard({
+      sessionId,
+      captureThreadWriteScope,
+      pinWriteSequence,
+      isSupersededPinError,
+    })
+    const errorToastId = `thread-pin-error-${sessionId}`
+    clearLocalPinError()
+    toast.dismiss?.(errorToastId)
     try {
-      await updateThread(props.session.id, { pinned })
+      const req = updateThread(sessionId, { pinned })
+      guard.trackRequest()
+      await req
+      if (!guard.isCurrent()) return
       track("threads", {
         action: pinned ? "pin" : "unpin",
         entry: "v2_sidebar",
       })
       toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
-    } catch {
-      toast.error(
-        pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
-      )
+    } catch (error) {
+      if (guard.shouldIgnoreError(error)) return
+      const message = pinned
+        ? t(msg("Pin did not stick. Try again."))
+        : t(msg("Unpin did not stick. Try again."))
+      if (!pinErrorFor) {
+        setLocalPinError(message)
+        setLocalPinErrorTimer(
+          setTimeout(clearLocalPinError, LOCAL_PIN_ERROR_CLEAR_MS)
+        )
+      }
+      toast.error(message, { id: errorToastId })
     }
   }
 
@@ -163,10 +197,7 @@ export default function ThreadRowMenu(props: {
       // conversation that is no longer in the list.
       if (activeThreadId() === props.session.id) setActiveThreadId(null)
       track("threads", { action: "archive", entry: "v2_sidebar" })
-      setConfirming(false)
       props.onArchived?.()
-      // Undo stays even with the confirm step: confirming that you meant to
-      // archive is not the same as being right about which chat.
       toast.success(t(msg("Chat archived")), {
         duration: 8_000,
         action: {
@@ -217,49 +248,36 @@ export default function ThreadRowMenu(props: {
             disabled={workflow.working()}
             onSelect={() => void makeWorkflow()}
           />
-          <DropdownMenuItem onClick={() => setConfirming(true)}>
-            <T>Archive</T>
-          </DropdownMenuItem>
+          <Show
+            when={props.session.status === "archived"}
+            fallback={
+              <DropdownMenuItem
+                disabled={archiving()}
+                onClick={() => void archive()}
+              >
+                <T>Archive</T>
+              </DropdownMenuItem>
+            }
+          >
+            <DropdownMenuItem
+              onClick={() => void unarchive(Boolean(props.session.pinned))}
+            >
+              <T>Unarchive</T>
+            </DropdownMenuItem>
+          </Show>
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Show when={confirming()}>
-        <Dialog
-          open={confirming()}
-          onOpenChange={(open) => {
-            if (!archiving()) setConfirming(open)
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                <T>Archive this chat?</T>
-              </DialogTitle>
-              <DialogDescription>
-                {t(
-                  msg(
-                    `“{{title}}” leaves your sidebar. Its messages and memories stay, and you can restore it from Archived.`
-                  ),
-                  { title: title() }
-                )}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter class="flex-row gap-2 sm:flex-row">
-              <Button
-                variant="outline"
-                disabled={archiving()}
-                onClick={() => setConfirming(false)}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button disabled={archiving()} onClick={() => void archive()}>
-                <Show when={archiving()} fallback={<T>Archive</T>}>
-                  <T>Archiving…</T>
-                </Show>
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+      <Show when={pinError()}>
+        {(message) => (
+          <p
+            class="thread-row-pin-error"
+            role="alert"
+            data-pin-error-for={props.session.id}
+          >
+            {message()}
+          </p>
+        )}
       </Show>
     </>
   )

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Manage shared skills",
+      "features": [
+        {
+          "type": "new",
+          "title": "Edit skills shared with your Space",
+          "description": "Space members can manage shared skill folders and edit linked files. Ditto keeps successful changes even if a refresh afterward fails."
+        }
+      ]
+    },
+    {
+      "title": "Understand Space activity",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See more complete Space adoption details",
+          "description": "Space adoption reporting now includes daily reach, subscription changes, and full retrievals, giving owners a clearer view of how their Space is used."
+        }
+      ]
+    }
+  ]
+}

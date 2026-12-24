@@ -18,6 +18,7 @@ describe("VENDOR_COLORS", () => {
     "xai",
     "moonshotai",
     "qwen",
+    "qwencloud",
     "deepseek",
     "nvidia",
     "bytedance",
@@ -77,6 +78,10 @@ describe("VENDOR_COLORS", () => {
 
   it("maps qwen to #6F3AFA", () => {
     expect(VENDOR_COLORS.qwen).toBe("#6F3AFA")
+  })
+
+  it("maps qwencloud to #4F21FF", () => {
+    expect(VENDOR_COLORS.qwencloud).toBe("#4F21FF")
   })
 
   it("maps deepseek to #4D6BFE", () => {
@@ -168,6 +173,7 @@ describe("getModelIcon", () => {
       "cerebras",
       "moonshotai",
       "qwen",
+      "qwencloud",
       "deepseek",
       "nvidia",
       "bytedance",
@@ -388,5 +394,16 @@ describe("getModelIcon for Auto", () => {
     expect(iconLabel(getModelIcon("Claude Opus", "anthropic"))).toBe(
       "Anthropic logo"
     )
+    expect(iconLabel(getModelIcon("qwencloud", "qwencloud"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud/qwen4-max"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud/qwen3-max"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwen/qwen4-max"))).toBe("Qwen logo")
+    expect(getModelIcon("qwencloud/")).toBeNull()
   })
 })

@@ -1,13 +1,23 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
 import solidPulse from "@omniaura/solid-pulse/vite"
+import { rm } from "node:fs/promises"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
+import {
+  lazyAssetRoute,
+  navigationRoute,
+  offlineShell,
+  staticImageRoute,
+} from "./scripts/build/app-navigation"
+import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
+import { simulatorAliases } from "@heyditto/sim-runtime/seams"
 
 import i18nConfig from "./solid-translate.config.json"
 import { version as packageVersion } from "./package.json"
@@ -15,8 +25,43 @@ import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
 } from "./scripts/build/release-notes-cache"
+import {
+  appShellFiles,
+  type BundleItem,
+  chunksContaining,
+  POLKADOT_MODULE,
+  SHELL_IMAGES,
+} from "./scripts/build/app-shell-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+
+/**
+ * Records the app shell's files from the bundle graph. The service worker
+ * precaches these and nothing else (see app-shell-chunks.ts). It also fails
+ * the build if the shell carries Pay with TAO's chain client (@polkadot,
+ * ~1.7 MB, used by one Settings card), so a static import cannot quietly push
+ * it to every user.
+ */
+const appShell = new Set<string>()
+const appShellPlugin = (): Plugin => ({
+  name: "ditto:app-shell",
+  apply: "build",
+  generateBundle: {
+    // After Vite has recorded each chunk's stylesheets.
+    order: "post",
+    handler(_options, bundle) {
+      appShell.clear()
+      const items = bundle as unknown as Record<string, BundleItem>
+      for (const name of appShellFiles(items)) appShell.add(name)
+      const leaked = chunksContaining(items, POLKADOT_MODULE, appShell)
+      if (leaked.length > 0) {
+        this.error(
+          `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
+        )
+      }
+    },
+  },
+})
 // A simulator build normally drops the service worker. The PWA update harness
 // (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
 // update prompt can be exercised across two builds with no backend.
@@ -126,6 +171,71 @@ function darkManifestPlugin(): Plugin {
   }
 }
 
+/**
+ * Open the connection to the production API while the app's own scripts are
+ * still downloading, so the first request does not wait for DNS and TLS. The
+ * app's requests send no cookies, and a preconnect is only reused by those
+ * when it is marked crossorigin. Other builds can talk to another backend.
+ */
+const apiPreconnectPlugin = (): Plugin => ({
+  name: "ditto:api-preconnect",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "link",
+      attrs: {
+        rel: "preconnect",
+        href: "https://api.heyditto.ai",
+        crossorigin: true,
+      },
+      injectTo: "head-prepend",
+    },
+  ],
+})
+
+// Vite copies public/ whole. Only the simulator's mock data uses these files,
+// so remove them before the service worker lists what to precache (closeBundle)
+// and before the mobile and desktop builds package the output.
+const dropSimulatorAssets = (): Plugin => ({
+  name: "ditto:drop-simulator-assets",
+  apply: "build",
+  async writeBundle({ dir }) {
+    if (dir) {
+      await rm(resolve(dir, "assets/simulator"), {
+        recursive: true,
+        force: true,
+      })
+    }
+  },
+})
+
+// DITTO_NATIVE_SHELL=1 gives a simulator build the phone apps' bundle layout, so
+// launch can be measured on a device with offline data.
+const isNativeShell = (mode: string) =>
+  mode === "capacitor" || process.env.DITTO_NATIVE_SHELL === "1"
+
+// App.tsx imports FullApp only once the entry script has run. If the entry or
+// boot chunk imported native-shell statically, all of FullApp would run before
+// the first paint, so fail the build instead.
+const checkNativeShell = (): Plugin => ({
+  name: "ditto:check-native-shell",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    const chunks = Object.values(bundle).filter((file) => file.type === "chunk")
+    const shell = chunks.find((chunk) => chunk.name === "native-shell")
+    if (!shell) this.error("The native-shell chunk was not emitted")
+    const early = chunks.find(
+      (chunk) =>
+        (chunk.isEntry || chunk.name === "boot") &&
+        chunk.imports.includes(shell.fileName)
+    )
+    if (early)
+      this.error(
+        `${early.fileName} statically imports native-shell; move what it needs into the boot group`
+      )
+  },
+})
+
 export default defineConfig(({ mode }) => ({
   // The simulator replaces Firebase/API modules with local aliases. Give its
   // dependency optimizer a separate cache so running it beside the normal app
@@ -144,7 +254,17 @@ export default defineConfig(({ mode }) => ({
     include: [
       "src/**/*.test.{ts,tsx}",
       "apps/auth/src/**/*.test.{ts,tsx}",
+      "apps/share/**/*.test.{ts,tsx}",
+      "packages/*/src/**/*.test.ts",
+      "packages/video-engine/test/cli.test.ts",
       "scripts/release/**/*.test.ts",
+      "scripts/build/**/*.test.ts",
+    ],
+    exclude: [
+      ...configDefaults.exclude,
+      // packages/video-engine/src tests use bun:test. The bridge above runs all
+      // of them in Bun (`bun test src`), so none of them run under vitest.
+      "packages/video-engine/src/**/*.test.ts",
     ],
     // Ensure solid-js uses browser build
     deps: {
@@ -156,6 +276,27 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    mode === "chrome-extension" && {
+      name: "heyditto-chrome-version",
+      generateBundle() {
+        // Pass the renderer's build version to the packager even when the
+        // package.json release-notes update is still pending.
+        const version = loadEnv(
+          mode,
+          process.cwd(),
+          "VITE_APP_VERSION"
+        ).VITE_APP_VERSION
+        this.emitFile({
+          type: "asset",
+          fileName: "chrome-app-version.txt",
+          source: version || packageVersion,
+        })
+      },
+    },
+    !isSimulator && dropSimulatorAssets(),
+    isNativeShell(mode) && checkNativeShell(),
+    mode === "production" && !isSimulator && apiPreconnectPlugin(),
+    splitLargeAssetPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -179,7 +320,12 @@ export default defineConfig(({ mode }) => ({
     ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
+          // These modes build no worker, so they have no worker client either.
+          ...(mode === "capacitor" || mode === "chrome-extension"
+            ? []
+            : [appShellPlugin()]),
           VitePWA({
+            disable: mode === "capacitor" || mode === "chrome-extension",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
             // register client reloads the page itself the moment a new worker
             // activates (`activated` with `event.isUpdate`), and never calls
@@ -197,12 +343,22 @@ export default defineConfig(({ mode }) => ({
             registerType: "prompt",
             injectRegister: false,
             manifest: pwaManifest,
+            // The OS fetches install icons itself, outside the worker.
+            includeManifestIcons: false,
             devOptions: {
               enabled: true,
               type: "module",
             },
             workbox: {
-              globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
+              // Candidates only: manifestTransforms keeps the app shell and
+              // drops the rest, which is cached on first use instead
+              // (runtimeCaching below). A release changes hundreds of chunks,
+              // so precaching them all cost every open tab ~3 MB per deploy.
+              globPatterns: [
+                "index.html",
+                "assets/**/*.{js,css}",
+                ...SHELL_IMAGES,
+              ],
               manifestTransforms: [
                 async (entries) => {
                   // Match appVersion.ts: production injects the release tag;
@@ -219,74 +375,41 @@ export default defineConfig(({ mode }) => ({
                     ? injectedVersion
                     : packageVersion
                   return {
-                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    manifest: releaseNotesPrecache(entries, currentVersion)
+                      .filter(
+                        ({ url }) =>
+                          url === "index.html" ||
+                          url.startsWith("assets/release-notes/") ||
+                          SHELL_IMAGES.includes(url) ||
+                          appShell.has(url)
+                      )
+                      .map((entry) =>
+                        entry.url === "index.html"
+                          ? { ...entry, url: offlineShell }
+                          : entry
+                      ),
                     warnings: [],
                   }
                 },
               ],
-              // Locale dictionaries are lazy by design (one chunk per locale,
-              // fetched on demand). Precaching them would undo that: every user
-              // would download all 9 dictionaries (~1.9 MB) on SW install and
-              // again on every deploy that touches a string. They're picked up
-              // by the runtimeCaching rule below on first actual use instead.
-              globIgnores: [
-                `assets/{${[
-                  i18nConfig.sourceLocale,
-                  ...i18nConfig.targetLocales,
-                ].join(",")}}-*.js`,
-                // iOS launch images: ~3 MB across every device size and colour
-                // scheme, of which a given device fetches exactly one, and the
-                // OS fetches it outside the service worker anyway. Precaching
-                // them would push the whole set to every user on every deploy.
-                "icons/splash/*.png",
-                // KaTeX (~76 KB gzipped JS + CSS) loads only when a reply
-                // contains math (src/lib/markdownMath.ts); precaching it would
-                // download it for every user on install. Runtime-cached below.
-                "assets/katex-*.{js,css}",
-                "assets/math-*.css",
-              ],
-              cleanupOutdatedCaches: true,
+              // Keep the legacy precache available to the tabs we migrate.
+              // Workbox still prunes this namespace on every activation.
+              cacheId: "ditto-online",
+              cleanupOutdatedCaches: false,
               // Web push for the installed app: `push` shows FCM messages as
               // system notifications and `notificationclick` routes the tap
               // back into the app (src/lib/webPush.ts).
               // update-sw.js lets a requested update abort this worker's
               // open fetches instead of waiting for them (see that file).
               importScripts: ["push-sw.js", "update-sw.js"],
-              // A freshly-installed worker WAITS instead of taking over. This
-              // is what makes deferring an update safe: the running page keeps
-              // the exact asset set it booted with, so a lazy import after
-              // "Later" still resolves. With skipWaiting the new worker claims
-              // the page immediately and `cleanupOutdatedCaches` deletes the
-              // chunks the running build still needs — deferring would then
-              // mean a chunk error instead of a working app.
-              //
-              // The waiting worker is activated on demand by `applyUpdate()`
-              // (the user pressing Update), by the chunk-error recovery, or by
-              // the boot watchdog when the cached build fails to start.
+              // Routine releases wait for consent or a safe idle window.
+              // update-sw.js handles the one-time cache-first migration.
               skipWaiting: false,
               clientsClaim: false,
-              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
-              navigateFallback: "/index.html",
-              navigateFallbackDenylist: [
-                /^\/api/, // Don't cache API responses
-                // OAuth consent always loads the deployed build from the
-                // network (index.html is served no-store). A cached shell
-                // would show whatever consent screen this browser last
-                // installed — DITTO-1009's raw "org" row was a pre-Oct-1
-                // build — and the update prompt never reaches a one-off
-                // visitor arriving from another app's sign-in (DITTO-1057).
-                /^\/oauth\//,
-                // Returnable app-consent links must reach Hosting redirects too.
-                /^\/apps\/consent(?:\/|$)/,
-                // Firebase Hosting's reserved auth handler and helpers. The
-                // app shell must never answer them, or a sign-in that returns
-                // through this origin lands on "This link doesn't go anywhere".
-                /^\/__\//,
-                // Desktop 3.5.3's sign-in handoff. Newer desktops open
-                // /oauth/desktop-sign-in, which the rule above already covers.
-                /^\/connect\/desktop-google/,
-              ],
+              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+              navigateFallback: undefined,
               runtimeCaching: [
+                navigationRoute,
                 {
                   urlPattern: ({ url, sameOrigin }) =>
                     sameOrigin &&
@@ -328,6 +451,7 @@ export default defineConfig(({ mode }) => ({
                     expiration: { maxEntries: 40 },
                   },
                 },
+                lazyAssetRoute,
                 {
                   urlPattern: /^https:\/\/fonts\.googleapis\.com/,
                   handler: "StaleWhileRevalidate",
@@ -350,10 +474,7 @@ export default defineConfig(({ mode }) => ({
                     },
                   },
                 },
-                // Other same-origin build assets are handled by Workbox
-                // precaching. Runtime StaleWhileRevalidate caches can serve an
-                // older module graph after Cloudflare Pages swaps deployments,
-                // which leaves Vite dynamic imports requesting stale chunks.
+                staticImageRoute,
                 {
                   // Cross-origin too: this serves useUserAvatar's offline
                   // avatars. A slow image here no longer holds an update up;
@@ -372,134 +493,140 @@ export default defineConfig(({ mode }) => ({
               ],
             },
           }),
-          darkManifestPlugin(),
+          ...(mode === "capacitor"
+            ? [
+                {
+                  name: "ditto:omit-native-manifest",
+                  transformIndexHtml: (html: string) =>
+                    html.replace(
+                      '<link rel="manifest" href="/manifest.webmanifest" />',
+                      ""
+                    ),
+                },
+              ]
+            : [darkManifestPlugin()]),
         ]),
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
   resolve: {
     alias: [
       { find: "@assets", replacement: resolve(__dirname, "src/assets") },
-      // In simulator mode, swap Firebase/auth/API helpers before the broad @ alias.
-      ...(isSimulator
-        ? [
-            {
-              find: "@/lib/firebase",
-              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
-            },
-            {
-              find: resolve(__dirname, "src/lib/firebase.ts"),
-              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
-            },
-            {
-              find: "@/lib/fetch",
-              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
-            },
-            {
-              find: resolve(__dirname, "src/lib/fetch"),
-              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
-            },
-            {
-              find: resolve(__dirname, "src/lib/fetch.ts"),
-              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
-            },
-            {
-              find: "@/lib/fetchDittoAPI",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFetchDittoAPI.ts"
-              ),
-            },
-            {
-              find: /^\.\/fetchDittoAPI$/,
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFetchDittoAPI.ts"
-              ),
-            },
-            {
-              find: resolve(__dirname, "src/lib/fetchDittoAPI"),
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFetchDittoAPI.ts"
-              ),
-            },
-            {
-              find: resolve(__dirname, "src/lib/fetchDittoAPI.ts"),
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFetchDittoAPI.ts"
-              ),
-            },
-            {
-              find: "@/hooks/useAuth",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/SimulatorAuthProvider.tsx"
-              ),
-            },
-            {
-              find: resolve(__dirname, "src/hooks/useAuth.tsx"),
-              replacement: resolve(
-                __dirname,
-                "src/simulator/SimulatorAuthProvider.tsx"
-              ),
-            },
-            {
-              find: "./useAuth",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/SimulatorAuthProvider.tsx"
-              ),
-            },
-            {
-              find: "./firebase",
-              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
-            },
-            {
-              find: "./lib/firebase",
-              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
-            },
-            {
-              find: "firebase/auth",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFirebaseAuth.ts"
-              ),
-            },
-            {
-              find: "firebase/app",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockFirebaseApp.ts"
-              ),
-            },
-            ...(simulatorKeepsPwa
-              ? []
-              : [
-                  {
-                    find: "virtual:pwa-register",
-                    replacement: resolve(
-                      __dirname,
-                      "src/simulator/mockPwaRegister.ts"
-                    ),
-                  },
-                ]),
-          ]
-        : []),
-      // Outside the simulator, the simulator's window hooks are a no-op, so
-      // their mock API, fixtures and route tables are not bundled into the
-      // production app (~300 KiB of FullApp before DITTO-2490).
-      ...(isSimulator
-        ? []
-        : [
-            {
-              find: /^@\/simulator\/installSimulator$/,
-              replacement: resolve(
-                __dirname,
-                "src/simulator/installSimulator.noop.ts"
-              ),
-            },
-          ]),
+      // In simulator mode, swap Firebase/auth/API helpers before the broad @
+      // alias. Outside the simulator, the simulator's window hooks are a
+      // no-op, so their mock API, fixtures and route tables are not bundled
+      // into the production app (~300 KiB of FullApp before DITTO-2490).
+      ...simulatorAliases(isSimulator, {
+        seams: [
+          {
+            find: "@/lib/firebase",
+            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+          },
+          {
+            find: resolve(__dirname, "src/lib/firebase.ts"),
+            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+          },
+          {
+            find: "@/lib/fetch",
+            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+          },
+          {
+            find: resolve(__dirname, "src/lib/fetch"),
+            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+          },
+          {
+            find: resolve(__dirname, "src/lib/fetch.ts"),
+            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+          },
+          {
+            find: "@/lib/fetchDittoAPI",
+            replacement: resolve(
+              __dirname,
+              "src/simulator/mockFetchDittoAPI.ts"
+            ),
+          },
+          {
+            find: /^\.\/fetchDittoAPI$/,
+            replacement: resolve(
+              __dirname,
+              "src/simulator/mockFetchDittoAPI.ts"
+            ),
+          },
+          {
+            find: resolve(__dirname, "src/lib/fetchDittoAPI"),
+            replacement: resolve(
+              __dirname,
+              "src/simulator/mockFetchDittoAPI.ts"
+            ),
+          },
+          {
+            find: resolve(__dirname, "src/lib/fetchDittoAPI.ts"),
+            replacement: resolve(
+              __dirname,
+              "src/simulator/mockFetchDittoAPI.ts"
+            ),
+          },
+          {
+            find: "@/hooks/useAuth",
+            replacement: resolve(
+              __dirname,
+              "src/simulator/SimulatorAuthProvider.tsx"
+            ),
+          },
+          {
+            find: resolve(__dirname, "src/hooks/useAuth.tsx"),
+            replacement: resolve(
+              __dirname,
+              "src/simulator/SimulatorAuthProvider.tsx"
+            ),
+          },
+          {
+            find: "./useAuth",
+            replacement: resolve(
+              __dirname,
+              "src/simulator/SimulatorAuthProvider.tsx"
+            ),
+          },
+          {
+            find: "./firebase",
+            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+          },
+          {
+            find: "./lib/firebase",
+            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+          },
+          {
+            find: "firebase/auth",
+            replacement: resolve(
+              __dirname,
+              "src/simulator/mockFirebaseAuth.ts"
+            ),
+          },
+          {
+            find: "firebase/app",
+            replacement: resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
+          },
+          ...(simulatorKeepsPwa
+            ? []
+            : [
+                {
+                  find: "virtual:pwa-register",
+                  replacement: resolve(
+                    __dirname,
+                    "src/simulator/mockPwaRegister.ts"
+                  ),
+                },
+              ]),
+        ],
+        noop: [
+          {
+            find: /^@\/simulator\/installSimulator$/,
+            replacement: resolve(
+              __dirname,
+              "src/simulator/installSimulator.noop.ts"
+            ),
+          },
+        ],
+      }),
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
@@ -513,11 +640,15 @@ export default defineConfig(({ mode }) => ({
     // dev hooks (component/computation instrumentation) work in the built
     // simulator, exactly as they do under `vite dev`. Performance probes set
     // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    // Setting `conditions` replaces Vite's client defaults, so keep "module"
+    // and "browser" from them: packages that publish only browser/node
+    // entries (@polkadot/x-*, used by Pay with TAO) fail to resolve without.
     ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
-      ? { conditions: ["development"] }
+      ? { conditions: ["module", "browser", "development"] }
       : {}),
   },
   publicDir: "public",
+  css: { postcss: { plugins: [bucketSelectorListsPlugin()] } },
   server: {
     port: 3000,
   },
@@ -530,9 +661,68 @@ export default defineConfig(({ mode }) => ({
     cssMinify: "esbuild",
     rolldownOptions: {
       input: {
-        main: resolve(__dirname, "index.html"),
+        main: resolve(
+          __dirname,
+          mode === "chrome-extension"
+            ? "extensions/ditto-companion/renderer.html"
+            : "index.html"
+        ),
       },
       output: {
+        // The signed desktop reads hundreds of tiny modules through the main
+        // process protocol handler. Group only the static dependencies of the
+        // two shells. Keep index.jsx (boot marker and top-level await) outside
+        // these groups so dependencies cannot wait on their own entry point.
+        codeSplitting:
+          process.env.DITTO_DESKTOP_RENDERER === "1"
+            ? {
+                groups: [
+                  {
+                    name: "desktop-core",
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts)$/,
+                    priority: 2,
+                    includeDependenciesRecursively: true,
+                  },
+                  {
+                    name: "desktop-shell",
+                    test: /[/\\]src[/\\]FullApp\.tsx$/,
+                    priority: 1,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              }
+            : {
+                groups: [
+                  {
+                    // Every page loads all of App's static dependencies.
+                    // Left alone they are about 100 files, most under 2 KB,
+                    // which compress badly and cost a request each. Nothing
+                    // that only some pages need may join this group.
+                    name: "boot",
+                    // global.css is here so it still precedes App's styles.
+                    test: isNativeShell(mode)
+                      ? // Plus what index.jsx itself shares with FullApp, or
+                        // the entry would import native-shell to reach it.
+                        /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/
+                      : /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    includeDependenciesRecursively: true,
+                    priority: 2,
+                  },
+                  // The phone apps read every file through the native bridge's
+                  // request handler, where ~300 small files cost far more than
+                  // one large one and splitting saves no download.
+                  ...(isNativeShell(mode)
+                    ? [
+                        {
+                          name: "native-shell",
+                          test: /[/\\]src[/\\]FullApp\.tsx$/,
+                          priority: 1,
+                          includeDependenciesRecursively: true,
+                        },
+                      ]
+                    : []),
+                ],
+              },
         chunkFileNames: (chunk) =>
           releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",

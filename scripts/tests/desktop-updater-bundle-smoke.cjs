@@ -16,10 +16,13 @@ Module._load = function (id, ...args) {
   if (id === "electron") return { autoUpdater: new EventEmitter() }
   return originalLoad.call(this, id, ...args)
 }
-const { MacUpdater } = require(path.resolve(bundle))
+const { MacUpdater, NsisUpdater } = require(path.resolve(bundle))
+assert.equal(typeof MacUpdater, "function", "MacUpdater export present")
+assert.equal(typeof NsisUpdater, "function", "NsisUpdater export present")
+const UpdaterCtor = process.platform === "win32" ? NsisUpdater : MacUpdater
 const cache = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-updater-smoke-"))
 const app = { version: "3.29.9", name: "Ditto", baseCachePath: cache }
-const updater = new MacUpdater(undefined, app)
+const updater = new UpdaterCtor(undefined, app)
 updater.updateConfigPath = path.resolve(config)
 updater
   .getOrCreateDownloadHelper()

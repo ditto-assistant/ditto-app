@@ -28,6 +28,11 @@ export function getAuthActionCodeSettings(): ActionCodeSettings | undefined {
     return { url: HOSTED_LOGIN_URL, handleCodeInApp: false }
   }
   if (typeof window === "undefined") return undefined
+  // Packaged desktop builds serve the renderer from a local custom scheme
+  // (`ditto-desktop://app`), which Firebase cannot use as a web continue URL.
+  if (!/^https?:\/\//i.test(window.location.origin)) {
+    return { url: HOSTED_LOGIN_URL, handleCodeInApp: false }
+  }
   return {
     url: new URL("/login", window.location.origin).toString(),
     handleCodeInApp: false,

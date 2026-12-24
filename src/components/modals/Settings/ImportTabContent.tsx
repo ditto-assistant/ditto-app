@@ -1,4 +1,11 @@
+import { hasConversationArchive } from "@/lib/chatHistoryIntent"
+import {
+  ChatGPTScope,
+  useChatGPTScope,
+} from "@/components/chat-message/ChatGPTScope"
+import { extractPastedJSON } from "@/lib/extractPastedJSON"
 import { toUserFacingError } from "@/lib/errors"
+import { isTerminalPollError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -21,6 +28,8 @@ import {
   createSignal,
   deep,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -33,6 +42,7 @@ import {
   commitPassportImport,
   getPassportJob,
   listPassportVendors,
+  MAX_PASSPORT_UPLOAD_BYTES,
   PassportJob,
   PassportSample,
   PassportVendor,
@@ -52,6 +62,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -79,13 +91,13 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
-
-// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
-// oversized upload is rejected before the multipart round-trip — and, for the
-// folder/zip path, before zipFilesToFile reads every file into memory (which
-// could OOM the tab on a multi-GB vault).
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 // Pre-made prompt users can send to any other LLM to have it export its
 // memory of them in the exact JSON shape the "paste" vendor expects, so they
@@ -101,28 +113,6 @@ Rules:
 - Only include things you actually know. Do not invent or guess. If you have no saved memory of me, return {"vendor":"paste","memories":[]}.
 - The JSON must be valid: double quotes only, escape any quotes or newlines inside values, and no trailing commas.
 - If your interface forces some formatting, put the JSON in a single \`\`\`json code block and nothing else.`
-
-/**
- * LLMs routinely wrap their reply in a ```json fence or add a sentence of
- * preamble despite being told not to. Pull the JSON object out of whatever the
- * user pasted so an export from any platform still uploads cleanly, instead of
- * failing on a stray code fence or "Here's your export:" line.
- */
-function extractPastedJSON(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ""
-  // Prefer the contents of a fenced code block if one is present.
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const body = (fenced ? fenced[1] : trimmed).trim()
-  // Otherwise fall back to the outermost { ... } span, dropping any prose
-  // before or after it.
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start !== -1 && end > start) {
-    return body.slice(start, end + 1)
-  }
-  return body
-}
 
 export default function ImportTabContent() {
   const t = useT()
@@ -169,7 +159,7 @@ export default function ImportTabContent() {
       if (result.err) {
         return {
           vendors: [],
-          error: result.err.message,
+          error: toUserFacingError(result.err, t).message,
         }
       }
       return {
@@ -199,6 +189,7 @@ export default function ImportTabContent() {
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null)
+  const local = useChatGPTScope()
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
@@ -290,12 +281,34 @@ export default function ImportTabContent() {
     let cancelled = false
     let pollInFlight = false
     let consecutiveFailures = 0
-    const handle = window.setInterval(async () => {
-      if (pollInFlight) return
+    const pollOnce = async () => {
+      if (cancelled || pollInFlight) return
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
       pollInFlight = true
       try {
         const result = await getPassportJob(id)
+        if (cancelled) return
         if (result.err) {
+          if (isTerminalPollError(result.err)) {
+            cancelled = true
+            window.clearInterval(handle)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
+            setJob((current) =>
+              current && current.id === id
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                  }
+                : current
+            )
+            return
+          }
           consecutiveFailures++
           if (consecutiveFailures === 3) {
             // Surface only once per streak so we don't spam.
@@ -312,10 +325,20 @@ export default function ImportTabContent() {
       } finally {
         pollInFlight = false
       }
-    }, POLL_INTERVAL_MS)
+    }
+    const handle = window.setInterval(() => void pollOnce(), POLL_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
     return () => {
       cancelled = true
       window.clearInterval(handle)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
     }
   })
 
@@ -343,7 +366,12 @@ export default function ImportTabContent() {
     setErrorMessage(null)
   }
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const handleUpload = async () => {
+    if (uploading()) return
     const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
@@ -371,7 +399,7 @@ export default function ImportTabContent() {
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -379,7 +407,7 @@ export default function ImportTabContent() {
           ),
           {
             size: formatBytes(file.size),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )
@@ -387,11 +415,6 @@ export default function ImportTabContent() {
     }
     setUploading(true)
     setErrorMessage(null)
-    track("passport", {
-      action: "import_started",
-      vendor,
-      size_bucket: analyticsSizeBucket(file.size),
-    })
     try {
       const target = {
         alias: graph.alias,
@@ -425,9 +448,36 @@ export default function ImportTabContent() {
           return
         }
       }
+      const stillCurrent = () =>
+        !disposed &&
+        passportUser()?.uid === actorUID &&
+        selectedVendor() === vendor &&
+        activeGraphTargetMatches(target, activeGraph())
+      const needsReview =
+        vendor === "chatgpt" || (await hasConversationArchive(file))
+      if (!stillCurrent()) return
+      if (needsReview) {
+        const subset = await local.choose(file, vendor).catch(() => {
+          if (!stillCurrent()) return
+          setErrorMessage(
+            t(
+              msg(
+                "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations."
+              )
+            )
+          )
+        })
+        if (!subset || !stillCurrent()) return
+        file = subset
+      }
+      track("passport", {
+        action: "import_started",
+        vendor,
+        size_bucket: analyticsSizeBucket(file.size),
+      })
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
         toast.error(t(msg("Upload failed: {{error}}"), { error: errText }))
         return
@@ -476,9 +526,9 @@ export default function ImportTabContent() {
     try {
       const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
-        toast.error(t(msg("Commit failed: {{error}}"), { error: errText }))
+        toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
       setJob(result.ok)
@@ -540,6 +590,7 @@ export default function ImportTabContent() {
     ])
   )
   createEffect(credentialScope, () => {
+    local.cancel()
     setPassportCredential("")
   })
   createEffect(selectedFile, () => {
@@ -549,9 +600,23 @@ export default function ImportTabContent() {
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
     <SettingsPage class="settings-import-page">
+      <Loading fallback={null}>
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
+          <DesktopBrowserImport />
+        </Show>
+      </Loading>
       <SettingsIntro
         title={<T>Import memory</T>}
         description={
@@ -653,7 +718,10 @@ export default function ImportTabContent() {
           </label>
           <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             <p class="text-foreground">{currentVendorDetails().hint}</p>
-            <p>{currentVendorDetails().instructions}</p>
+            <p>
+              {currentVendorDetails().settingsInstructions ??
+                currentVendorDetails().instructions}
+            </p>
           </div>
         </div>
 
@@ -784,43 +852,53 @@ export default function ImportTabContent() {
               {errorMessage()}
             </p>
           </Show>
-          <div class="flex items-center justify-end gap-2">
-            <Show when={selectedFile()}>
+          <Show when={local.choice()}>
+            {(choice) => <ChatGPTScope choice={choice()} />}
+          </Show>
+          <Show when={!local.choice()}>
+            <div class="flex items-center justify-end gap-2">
+              <Show when={selectedFile()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleFileSelect(null)}
+                  disabled={uploading()}
+                >
+                  <T>Clear</T>
+                </Button>
+              </Show>
               <Button
-                variant="ghost"
                 size="sm"
-                onClick={() => handleFileSelect(null)}
-                disabled={uploading()}
-              >
-                <T>Clear</T>
-              </Button>
-            </Show>
-            <Button
-              size="sm"
-              onClick={handleUpload}
-              disabled={
-                uploading() ||
-                !!importBlockedReason() ||
-                !isVendorEnabled(selectedVendor()) ||
-                (selectedVendor() === "paste"
-                  ? !pasteJSON().trim()
-                  : !selectedFile())
-              }
-            >
-              <Show
-                when={uploading()}
-                fallback={
-                  <span class="inline-flex items-center gap-2">
-                    <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                    <T>Upload &amp; preview</T>
-                  </span>
+                onClick={handleUpload}
+                disabled={
+                  uploading() ||
+                  !!importBlockedReason() ||
+                  !isVendorEnabled(selectedVendor()) ||
+                  (selectedVendor() === "paste"
+                    ? !pasteJSON().trim()
+                    : !selectedFile())
                 }
               >
-                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                <T>Uploading…</T>
-              </Show>
-            </Button>
-          </div>
+                <Show
+                  when={uploading()}
+                  fallback={
+                    <span class="inline-flex items-center gap-2">
+                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
+                      <Show
+                        when={selectedVendor() === "chatgpt"}
+                        fallback={<T>Upload &amp; preview</T>}
+                      >
+                        <T>Choose conversations</T>
+                      </Show>
+                    </span>
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <T>Preparing preview…</T>
+                </Show>
+              </Button>
+            </div>
+          </Show>
         </Show>
 
         <Show when={job()}>
@@ -929,7 +1007,7 @@ function FileDropzone(props: {
     // Guard before zipFilesToFile reads every note into memory: a vault whose
     // raw notes already exceed the upload cap can only OOM the tab and then 413.
     const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
-    if (totalBytes > MAX_UPLOAD_BYTES) {
+    if (totalBytes > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -937,7 +1015,7 @@ function FileDropzone(props: {
           ),
           {
             size: formatBytes(totalBytes),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )
@@ -1088,7 +1166,10 @@ function FileDropzone(props: {
             </Show>
           </p>
           <p class="text-xs text-muted-foreground">
-            <T>Files stay on Ditto's servers only during the import.</T>
+            <T>
+              Uploading for preview does not save memories. Importing is
+              permanent.
+            </T>
           </p>
         </Match>
       </Switch>
@@ -1168,6 +1249,8 @@ function JobPanel(props: {
                 The full import covers <Var>{props.job.counts.memories}</Var>{" "}
                 memories across <Var>{props.job.counts.sessions}</Var> sessions.
                 Sample shows <Var>{props.job.sample.length}</Var> for context.
+                Cancel closes this preview without importing. It does not delete
+                the upload.
               </T>
             </span>
             <div class="flex gap-2">

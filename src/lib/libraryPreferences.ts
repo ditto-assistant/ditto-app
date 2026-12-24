@@ -1,3 +1,4 @@
+import type { FileSort } from "@/components/files/filesState"
 import type { FileLayout } from "@/lib/filePreferences"
 
 /**
@@ -8,7 +9,13 @@ import type { FileLayout } from "@/lib/filePreferences"
 export interface LibraryPreferences {
   /** Undefined until the person picks one; callers fall back to the legacy per-graph layout. */
   layout?: FileLayout
+  /** Undefined until the person picks one; callers default to "date". */
+  sort?: FileSort
   showHidden: boolean
+}
+
+function isFileSort(value: unknown): value is FileSort {
+  return value === "name" || value === "date" || value === "size"
 }
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">
@@ -35,6 +42,7 @@ export function readLibraryPreferences(
         data.layout === "grid" || data.layout === "list"
           ? data.layout
           : undefined,
+      sort: isFileSort(data.sort) ? data.sort : undefined,
       showHidden: data.showHidden === true,
     }
   } catch {

@@ -134,10 +134,7 @@ export type TailnetDispatchParams = {
 export function validateTailnetRequest(request: unknown): {
   id: string
   method: TailnetMethod
-  params?:
-    | { provider: string }
-    | TailnetDispatchParams
-    | { taskId: string }
+  params?: { provider: string } | TailnetDispatchParams | { taskId: string }
 } | null {
   if (!request || typeof request !== "object") return null
   const { id, version, method, params } = request as Record<string, unknown>
@@ -192,7 +189,8 @@ export function validateTailnetRequest(request: unknown): {
       out.engine = raw.engine as (typeof TASK_ENGINES)[number]
     }
     if (raw.uploadIds !== undefined) {
-      if (!Array.isArray(raw.uploadIds) || raw.uploadIds.length > 16) return null
+      if (!Array.isArray(raw.uploadIds) || raw.uploadIds.length > 16)
+        return null
       const ids: string[] = []
       for (const item of raw.uploadIds) {
         if (typeof item !== "string" || !UUID.test(item)) return null
@@ -350,7 +348,10 @@ export class TailnetEndpoint {
     return true
   }
 
-  private resolveUpload(peerId: string, uploadId: string): TailnetUploadRecord | null {
+  private resolveUpload(
+    peerId: string,
+    uploadId: string
+  ): TailnetUploadRecord | null {
     this.sweepExpiredUploads()
     const record = this.uploads.get(`${peerId}:${uploadId}`)
     if (!record || record.peerId !== peerId) return null
@@ -508,11 +509,7 @@ export class TailnetEndpoint {
    */
   private async onUpload(
     request: IncomingMessage,
-    send: (
-      status: number,
-      body: unknown,
-      options?: { close?: boolean }
-    ) => void
+    send: (status: number, body: unknown, options?: { close?: boolean }) => void
   ): Promise<void> {
     const now = this.now()
     for (const [key, entry] of this.uploadAuthFailures) {
@@ -527,7 +524,9 @@ export class TailnetEndpoint {
       remoteAddr === "::1" ||
       remoteAddr === "::ffff:127.0.0.1"
     const forwardedUser = isLoopback
-      ? String(request.headers["tailscale-user-login"] ?? "").trim().slice(0, 128)
+      ? String(request.headers["tailscale-user-login"] ?? "")
+          .trim()
+          .slice(0, 128)
       : ""
     const forwardedFor = isLoopback
       ? String(request.headers["x-forwarded-for"] ?? "")
@@ -570,7 +569,8 @@ export class TailnetEndpoint {
       }
       return send(401, { error: "unauthorized" }, { close: true })
     }
-    if (!this.options.uploadsDir) return send(501, { error: "uploads_disabled" })
+    if (!this.options.uploadsDir)
+      return send(501, { error: "uploads_disabled" })
     if (!UUID.test(grant.id)) return send(401, { error: "unauthorized" })
 
     const maxBytes = this.options.maxUploadBytes ?? MAX_TAILNET_UPLOAD_BYTES
@@ -659,7 +659,9 @@ export class TailnetEndpoint {
       }
 
       try {
-        for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        for await (const chunk of request.iterator({
+          destroyOnReturn: false,
+        })) {
           if (writeError) throw writeError
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           bytes += buf.length
@@ -709,7 +711,9 @@ export class TailnetEndpoint {
         return send(422, { error: "checksum_mismatch" })
       }
       // Re-check grant in case the peer was revoked while streaming a large video.
-      if (!this.options.grants().some((candidate) => candidate.id === grant.id)) {
+      if (
+        !this.options.grants().some((candidate) => candidate.id === grant.id)
+      ) {
         rmSync(partPath, { force: true })
         return send(401, { error: "unauthorized" })
       }
@@ -766,14 +770,18 @@ export class TailnetEndpoint {
               // The grant may be revoked between delivery and execution.
               if (!this.options.grants().some((grant) => grant.id === peerId))
                 throw new Error("Device pairing removed.")
-              return this.options.handlers.call(request.method, request.params, {
-                peerId,
-                resolveUpload: (uploadId) =>
-                  this.resolveUpload(peerId, uploadId),
-                leaseUpload: (uploadId) => this.leaseUpload(peerId, uploadId),
-                releaseUpload: (uploadId) =>
-                  this.releaseUpload(peerId, uploadId),
-              })
+              return this.options.handlers.call(
+                request.method,
+                request.params,
+                {
+                  peerId,
+                  resolveUpload: (uploadId) =>
+                    this.resolveUpload(peerId, uploadId),
+                  leaseUpload: (uploadId) => this.leaseUpload(peerId, uploadId),
+                  releaseUpload: (uploadId) =>
+                    this.releaseUpload(peerId, uploadId),
+                }
+              )
             })
             .then(
               (result) => ({ version: 1, id: request.id, result }),

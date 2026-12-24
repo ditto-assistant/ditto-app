@@ -6,15 +6,18 @@
 import { accountMergeRoutes } from "./accountMerge"
 import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
+import { chainGammaRoutes } from "./chainGamma"
 import { conversationFeedRoutes } from "./conversationFeed"
 import { connectionRoutes } from "./connections"
 import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { memoryFactRoutes } from "./memoryFacts"
 import { crossToolRoutes } from "./crossTool"
+import { linkPreviewRoutes } from "./linkPreviews"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
+import { todoRoutes } from "./todos"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
@@ -25,6 +28,7 @@ export const handleSimulatorRoutes = createRouter([
   ...documentAssistantRoutes,
   ...agentRoutes,
   ...billingRoutes,
+  ...chainGammaRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.
   ...accountMergeRoutes,
   ...workspaceRoutes,
@@ -32,4 +36,6 @@ export const handleSimulatorRoutes = createRouter([
   ...onboardingProfileRoutes,
   ...crossToolRoutes,
   ...orchestrationRoutes,
+  ...linkPreviewRoutes,
+  ...todoRoutes,
 ])

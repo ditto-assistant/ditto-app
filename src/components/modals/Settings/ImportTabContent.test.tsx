@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
@@ -9,11 +10,14 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 
-import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const passportMocks = vi.hoisted(() => ({
   listVendors: vi.fn(),
+  uploadPassportImport: vi.fn(),
+  getPassportJob: vi.fn(),
 }))
 
 const [activeGraph] = createSignal({
@@ -25,6 +29,10 @@ const [activeGraph] = createSignal({
   ready: true,
 })
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => activeGraph,
   activeGraphTargetMatches: () => true,
@@ -35,6 +43,8 @@ vi.mock("@/api/passport", async (importOriginal) => {
   return {
     ...actual,
     listPassportVendors: passportMocks.listVendors,
+    uploadPassportImport: passportMocks.uploadPassportImport,
+    getPassportJob: passportMocks.getPassportJob,
   }
 })
 
@@ -68,6 +78,69 @@ describe("ImportTabContent layout", () => {
     passportMocks.listVendors.mockResolvedValue({
       ok: [{ id: "paste", label: "Paste into any LLM" }],
     })
+  })
+
+  it("keeps vendor diagnostics out of the retry message", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      err: new Error("INTERNAL debug vendor trace"),
+    })
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    expect(
+      await screen.findByText(/Import sources could not be loaded/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/debug vendor trace/)).toBeNull()
+  })
+
+  it("keeps a cancelled ChatGPT selection local", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [{ id: "chatgpt", label: "ChatGPT" }],
+    })
+    const { container } = render(() => (
+      <TestRouter
+        url="/?source=chatgpt"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByText(/Drop your ChatGPT/)
+    const file = new File(
+      [
+        zipSync({
+          "conversations.json": strToU8('[{"title":"Garden","mapping":{}}]'),
+        }).slice(),
+      ],
+      "export.zip"
+    )
+    fireEvent.change(container.querySelector('input[type="file"][accept]')!, {
+      target: { files: [file] },
+    })
+    await screen.findByText("export.zip")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose conversations" })
+    )
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Garden" }))
+    await screen.findByText("1 of 1 selected")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await screen.findByText("Choose conversations")
+    expect(passportMocks.uploadPassportImport).not.toHaveBeenCalled()
+  })
+
+  it("describes the paste field without promising a JSON file picker", async () => {
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByLabelText("Paste JSON")
+    expect(screen.queryByText(/choose a \.json file/i)).toBeNull()
+    expect(screen.getByText(/paste the contents/i).textContent).toContain(
+      '"memories"'
+    )
   })
 
   it("offers a single Claude picker accepting JSON exports and Code transcripts", async () => {
@@ -155,6 +228,71 @@ describe("ImportTabContent layout", () => {
     expect(
       screen.getByRole("button", { name: "Upload & preview" })
     ).toBeInTheDocument()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+  })
+
+  it("stops passport job polling on 404 and skips ticks while hidden", async () => {
+    vi.useFakeTimers()
+    passportMocks.uploadPassportImport.mockResolvedValue({
+      ok: {
+        id: "job-404",
+        vendor: "paste",
+        status: "parsing",
+        counts: { memories: 0, sessions: 0, subjects: 0, flagged: 0 },
+        sample: [],
+        imported: 0,
+        skipped: 0,
+      },
+    })
+    passportMocks.getPassportJob.mockResolvedValue({
+      err: new DittoHTTPError(404, "HTTP 404: Passport job expired"),
+    })
+
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await vi.advanceTimersByTimeAsync(0)
+
+    const textarea = screen.getByLabelText("Paste JSON")
+    fireEvent.input(textarea, {
+      target: { value: JSON.stringify({ vendor: "paste", memories: [] }) },
+    })
+    flush()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await vi.advanceTimersByTimeAsync(3_600)
+    // While hidden, no polling requests should fire.
+    expect(passportMocks.uploadPassportImport).toHaveBeenCalledTimes(1)
+    expect(passportMocks.getPassportJob).not.toHaveBeenCalled()
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    await vi.advanceTimersByTimeAsync(0)
+    flush()
+    expect(passportMocks.getPassportJob).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Import failed")).toBeInTheDocument()
+    expect(screen.queryByText(/HTTP 404:/)).toBeNull()
+
+    // Terminal 404 must stop the polling interval permanently.
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(passportMocks.getPassportJob).toHaveBeenCalledTimes(1)
   })
 })
 

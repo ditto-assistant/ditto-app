@@ -5,6 +5,7 @@ import {
   ConnectionCapabilitiesSchema,
   ConnectionSchema,
   ConnectorAuthKindSchema,
+  connectorAuthMethods,
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
   ConnectorSchema,
@@ -294,6 +295,26 @@ describe("chat connector pairing schemas", () => {
 
   it("keeps future auth kinds isolated to their connector", () => {
     expect(ConnectorAuthKindSchema.parse("passkey")).toBe("unknown")
+  })
+
+  it("parses authMethods in preference order and omits unknown entries", () => {
+    const parsed = ConnectorSchema.parse({
+      id: "googlemessages",
+      name: "Google Messages",
+      authKind: "qr",
+      authMethods: ["qr", "cookies", "passkey", "qr"],
+    })
+    expect(connectorAuthMethods(parsed)).toEqual(["qr", "cookies"])
+    expect(
+      connectorAuthMethods(
+        ConnectorSchema.parse({
+          id: "whatsapp",
+          name: "WhatsApp",
+          authKind: "qr",
+          authMethods: null,
+        })
+      )
+    ).toEqual(["qr"])
   })
 
   it("accepts QR and emoji device-pairing challenges", () => {

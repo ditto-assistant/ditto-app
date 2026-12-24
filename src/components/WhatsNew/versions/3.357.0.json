@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use more social sites on Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Work with Instagram, X, and YouTube Studio",
+          "description": "When browser-based social actions are available in your setup, Ditto Desktop can work with X and YouTube Studio. Instagram account checks and sharing now catch more problems before Ditto reports an action as complete."
+        }
+      ]
+    }
+  ]
+}

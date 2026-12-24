@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Simplify message menus",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep message actions focused",
+          "description": "Feedback and report actions no longer appear in the message menu, leaving its options focused on working with the message."
+        },
+        {
+          "type": "improved",
+          "title": "See consistent app tiles",
+          "description": "Apps in the sidebar now use solid-color tiles for a more consistent look across the list."
+        }
+      ]
+    }
+  ]
+}

@@ -7,16 +7,16 @@ import {
   getNotification,
   isNotificationActionPending as isNotificationActionPendingSignal,
   markNotificationSeen,
+  notificationList as notificationListSignal,
+  notificationPeekQueue as notificationPeekQueueSignal,
+  notificationPeek as notificationPeekSignal,
   replaceServerNotifications,
   resetNotificationsForTest,
   runNotificationAction,
   setNotificationPeekPaused,
   setNotificationScope,
-  upsertNotification,
-  notificationPeek as notificationPeekSignal,
-  notificationPeekQueue as notificationPeekQueueSignal,
-  notificationList as notificationListSignal,
   unreadNotificationCount as unreadNotificationCountSignal,
+  upsertNotification,
 } from "@/components/notifications/notificationList"
 
 // The store commits on Solid's schedule (it cannot flush from inside a
@@ -43,10 +43,17 @@ afterEach(() => {
 })
 
 describe("drawer feedback lifecycle", () => {
-  it("expires receipts while preserving important history", () => {
+  it("expires transient receipts and error toasts while preserving important history", () => {
     toast.success("Copied", { duration: 100 })
-    toast.error("Couldn't save", { duration: 100 })
+    toast.error("Transient failure", { duration: 100 })
+    toast.error("Couldn't save", { duration: 100, important: true })
     expect(notificationPeek()?.title).toBe("Copied")
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationList().map((entry) => entry.title)).toEqual([
+      "Couldn't save",
+    ])
+    vi.advanceTimersByTime(100)
+    expect(notificationPeek()?.title).toBe("Transient failure")
     expect(unreadNotificationCount()).toBe(1)
     vi.advanceTimersByTime(100)
     expect(notificationPeek()?.title).toBe("Couldn't save")
@@ -169,6 +176,7 @@ describe("drawer feedback lifecycle", () => {
   it("clears callbacks and pending arrivals across accounts, retaining only scoped safe history", async () => {
     const onClick = vi.fn()
     const id = toast.error("Alice failed", {
+      important: true,
       action: { label: "Retry", onClick },
     })
     markNotificationSeen(toastNotificationId(id))

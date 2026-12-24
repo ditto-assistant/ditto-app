@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep X replies working",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep X replies working after updates",
+          "description": "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply."
+        }
+      ]
+    }
+  ]
+}

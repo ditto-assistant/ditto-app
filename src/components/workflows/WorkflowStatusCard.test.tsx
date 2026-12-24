@@ -1,0 +1,173 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WorkflowStatus } from "@/api/recipes"
+import { WorkflowStatusCard } from "./WorkflowStatusCard"
+
+const mocks = vi.hoisted(() => ({
+  requestThread: vi.fn(),
+  fetchDittoAPIOrThrow: vi.fn(),
+}))
+
+vi.mock("@/i18n", () => ({
+  msg: (s: string) => s,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    vars
+      ? text.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ""))
+      : text,
+  T: (props: { children: unknown }) => props.children,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "kg-1",
+    ready: true,
+    canWrite: true,
+  }),
+  useActiveGraphKgID: () => () => "kg-1",
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestThread: mocks.requestThread,
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: mocks.fetchDittoAPIOrThrow,
+}))
+
+const sampleStatus: WorkflowStatus = {
+  recipeId: "rec-1",
+  name: "Pushy sender triage",
+  description: "Morning inbox triage",
+  kgId: "kg-1",
+  status: "active",
+  enabled: true,
+  owner: {
+    agentId: "agent-triage",
+    agentUserId: "u1",
+    name: "Triage Agent",
+    avatar: "",
+    mainThreadId: "thread-triage-main",
+  },
+  routing: {
+    destination: {
+      kind: "owner_thread",
+      sessionId: "thread-triage-main",
+      label: "Triage Agent chat",
+      href: "/chat/thread-triage-main",
+    },
+    wake: {
+      mode: "on_action_needed",
+      allowStepOverride: true,
+    },
+  },
+  lastRun: {
+    runId: "run-99",
+    trigger: "schedule",
+    status: "awaiting_approval",
+    outcome: null,
+    startedAt: "2026-12-05T07:00:00Z",
+    finishedAt: null,
+    createdAt: "2026-12-05T07:00:00Z",
+    wokeAgent: true,
+    deliveredDestinationKind: "owner_thread",
+    deliveredSessionId: "thread-triage-main",
+    deliveredPairId: "pair-1",
+    deliveredMessageId: "",
+    deliveredHref: "/chat/thread-triage-main",
+    runHref: "/settings/workflows?r=rec-1&run=run-99",
+  },
+  nextRunAt: "2026-12-06T07:00:00Z",
+  scheduleState: "active",
+  pendingApprovals: [
+    {
+      id: "act-1",
+      source: "recipe_action",
+      recipeRunId: "run-99",
+      stepName: "draft-reply",
+      toolName: "gmail_create_draft",
+      summary: "Create draft reply to Alex",
+      createdAt: "2026-12-05T07:00:05Z",
+      chatHref: "/chat/thread-triage-main",
+    },
+  ],
+  health: {
+    failingSince: null,
+    consecutiveFailures: 1,
+    attention: "",
+    attentionDetail: "",
+  },
+  recentFailures: [
+    {
+      runId: "run-98",
+      trigger: "schedule",
+      errorMessage: "temporary timeout",
+      failureCode: "timeout",
+      startedAt: "2026-12-04T07:00:00Z",
+      finishedAt: "2026-12-04T07:00:30Z",
+      createdAt: "2026-12-04T07:00:00Z",
+      deliveredHref: "",
+      runHref: "/settings/workflows?r=rec-1&run=run-98",
+    },
+  ],
+}
+
+beforeEach(() => {
+  mocks.requestThread.mockReset()
+  mocks.fetchDittoAPIOrThrow.mockReset()
+  mocks.fetchDittoAPIOrThrow.mockResolvedValue(sampleStatus)
+})
+
+afterEach(cleanup)
+
+describe("WorkflowStatusCard", () => {
+  it("renders owner, routing, woke last run, pending approvals, and recent failures via real QueryClient", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const onSelectRun = vi.fn()
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <WorkflowStatusCard recipeId="rec-1" onSelectRun={onSelectRun} />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("workflow-status-card")).toBeTruthy()
+    })
+
+    // Clicking owner opens owner's main chat thread.
+    fireEvent.click(screen.getByTestId("workflow-status-owner-link"))
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "kg-1",
+      sessionId: "thread-triage-main",
+    })
+
+    // Woke badge is displayed and clicking last run opens delivered chat href.
+    expect(screen.getByTestId("workflow-status-woke-badge")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("workflow-status-last-run-btn"))
+    expect(mocks.requestThread).toHaveBeenCalledTimes(2)
+
+    // Pending approvals card links directly to owning agent's chat.
+    expect(screen.getByText("Create draft reply to Alex")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Review in chat" }))
+    expect(mocks.requestThread).toHaveBeenCalledTimes(3)
+
+    // Recent failure Inspect opens run detail.
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }))
+    expect(onSelectRun).toHaveBeenCalledWith("run-98")
+  })
+})

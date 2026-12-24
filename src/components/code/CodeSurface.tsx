@@ -1,5 +1,14 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import "./Code.css"
-import { createEffect, onCleanup, onSettled, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  lazy,
+  Loading,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
@@ -8,8 +17,12 @@ import {
   createAgentJob,
   isAgentJobStartTimeout,
 } from "@/api/agentJobs"
-import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
-import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
+import {
+  FLAG_CODE_TASK_REPO_URLS,
+  FLAG_PERSONAL_PR_INBOX,
+  FLAG_REMOTE_CODING_TASKS,
+} from "@/api/features"
+import type { LLMModel } from "@/api/services"
 import {
   useActiveGraphState,
   writableActiveGraphTarget,
@@ -18,13 +31,21 @@ import {
   invalidateAgentJobScope,
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
+import { useAllServices } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useFeature } from "@/hooks/useFeatures"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import {
+  HARNESS_DITTO_CODE,
+  harnessNeedsKey,
+  harnessOption,
+} from "@/lib/harness"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { DittoHTTPError } from "@/types/errors"
@@ -43,17 +64,30 @@ import {
 import {
   clearCodeTask,
   codeComposerFocusRequest,
+  codeRuntime,
   codeWorkspace,
   openCodeTask,
   selectedCodeTask,
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
+import { CodeAttentionStrip } from "./CodeAttentionStrip"
+import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
+import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
+import { CodeTaskLauncher } from "./CodeTaskLauncher"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
+import { PersonalPullRequests } from "./PersonalPullRequests"
 import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
+
+// Opening Tools can prepare the Code start view. Keep task transcripts
+// out of that request until a specific job is actually selected.
+const AgentJobDetail = lazy(
+  () => import("@/components/agent-tasks/AgentJobDetail"),
+  { export: "AgentJobDetail" }
+)
 
 /** The chat composer's textarea, which Code mode borrows for new tasks. */
 const focusComposer = () =>
@@ -87,11 +121,20 @@ export function CodeSurface(props: {
   const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
+  const personalPRInboxEnabled = useFeature(FLAG_PERSONAL_PR_INBOX)
+  const remoteCodingTasksEnabled = useFeature(FLAG_REMOTE_CODING_TASKS)
+  const dittoCode = useDittoCodeSettings()
+  const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
   const list = useCodeTaskList()
   const uid = () => user()?.uid ?? ""
+  const [modelCatalog, setModelCatalog] = createSignal<{
+    models: readonly LLMModel[]
+    complete: boolean
+  }>({ models: [], complete: false })
+  const hasSavedModelOverride = () => Boolean(codeRuntime(uid()).model?.trim())
   const selectedId = () =>
     graph().ready ? selectedCodeTask(uid(), graph().kgID) : undefined
   const job = useCodeTask(selectedId, list.jobs)
@@ -224,6 +267,35 @@ export function CodeSurface(props: {
       }
     }
     try {
+      const runtime = codeRuntime(account.uid)
+      const loadedKeys = savedKeys()
+      const enabledProviders = new Set(
+        (loadedKeys ?? [])
+          .filter((k) => k.configured && k.enabled)
+          .map((k) => k.provider)
+      )
+      const candidateHarness =
+        runtime.harness || dittoCode.harness || HARNESS_DITTO_CODE
+      const candidateOption = harnessOption(candidateHarness)
+      const candidateUnavailable =
+        Boolean(candidateOption.keyProvider) &&
+        loadedKeys !== undefined &&
+        !enabledProviders.has(candidateOption.keyProvider!)
+      const effectiveHarness = candidateUnavailable
+        ? HARNESS_DITTO_CODE
+        : candidateOption.id
+      const requestedHarness = (() => {
+        if (candidateUnavailable) return HARNESS_DITTO_CODE
+        return runtime.harness ? candidateOption.id : undefined
+      })()
+      const catalog = modelCatalog()
+      const requestedModel = !harnessNeedsKey(effectiveHarness)
+        ? resolveUsableCodeModel(
+            runtime.model,
+            catalog.models,
+            catalog.complete
+          )
+        : undefined
       const created = await createAgentJob(
         account.uid,
         buildCodeTaskPayload({
@@ -231,6 +303,8 @@ export function CodeSurface(props: {
           contextMentions: input.contextMentions,
           workspace,
           projectId: picked.projectId,
+          harness: requestedHarness,
+          model: requestedModel,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
         }),
@@ -332,7 +406,9 @@ export function CodeSurface(props: {
     >
       <Show when={inlinePanel() && isDesktop()}>
         <aside class="code-surface-panel" aria-label={t(msg("Code tasks"))}>
-          <CodeSidebarPanel />
+          <Loading fallback={null}>
+            <CodeSidebarPanel />
+          </Loading>
         </aside>
       </Show>
       <div class="code-surface-main native-bottom-reachability-scroll">
@@ -341,9 +417,9 @@ export function CodeSurface(props: {
           fallback={
             <div class="code-start">
               <header class="code-start-header">
-                <h1>
+                <PageHeading>
                   <T>What should Ditto Code do?</T>
-                </h1>
+                </PageHeading>
                 <p>
                   <T>
                     Pick where to work — one repository, several, or none — and
@@ -354,10 +430,27 @@ export function CodeSurface(props: {
                 </p>
               </header>
               <CodeStartStatus />
-              <CodeGateCard gate={gate} />
+              {/* A slow task or remote-session query must not hide the PR inbox. */}
+              <Loading fallback={null}>
+                <CodeGateCard gate={gate} />
+                <CodeAttentionStrip />
+              </Loading>
+              <Show when={personalPRInboxEnabled()}>
+                <PersonalPullRequests />
+              </Show>
+              <Show when={remoteCodingTasksEnabled()}>
+                <Loading fallback={null}>
+                  <CodeTaskLauncher />
+                </Loading>
+              </Show>
+              <Loading fallback={null}>
+                <CodeConnectedHostsStrip />
+              </Loading>
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
-                  <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  <Loading fallback={null}>
+                    <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                  </Loading>
                 </div>
               </Show>
             </div>
@@ -375,9 +468,37 @@ export function CodeSurface(props: {
             />
           </div>
         </Show>
+        <Show when={hasSavedModelOverride()}>
+          <CodeModelCatalogSync onSnapshot={setModelCatalog} />
+        </Show>
       </div>
     </section>
   )
+}
+
+/**
+ * Lazy model-catalog subscriber mounted only when the user actually has a
+ * saved per-task model override, so `/code` does not trigger catalog queries
+ * on mount while still validating saved overrides against disabled/removed
+ * models before `createAgentJob`.
+ */
+function CodeModelCatalogSync(props: {
+  onSnapshot: (snap: { models: readonly LLMModel[]; complete: boolean }) => void
+}): JSX.Element {
+  const services = useAllServices()
+  createEffect(
+    () => ({
+      models: services.promptModels(),
+      complete:
+        !services.isLoadingPromptModels() &&
+        !services.hasNextPromptModels() &&
+        !services.isFetchingNextPromptModels(),
+    }),
+    (snap) => {
+      props.onSnapshot(snap)
+    }
+  )
+  return <></>
 }
 
 /**

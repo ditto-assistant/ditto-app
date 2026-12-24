@@ -28,6 +28,9 @@ const h = vi.hoisted(() => ({
   writeGate: null as any,
   principal: null as any,
   accountVersion: 1,
+  labels: [] as string[],
+  rejectLabel: false,
+  loginRevision: (): number => 1,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -93,6 +96,18 @@ vi.mock("@/i18n", () => ({
     typeof x === "string"
       ? x.replace(/\{\{(\w+)\}\}/g, (_, k) => opts?.[k] ?? k)
       : String(x),
+}))
+vi.mock("@/api/userPreferences", () => ({
+  updateUserPreferences: async (
+    { telegramAgentLabel }: any,
+    _graph: unknown,
+    owner: any
+  ) => {
+    expect(owner).toBe(principal)
+    if (h.rejectLabel) throw new Error("offline")
+    h.labels = telegramAgentLabel.enabled ? [telegramAgentLabel.key] : []
+    return { preferences: { telegramAgentLabels: h.labels } }
+  },
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: async (url: string, schema: any) => {
@@ -176,12 +191,27 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   },
   useConnectorConnections: () => ({
     isPending: false,
+    get dataUpdatedAt() {
+      return h.loginRevision()
+    },
     data: [
+      {
+        provider: "telegram",
+        id: "personal",
+        get accountBinding() {
+          return "binding-" + h.loginRevision()
+        },
+        displayName: "Work",
+        status: "active",
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
       { provider: "groupme", capabilities: { canSend: true, sendHint: "" } },
     ],
   }),
-  useConnectorParticipants: () => ({
-    isSuccess: true,
+  useConnectorParticipants: (_id: unknown, enabled: () => boolean) => ({
+    get isSuccess() {
+      return enabled()
+    },
     data: [
       {
         id: "55555555",
@@ -190,6 +220,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
         isSelf: false,
         isBot: false,
       },
+      { id: "123", name: "Helper", username: "", isBot: true, isSelf: false },
     ],
   }),
   useConnectorAutoSync: () => () => false,
@@ -198,10 +229,10 @@ import Surface from "./ConnectorChatSurface"
 import { DittoBackendError } from "@/types/errors"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import {
-  readLocalDraft,
-  clearAllLocalDrafts,
   cancelDraftWrites,
+  clearAllLocalDrafts,
   flushDraftWrites,
+  readLocalDraft,
 } from "@/lib/composerDrafts"
 const scope = {
   accountVersion: 1,
@@ -233,7 +264,7 @@ const ownMessage = () => ({
 })
 let client: QueryClient
 let navigate: (sessionID: string) => void
-function mount(existing?: QueryClient) {
+function mount(existing?: QueryClient, telegram = false) {
   client =
     existing ??
     new QueryClient({
@@ -241,6 +272,10 @@ function mount(existing?: QueryClient) {
         queries: { retry: false },
         mutations: { retry: false },
       },
+    })
+  if (telegram)
+    client.setQueryData(["user", principal.uid], {
+      preferences: { telegramAgentLabels: h.labels },
     })
   const [sessionID, setSessionID] = createSignal(scope.agentID)
   navigate = setSessionID
@@ -251,11 +286,14 @@ function mount(existing?: QueryClient) {
           {
             id: sessionID(),
             title: "Audit room",
-            metadata: {
-              provider: "groupme",
-              connector: "GroupMe",
-              connectorThreadKind: "group",
-            },
+            type: "external",
+            metadata: telegram
+              ? { provider: "telegram", threadId: "user:123", threadKind: "dm" }
+              : {
+                  provider: "groupme",
+                  connector: "GroupMe",
+                  connectorThreadKind: "group",
+                },
           } as any
         }
       />
@@ -334,6 +372,9 @@ beforeEach(() => {
   h.readGate = null
   h.writeGate = null
   h.principal = null
+  h.labels = []
+  h.rejectLabel = false
+  h.loginRevision = () => 1
   h.accountVersion = 1
   localStorage.clear()
   clearAllLocalDrafts()
@@ -696,7 +737,16 @@ it("drops failed input with its query removal without crossing another thread's 
   await tick()
   client.removeQueries({ queryKey: draftKey(), exact: true })
   navigate(scope.agentID)
-  await waitFor(() => expect(field().value).toBe("Physical A"))
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+    ).toBeTruthy()
+  )
+  await tick()
+  // "Physical A" is still in flight from this surface, so its stored record
+  // does not refill the box (that would invite a duplicate send), and the
+  // volatile text did not survive the storage fault.
+  expect(field().value).toBe("")
   expect(
     client.getQueryCache().find({ queryKey: draftKey(), exact: true })
   ).not.toBe(old)
@@ -900,9 +950,15 @@ it.each([
     if (change === "version") h.accountVersion = 2
     rejection(op)
     await tick()
+    // Submit emptied the composer, so "Newer input" was typed into an empty
+    // box; the refused message goes back above it rather than being lost.
     expect(readLocalDraft(scope)?.prompt).toBe(
-      change === "newer-input" ? "Newer input" : "Original input"
+      change === "newer-input"
+        ? "Original input\n\nNewer input"
+        : "Original input"
     )
+    if (change === "newer-input")
+      expect(field().value).toBe("Original input\n\nNewer input")
     expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
       change === "newer-input" || change === "inactive-thread"
         ? undefined
@@ -1238,4 +1294,170 @@ it("settles a captured inactive thread ACK without replacing the active draft", 
   await tick()
   expect(draft.hydration()?.prompt).toBe("A input")
   expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+})
+
+it("completes consecutive @mentions and clears emptied drafts without a hydration loop", async () => {
+  const view = mount()
+  await tick()
+  const box = view.container.querySelector("textarea") as HTMLTextAreaElement
+
+  const type = (value: string) => {
+    box.value = value
+    box.selectionStart = value.length
+    box.selectionEnd = value.length
+    fireEvent.input(box, { target: { value } })
+    flush()
+  }
+
+  // First mention + immediate second mousedown before rAF: picker closes synchronously.
+  type("@pa")
+  const firstPicker = view.getByTestId("mention-picker")
+  const firstOption = firstPicker.querySelector("button")!
+  fireEvent.mouseDown(firstOption)
+  flush()
+  expect(box.value).toBe("Pat ")
+  expect(view.queryByTestId("mention-picker")).toBeNull()
+
+  // Second mention in the same draft used to trigger an infinite Solid flush
+  // loop between the metadata-save effect and the draft-hydration effect.
+  type("Pat @pa")
+  const secondPicker = view.getByTestId("mention-picker")
+  fireEvent.mouseDown(secondPicker.querySelector("button")!)
+  flush()
+  await tick()
+  expect(box.value).toBe("Pat Pat ")
+  expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
+    { userId: "55555555", label: "Pat" },
+    { userId: "55555555", label: "Pat" },
+  ])
+
+  // Clearing the composer drops orphaned mentions so the draft discards cleanly,
+  // and typing a fresh mention afterwards completes without looping.
+  type("")
+  await tick()
+  expect(readLocalDraft(scope)?.prompt).toBe("")
+  expect(readLocalDraft(scope)?.meta?.mentions).toBeUndefined()
+
+  type("@pa")
+  fireEvent.mouseDown(
+    view.getByTestId("mention-picker").querySelector("button")!
+  )
+  flush()
+  await tick()
+  expect(box.value).toBe("Pat ")
+  expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
+    { userId: "55555555", label: "Pat" },
+  ])
+})
+
+it("keeps Telegram bot status separate from an AI label and sends only on submit", async () => {
+  h.messages = [
+    {
+      ...ownMessage(),
+      senderId: "123",
+      senderName: "Helper",
+      isFromSelf: false,
+      text: "Online",
+    },
+  ]
+  const view = mount(undefined, true)
+  await tick()
+  expect(view.getByText("Telegram bot")).toBeInTheDocument()
+  expect(view.getByText(/Sending as Work/)).toBeInTheDocument()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(
+    view.getByText("Helper · AI agent", { selector: "span", exact: true })
+  ).toBeInTheDocument()
+  expect(h.sends).toHaveLength(0)
+  type("Status only")
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(1))
+  expect(h.sends[0]).toMatchObject({
+    sessionID: scope.agentID,
+    text: "Status only",
+  })
+})
+
+it("drops the Telegram AI label when a background refresh changes the login", async () => {
+  const [revision, setRevision] = createSignal(1)
+  h.loginRevision = revision
+  const view = mount(undefined, true)
+  await tick()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(
+    view.getByRole("button", { name: "Remove AI agent label" })
+  ).toBeVisible()
+  setRevision(2)
+  flush()
+  expect(view.getByRole("button", { name: "Label as AI agent" })).toBeVisible()
+  expect(h.sends).toHaveLength(0)
+})
+
+it("reads a saved label in a fresh client and keeps it after a failed removal", async () => {
+  const first = mount(undefined, true)
+  await tick()
+  fireEvent.click(first.getByRole("button", { name: "Label as AI agent" }))
+  await first.findByRole("button", { name: "Remove AI agent label" })
+  expect(h.labels[0]).toMatch(/^[a-f0-9]{64}$/)
+  first.unmount()
+  client.clear()
+  localStorage.clear()
+  const second = mount(undefined, true)
+  await tick()
+  h.rejectLabel = true
+  fireEvent.click(second.getByRole("button", { name: "Remove AI agent label" }))
+  await tick()
+  expect(h.labels).toHaveLength(1)
+  h.rejectLabel = false
+  fireEvent.click(second.getByRole("button", { name: "Remove AI agent label" }))
+  await second.findByRole("button", { name: "Label as AI agent" })
+  expect(h.labels).toEqual([])
+  expect(h.sends).toHaveLength(0)
+})
+
+it("waits for consent and server confirmation before clearing a browser-only label", async () => {
+  const key =
+    "ditto:telegram-ai:" +
+    JSON.stringify([
+      principal.uid,
+      "",
+      "personal",
+      "binding-1",
+      "123",
+      scope.agentID,
+    ])
+  localStorage.setItem(key, "1")
+  const view = mount(undefined, true)
+  await tick()
+  const save = view.getByRole("button", {
+    name: "Save AI agent label to account",
+  })
+  expect(h.labels).toEqual([])
+  h.rejectLabel = true
+  fireEvent.click(save)
+  await tick()
+  expect(localStorage.getItem(key)).toBe("1")
+  h.rejectLabel = false
+  fireEvent.click(save)
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(localStorage.getItem(key)).toBeNull()
+  expect(h.labels).toHaveLength(1)
+})
+
+it("allows a first label on an older profile and retains another contact during save", async () => {
+  const view = mount(undefined, true)
+  const queryKey = ["user", principal.uid]
+  client.setQueryData(queryKey, { preferences: {} })
+  await tick()
+  fireEvent.click(view.getByRole("button", { name: "Label as AI agent" }))
+  const other = "f".repeat(64)
+  client.setQueryData(queryKey, {
+    preferences: { telegramAgentLabels: [other] },
+  })
+  await view.findByRole("button", { name: "Remove AI agent label" })
+  expect(client.getQueryData(queryKey)).toMatchObject({
+    preferences: { telegramAgentLabels: [other, ...h.labels] },
+  })
 })

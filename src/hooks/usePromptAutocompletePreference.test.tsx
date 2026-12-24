@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush } from "solid-js"
 import type { User } from "@/api/getUser"
 import {
+  useInlineCompletion,
   usePromptAutocomplete,
   usePromptAutocompletePreference,
 } from "./usePromptAutocompletePreference"
@@ -83,6 +84,31 @@ describe("prompt autocomplete preference", () => {
     ))
     return { preference, access }
   }
+
+  it("defaults typed completion on and remembers opt-outs per account", () => {
+    let first!: ReturnType<typeof useInlineCompletion>
+    let second!: ReturnType<typeof useInlineCompletion>
+    render(() => {
+      first = useInlineCompletion()
+      second = useInlineCompletion()
+      return null
+    })
+    expect(first.enabled()).toBe(true)
+    first.setEnabled(false)
+    flush()
+    expect(second.enabled()).toBe(false)
+    mocks.uid = "user-b"
+    window.dispatchEvent(new StorageEvent("storage"))
+    flush()
+    expect(second.enabled()).toBe(true)
+    mocks.uid = "user-a"
+    window.dispatchEvent(new StorageEvent("storage"))
+    flush()
+    expect(first.enabled()).toBe(false)
+    first.setEnabled(true)
+    flush()
+    expect(second.enabled()).toBe(true)
+  })
 
   it("defaults on only after an authoritative profile exists", () => {
     const { preference } = mount(undefined, false)

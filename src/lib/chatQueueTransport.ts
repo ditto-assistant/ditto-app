@@ -1,10 +1,16 @@
 import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
+import {
   cancelChatMessageREST,
   CHAT_COMMAND_CAPABILITY,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
   type ChatCommandName,
   chatCommandResult,
   type ChatCommandResult,
+  type ChatCommandTarget,
   type ChatSocketClient,
   type ChatSocketEvent,
   type EnqueueChatMessageInput,
@@ -64,12 +70,24 @@ async function executeQueueCommand(
   expectedRevision?: number
 ): Promise<ChatQueueCommandResult> {
   const transport = client.status() === "open" ? "socket" : "rest"
+  const threadID = options.agentID || "main"
+  if (
+    !options.graphID &&
+    threadID !== "main" &&
+    !getSharedAgentForThread(threadID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
+  const sharedOwner = !options.graphID
+    ? getSharedAgentForThread(threadID)?.ownerUid
+    : undefined
+  const target: ChatCommandTarget = sharedOwner
+    ? { graphID: "", threadID, agentOwner: sharedOwner }
+    : { graphID: options.graphID, threadID }
   const response = await client.executeCommand({
     name,
-    target: {
-      graphID: options.graphID,
-      threadID: options.agentID || "main",
-    },
+    target,
     payload,
     expectedRevision,
   })

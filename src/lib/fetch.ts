@@ -7,6 +7,7 @@ import { getPlatformString } from "./platform"
 import { revalidateCredential } from "./sessionRevocation"
 import { abortable } from "./abortable"
 import { admitPrincipal } from "./principalGate"
+import { SUBJECT_UNLOCK_HEADER, subjectUnlockHeaderFor } from "./subjectUnlock"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: {
@@ -107,6 +108,13 @@ export async function fetchWithDittoHeadersForUser(
       headers.set("Authorization", `Bearer ${token}`)
       credentialed = true
     }
+  }
+
+  // Locked memory subjects open only for the account that unlocked them, and
+  // only on requests that already carry that account's Ditto credentials.
+  if (credentialed) {
+    const unlock = subjectUnlockHeaderFor(user?.uid)
+    if (unlock) headers.set(SUBJECT_UNLOCK_HEADER, unlock)
   }
 
   // In particular, never dispatch a mutation whose token arrived AFTER its

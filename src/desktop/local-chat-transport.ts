@@ -9,12 +9,18 @@ import type {
   useConnectorMessages,
   UseConnectorMessagesResult,
 } from "@/hooks/useConnectorMessages"
-import { CONNECTOR_QUICK_REACTIONS } from "@/lib/connectorChat"
+import {
+  CONNECTOR_QUICK_REACTIONS,
+  forgetConnectorLocalAttachments,
+  rememberConnectorLocalAttachments,
+} from "@/lib/connectorChat"
 import {
   bridge,
   channels,
   localSelection,
   markLocalConversationRead,
+  resolveConversationAccountId,
+  touchLocalConversationActivity,
 } from "./local-chat-state"
 import {
   extractLocalMessageId,
@@ -27,7 +33,10 @@ import {
 } from "./local-chat-model"
 
 const DISCORD_PAGE_SIZE = 50
+const GOOGLE_MESSAGES_PAGE_SIZE = 50
 const DEFAULT_PAGE_SIZE = 200
+const INITIAL_RECOVERY_MS = 30_000
+const MAX_RECOVERY_MS = 300_000
 
 const DISCORD_COMMON_REACTIONS: { emoji: string; title: string }[] = [
   ...CONNECTOR_QUICK_REACTIONS.map((emoji) => ({ emoji, title: emoji })),
@@ -49,9 +58,84 @@ const DISCORD_COMMON_REACTIONS: { emoji: string; title: string }[] = [
   { emoji: "👎", title: "thumbs down" },
 ]
 
-function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
+function isOptimisticRow(row: ConnectorMessage): boolean {
+  return row.id.startsWith("optimistic:") && !row.messageId
+}
+
+function matchesOptimisticMessage(
+  canonical: ConnectorMessage,
+  optimistic: ConnectorMessage
+): boolean {
+  if (!canonical.isFromSelf) return false
+  if (canonical.clientActionId && optimistic.clientActionId) {
+    return canonical.clientActionId === optimistic.clientActionId
+  }
+  const cTime = Date.parse(canonical.sentAt) || 0
+  const oTime = Date.parse(optimistic.sentAt) || 0
+  if (cTime && oTime && (cTime < oTime - 60_000 || cTime > oTime + 240_000)) {
+    return false
+  }
+  const canonicalText = canonical.text.trim()
+  const optimisticText = optimistic.text.trim()
+  if (
+    canonicalText !== optimisticText &&
+    !(
+      optimisticText.length > 0 &&
+      canonicalText.startsWith(`${optimisticText}\n\n`)
+    )
+  ) {
+    return false
+  }
+  if (
+    optimistic.attachments.length > 0 &&
+    canonical.attachments.length !== optimistic.attachments.length
+  )
+    return false
+  if (
+    optimistic.attachments.length > 0 &&
+    !optimistic.attachments.every((opt, i) => {
+      const cand = canonical.attachments[i]
+      return (
+        cand &&
+        cand.type === opt.type &&
+        (!opt.name || !cand.name || cand.name === opt.name)
+      )
+    })
+  ) {
+    return false
+  }
+  return true
+}
+
+export function dedupeAndSortMessages(
+  rows: ConnectorMessage[]
+): ConnectorMessage[] {
+  const canonicalRows = rows.filter((row) => !isOptimisticRow(row))
+  const canonicalByActionId = new Map<string, ConnectorMessage>()
+  for (const row of canonicalRows) {
+    if (row.clientActionId) {
+      canonicalByActionId.set(row.clientActionId, row)
+    }
+  }
   const byId = new Map<string, ConnectorMessage>()
+  const matchedCanonicalRows = new Set<ConnectorMessage>()
   for (const row of rows) {
+    if (isOptimisticRow(row)) {
+      if (row.clientActionId) {
+        const exactCanonical = canonicalByActionId.get(row.clientActionId)
+        if (exactCanonical) {
+          matchedCanonicalRows.add(exactCanonical)
+          continue
+        }
+      }
+      const matchedCanonical = canonicalRows.find(
+        (c) => !matchedCanonicalRows.has(c) && matchesOptimisticMessage(c, row)
+      )
+      if (matchedCanonical) {
+        matchedCanonicalRows.add(matchedCanonical)
+        continue
+      }
+    }
     byId.set(row.messageId || row.id, row)
   }
   return [...byId.values()].sort((a, b) => {
@@ -75,8 +159,22 @@ export function useLocalConnectorMessages(
     conversation: { ...selection.conversation },
   }
   const isDiscord = destination.service === "discord"
-  const pageSize = isDiscord ? DISCORD_PAGE_SIZE : DEFAULT_PAGE_SIZE
-  const id = localSessionID(destination.service, destination.conversation.id)
+  const isGoogleMessages = destination.service === "googlemessages"
+  const supportsPagination = isDiscord || isGoogleMessages
+  const explicitConvAccountId = destination.conversation.accountId || ""
+  const convAccountId =
+    explicitConvAccountId ||
+    resolveConversationAccountId(destination.service, destination.conversation)
+  const pageSize = isDiscord
+    ? DISCORD_PAGE_SIZE
+    : isGoogleMessages
+      ? GOOGLE_MESSAGES_PAGE_SIZE
+      : DEFAULT_PAGE_SIZE
+  const id = localSessionID(
+    destination.service,
+    destination.conversation.id,
+    explicitConvAccountId || undefined
+  )
   const { user } = useAuth()
   const [messages, setMessages] = createSignal<ConnectorMessage[]>([])
   const [pending, setPending] = createSignal(true)
@@ -89,9 +187,19 @@ export function useLocalConnectorMessages(
   let oldestRawId = ""
   let disposed = false
   let inFlight: Promise<void> | null = null
+  let pendingRefresh = false
+  let recoveryBackoffMs = INITIAL_RECOVERY_MS
+
+  const accountId = () =>
+    resolveConversationAccountId(destination.service, destination.conversation)
 
   const toConnector = (row: LocalMessage) =>
-    localConnectorMessage(destination.service, destination.conversation.id, row)
+    localConnectorMessage(
+      destination.service,
+      destination.conversation.id,
+      row,
+      explicitConvAccountId || undefined
+    )
 
   const ackLatest = (rows: readonly LocalMessage[]) => {
     const acct = accountId()
@@ -101,7 +209,8 @@ export function useLocalConnectorMessages(
     markLocalConversationRead(
       destination.service,
       destination.conversation.id,
-      latest.id
+      latest.id,
+      convAccountId || undefined
     )
     void bridge()
       .channelAck?.(
@@ -113,18 +222,78 @@ export function useLocalConnectorMessages(
       .catch(() => {})
   }
 
+  const computeHasMore = (rows: readonly LocalMessage[]): boolean => {
+    if (!supportsPagination) return false
+    if (rows.length > 0 && typeof rows[0].hasMoreOlder === "boolean") {
+      return rows[0].hasMoreOlder
+    }
+    return rows.length >= pageSize
+  }
+
+  let hasLoadedOlder = false
+  let olderInFlight = false
+  let pendingRefreshPromise: Promise<void> | null = null
+  let resolvePendingRefresh: (() => void) | null = null
+
+  const enqueueTrailingRefresh = (): Promise<void> => {
+    pendingRefresh = true
+    if (!pendingRefreshPromise) {
+      pendingRefreshPromise = new Promise<void>((resolve) => {
+        resolvePendingRefresh = resolve
+      })
+    }
+    return pendingRefreshPromise
+  }
+
+  const settlePendingRefresh = (): void => {
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    resolve?.()
+  }
+
+  const drainPendingRefresh = (): void => {
+    if (!pendingRefresh) return
+    if (disposed) {
+      settlePendingRefresh()
+      return
+    }
+    if (inFlight || olderInFlight) return
+    const resolve = resolvePendingRefresh
+    pendingRefresh = false
+    pendingRefreshPromise = null
+    resolvePendingRefresh = null
+    void refresh(true).finally(() => resolve?.())
+  }
+
   const refresh = async (preserveOlder = true) => {
-    if (inFlight) return inFlight
+    if (inFlight || olderInFlight) {
+      return enqueueTrailingRefresh()
+    }
     const request = (async () => {
       try {
-        const rows = await bridge().channelMessages(
-          destination.service,
-          destination.conversation.id,
-          pageSize
-        )
+        const acct = convAccountId || undefined
+        const rows = acct
+          ? await bridge().channelMessages(
+              destination.service,
+              destination.conversation.id,
+              pageSize,
+              undefined,
+              acct
+            )
+          : await bridge().channelMessages(
+              destination.service,
+              destination.conversation.id,
+              pageSize
+            )
         if (!disposed) {
           const latestPage = rows.map(toConnector)
-          if (preserveOlder && messages().length > pageSize) {
+          const pendingOptimistic = messages().filter(isOptimisticRow)
+          if (
+            preserveOlder &&
+            (hasLoadedOlder || messages().length > pageSize)
+          ) {
             const latestIds = new Set(
               latestPage.map((m) => m.messageId || m.id)
             )
@@ -133,21 +302,40 @@ export function useLocalConnectorMessages(
               : Infinity
             const keptOlder = messages().filter(
               (m) =>
+                !isOptimisticRow(m) &&
                 !latestIds.has(m.messageId || m.id) &&
                 (Date.parse(m.sentAt) || 0) <= oldestInLatest
             )
-            setMessages(dedupeAndSortMessages([...keptOlder, ...latestPage]))
+            setMessages(
+              dedupeAndSortMessages([
+                ...keptOlder,
+                ...latestPage,
+                ...pendingOptimistic,
+              ])
+            )
+            if (keptOlder.length === 0) {
+              hasLoadedOlder = false
+              if (rows.length > 0) oldestRawId = rows[0].id
+            }
+            setHasMore(computeHasMore(rows))
           } else {
-            setMessages(latestPage)
+            hasLoadedOlder = false
+            setMessages(
+              dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
+            )
             if (rows.length > 0) oldestRawId = rows[0].id
-            setHasMore(isDiscord && rows.length >= pageSize)
+            setHasMore(computeHasMore(rows))
           }
           if (!oldestRawId && rows.length > 0) oldestRawId = rows[0].id
           setFailed(false)
+          recoveryBackoffMs = INITIAL_RECOVERY_MS
           ackLatest(rows)
         }
       } catch {
-        if (!disposed) setFailed(true)
+        if (!disposed) {
+          setFailed(true)
+          recoveryBackoffMs = Math.min(recoveryBackoffMs * 2, MAX_RECOVERY_MS)
+        }
       } finally {
         if (!disposed) setPending(false)
       }
@@ -157,33 +345,50 @@ export function useLocalConnectorMessages(
       await request
     } finally {
       inFlight = null
+      drainPendingRefresh()
     }
   }
 
   const fetchOlder = async () => {
-    if (!isDiscord || fetchingOlder() || !hasMore() || !oldestRawId) return
+    if (!supportsPagination || olderInFlight || !hasMore() || !oldestRawId)
+      return
+    olderInFlight = true
     setFetchingOlder(true)
     try {
-      const rows = await bridge().channelMessages(
-        destination.service,
-        destination.conversation.id,
-        pageSize,
-        oldestRawId
-      )
+      const acct = convAccountId || undefined
+      const rows = acct
+        ? await bridge().channelMessages(
+            destination.service,
+            destination.conversation.id,
+            pageSize,
+            oldestRawId,
+            acct
+          )
+        : await bridge().channelMessages(
+            destination.service,
+            destination.conversation.id,
+            pageSize,
+            oldestRawId
+          )
       if (!disposed) {
         if (rows.length > 0) {
+          hasLoadedOlder = true
           oldestRawId = rows[0].id
           const older = rows.map(toConnector)
           setMessages((current) =>
             dedupeAndSortMessages([...older, ...current])
           )
         }
-        setHasMore(rows.length >= pageSize)
+        setHasMore(computeHasMore(rows))
       }
     } catch (error) {
       if (!disposed) toast.error(localError(error))
     } finally {
-      if (!disposed) setFetchingOlder(false)
+      olderInFlight = false
+      if (!disposed) {
+        setFetchingOlder(false)
+      }
+      drainPendingRefresh()
     }
   }
 
@@ -199,20 +404,36 @@ export function useLocalConnectorMessages(
     }
   })
 
-  const accountId = () =>
-    channels()[destination.service]?.status?.user?.id || ""
-
   let eventTimer: ReturnType<typeof setTimeout> | undefined
   // Listeners start once the owner settles so a scope disposed first leaks none.
   onSettled(() => {
     const unsubscribe = bridge().onChannelEvent((event) => {
+      const eventAccountId = event.accountId || event.data?.accountId || ""
       if (
         event.service !== destination.service ||
         event.data?.channelId !== destination.conversation.id
       )
         return
+      if (explicitConvAccountId) {
+        if (eventAccountId !== explicitConvAccountId) return
+      } else if (
+        convAccountId &&
+        eventAccountId &&
+        eventAccountId !== convAccountId
+      ) {
+        return
+      }
+      if (event.event === "channel.synced") {
+        clearTimeout(eventTimer)
+        eventTimer = setTimeout(() => void refresh(true), 50)
+        return
+      }
       if (event.event === "message.created") {
-        if (event.data.id && typeof event.data.timestamp === "string") {
+        if (
+          event.data.id &&
+          typeof event.data.timestamp === "string" &&
+          event.data.timestamp.length > 0
+        ) {
           const incoming = toConnector(event.data as LocalMessage)
           setMessages((current) =>
             dedupeAndSortMessages([...current, incoming])
@@ -226,9 +447,7 @@ export function useLocalConnectorMessages(
       }
       if (event.event === "message.updated") {
         if (event.data.id) {
-          const updatedId =
-            localSessionID(destination.service, destination.conversation.id) +
-            `:message:${event.data.id}`
+          const updatedId = `${id}:message:${event.data.id}`
           setMessages((current) =>
             current.map((msg) => {
               if (msg.messageId !== updatedId) return msg
@@ -247,7 +466,19 @@ export function useLocalConnectorMessages(
                 attachments:
                   event.data!.attachments !== undefined
                     ? patch.attachments
-                    : msg.attachments,
+                    : event.data!.embeds !== undefined ||
+                        event.data!.stickers !== undefined
+                      ? [
+                          ...msg.attachments,
+                          ...patch.attachments.filter(
+                            (added) =>
+                              !msg.attachments.some(
+                                (existing) =>
+                                  existing.url && existing.url === added.url
+                              )
+                          ),
+                        ]
+                      : msg.attachments,
                 reactions:
                   event.data!.reactions !== undefined
                     ? patch.reactions
@@ -263,9 +494,7 @@ export function useLocalConnectorMessages(
       }
       if (event.event === "message.deleted") {
         if (event.data.id) {
-          const deletedId =
-            localSessionID(destination.service, destination.conversation.id) +
-            `:message:${event.data.id}`
+          const deletedId = `${id}:message:${event.data.id}`
           setMessages((current) =>
             current.filter((msg) => msg.messageId !== deletedId)
           )
@@ -280,9 +509,7 @@ export function useLocalConnectorMessages(
           event.event === "message.reaction.removed") &&
         event.data.messageId
       ) {
-        const targetId =
-          localSessionID(destination.service, destination.conversation.id) +
-          `:message:${event.data.messageId}`
+        const targetId = `${id}:message:${event.data.messageId}`
         const added = event.event === "message.reaction.added"
         const emoji = event.data.emoji ?? ""
         const customEmojiId = event.data.customEmojiId ?? ""
@@ -309,6 +536,7 @@ export function useLocalConnectorMessages(
               }
             } else if (idx >= 0) {
               const cur = list[idx]
+              if (byMe && !cur.byMe) return msg
               const nextCount = Math.max(0, cur.count - 1)
               if (nextCount === 0) list.splice(idx, 1)
               else
@@ -324,9 +552,7 @@ export function useLocalConnectorMessages(
         return
       }
       if (event.event === "message.reactions.cleared" && event.data.messageId) {
-        const targetId =
-          localSessionID(destination.service, destination.conversation.id) +
-          `:message:${event.data.messageId}`
+        const targetId = `${id}:message:${event.data.messageId}`
         const emoji = event.data.emoji ?? ""
         const customEmojiId = event.data.customEmojiId ?? ""
         setMessages((current) =>
@@ -347,21 +573,75 @@ export function useLocalConnectorMessages(
     })
     void refresh(false)
     if (isDiscord && bridge().channelEmojis) {
+      const acct = convAccountId || undefined
       void bridge()
-        .channelEmojis?.(destination.service, destination.conversation.guildId)
+        .channelEmojis?.(
+          destination.service,
+          destination.conversation.guildId,
+          acct
+        )
         .then((list) => {
           if (!disposed && Array.isArray(list)) setGuildEmojis(list)
         })
         .catch(() => {})
     }
-    const recovery = setInterval(() => {
-      if (!document.hidden) void refresh(true)
-    }, 30_000)
+    let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleRecovery = () => {
+      if (disposed) return
+      clearTimeout(recoveryTimer)
+      recoveryTimer = setTimeout(() => {
+        recoveryTimer = undefined
+        if (disposed) return
+        const offline =
+          typeof navigator !== "undefined" && navigator.onLine === false
+        if (!document.hidden && !offline) {
+          void refresh(true).finally(scheduleRecovery)
+        } else {
+          scheduleRecovery()
+        }
+      }, recoveryBackoffMs)
+    }
+    const onOnline = () => {
+      if (disposed) return
+      recoveryBackoffMs = INITIAL_RECOVERY_MS
+      if (!document.hidden) {
+        clearTimeout(recoveryTimer)
+        recoveryTimer = undefined
+        void refresh(true).finally(scheduleRecovery)
+      } else {
+        scheduleRecovery()
+      }
+    }
+    let lastFocusRefreshAt = 0
+    const refreshOnResume = () => {
+      if (disposed || document.hidden) return
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false
+      if (offline) return
+      const now = Date.now()
+      if (now - lastFocusRefreshAt < 1_500) return
+      lastFocusRefreshAt = now
+      recoveryBackoffMs = INITIAL_RECOVERY_MS
+      clearTimeout(recoveryTimer)
+      recoveryTimer = undefined
+      void refresh(true).finally(scheduleRecovery)
+    }
+    const handleVisibilityChange = () => {
+      if (!document.hidden) refreshOnResume()
+    }
+    window.addEventListener("online", onOnline)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    window.addEventListener("focus", refreshOnResume)
+    scheduleRecovery()
     return () => {
       disposed = true
+      settlePendingRefresh()
       unsubscribe()
-      clearInterval(recovery)
+      window.removeEventListener("online", onOnline)
+      clearTimeout(recoveryTimer)
       clearTimeout(eventTimer)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+      window.removeEventListener("focus", refreshOnResume)
     }
   })
 
@@ -385,7 +665,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       const target = messages().find((m) => m.messageId === messageID)
       let resolvedEmoji = emoji
@@ -435,7 +716,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       setMutating(true)
       try {
@@ -469,7 +751,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       const previous = messages()
       setMessages((current) =>
@@ -506,22 +789,61 @@ export function useLocalConnectorMessages(
     },
     send: (text, options) => {
       const principal = user()
-      if (!principal || sending() || sessionID() !== id) return
+      if (
+        (destination.service !== "googlemessages" && !principal) ||
+        sending() ||
+        sessionID() !== id
+      )
+        return
       setSending(true)
       const sent = {
-        principal,
+        principal: principal ?? null,
         text: text.trim(),
         sessionID: id,
         actionId: options?.retryActionId || crypto.randomUUID(),
-        key: ["connector-messages", principal.uid, id] as const,
+        key: ["connector-messages", principal?.uid, id] as const,
         files: [...(options?.files ?? [])],
         replyToMessageId: options?.replyToMessageId ?? "",
         mentions: [...(options?.mentions ?? [])],
       }
+      const optimisticId = `optimistic:${sent.actionId}`
+      const localPreviews =
+        sent.files.length > 0
+          ? rememberConnectorLocalAttachments(sent.actionId, sent.files)
+          : []
+      const optimisticRow: ConnectorMessage = {
+        id: optimisticId,
+        messageId: "",
+        clientActionId: sent.actionId,
+        senderId: accountId(),
+        senderName: "You",
+        senderAvatarUrl: "",
+        text: sent.text,
+        sentAt: new Date().toISOString(),
+        editedAt: "",
+        replyToMessageId: sent.replyToMessageId,
+        reactions: [],
+        isFromSelf: true,
+        attachments: localPreviews,
+      }
+      // A Google web draft may still be awaiting submission. Only insert
+      // an outgoing bubble once the connector observes a matching receipt.
+      const webDraft =
+        destination.service === "googlemessages" &&
+        (destination.conversation?.pairingMethod === "web" ||
+          channels().googlemessages?.status?.pairingMethod === "web")
+      if (!webDraft)
+        setMessages((current) =>
+          dedupeAndSortMessages([
+            ...current.filter((m) => m.id !== optimisticId),
+            optimisticRow,
+          ])
+        )
       void sendLocalMessage(bridge(), destination, text, {
         ...options,
         retryActionId: sent.actionId,
         localAccountId: accountId(),
+        status: channels()[destination.service]?.status,
       })
         .then(
           async (receipt) => {
@@ -533,16 +855,40 @@ export function useLocalConnectorMessages(
                 "id" in receipt &&
                 typeof (receipt as LocalMessage).id === "string"
               ) {
-                const mapped = toConnector(receipt as LocalMessage)
+                const localMsg = receipt as LocalMessage
+                const mapped = toConnector(localMsg)
+                const canonical: ConnectorMessage = {
+                  ...mapped,
+                  clientActionId: mapped.clientActionId || sent.actionId,
+                }
                 setMessages((current) =>
-                  dedupeAndSortMessages([...current, mapped])
+                  dedupeAndSortMessages([
+                    ...current.filter((m) => m.id !== optimisticId),
+                    canonical,
+                  ])
+                )
+                touchLocalConversationActivity(
+                  destination.service,
+                  destination.conversation!.id,
+                  {
+                    accountId:
+                      accountId() || destination.conversation?.accountId,
+                    messageId: localMsg.id,
+                    timestamp: localMsg.timestamp || new Date().toISOString(),
+                    isSelf: true,
+                    isViewing: true,
+                  }
                 )
               }
             }
             await refresh(true)
           },
           (error) => {
+            forgetConnectorLocalAttachments(sent.actionId)
             if (!disposed) {
+              setMessages((current) =>
+                current.filter((m) => m.id !== optimisticId)
+              )
               opts?.onSendError?.(
                 sent.text,
                 id,

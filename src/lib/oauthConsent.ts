@@ -1,6 +1,7 @@
 import { msg } from "solid-translate"
 import type { TranslateFn } from "@/i18n"
 import { CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED } from "@/api/features"
+import type { ChatAppPick } from "@/api/mcpChatApps"
 import type { OAuthAuthorizeRequest } from "@/api/oauth"
 import {
   type ConnectionDuration,
@@ -66,6 +67,7 @@ export function skipsConsent(
     context.trusted &&
     context.member &&
     !context.external &&
+    !consentScopes(scope).includes("artifacts:app") &&
     !consentScopes(scope).includes("partner:guide") &&
     !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
@@ -173,6 +175,9 @@ export function oauthClientDisplayName(
  * when present.
  */
 const CONSENT_SCOPE_LABELS: Record<string, string> = {
+  "chats:read": msg(
+    "Read messages in the chat apps you choose (Telegram, Slack)"
+  ),
   "partner:crm:read": msg(
     "Read the partner leads, pipeline and commission you have access to"
   ),
@@ -195,6 +200,9 @@ const CONSENT_SCOPE_LABELS: Record<string, string> = {
   "memory:delete": msg("Delete memories"),
   "memory:publish": msg("Publish memories"),
   offline_access: msg("Stay connected while you're away"),
+  "artifacts:app": msg(
+    "Save and open files created with this app and share remixable loops by link"
+  ),
   operator: msg("Act as you in Ditto's admin tools, with your own permissions"),
   // The did_orgs claim: each active organization's name, id and your role.
   org: msg("See which Ditto organizations you're in and your role in each"),
@@ -235,6 +243,7 @@ const NOT_FOR_BARE_CLIENTS = [
   "profile",
   "org",
   "operator",
+  "artifacts:app",
   "credits:spend",
 ]
 
@@ -288,11 +297,13 @@ export function consentScopes(scope?: string): string[] {
     "partner:guide",
     "partner:crm:read",
     "partner:crm:write",
+    "chats:read",
     "openid",
     "email",
     "profile",
     "org",
     "operator",
+    "artifacts:app",
     "credits:spend",
     "memory:read",
     "mcp:read",
@@ -337,6 +348,7 @@ export function usesAgentConnection(scope?: string): boolean {
           "email",
           "org",
           "operator",
+          "artifacts:app",
           "credits:spend",
           "partner:guide",
           "partner:crm:read",
@@ -399,7 +411,8 @@ export function buildConsentRequest(
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
   selectedAgentIds?: readonly string[],
   automaticRouting = false,
-  confirmedOptIns: readonly string[] = []
+  confirmedOptIns: readonly string[] = [],
+  chatPicks: readonly ChatAppPick[] = []
 ): OAuthAuthorizeRequest | null {
   const neverExpires = connection.duration === "never"
   const seconds = neverExpires
@@ -417,8 +430,16 @@ export function buildConsentRequest(
     dailySpendTokens
   )
   if (!spending) return null
-  const optIns = optInConsentFields(spending.scope, confirmedOptIns)
+  // chats:read holds only with at least one picked chat app: it is confirmed
+  // by the picks, never by itself, and the picks travel with it.
+  const optIns = optInConsentFields(spending.scope, [
+    ...confirmedOptIns.filter((s) => s !== "chats:read"),
+    ...(chatPicks.length > 0 ? ["chats:read"] : []),
+  ])
   if (!optIns) return null
+  const chats = optIns.scope?.split(/\s+/).includes("chats:read")
+    ? { chat_connections: chatPicks.map((p) => ({ ...p })) }
+    : {}
   const target = withAgent ? agentTargetFor(connection) : undefined
   const selected = selectedAgentIds?.map((id) => id.trim())
   if (
@@ -435,6 +456,7 @@ export function buildConsentRequest(
     ...params,
     ...spending,
     ...optIns,
+    ...chats,
     ...(neverExpires || seconds === null
       ? { authorization_never_expires: true }
       : { authorization_duration_seconds: seconds }),

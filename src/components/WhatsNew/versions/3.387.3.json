@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Match Settings tab titles",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the Settings page heading in the browser tab",
+          "description": "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize."
+        }
+      ]
+    }
+  ]
+}

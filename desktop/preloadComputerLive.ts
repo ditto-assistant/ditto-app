@@ -7,11 +7,36 @@ const CHANNEL = "desktop:computer-live"
 const EVENT_CHANNEL = "desktop:computer-live-event"
 const CLIENT_CONTEXT_CHANNEL = "ditto-live:client-context"
 
+type OverlayAction =
+  | "toggle-mute"
+  | "stop"
+  | "restart"
+  | "toggle-computer-use"
+  | "toggle-camera"
+  | "focus-app"
+  | "approve"
+  | "decline"
+
+const OVERLAY_ACTIONS = new Set<OverlayAction>([
+  "toggle-mute",
+  "stop",
+  "restart",
+  "toggle-computer-use",
+  "toggle-camera",
+  "focus-app",
+  "approve",
+  "decline",
+])
+
 type ComputerLiveEvent =
   | { type: "computer-enabled"; enabled: boolean }
   | { type: "live-active"; active: boolean }
   | { type: "live-state"; state: string }
   | { type: "live-token-request"; id: string }
+  | { type: "live-toggle-request" }
+  | { type: "live-stop-request"; reason: string }
+  | { type: "overlay-action"; action: OverlayAction }
+  | { type: "overlay-gone"; reason: string }
 
 function isEvent(value: unknown): value is ComputerLiveEvent {
   if (!value || typeof value !== "object") return false
@@ -25,6 +50,17 @@ function isEvent(value: unknown): value is ComputerLiveEvent {
       return typeof event.state === "string"
     case "live-token-request":
       return typeof event.id === "string"
+    case "live-toggle-request":
+      return true
+    case "live-stop-request":
+      return typeof event.reason === "string"
+    case "overlay-action":
+      return (
+        typeof event.action === "string" &&
+        OVERLAY_ACTIONS.has(event.action as OverlayAction)
+      )
+    case "overlay-gone":
+      return typeof event.reason === "string"
     default:
       return false
   }
@@ -51,6 +87,8 @@ export const computerLivePreload = Object.freeze({
   status: () => invoke("status"),
   setAvailable: (available: boolean) =>
     invoke("set-available", available === true),
+  setSignedIn: (signedIn: boolean) =>
+    invoke("set-signed-in", signedIn === true),
   openSetup: () => invoke("open-setup"),
   revoke: () => invoke("revoke"),
   liveToggle: () => invoke("live-toggle"),
@@ -63,6 +101,77 @@ export const computerLivePreload = Object.freeze({
         ? { error: reply.error.slice(0, 300) }
         : {}),
     }),
+  overlayOpen: () => invoke("overlay-open"),
+  overlayClose: () => invoke("overlay-close"),
+  overlayUpdate: (snapshot: unknown) => invoke("overlay-update", snapshot),
+  focusMainWindow: () => invoke("focus-main"),
+  // A page cannot call "accept" through IPC. Issue a single-use function
+  // during synchronous delivery of the corresponding production server frame.
+  openVoiceSocket: (
+    url: string,
+    relay: (kind: string, data?: string, step?: () => Promise<unknown>) => void
+  ) => {
+    const target = new URL(url)
+    if (
+      target.origin !== "wss://api.heyditto.ai" ||
+      target.pathname !== "/api/v2/realtime/ws" ||
+      target.username ||
+      target.password ||
+      target.searchParams.get("client_caps") !== "delegated_task,desktop_offer"
+    )
+      return null
+    const socket = new WebSocket(target.href)
+    socket.onopen = () => relay("open")
+    socket.onerror = () => relay("error")
+    socket.onclose = (event) => relay("close", String(event.code))
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return
+      let type: unknown
+      try {
+        type = JSON.parse(event.data).type
+      } catch {
+        return
+      }
+      const step =
+        type === "desktop_offer"
+          ? "offer"
+          : type === "desktop_offer_accepted"
+            ? "accept"
+            : null
+      if (!step) {
+        relay("message", event.data)
+        return
+      }
+      let valid = true
+      try {
+        relay("message", event.data, async () => {
+          if (!valid || socket.readyState !== WebSocket.OPEN)
+            return { ok: false, code: "unavailable" }
+          valid = false
+          return invoke("computer-voice", step)
+        })
+      } finally {
+        valid = false
+      }
+    }
+    return {
+      readyState: () => socket.readyState,
+      bufferedAmount: () => socket.bufferedAmount,
+      send: (data: string) => socket.send(data),
+      close: () => socket.close(),
+    }
+  },
+  computerSessionStart: () => invoke("computer-session-start"),
+  computerSessionStop: (reason?: string) =>
+    invoke(
+      "computer-session-stop",
+      typeof reason === "string" ? reason.slice(0, 80) : "stopped"
+    ),
+  captureScreen: (options?: { maxWidth?: number; quality?: number }) =>
+    invoke("computer-capture", options ?? {}),
+  frontmost: () => invoke("computer-frontmost"),
+  runComputerTool: (name: string, args: unknown) =>
+    invoke("computer-tool", String(name), args ?? {}),
   // ditto-app's client_context messages, forwarded to the aura by live-bridge.
   liveClientContext: (message: unknown) =>
     ipcRenderer.send(CLIENT_CONTEXT_CHANNEL, message),

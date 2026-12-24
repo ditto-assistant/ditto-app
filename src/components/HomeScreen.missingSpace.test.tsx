@@ -40,6 +40,7 @@ vi.mock("@solidjs/router", () => ({
     },
   }),
 }))
+vi.mock("@/components/CodeThreadStatusBar", () => ({ default: () => null }))
 vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "qa" }) }),
@@ -63,6 +64,8 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 vi.mock("@/hooks/useModal", () => ({ ModalId: {}, useModal: () => ({}) }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => graphState,
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
 }))
 vi.mock("@/hooks/activeGraphParam", () => ({
   activeGraphAlias: () => "client-a",

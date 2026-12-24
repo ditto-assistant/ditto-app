@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ditto Documentation
+    url: https://heyditto.ai/docs
+    about: Setup guides, MCP server docs, Ditto CLI, and product walkthroughs.
+  - name: Download Ditto (Mac, iOS, Android, Web)
+    url: https://heyditto.ai/downloads
+    about: Get the latest signed macOS Desktop build, App Store, Google Play, or Web App.
+  - name: GitHub Discussions
+    url: https://github.com/ditto-assistant/ditto-app/discussions
+    about: Ask questions, share workflows, and connect with the community.
+  - name: Security Policy
+    url: https://github.com/ditto-assistant/ditto-app/blob/main/SECURITY.md
+    about: Report security vulnerabilities privately instead of opening a public issue.

@@ -60,9 +60,14 @@ describe("parseCreditsInput", () => {
     })
   })
 
-  it("treats an empty field as free", () => {
-    expect(parseCreditsInput("", max)).toEqual({ ok: true, credits: 0 })
-    expect(parseCreditsInput("   ", max)).toEqual({ ok: true, credits: 0 })
+  it("requires explicit zero and rejects ambiguous grouping", () => {
+    expect(parseCreditsInput("0", max)).toEqual({ ok: true, credits: 0 })
+    for (const text of ["", "  ", ",", "0,10", "2 00", "1__000", "2,"]) {
+      expect(parseCreditsInput(text, max)).toEqual({
+        ok: false,
+        reason: "invalid",
+      })
+    }
   })
 
   it("refuses fractions, signs and words", () => {

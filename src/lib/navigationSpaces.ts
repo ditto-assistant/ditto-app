@@ -28,9 +28,12 @@ export const SETTINGS_TAB_LAYOUTS = {
     "referrals",
     "import",
     "passport",
+    "teleport",
     // Where your data and credentials live (DITTO-2126); /connections/secrets
     // and /connections/storage open them here.
     "security",
+    "approvals",
+    "security-keys",
     "secrets",
     "storage",
     "danger",
@@ -39,15 +42,17 @@ export const SETTINGS_TAB_LAYOUTS = {
     "feedback",
     "about",
   ],
-  // What Ditto says and does. Ditto Code is how Ditto behaves when it codes,
-  // with Teleport as a section of its page (DITTO-2124).
+  // What Ditto says and does. Ditto Code defaults sit beside Models, local
+  // desktop controls sit in On this computer, and Workflows stands on its own.
   ai: [
     "instructions",
     "skills",
     "groups",
     "models",
-    "workflows",
     "ditto-code",
+    "local-computer",
+    "workflows",
+    "email-sequences",
     "agents",
   ],
   // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).
@@ -97,5 +102,10 @@ export function isLegacyCustomizePrefix(
 export function navigationPathForTab(tab: SettingsSurfaceTab): string {
   if (tab === "friends") return "/friends"
   if (tab === "archived") return "/chat/archive"
-  return `/settings/${isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB}`
+  const resolved = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
+  // The Account page's tab retains the legacy internal id "general" while the
+  // General page opens on "preferences". Canonicalize Account to
+  // /settings/account so the URL matches the displayed section (DITTO-2859).
+  if (resolved === "general") return "/settings/account"
+  return `/settings/${resolved}`
 }

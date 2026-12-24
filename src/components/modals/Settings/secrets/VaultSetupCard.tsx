@@ -141,7 +141,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
             <Show
               when={props.purpose === "memories"}
-              fallback={<T>Set up your secrets vault</T>}
+              fallback={<T>Create your vault</T>}
             >
               <T>Create your passphrase</T>
             </Show>

@@ -87,6 +87,7 @@ type AuthContextType = {
   removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
+  refreshUser: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -154,6 +155,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // No token while signed out, as with a real signed-out session.
     getToken: async () =>
       SIMULATOR_SIGNED_OUT || !signedIn() ? undefined : SIMULATOR_TOKEN,
+    refreshUser: () => {},
   }
 
   return <AuthContext value={value}>{props.children}</AuthContext>

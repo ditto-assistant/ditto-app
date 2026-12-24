@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See synced Google Messages sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See synced conversations as Ditto Desktop starts",
+          "description": "Google Messages conversations already synced to your computer now appear sooner when Ditto Desktop launches. Background refresh work can also share an in-progress update instead of waiting to start over."
+        }
+      ]
+    }
+  ]
+}

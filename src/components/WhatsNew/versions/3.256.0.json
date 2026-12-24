@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See and control a computer live",
+      "features": [
+        {
+          "type": "new",
+          "title": "View a computer screen and take over when needed",
+          "description": "When live computer features are available, open a live view from Ditto to follow the computer’s screen. You can take over control and hand it back when you’re done."
+        }
+      ]
+    }
+  ]
+}

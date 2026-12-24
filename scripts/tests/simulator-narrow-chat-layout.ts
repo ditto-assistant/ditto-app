@@ -7,6 +7,8 @@
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
+import { openMobileMainChat } from "./simulator-app-menu"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
@@ -401,6 +403,7 @@ export async function runNarrowChatLayout(
   // domcontentloaded neither shell exists and the legacy path would run.
   await page.locator("#main-content").waitFor({ timeout: 60_000 })
   if (await page.locator(".studio-shell").count()) {
+    await openMobileMainChat(page)
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })
     const draft = `Retained narrow draft ${testCase.id}`
@@ -425,7 +428,7 @@ export async function runNarrowChatLayout(
       // items are the narrow navigation targets now.
       await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
       const launcher = menu.getByRole("button", {
-        name: /^Apps, code and tools/,
+        name: "Apps and tools",
       })
       assert(
         (await launcher.count()) === 1 &&
@@ -436,9 +439,13 @@ export async function runNarrowChatLayout(
       )
       const trigger = await launcher.boundingBox()
       await launcher.click()
-      const items = page.getByRole("menuitem")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      const sheet = page.getByRole("dialog", {
+        name: "Apps and tools",
+        exact: true,
+      })
+      const items = sheet.locator(".launcher__cell")
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor()
       const itemBoxes = (
         await Promise.all((await items.all()).map((item) => item.boundingBox()))
@@ -458,8 +465,8 @@ export async function runNarrowChatLayout(
         ).length,
       }
       await page.keyboard.press("Escape")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor({ state: "detached" })
       assert(
         layout.left >= -1 &&
@@ -474,9 +481,9 @@ export async function runNarrowChatLayout(
         !!trigger && trigger.width >= 44 && trigger.height >= 44,
         `Studio launcher touch target is below 44px: ${JSON.stringify(trigger)}`
       )
-      await closeMobileAppMenu(page)
+      await openMobileMainChat(page)
       assert(
-        (await composer.inputValue()) === draft &&
+        (await readComposerValue(composer)) === draft &&
           (await originalComposer.evaluate((node) => node.isConnected)),
         "Studio mobile navigation lost the narrow draft"
       )
@@ -638,13 +645,13 @@ export async function runNarrowChatLayout(
       (await menu.locator(".mobile-settings-directory").count()) === 0,
       "App menu repeats a Settings subsection directory"
     )
+    // The Space switcher heads the agents in this menu; it left the bar.
     assert(
-      (await menu
-        .locator(
-          '.mobile-app-menu__spaces, [aria-label="Memories"], [aria-label^="Memory:"]'
-        )
-        .count()) === 0,
-      "Mobile drawer must not duplicate the header Space switcher"
+      (await menu.locator('[aria-label^="Memory:"]').count()) === 1 &&
+        (await menu
+          .locator('.mobile-app-menu__spaces, [aria-label="Memories"]')
+          .count()) === 0,
+      "App menu must carry exactly one Space switcher"
     )
     const account = menu.getByRole("button", {
       name: "Account settings",
@@ -1106,10 +1113,18 @@ export async function runNarrowChatLayout(
         `${destination} must retain only Open app menu navigation`
       )
     }
+    // The Space switcher heads the agents in the app menu (it left the bar).
+    // Its choices are a portaled menu of radio items, driven by the keyboard.
     for (const label of ["Writing", "Personal Space"]) {
-      await closeMobileAppMenu(page)
-      const header = page.locator(".shell-header")
-      const trigger = header.getByRole("button", {
+      await openMobileAppMenu(page)
+      assert(
+        (await page
+          .locator(".shell-header")
+          .locator('[aria-label^="Memory:"]')
+          .count()) === 0,
+        "The bar must not carry a Space switcher"
+      )
+      const trigger = menu.getByRole("button", {
         name: /^Memory: .*Activate to switch memories\.$/,
       })
       await trigger.click({ trial: true })
@@ -1120,58 +1135,51 @@ export async function runNarrowChatLayout(
           box.height >= 44 &&
           box.x >= 0 &&
           box.x + box.width <= testCase.viewport.width + 1,
-        "Closed-drawer header Space control is clipped or below 44px"
+        "App-menu Space control is clipped or below 44px"
       )
       await trigger.focus()
       await trigger.press("Enter")
-      const picker = header.getByRole("menu", {
-        name: "Choose memory",
-        exact: true,
-      })
+      const picker = page.locator(".workspace-menu")
       await picker.waitFor()
-      const selected = picker.locator(
-        '[role="menuitemradio"][aria-checked="true"]'
+      assert(
+        (await picker
+          .locator('[role="menuitemradio"][aria-checked="true"]')
+          .count()) === 1,
+        "Space menu must check exactly the current Space"
       )
-      await waitForControlFocus(page, selected, "Header Space open")
+      await page.waitForFunction(
+        () => !!document.activeElement?.closest(".workspace-menu"),
+        undefined,
+        { timeout: 3000 }
+      )
       const originalURL = page.url()
       await page.keyboard.press("Escape")
       await picker.waitFor({ state: "hidden" })
-      await waitForControlFocus(page, trigger, "Header Space Escape")
+      await waitForControlFocus(page, trigger, "App-menu Space Escape")
       assert(
-        page.url() === originalURL && !(await menu.isVisible()),
-        "Space Escape changed scope or opened the app drawer"
+        page.url() === originalURL && (await menu.isVisible()),
+        "Space Escape changed scope or closed the app menu"
       )
       await trigger.press("Enter")
       await picker.waitFor()
-      await waitForControlFocus(page, selected, "Header Space reopen")
       const item = picker.getByRole("menuitemradio", {
         name: new RegExp("^" + label),
       })
-      const direction = await item.evaluate((node) => {
-        const items = [
-          ...node
-            .closest('[role="menu"]')!
-            .querySelectorAll('[role="menuitemradio"]'),
-        ]
-        return items.indexOf(node) < items.indexOf(document.activeElement!)
-          ? "Shift+Tab"
-          : "Tab"
-      })
-      // The header picker uses native radio-item tab stops. Traverse those
-      // real controls rather than imperatively focusing the desired Space.
+      // Menus move between items with arrow keys (Tab leaves the menu).
+      await page.keyboard.press("Home")
       const choices = await picker.getByRole("menuitemradio").count()
       for (let index = 0; index < choices; index++) {
         if (await item.evaluate((node) => node === document.activeElement))
           break
-        await page.keyboard.press(direction)
+        await page.keyboard.press("ArrowDown")
       }
       assert(
         await item.evaluate((node) => node === document.activeElement),
-        "Header Space choice is not reachable by keyboard"
+        "App-menu Space choice is not reachable by keyboard"
       )
       await page.keyboard.press("Enter")
       await picker.waitFor({ state: "hidden" })
-      await header
+      await menu
         .getByRole("button", {
           name: "Memory: " + label + ". Activate to switch memories.",
           exact: true,
@@ -1182,10 +1190,7 @@ export async function runNarrowChatLayout(
           ? url.searchParams.get("graph") === "writing"
           : !url.searchParams.has("graph")
       )
-      assert(
-        !(await menu.isVisible()),
-        "Header Space selection opened the mobile directory"
-      )
+      await closeMobileAppMenu(page)
     }
     await openMobileAppMenu(page)
     await menu
@@ -1235,7 +1240,7 @@ export async function runNarrowChatLayout(
       name: "Search Ditto",
       exact: true,
     })
-    const input = search.getByRole("textbox", {
+    const input = search.getByRole("combobox", {
       name: "Search Ditto",
       exact: true,
     })

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import type { AgentJob } from "@/api/agentJobs"
 
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "actor" }) }),
 }))
@@ -147,6 +148,9 @@ describe("AgentJobDetail", () => {
   })
 
   it("translates an empty task title with the active French dictionary", async () => {
+    // Pre-warm the lazy French dictionary chunk so cold Vite transform under
+    // parallel full-suite load does not outlast waitFor's default timeout.
+    await import("@/locales/fr.json")
     localStorage.setItem(LOCALE_STORAGE_KEY, "fr")
     try {
       render(() => (

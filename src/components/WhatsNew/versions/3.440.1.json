@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate memory topics more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Focus the Back button when opening a topic",
+          "description": "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph."
+        }
+      ]
+    }
+  ]
+}

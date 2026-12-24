@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry an account merge from the right account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See retry only where it can work",
+          "description": "If an account merge stops before moving data, the receiving account can try again. The source account no longer sees a retry option that cannot succeed."
+        }
+      ]
+    }
+  ]
+}

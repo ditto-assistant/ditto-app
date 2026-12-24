@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See accurate workflow status",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep saved workflows from appearing deleted",
+          "description": "A workflow you have just saved no longer briefly appears as deleted while its updated list is loading."
+        }
+      ]
+    }
+  ]
+}

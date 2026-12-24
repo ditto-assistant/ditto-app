@@ -4,6 +4,12 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingProfile } from "@/api/onboardingProfile"
 import {
+  mainSurface,
+  requestSettings,
+  returnFromSettings,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
+import {
   inConversationalOnboarding,
   setupStale,
 } from "@/lib/conversationalOnboarding"
@@ -54,6 +60,15 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
   notifyError: errors.notifyError,
 }))
 const writes = vi.hoisted(() => ({ bodies: [] as unknown[] }))
+vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+}))
 vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/onboardingProfile")>()),
   // The dismissal's write fails.
@@ -156,6 +171,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   setConversationalOnboarding(null, { teardown: true })
+  setMainSurface("chat")
   setTestFlags({})
   flush()
 })
@@ -179,6 +195,22 @@ describe("the header's Skip setup (DITTO-2985)", () => {
     expect(button).not.toBeNull()
     expect(button!.tagName).toBe("BUTTON")
     expect(button).toHaveAttribute("type", "button")
+  })
+
+  it("hides while Billing Settings is open during setup and returns when Settings closes", () => {
+    setMainSurface("new-chat")
+    mountSetup(inSetup({}))
+    expect(skipButton()).not.toBeNull()
+
+    requestSettings("usage")
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(skipButton()).toBeNull()
+
+    returnFromSettings()
+    flush()
+    expect(mainSurface()).toBe("new-chat")
+    expect(skipButton()).not.toBeNull()
   })
 
   it("reveals the sidebar and account menu at once, though the write fails", async () => {

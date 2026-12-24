@@ -1,11 +1,11 @@
-import { Check, Loader2, UserPlus } from "lucide-solid"
+import { Check, Loader2, LogOut, UserPlus } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { endedSessionMessage } from "@/components/AccountIdentity"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuItemIndicator,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu"
@@ -161,12 +161,20 @@ function AccountRowAvatar(props: { row: SidebarAccountRow }) {
  */
 export function SidebarAccountSwitcher(props: {
   active: { name: string; detail: string; avatarURL: string | undefined }
+  children?: JSX.Element
   onClose: () => void
   onNavigate?: () => void
 }) {
   const t = useT()
-  const { user, accountSessions, activeAccountID, switchAccount, addAccount } =
-    useAuth()
+  const {
+    user,
+    accountSessions,
+    activeAccountID,
+    switchAccount,
+    addAccount,
+    signOut,
+    signOutAll,
+  } = useAuth()
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
     string | null
   >(null)
@@ -273,9 +281,6 @@ export function SidebarAccountSwitcher(props: {
 
   return (
     <DropdownMenuGroup class="studio-account-switcher">
-      <DropdownMenuLabel class="studio-account-switcher-label">
-        <T>Accounts</T>
-      </DropdownMenuLabel>
       <DropdownMenuRadioGroup
         value={activeAccountID()}
         onChange={(accountID: unknown) => {
@@ -329,6 +334,7 @@ export function SidebarAccountSwitcher(props: {
           )}
         </For>
       </DropdownMenuRadioGroup>
+      {props.children}
       <DropdownMenuItem
         closeOnSelect={false}
         disabled={pending()}
@@ -345,6 +351,16 @@ export function SidebarAccountSwitcher(props: {
           <T>Opening sign-in…</T>
         </Show>
       </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
+        <LogOut size={16} aria-hidden="true" />
+        <T>Log out</T>
+      </DropdownMenuItem>
+      <Show when={rows().length > 1}>
+        <DropdownMenuItem onSelect={() => void signOutAll().catch(() => {})}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Sign out of all accounts</T>
+        </DropdownMenuItem>
+      </Show>
     </DropdownMenuGroup>
   )
 }

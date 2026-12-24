@@ -94,10 +94,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/components/shell/RemoteSessions", () => ({
   default: () => null,
 }))
-vi.mock("@/components/shell/ChatsSidebarMenu", () => ({
-  ChatsSidebarMenu: () => null,
-  default: () => null,
-}))
 
 vi.mock("@/components/QuickSearch", () => ({
   default: () => <div data-testid="quick-search">Quick search palette</div>,
@@ -269,6 +265,17 @@ vi.mock("@/hooks/useAgentArtifacts", () => {
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/hooks/useFriends", () => {
@@ -291,6 +298,7 @@ vi.mock("@/hooks/useFriends", () => {
 })
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
   useFeatures: () => ({
     data: { features: {} },
     isLoading: false,
@@ -489,6 +497,7 @@ vi.mock("../files/FilesDirectory", () => ({
     artifacts: () => mocks.fileArtifacts,
     folderArtifacts: () => [],
     projects: () => [],
+    appDomainsProject: () => null,
     categoryLabel: () => "Docs",
     categoryPending: () => mocks.categoryPending,
     categoryError: () => mocks.categoryError,
@@ -536,6 +545,7 @@ vi.mock("../files/FilesDirectory", () => ({
 }))
 
 vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => null,
   useComposeContext: () => ({
     focusMainInput: mocks.focusMainInput,
     setMessage: mocks.setMessage,
@@ -553,14 +563,11 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 
 vi.mock("./WorkspaceStrip", () => ({
   default: () => <div>Workspace switcher</div>,
+  SidebarSpaceSwitcher: () => <div>Workspace switcher</div>,
 }))
 
 vi.mock("./ActivityIsland", () => ({
   default: () => <div aria-hidden="true" />,
-}))
-
-vi.mock("./ThreadList", () => ({
-  default: () => <section aria-label="Chats">Chat directory</section>,
 }))
 
 describe("V2 desktop content ownership", () => {
@@ -862,16 +869,16 @@ describe("V2 desktop content ownership", () => {
     expect(
       within(sidebar).getByRole("button", { name: "Back to agents" })
     ).toBeVisible()
-    expect(
-      within(sidebar).getByRole("button", { name: "Apps, code and tools" })
-    ).toBeVisible()
+    expect(within(sidebar).getByRole("button", { name: "Tools" })).toBeVisible()
     expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
-    await fireEvent.click(
-      within(sidebar).getByRole("button", { name: "Settings" })
-    )
-    expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
+    expect(
+      within(sidebar).getByRole("button", { name: /Account menu for/ })
+    ).toBeVisible()
+    expect(
+      within(sidebar).queryByRole("button", { name: "Settings" })
+    ).toBeNull()
     expect(
       within(main).getByRole("heading", { name: "Library", level: 1 })
     ).toBeInTheDocument()
@@ -1225,15 +1232,15 @@ describe("V2 desktop content ownership", () => {
     }
   )
 
-  it("keeps the mobile Files workspace selector in the header, not the app drawer", async () => {
+  it("keeps the mobile Files space selector in the app drawer, not the header", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => <Shell chatFeed={<FilesSurface />} />)
 
+    // A space holds its agents, so it is chosen in the drawer that lists them.
     const header = container.querySelector<HTMLElement>(".shell-header")!
-    const workspace = within(header).getByText("Workspace switcher")
+    expect(within(header).queryByText("Workspace switcher")).toBeNull()
     const main = screen.getByRole("main")
-    expect(workspace).toBeInTheDocument()
     // A phone gets the same Library as desktop: title, toolbar and tabs, with
     // no folder carousel in the Files surface.
     expect(
@@ -1288,29 +1295,26 @@ describe("V2 desktop content ownership", () => {
       drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
+      drawerQueries.getByRole("button", { name: "Tools" })
     ).toBeInTheDocument()
+    // The phone home: one list, search docked at the bottom, no New chat.
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
+      drawerQueries.getByRole("button", { name: "Search agents and chats" })
     ).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("button", { name: "Settings" })
-    ).toBeInTheDocument()
-    expect(drawerQueries.queryByText("Workspace switcher")).toBeNull()
+    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
-    expect(header).toContainElement(workspace)
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
-    await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Close app menu" })
-    )
+    // Home has no close button; Escape leaves it for the surface beneath.
+    await fireEvent.keyDown(window, { key: "Escape" })
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
-    expect(within(header).getByText("Workspace switcher")).toBe(workspace)
+    expect(within(header).queryByText("Workspace switcher")).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(filterButton).toBeInTheDocument()
     await fireEvent.click(filterButton)

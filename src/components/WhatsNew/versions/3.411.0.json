@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Continue issue work in Ditto Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review issues from connected services",
+          "description": "Open an issue imported from a connected service to review its details and history, then start a Code task with the issue as context. Imported attachments are available through authenticated downloads, and access restrictions are respected when viewing issue data."
+        }
+      ]
+    }
+  ]
+}

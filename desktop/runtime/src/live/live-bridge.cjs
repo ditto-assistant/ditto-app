@@ -241,6 +241,8 @@ function registerLiveBridge({
   getSession,
   emit,
   recordDiagnostic = () => {},
+  registerIpc = true,
+  notifyAura = true,
   // Test seams; Electron and macOS by default.
   electron = require("electron"),
   run = execText,
@@ -286,7 +288,10 @@ function registerLiveBridge({
   };
 
   const aura = () => usable(getAuraWindow?.());
-  const send = (command) => aura()?.webContents.send("ditto-live:command", command);
+  const send = (command) => {
+    if (!notifyAura) return;
+    aura()?.webContents.send("ditto-live:command", command);
+  };
   const setState = (state) => {
     if (state === liveState) return;
     liveState = state;
@@ -312,6 +317,8 @@ function registerLiveBridge({
   }
 
   async function capture(options = {}) {
+    const owner = generation;
+    checkOwner(owner);
     const target = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const { bounds, scaleFactor } = target;
     const maxWidth = Number.isFinite(options.maxWidth)
@@ -343,18 +350,25 @@ function registerLiveBridge({
     } finally {
       if (hide && !window.isDestroyed()) window.setOpacity(opacity);
     }
+    checkOwner(owner);
     const source =
       sources.find((item) => item.display_id === String(target.id)) ??
       (sources.length === 1 ? sources[0] : null);
     if (!source || source.thumbnail.isEmpty())
       throw new Error("Allow Screen Recording for Ditto Desktop to share your screen with Live.");
-    const size = source.thumbnail.getSize();
+    // Electron may return a thumbnail larger than requested on Retina.
+    const original = source.thumbnail.getSize();
+    const thumbnail = Math.max(original.width, original.height) > maxWidth
+      ? source.thumbnail.resize(original.width >= original.height ? { width: maxWidth } : { height: maxWidth })
+      : source.thumbnail;
+    const size = thumbnail.getSize();
+    const maxEncoded = maxWidth <= 768 ? 4 * Math.floor((256 * 1024) / 3) : MAX_FRAME_BASE64;
     let data = "";
     for (const step of [quality, ...FALLBACK_QUALITIES.filter((item) => item < quality)]) {
-      data = source.thumbnail.toJPEG(Math.round(step * 100)).toString("base64");
-      if (data.length <= MAX_FRAME_BASE64) break;
+      data = thumbnail.toJPEG(Math.round(step * 100)).toString("base64");
+      if (data.length <= maxEncoded) break;
     }
-    if (data.length > MAX_FRAME_BASE64) throw new Error("The screen frame is too large to send.");
+    if (data.length > maxEncoded) throw new Error("The screen frame is too large to send.");
     display = target;
     return {
       data,
@@ -401,10 +415,15 @@ function registerLiveBridge({
   // it is open and idle; frontmost polling must never queue behind actions.
   function refreshTitles() {
     if (!session || pending || titles.refreshing || Date.now() - titles.at < TITLE_TTL) return;
+    const owner = generation;
     titles.refreshing = true;
     session
-      .then((open) => open.call("computer_list_windows", { on_screen_only: true }))
+      .then((open) => {
+        checkOwner(owner);
+        return open.call("computer_list_windows", { on_screen_only: true });
+      })
       .then((result) => {
+        if (owner !== generation) return;
         const byPid = new Map();
         const windows = (result?.structuredContent?.windows ?? [])
           .filter((window) => window.layer === 0 || window.layer === undefined)
@@ -413,15 +432,19 @@ function registerLiveBridge({
         titles = { at: Date.now(), byPid, refreshing: false };
       })
       .catch(() => {
+        if (owner !== generation) return;
         titles = { ...titles, at: Date.now(), refreshing: false };
       });
   }
 
   async function frontmost() {
+    const owner = generation;
+    checkOwner(owner);
     const focused = usable(BrowserWindow.getFocusedWindow());
     if (focused && focused.id !== aura()?.id)
       return { app: app.getName(), title: focused.getTitle(), isDitto: true };
     const front = await frontApp();
+    checkOwner(owner);
     refreshTitles();
     const title = front.pid === undefined ? undefined : titles.byPid.get(front.pid);
     return {
@@ -862,18 +885,20 @@ function registerLiveBridge({
     if (message && typeof message === "object" && typeof message.route === "string")
       send({ type: "client_context", message });
   };
-  ipcMain.on("ditto-live:client-context", onClientContext);
+  if (registerIpc) {
+    ipcMain.on("ditto-live:client-context", onClientContext);
+  }
 
-  function startSession() {
+  function startSession({ notifyAura: shouldNotify = notifyAura } = {}) {
     if (disposed) throw new Error("Live mode was shut down.");
     generation += 1;
     active = true;
     frontCache = null;
     keyboardAppPid = undefined;
-    watchMainWindow();
+    if (registerIpc) watchMainWindow();
     setState("connecting");
     display = null;
-    send({ type: "start" });
+    if (shouldNotify) send({ type: "start" });
   }
 
   function stopSession(reason = "stopped") {
@@ -886,7 +911,7 @@ function registerLiveBridge({
     unwatchMainWindow();
     closeSession();
     // The aura's own goodbye arrives after main has disposed this bridge.
-    void clientSession({ ready: false });
+    if (registerIpc) void clientSession({ ready: false });
     send({ type: "stop" });
     for (const listener of stopListeners) {
       try {
@@ -921,31 +946,43 @@ function registerLiveBridge({
       }
       return handlers[key](event, ...args);
     };
-  for (const key of INVOKE) ipcMain.handle(`ditto-live:${key}`, guarded(key));
-  // Accept both send and invoke for void calls so either preload style works.
-  const listeners = SEND.map((key) => {
-    const listener = (event, ...args) => {
-      try {
-        guarded(key)(event, ...args);
-      } catch {}
-    };
-    ipcMain.on(`ditto-live:${key}`, listener);
-    ipcMain.handle(`ditto-live:${key}`, guarded(key));
-    return [key, listener];
-  });
+  let listeners = [];
+  if (registerIpc) {
+    for (const key of INVOKE) ipcMain.handle(`ditto-live:${key}`, guarded(key));
+    // Accept both send and invoke for void calls so either preload style works.
+    listeners = SEND.map((key) => {
+      const listener = (event, ...args) => {
+        try {
+          guarded(key)(event, ...args);
+        } catch {}
+      };
+      ipcMain.on(`ditto-live:${key}`, listener);
+      ipcMain.handle(`ditto-live:${key}`, guarded(key));
+      return [key, listener];
+    });
+  }
 
   // Disabling Computer Use must end Live too. ComputerService has a single
   // onChange hook owned by main.cjs, so chain onto it and restore on dispose.
-  const previousOnChange = computer.onChange;
-  const onChange = (status) => {
-    previousOnChange?.call(computer, status);
-    if (!status.enabled) stopSession("computer-use-disabled");
-  };
-  computer.onChange = onChange;
+  // Capture-only bridges (`registerIpc: false`) are torn down by computer-live-host's
+  // own `computer.onChange` handler so they never collide with a legacy bridge.
+  let previousOnChange = null;
+  let onChange = null;
+  if (registerIpc) {
+    previousOnChange = computer.onChange;
+    onChange = (status) => {
+      previousOnChange?.call(computer, status);
+      if (!status.enabled) stopSession("computer-use-disabled");
+    };
+    computer.onChange = onChange;
+  }
 
   return {
     startSession,
     stopSession,
+    capture: (options) => capture(options && typeof options === "object" ? options : {}),
+    frontmost: () => frontmost(),
+    tool: (name, args) => tool(name, args),
     onStop(listener) {
       stopListeners.add(listener);
       return () => stopListeners.delete(listener);
@@ -960,11 +997,13 @@ function registerLiveBridge({
       if (disposed) return;
       disposed = true;
       stopSession("disposed");
-      for (const key of [...INVOKE, ...SEND]) ipcMain.removeHandler(`ditto-live:${key}`);
-      for (const [key, listener] of listeners)
-        ipcMain.removeListener(`ditto-live:${key}`, listener);
-      ipcMain.removeListener("ditto-live:client-context", onClientContext);
-      if (computer.onChange === onChange) computer.onChange = previousOnChange;
+      if (registerIpc) {
+        for (const key of [...INVOKE, ...SEND]) ipcMain.removeHandler(`ditto-live:${key}`);
+        for (const [key, listener] of listeners)
+          ipcMain.removeListener(`ditto-live:${key}`, listener);
+        ipcMain.removeListener("ditto-live:client-context", onClientContext);
+        if (computer.onChange === onChange) computer.onChange = previousOnChange;
+      }
       stopListeners.clear();
     },
   };

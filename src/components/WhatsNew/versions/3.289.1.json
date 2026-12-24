@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See more reliable subscription details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep native plans and trial status in sync",
+          "description": "Subscription settings now show the plans available to you and reflect trial and purchase status more reliably. Purchase errors also use localized guidance."
+        }
+      ]
+    }
+  ]
+}

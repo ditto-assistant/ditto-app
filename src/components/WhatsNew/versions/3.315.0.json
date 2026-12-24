@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Recover voice recordings",
+      "features": [
+        {
+          "type": "new",
+          "title": "Restore a recording if dictation stops unexpectedly",
+          "description": "Ditto keeps a copy of each recording on your device while it delivers the text, so a reload, navigation, or transcription problem is less likely to lose your audio. If Ditto leaves a recording for recovery, restore it to transcribe again or discard it."
+        },
+        {
+          "type": "improved",
+          "title": "Resume recordings across tabs",
+          "description": "Recording recovery stays in sync across your open tabs, and Ditto offers a recording for recovery only after it stops."
+        }
+      ]
+    }
+  ]
+}

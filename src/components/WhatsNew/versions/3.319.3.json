@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send Instagram posts with Ditto",
+      "features": [
+        {
+          "type": "new",
+          "title": "Attach images from Ditto to an Instagram post",
+          "description": "Review an Instagram post in Ditto Desktop and attach images from your Ditto artifacts without choosing each file manually. If a problem happens before sharing, you can retry the post."
+        }
+      ]
+    }
+  ]
+}

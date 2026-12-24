@@ -77,3 +77,12 @@ export function passkeyAccountLabel(account: WebAuthnAccountChoice): string {
 export function touchIdKeychainGroup(value: string | undefined): string | null {
   return value && /^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(value) ? value : null
 }
+
+/** Never accept a renderer-supplied origin or passkey request. */
+export function passkeySettingsURL(channel: string) {
+  if (channel === "production")
+    return "https://app.heyditto.ai/settings/security-keys"
+  if (channel === "staging")
+    return "https://staging-app.heyditto.ai/settings/security-keys"
+  return null
+}

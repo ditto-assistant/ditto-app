@@ -3,8 +3,87 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
+import type { Session } from "@/api/sessions"
+import { rememberCodeThread } from "@/lib/codeThreads"
+import {
+  createOptimisticAgentId,
+  getResolvedOptimisticSession,
+  registerOptimisticAgentCreation,
+} from "@/lib/optimisticAgentCreation"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
+
+const socketMock = vi.hoisted(() => {
+  const listeners = new Set<(event: ChatSocketEvent) => void>()
+  let enabled = false
+  const client: Partial<ChatSocketClient> = {
+    onEvent: (listener: (event: ChatSocketEvent) => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+  return {
+    enable: () => {
+      enabled = true
+    },
+    disable: () => {
+      enabled = false
+      listeners.clear()
+    },
+    emit: (event: ChatSocketEvent) => {
+      for (const listener of [...listeners]) listener(event)
+    },
+    client: () => (enabled ? (client as ChatSocketClient) : null),
+  }
+})
+
+const llmMock = vi.hoisted(() => ({
+  getStreamStatus: vi.fn(
+    async (
+      _uid: string,
+      _scope?: { sessionId?: string; kgID?: string }
+    ): Promise<{ isStreaming: boolean }> => ({ isStreaming: false })
+  ),
+}))
+
+const agentJobsMock = vi.hoisted(() => ({
+  listAgentJobs: vi.fn(async () => ({
+    jobs: [] as Array<Record<string, unknown>>,
+  })),
+}))
+
+const conversationMock = vi.hoisted(() => ({
+  isSessionStreaming: vi.fn(() => false),
+}))
+
+vi.mock("@/contexts/ChatSocketContext", () => ({
+  useOptionalChatSocket: () => ({
+    client: socketMock.client,
+    status: () => "open",
+    supports: () => true,
+  }),
+}))
+
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useOptionalConversationHistory: () => ({
+    isSessionStreaming: conversationMock.isSessionStreaming,
+  }),
+}))
+
+vi.mock("@/api/LLM", () => ({
+  getStreamStatus: (
+    uid: string,
+    scope?: { sessionId?: string; kgID?: string }
+  ) => llmMock.getStreamStatus(uid, scope),
+}))
+
+vi.mock("@/api/agentJobs", () => ({
+  listAgentJobs: (...args: unknown[]) =>
+    (agentJobsMock.listAgentJobs as (...a: unknown[]) => unknown)(...args),
+}))
 
 const promptStorageMock = vi.hoisted(() => ({
   agentId: (() => "main") as () => string,
@@ -19,6 +98,18 @@ const promptStorageMock = vi.hoisted(() => ({
 const authMock = vi.hoisted(() => ({
   user: (() => ({ uid: "user-a" })) as () => { uid: string } | null,
   accountScopedStateVersion: (() => 0) as () => number,
+}))
+
+const attachmentSurface = vi.hoisted(() => ({
+  temporary: (() => false) as () => boolean,
+  chatID: (() => null) as () => string | null,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => (attachmentSurface.temporary() ? "temporary" : "chat"),
+}))
+vi.mock("@/lib/temporaryChats", () => ({
+  activeTemporaryChatID: () => attachmentSurface.chatID(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -77,6 +168,13 @@ function renderComposeProvider() {
 
 beforeEach(() => {
   sessionStorage.clear()
+  socketMock.disable()
+  llmMock.getStreamStatus.mockReset()
+  llmMock.getStreamStatus.mockResolvedValue({ isStreaming: false })
+  agentJobsMock.listAgentJobs.mockReset()
+  agentJobsMock.listAgentJobs.mockResolvedValue({ jobs: [] })
+  conversationMock.isSessionStreaming.mockReset()
+  conversationMock.isSessionStreaming.mockReturnValue(false)
   promptStorageMock.agentId = () => "main"
   promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.hydration = undefined
@@ -86,6 +184,8 @@ beforeEach(() => {
   authMock.accountScopedStateVersion = () => 0
   activeGraphMock.kgID = () => ""
   activeGraphMock.ready = () => true
+  attachmentSurface.temporary = () => false
+  attachmentSurface.chatID = () => null
 })
 
 afterEach(() => {
@@ -153,6 +253,55 @@ describe("ComposeProvider callback registration", () => {
 
     flush()
     expect(secondFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it("delivers a pending focusMainInput request once the composer registers on mount", () => {
+    const compose = renderComposeProvider()
+    const onMountFocus = vi.fn()
+
+    compose().focusMainInput()
+    expect(onMountFocus).not.toHaveBeenCalled()
+
+    const dispose = compose().registerReturnFocusCallback(onMountFocus)
+    expect(onMountFocus).toHaveBeenCalledTimes(1)
+
+    dispose()
+    const laterFocus = vi.fn()
+    compose().registerReturnFocusCallback(laterFocus)
+    expect(laterFocus).not.toHaveBeenCalled()
+  })
+
+  it("invalidates a pending focusMainInput request when navigation scope changes before registration", () => {
+    const [scopeKey, setScopeKey] = createSignal('["thread-a",""]')
+    promptStorageMock.scopeKey = scopeKey
+    const compose = renderComposeProvider()
+
+    compose().focusMainInput()
+    setScopeKey('["thread-b",""]')
+    flush()
+
+    const unrelatedFocus = vi.fn()
+    compose().registerReturnFocusCallback(unrelatedFocus)
+    expect(unrelatedFocus).not.toHaveBeenCalled()
+  })
+
+  it("clears a pending focusMainInput request when the account changes before registration", () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-a",
+    })
+    const [accountVersion, setAccountVersion] = createSignal(0)
+    authMock.user = user
+    authMock.accountScopedStateVersion = accountVersion
+    const compose = renderComposeProvider()
+
+    compose().focusMainInput()
+    setAccountVersion(1)
+    setUser({ uid: "user-b" })
+    flush()
+
+    const nextAccountFocus = vi.fn()
+    compose().registerReturnFocusCallback(nextAccountFocus)
+    expect(nextAccountFocus).not.toHaveBeenCalled()
   })
 
   it("ignores stale before-submit disposers", () => {
@@ -631,6 +780,324 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
 // ditto-app#2243: every Ditto (graph) has a "main" thread, so a waiting flag
 // keyed by the thread id alone lit up another Ditto's Streaming pill and Stop.
+describe("ComposeProvider attachment draft ownership", () => {
+  const file = (name: string) => new File([name], name)
+  const scopedComposer = () => {
+    const [scope, setScope] = createSignal("chat-a")
+    promptStorageMock.scopeKey = scope
+    return { compose: renderComposeProvider(), setScope }
+  }
+
+  it("keeps all attachment kinds in their own chat or graph and restores them on return", () => {
+    const { compose, setScope } = scopedComposer()
+    const image = file("a.png")
+    const document = file("a.pdf")
+    const audio = file("a.wav")
+    compose().setImages([image, "data:image/png;base64,owned"])
+    compose().setDocuments([document])
+    compose().setAudios([audio])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+    const b = file("b.md")
+    compose().setDocuments([b])
+    flush()
+    setScope("graph-b:chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().images()).toEqual([image, "data:image/png;base64,owned"])
+    expect(compose().documents()).toEqual([document])
+    expect(compose().audios()).toEqual([audio])
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([b])
+  })
+
+  it("leaves an edit's original attachment draft in its own chat", () => {
+    const { compose, setScope } = scopedComposer()
+    const original = file("draft.pdf")
+    compose().setDocuments([original])
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    compose().setDocuments([file("edit.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("hides saved files while the destination graph is still resolving", () => {
+    const [ready, setReady] = createSignal(true)
+    activeGraphMock.ready = ready
+    const { compose } = scopedComposer()
+    const original = file("personal.pdf")
+    compose().setDocuments([original])
+    flush()
+    setReady(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setReady(true)
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("drops temporary chips on New and restores the destination saved chat's own draft", () => {
+    const [temporary, setTemporary] = createSignal(false)
+    const [chatID, setChatID] = createSignal<string | null>("temp-a")
+    attachmentSurface.temporary = temporary
+    attachmentSurface.chatID = chatID
+    const { compose, setScope } = scopedComposer()
+    const saved = file("saved.pdf")
+    compose().setDocuments([saved])
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setDocuments([file("temp.md")])
+    flush()
+    setChatID(null)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setImages([file("empty-state.png")])
+    flush()
+    setChatID("temp-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    setScope("chat-b")
+    setTemporary(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([saved])
+  })
+
+  it("forgets cached files on account lifecycle changes, including while temporary", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const [temporary, setTemporary] = createSignal(false)
+    attachmentSurface.temporary = temporary
+    const { compose, setScope } = scopedComposer()
+    compose().setDocuments([file("private.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    setTemporary(true)
+    flush()
+    setVersion(1)
+    flush()
+    setTemporary(false)
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("keeps files with a new agent when its real id replaces the pending one", async () => {
+    const { compose, setScope } = scopedComposer()
+    const pendingID = createOptimisticAgentId()
+    const keyFor = (id: string) => JSON.stringify([0, "user-1", id, ""])
+    const creation = Promise.resolve({ id: "agent-real" } as Session)
+    registerOptimisticAgentCreation(pendingID, creation)
+    setScope(keyFor(pendingID))
+    flush()
+    const document = file("brief.pdf")
+    compose().setDocuments([document])
+    flush()
+    await creation
+    await vi.waitFor(() =>
+      expect(getResolvedOptimisticSession(pendingID)?.id).toBe("agent-real")
+    )
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope(keyFor("agent-real"))
+    flush()
+    expect(compose().documents()).toEqual([document])
+  })
+
+  it("keeps files picked while the Space was still loading", () => {
+    const [ready, setReady] = createSignal(false)
+    activeGraphMock.ready = ready
+    const { compose } = scopedComposer()
+    const early = file("early.pdf")
+    compose().setDocuments([early])
+    flush()
+    setReady(true)
+    flush()
+    expect(compose().documents()).toEqual([early])
+  })
+
+  it.each(["thread", "graph"])(
+    "keeps a document validated after a %s switch with its original draft",
+    (destination) => {
+      const { compose, setScope } = scopedComposer()
+      const append = compose().captureDocumentAttachmentTarget()
+      setScope(destination)
+      flush()
+      const current = file("current.pdf")
+      compose().setDocuments([current])
+      flush()
+      const validated = file("validated.docx")
+      append([validated])
+      flush()
+      expect(compose().documents()).toEqual([current])
+      setScope("chat-a")
+      flush()
+      expect(compose().documents()).toEqual([validated])
+    }
+  )
+
+  it("adds a pending ordinary document to the draft kept behind an edit", () => {
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const validated = file("validated.docx")
+    append([validated])
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().documents()).toEqual([validated])
+  })
+
+  it("does not attach a document from a canceled edit to a later edit of the same message", () => {
+    const { compose } = scopedComposer()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().cancelMessageEdit()
+    flush()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    append([file("old-edit.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("drops delayed temporary documents after departure even when the same chat reopens", () => {
+    const [temporary, setTemporary] = createSignal(true)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setTemporary(false)
+    flush()
+    setTemporary(true)
+    flush()
+    append([file("departed.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("never restores a validated document across account lifecycle changes", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setVersion(1)
+    flush()
+    append([file("private.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("waits for every concurrent document validation and settles each once", () => {
+    const { compose } = scopedComposer()
+    const first = compose().beginDocumentValidation()
+    const second = compose().beginDocumentValidation()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    first()
+    first()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    second()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+
+  it("only waits for validations owned by the active chat", () => {
+    const { compose, setScope } = scopedComposer()
+    const finishA = compose().beginDocumentValidation()
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishB = compose().beginDocumentValidation()
+    finishA()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    setScope("chat-a")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    finishB()
+  })
+
+  it("keeps validation ownership separate for an edit and the draft behind it", () => {
+    const { compose } = scopedComposer()
+    const finishDraft = compose().beginDocumentValidation()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishEdit = compose().beginDocumentValidation()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishDraft()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    finishEdit()
+  })
+
+  it("does not let an old validation settlement clear a new account's wait", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const finishOld = compose().beginDocumentValidation()
+    setVersion(1)
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishNew = compose().beginDocumentValidation()
+    finishOld()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishNew()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+
+  it("does not revive a departed Temporary Chat's pending validation", () => {
+    const [temporary, setTemporary] = createSignal(true)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    const finishOld = compose().beginDocumentValidation()
+    setTemporary(false)
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishNew = compose().beginDocumentValidation()
+    finishOld()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishNew()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+})
+
 describe("ComposeProvider graph-scoped thread waiting", () => {
   const COMPANY = "app_42_owner-uid"
 
@@ -702,5 +1169,280 @@ describe("ComposeProvider graph-scoped thread waiting", () => {
     setKgID(COMPANY)
     flush()
     expect(compose().isThreadWaiting("main")).toBe(true)
+  })
+})
+
+describe("ComposeProvider unmounted-composer WebSocket waiting sync", () => {
+  afterEach(() => cleanup())
+
+  it("clears per-thread and global waiting on stream.done while SendMessage is unmounted (Settings open)", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    // Settings > Apps unmounts SendMessage; stream.done lands while unmounted.
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+  })
+
+  it("clears waiting on terminal queue message and resume.miss while SendMessage is unmounted", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "message",
+      status: "completed",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+      messageID: "m-1",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "resume.miss",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+  })
+
+  it("reconciles waiting threads on user-level sync.required while SendMessage is unmounted", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    llmMock.getStreamStatus.mockResolvedValueOnce({ isStreaming: false })
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(llmMock.getStreamStatus).toHaveBeenCalledWith("user-a", {
+        sessionId: "social",
+        kgID: "",
+      })
+      expect(compose().isThreadWaiting("social", "")).toBe(false)
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
+  })
+
+  it("defers socket waiting updates while SendMessage is mounted", () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    const compose = renderComposeProvider()
+    const release = compose().registerComposerSocketHandler?.()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    flush()
+
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    // While SendMessage owns the socket handler, ComposeProvider does not touch it.
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+
+    // Once SendMessage unmounts (for example Settings opens), ComposeProvider resumes.
+    release?.()
+    socketMock.emit({
+      type: "stream.done",
+      threadID: "social",
+      agentID: "social",
+      graphID: "",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(false)
+  })
+
+  it("treats Main as the active server session during an explicit New Thread draft", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "__new_thread__:social"
+    llmMock.getStreamStatus.mockResolvedValueOnce({ isStreaming: false })
+    const compose = renderComposeProvider()
+
+    // 1. Terminal queue message for Main clears Main waiting even with no cached queue.
+    compose().setThreadWaiting("main", true, "main", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    socketMock.emit({
+      type: "message",
+      status: "completed",
+      threadID: "main",
+      agentID: "main",
+      graphID: "",
+      messageID: "m-main-1",
+    } as ChatSocketEvent)
+    flush()
+
+    expect(compose().isThreadWaiting("main", "")).toBe(false)
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    // 2. prompt.status for Main resolves against Main, not the local draft ID.
+    socketMock.emit({
+      type: "prompt.status",
+      graphID: "",
+      data: {
+        isStreaming: true,
+        authorUID: "user-a",
+        sessionID: "main",
+      },
+    } as ChatSocketEvent)
+    flush()
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    socketMock.emit({
+      type: "prompt.status",
+      graphID: "",
+      data: {
+        isStreaming: false,
+        authorUID: "user-a",
+        sessionID: "main",
+      },
+    } as ChatSocketEvent)
+    flush()
+    expect(compose().isWaitingForResponse()).toBe(false)
+
+    // 3. Fallback user-level sync.required queries Main, not __new_thread__:social.
+    compose().setIsWaitingForResponse(true)
+    flush()
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(llmMock.getStreamStatus).toHaveBeenCalledWith("user-a", {
+        sessionId: "main",
+        kgID: "",
+      })
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
+  })
+
+  it("ignores stale idle-status replies that resolve after the composer remounts", async () => {
+    socketMock.enable()
+    promptStorageMock.agentId = () => "social"
+    let resolveStatus: ((v: { isStreaming: boolean }) => void) | undefined
+    llmMock.getStreamStatus.mockImplementationOnce(
+      () =>
+        new Promise<{ isStreaming: boolean }>((resolve) => {
+          resolveStatus = resolve
+        })
+    )
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    // sync.required starts getStreamStatus while SendMessage is unmounted.
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+    await waitFor(() => expect(resolveStatus).toBeDefined())
+
+    // Composer remounts and submits a new turn before the old check settles.
+    const release = compose().registerComposerSocketHandler?.()
+    compose().setThreadWaiting("social", true, "social", "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    resolveStatus!({ isStreaming: false })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(compose().isThreadWaiting("social", "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+    release?.()
+  })
+
+  it("reconciles remembered Code threads on sync.required based on live active-job status", async () => {
+    socketMock.enable()
+    const thread = "code-unmounted-sync"
+    rememberCodeThread(thread, "job-code-1", "2026-12-11T22:00:00Z")
+    promptStorageMock.agentId = () => thread
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting(thread, true, thread, "")
+    compose().setIsWaitingForResponse(true)
+    flush()
+
+    // While a Code job is running, sync.required preserves waiting state.
+    agentJobsMock.listAgentJobs.mockResolvedValueOnce({
+      jobs: [
+        {
+          id: "job-code-1",
+          threadId: thread,
+          status: "running",
+          createdAt: "2026-12-11T22:00:00Z",
+        },
+      ],
+    })
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() =>
+      expect(agentJobsMock.listAgentJobs).toHaveBeenCalledTimes(1)
+    )
+    expect(compose().isThreadWaiting(thread, "")).toBe(true)
+    expect(compose().isWaitingForResponse()).toBe(true)
+
+    // Once no running or pending job remains, sync.required clears waiting.
+    agentJobsMock.listAgentJobs.mockResolvedValue({ jobs: [] })
+    socketMock.emit({
+      type: "sync.required",
+      topic: "user:user-a",
+    } as ChatSocketEvent)
+
+    await waitFor(() => {
+      expect(compose().isThreadWaiting(thread, "")).toBe(false)
+      expect(compose().isWaitingForResponse()).toBe(false)
+    })
   })
 })

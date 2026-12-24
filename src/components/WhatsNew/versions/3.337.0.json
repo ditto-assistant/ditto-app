@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review pull requests in conversation",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open pull request details alongside your review chat",
+          "description": "Review conversations can now show pull request changes, comments, and checks, so you can inspect the evidence without leaving the conversation. Return to your filtered review queue when you’re done, and tell draft reviews apart from reviews you’ve posted."
+        }
+      ]
+    }
+  ]
+}

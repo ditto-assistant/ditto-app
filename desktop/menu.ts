@@ -9,6 +9,8 @@ interface DesktopMenuOptions {
   onCommand: (command: DesktopCommand) => void
   onOpenDocs: () => void
   onCheckUpdates?: () => void
+  onResumeLocalComputer?: () => void
+  onStopLocalComputer?: () => void
 }
 
 interface DesktopContextMenuOptions {
@@ -30,6 +32,8 @@ export function buildDesktopMenuTemplate({
   onCommand,
   onOpenDocs,
   onCheckUpdates,
+  onResumeLocalComputer,
+  onStopLocalComputer,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
   return [
     ...(isMac
@@ -47,6 +51,17 @@ export function buildDesktopMenuTemplate({
                 click: () => onCommand("settings"),
                 label: "Settings",
               },
+              ...(onStopLocalComputer || onResumeLocalComputer
+                ? [
+                    { type: "separator" as const },
+                    {
+                      click: onResumeLocalComputer ?? onStopLocalComputer,
+                      label: onResumeLocalComputer
+                        ? "Resume on this Mac"
+                        : "STOP Local Computer Control",
+                    },
+                  ]
+                : []),
               { type: "separator" as const },
               { role: "services" as const },
               { type: "separator" as const },
@@ -133,6 +148,12 @@ export function buildDesktopMenuTemplate({
           click: onOpenDocs,
           label: "Ditto Docs",
         },
+        ...(!isMac && onCheckUpdates
+          ? [
+              { type: "separator" as const },
+              { label: "Check for Updates…", click: onCheckUpdates },
+            ]
+          : []),
       ],
     },
   ]

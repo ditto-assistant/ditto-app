@@ -15,8 +15,10 @@ import {
   Info,
   InterfaceSettings,
   Keyboard,
+  KeyRound,
   LayoutGrid,
   Lock,
+  Mail,
   McpSettings,
   Megaphone,
   Models,
@@ -29,11 +31,13 @@ import {
   Users,
   VoiceSettings,
 } from "@/components/shell/AppIcons"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
@@ -127,11 +131,12 @@ export const settingsPages = (): SettingsPage[] => [
   },
   {
     // Export first: it is what people come here for, and it opens in one
-    // click like ChatGPT's Data controls.
+    // click like ChatGPT's Data controls. Teleport moves coding capsules
+    // between local machines and Ditto Cloud alongside export and import.
     label: msg("Data controls"),
     icon: () => <ExportBackupSettings size={16} />,
     section: "Personal",
-    tabs: ["passport", "import"],
+    tabs: ["passport", "import", "teleport"],
   },
   {
     // Everything that keeps your data private, in one place: memory
@@ -139,7 +144,7 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Privacy & security"),
     icon: () => <ShieldCheck size={16} />,
     section: "Personal",
-    tabs: ["security", "secrets", "storage"],
+    tabs: ["security", "approvals", "security-keys", "secrets", "storage"],
   },
   {
     label: msg("Instructions & style"),
@@ -160,7 +165,15 @@ export const settingsPages = (): SettingsPage[] => [
     label: msg("Models"),
     icon: () => <Models size={16} />,
     section: "Ditto",
-    tabs: ["models"],
+    tabs: ["models", "ditto-code"],
+  },
+  {
+    // Shown only inside Ditto Desktop; hidden automatically on web/mobile
+    // because `local-computer` is omitted from settingsNavItems() there.
+    label: msg("On this computer"),
+    icon: () => <HardDrive size={16} />,
+    section: "Ditto",
+    tabs: ["local-computer"],
   },
   {
     label: msg("Spaces & sharing"),
@@ -169,10 +182,16 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["groups"],
   },
   {
-    label: msg("Automation"),
+    label: msg("Workflows"),
     icon: () => <CalendarClock size={16} />,
     section: "Ditto",
-    tabs: ["workflows", "ditto-code"],
+    tabs: ["workflows"],
+  },
+  {
+    label: msg("Email sequences"),
+    icon: () => <Mail size={16} />,
+    section: "Ditto",
+    tabs: ["email-sequences"],
   },
   {
     label: msg("Connectors"),
@@ -205,7 +224,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "general",
     label: msg("Profile"),
     pageTitle: msg("Profile"),
-    icon: <AccountSettings size={16} />,
+    get icon() {
+      return <AccountSettings size={16} />
+    },
     section: "Personal",
     aliases: ["profile", "user", "email", "password", "name"],
   },
@@ -213,7 +234,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "preferences",
     label: msg("Appearance"),
     pageTitle: msg("Appearance"),
-    icon: <InterfaceSettings size={16} />,
+    get icon() {
+      return <InterfaceSettings size={16} />
+    },
     section: "Personal",
     aliases: [
       "preferences",
@@ -237,7 +260,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "instructions",
     label: msg("Instructions & style"),
     pageTitle: msg("Instructions & style"),
-    icon: <BrainCircuit size={16} />,
+    get icon() {
+      return <BrainCircuit size={16} />
+    },
     section: "Ditto",
     aliases: [
       "custom instructions",
@@ -258,7 +283,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "skills",
     label: msg("Skills"),
     pageTitle: msg("Skills"),
-    icon: <SkillsSettings size={16} />,
+    get icon() {
+      return <SkillsSettings size={16} />
+    },
     section: "Ditto",
     aliases: [
       "skills",
@@ -281,7 +308,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "keyboard",
     label: msg("Keyboard"),
     pageTitle: msg("Keyboard Shortcuts"),
-    icon: <Keyboard size={16} />,
+    get icon() {
+      return <Keyboard size={16} />
+    },
     section: "Personal",
     aliases: [
       "shortcuts",
@@ -295,7 +324,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "notifications",
     label: msg("Notifications"),
-    icon: <Bell size={16} />,
+    get icon() {
+      return <Bell size={16} />
+    },
     section: "Personal",
     aliases: [
       "notification",
@@ -311,16 +342,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "friends",
     label: msg("Friends"),
-    icon: <Users size={16} />,
+    get icon() {
+      return <Users size={16} />
+    },
     section: "Personal",
     aliases: ["people", "contacts", "social"],
   },
   {
     id: "groups",
     label: msg("Spaces & sharing"),
-    icon: <BrainCircuit size={16} />,
+    get icon() {
+      return <BrainCircuit size={16} />
+    },
     section: "Ditto",
     aliases: [
+      "subscribers",
+      "space analytics",
+      "adoption",
       "memory settings",
       "sharing",
       "personal space",
@@ -337,7 +375,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "usage",
     label: msg("Plans & usage"),
-    icon: <UsageSettings size={16} />,
+    get icon() {
+      return <UsageSettings size={16} />
+    },
     section: "Personal",
     aliases: ["credits", "tokens", "billing", "subscription", "plan", "markup"],
   },
@@ -345,7 +385,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "receipts",
     label: msg("Receipts"),
     pageTitle: msg("Receipts"),
-    icon: <ReceiptSettings size={16} />,
+    get icon() {
+      return <ReceiptSettings size={16} />
+    },
     section: "Personal",
     aliases: [
       "receipts",
@@ -360,7 +402,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "referrals",
     label: msg("Referrals"),
     pageTitle: msg("Referrals"),
-    icon: <UserPlus size={16} />,
+    get icon() {
+      return <UserPlus size={16} />
+    },
     section: "Personal",
     aliases: [
       "referral",
@@ -376,7 +420,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "feedback",
     label: msg("Feedback"),
-    icon: <Megaphone size={16} />,
+    get icon() {
+      return <Megaphone size={16} />
+    },
     section: "More",
     aliases: [
       "feedback",
@@ -394,7 +440,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
     label: msg("Connectors"),
-    icon: <LayoutGrid size={16} />,
+    get icon() {
+      return <LayoutGrid size={16} />
+    },
     section: "Ditto",
     aliases: [
       "Apps & services",
@@ -420,14 +468,37 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "agents",
     label: msg("Agents"),
-    icon: <AgentsSettings size={16} />,
+    get icon() {
+      return <AgentsSettings size={16} />
+    },
     section: "Ditto",
     aliases: ["agents", "bots", "assistants", "integrations"],
   },
   {
+    id: "email-sequences",
+    label: msg("Email sequences"),
+    pageTitle: msg("Email sequences"),
+    get icon() {
+      return <Mail size={16} />
+    },
+    section: "Ditto",
+    aliases: [
+      "cold email",
+      "outreach",
+      "email outreach",
+      "sequences",
+      "drip",
+      "follow-ups",
+      "instantly",
+      "smartlead",
+    ],
+  },
+  {
     id: "workflows",
     label: msg("Workflows"),
-    icon: <CalendarClock size={16} />,
+    get icon() {
+      return <CalendarClock size={16} />
+    },
     section: "Ditto",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
@@ -450,7 +521,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "archived",
     label: msg("Archived"),
-    icon: <ArchivedSettings size={16} />,
+    get icon() {
+      return <ArchivedSettings size={16} />
+    },
     section: "More",
     aliases: ["archive", "history", "old", "stored"],
   },
@@ -458,24 +531,52 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "ditto-code",
     label: msg("Ditto Code"),
     pageTitle: msg("Ditto Code"),
-    icon: <DittoCodeSettings size={16} />,
+    get icon() {
+      return <DittoCodeSettings size={16} />
+    },
     section: "Ditto",
-    // Teleport is a section of this page now (DITTO-2124); keep its terms.
     aliases: [
       "code",
       "developer",
-      "teleport",
-      "capsule",
-      "offload",
-      "cloud session",
-      "backup my repo",
-      "move my project",
+      "coding agent",
+      "coding model",
+      "harness",
+      "codex",
+      "claude code",
+    ],
+  },
+  {
+    id: "local-computer" as const,
+    label: msg("On this computer"),
+    pageTitle: msg("On this computer"),
+    get icon() {
+      return <HardDrive size={16} />
+    },
+    section: "Ditto" as const,
+    aliases: [
+      "this computer",
+      "on this computer",
+      "local computers",
+      "enrolled devices",
+      "desktop",
+      "local project",
+      "coding engine",
+      "local memory",
+      "workspace tasks",
+      "remote control",
+      "tailnet",
+      "obsidian",
+      "omnisynth",
+      "cloud browser network",
+      "ditto edge",
     ],
   },
   {
     id: "models",
     label: msg("Models"),
-    icon: <Models size={16} />,
+    get icon() {
+      return <Models size={16} />
+    },
     section: "Ditto",
     aliases: [
       "ai",
@@ -495,7 +596,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "voice",
     label: msg("Voice & audio"),
-    icon: <VoiceSettings size={16} />,
+    get icon() {
+      return <VoiceSettings size={16} />
+    },
     section: "Personal",
     aliases: [
       "audio",
@@ -513,7 +616,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "security",
     label: msg("Encryption"),
     pageTitle: msg("Encryption"),
-    icon: <ShieldCheck size={16} />,
+    get icon() {
+      return <ShieldCheck size={16} />
+    },
     section: "Personal",
     aliases: [
       "encryption",
@@ -528,10 +633,54 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "security-keys",
+    label: msg("Security keys & passkeys"),
+    pageTitle: msg("Security keys & passkeys"),
+    get icon() {
+      return <KeyRound size={16} />
+    },
+    section: "Personal",
+    aliases: [
+      "security key",
+      "security keys",
+      "hardware security key",
+      "hardware security keys",
+      "yubikey",
+      "fido",
+      "fido2",
+      "webauthn",
+      "passkey",
+      "passkeys",
+      "2fa",
+      "purchase approval",
+    ],
+  },
+  {
+    id: "approvals",
+    label: msg("Approvals"),
+    pageTitle: msg("Standing approvals"),
+    get icon() {
+      return <ShieldCheck size={16} />
+    },
+    section: "Personal",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "approval cards",
+      "permissions",
+      "auto approve",
+      "revoke",
+    ],
+  },
+  {
     id: "storage",
     label: msg("Private storage"),
     pageTitle: msg("Private Storage"),
-    icon: <HardDrive size={16} />,
+    get icon() {
+      return <HardDrive size={16} />
+    },
     section: "Personal",
     aliases: [
       "hippius",
@@ -550,7 +699,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: msg("Custom tools (MCP)"),
     pageTitle: msg("Custom tools (MCP)"),
-    icon: <McpSettings size={16} />,
+    get icon() {
+      return <McpSettings size={16} />
+    },
     section: "Ditto",
     aliases: [
       "mcp",
@@ -567,7 +718,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "ditto-mcp",
     label: msg("Use Ditto in other apps"),
     pageTitle: msg("Use Ditto in other apps"),
-    icon: <Plug size={16} />,
+    get icon() {
+      return <Plug size={16} />
+    },
     section: "Ditto",
     aliases: [
       "mcp",
@@ -598,7 +751,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "secrets",
     label: msg("Secrets"),
     pageTitle: msg("Secrets"),
-    icon: <Lock size={16} />,
+    get icon() {
+      return <Lock size={16} />
+    },
     section: "Personal",
     aliases: [
       "secrets",
@@ -623,7 +778,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "consoles",
     label: msg("Admin consoles"),
     pageTitle: msg("Admin & developer consoles"),
-    icon: <DeveloperSettings size={16} />,
+    get icon() {
+      return <DeveloperSettings size={16} />
+    },
     section: "More",
     aliases: [
       "console",
@@ -658,7 +815,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "import",
     label: msg("Import"),
-    icon: <ImportSettings size={16} />,
+    get icon() {
+      return <ImportSettings size={16} />
+    },
     section: "More",
     aliases: ["upload"],
   },
@@ -666,16 +825,38 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "passport",
     label: msg("Export & backup"),
     pageTitle: msg("Export & backup"),
-    icon: <ExportBackupSettings size={16} />,
+    get icon() {
+      return <ExportBackupSettings size={16} />
+    },
     section: "More",
     aliases: ["passport", "export", "backup"],
+  },
+  {
+    id: "teleport",
+    label: msg("Teleport"),
+    pageTitle: msg("Teleport"),
+    get icon() {
+      return <ExportBackupSettings size={16} />
+    },
+    section: "More",
+    aliases: [
+      "teleport",
+      "capsule",
+      "capsules",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
   },
   ...(isDevSettingsTabVisible()
     ? [
         {
           id: "dev" as const,
           label: msg("Dev"),
-          icon: <DevSettings size={16} />,
+          get icon() {
+            return <DevSettings size={16} />
+          },
           section: "More" as const,
           aliases: ["development", "debug", "api base", "staging"],
         },
@@ -685,14 +866,18 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "about",
     label: msg("About"),
     pageTitle: msg("About Ditto"),
-    icon: <Info size={16} />,
+    get icon() {
+      return <Info size={16} />
+    },
     section: "More",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
     label: msg("Merge or delete account"),
-    icon: <DangerZoneSettings size={16} />,
+    get icon() {
+      return <DangerZoneSettings size={16} />
+    },
     section: "Personal",
     aliases: [
       "delete account",
@@ -730,6 +915,9 @@ export const visibleSettingsNavItems = (
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true
+    if (item.id === "local-computer") {
+      return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
+    }
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })
@@ -758,7 +946,9 @@ export const visibleSettingsTabItems = (
         id: tabs[0],
         label: page.label,
         pageTitle: page.label,
-        icon: page.icon(),
+        get icon() {
+          return page.icon()
+        },
         section: page.section,
         tabs,
         ...(quietTabs.length > 0 ? { quietTabs } : {}),
@@ -804,6 +994,25 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
     case "More":
       return msg("More")
   }
+}
+
+/**
+ * What the open Settings page is called on screen, as its heading
+ * (SettingsPageTabs) and its navigation entry name it: the page's label, or a
+ * quiet destination's own name when it has no strip tab to sit under (Delete
+ * account). The browser tab title uses this so it matches what the person
+ * sees, not a tab's older standalone name ("Encryption", "Profile").
+ */
+export const settingsHeadingForTab = (tab: SettingsSurfaceTab): string => {
+  const page = settingsPages().find(
+    (candidate) =>
+      candidate.tabs.includes(tab) || candidate.quietTabs?.includes(tab)
+  )
+  if (!page) return settingsNavTitleForTab(tab)
+  if (page.quietTabs?.includes(tab) && !page.quietUnder?.[tab]) {
+    return settingsTabLabel(tab)
+  }
+  return page.label
 }
 
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {

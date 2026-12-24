@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get a clearer schedule reminder",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a one-time workflow has already run",
+          "description": "If you try to resume a one-time workflow after it has run, Ditto now explains what happened and suggests setting a new time or running it now."
+        }
+      ]
+    }
+  ]
+}

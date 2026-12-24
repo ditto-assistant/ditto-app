@@ -40,9 +40,27 @@ export function useInterfaceMotionPolicy(): void {
   onSettled(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)")
     const pointer = () => {
-      document.documentElement.dataset.interfaceInput = "pointer"
+      if (document.documentElement.dataset.interfaceInput !== "pointer") {
+        document.documentElement.dataset.interfaceInput = "pointer"
+      }
     }
-    const keyboard = () => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (document.documentElement.dataset.interfaceInput === "keyboard") return
+      // Typing into a clicked composer is not shell navigation. Changing the
+      // root attribute here restyles the shell while the editor syncs selection.
+      // Leave Tab, arrows, Escape and command shortcuts on the keyboard path.
+      if (
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (event.isComposing ||
+          event.key === "Shift" ||
+          event.key === "Dead" ||
+          event.key?.length === 1) &&
+        event.target instanceof Element &&
+        event.target.closest('.composer-tiptap[contenteditable="true"]')
+      )
+        return
       document.documentElement.dataset.interfaceInput = "keyboard"
     }
     const storage = (event: StorageEvent) => {

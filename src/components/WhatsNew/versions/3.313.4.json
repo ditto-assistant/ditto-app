@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep live chat responses complete",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show cards and details when a new turn starts",
+          "description": "If a new response begins before the previous one finishes appearing, the earlier response now keeps its tool activity, cards, and reasoning instead of losing them until a refresh."
+        }
+      ]
+    }
+  ]
+}

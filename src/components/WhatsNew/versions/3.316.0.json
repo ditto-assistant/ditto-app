@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Schedule Instagram posts from Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Let Instagram publish a scheduled post",
+          "description": "When Instagram scheduling is available in Ditto Desktop, you can ask Instagram to publish eligible posts even while your computer is off. If Instagram cannot hold a post, Ditto keeps it scheduled on your computer; posts that require Touch ID at publish time stay on the device."
+        }
+      ]
+    }
+  ]
+}

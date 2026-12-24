@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  uid: "u1" as string | undefined,
+  readActor: () => "u1" as string | undefined,
   refreshActor: (_uid: string | undefined) => {},
   mutate: vi.fn(),
   createAutomation: vi.fn(),
@@ -42,11 +42,16 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => {
-    const [uid, setUID] = createSignal(mocks.uid)
-    mocks.refreshActor = setUID
-    return { user: () => (uid() ? { uid: uid()! } : null) }
-  },
+  useAuth: () => ({
+    user: () => {
+      const uid = mocks.readActor()
+      return uid ? { uid } : null
+    },
+  }),
+}))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
 }))
 
 vi.mock("@/hooks/useChatCardDecision", () => ({
@@ -72,6 +77,13 @@ vi.mock("@/hooks/useChatCardDecision", () => ({
 
 vi.mock("@/hooks/useRecipes", () => ({
   useDeleteRecipe: () => ({ mutate: vi.fn(), isPending: false }),
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipesList: () => ({ isSuccess: true, data: undefined }),
   useCreateRecipe: () => ({
     isPending: false,
@@ -188,7 +200,9 @@ describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
     __resetSupersededProposals()
     vi.mocked(notifyError).mockClear()
-    mocks.uid = "u1"
+    const [actor, setActor] = createSignal<string | undefined>("u1")
+    mocks.readActor = actor
+    mocks.refreshActor = setActor
     mocks.mutate.mockReset()
     mocks.createAutomation.mockReset()
     mocks.refreshDecision.mockReset()
@@ -239,6 +253,11 @@ describe("RecipeApprovalCard self-heal", () => {
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
     expect(mocks.mutate.mock.calls[0][0]).toEqual({
       ...proposal.spec,
+      ownerAgentId: "main",
+      outputRouting: {
+        destination: { kind: "owner_thread" },
+        wake: { mode: "on_action_needed", allowStepOverride: true },
+      },
       idempotencyKey: "call-1",
     })
   })
@@ -1406,7 +1425,7 @@ describe("RecipeApprovalCard self-heal", () => {
   })
 
   it("asks signed-out viewers to sign in while keeping authoring actions blocked", () => {
-    mocks.uid = undefined
+    mocks.refreshActor(undefined)
     render(
       withQuery(() => (
         <RecipeApprovalCard

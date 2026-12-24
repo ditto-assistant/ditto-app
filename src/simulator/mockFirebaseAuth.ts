@@ -164,6 +164,11 @@ export const TwitterAuthProvider = class {
     return this
   }
 }
+export const PhoneAuthProvider = class {
+  static credential() {
+    return {}
+  }
+}
 export class OAuthCredential {}
 export const RecaptchaVerifier = class {}
 export const linkWithPopup = async () => ({ user: fakeUser })
@@ -186,7 +191,12 @@ export const sendEmailVerification = async () => {}
 export const sendPasswordResetEmail = async () => {}
 export const sendSignInLinkToEmail = async () => {}
 export const applyActionCode = async () => {}
+export const checkActionCode = async () => ({
+  operation: "RECOVER_EMAIL",
+  data: { email: simulatorEmail() },
+})
 export const confirmPasswordReset = async () => {}
+export const verifyPasswordResetCode = async () => simulatorEmail()
 export const connectAuthEmulator = () => {}
 export const fetchSignInMethodsForEmail = async () => []
 export const getAdditionalUserInfo = () => null

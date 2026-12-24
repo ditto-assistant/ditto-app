@@ -32,9 +32,7 @@ import {
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useFeature } from "@/hooks/useFeatures"
 import {
-  FLAG_COMPANIES,
   FLAG_COMPANY_CREATION_WHITELIST,
-  FLAG_DEDICATED_GRAPHS,
   FLAG_SPACE_TEMPLATES,
 } from "@/api/features"
 import { useCreateSpace } from "@/hooks/useAppStore"
@@ -48,7 +46,10 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { planTierDisplayName } from "@/lib/planTierNames"
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import {
+  getModalReturnFocusDefault,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import {
@@ -119,9 +120,7 @@ export default function GraphSwitcher(props: {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
-  const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
-  const canSeeNewCompany = useFeature(FLAG_COMPANIES)
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
   )
@@ -218,14 +217,12 @@ export default function GraphSwitcher(props: {
     )
     const q = query().trim().toLowerCase()
     const createItems: PaletteItem[] = []
-    // Hide the create actions while actively filtering to existing graphs, and
-    // behind their rollout flags (the backend also 403s the create).
+    // Hide the create actions while actively filtering to existing graphs.
+    // Templates stay behind their rollout flag (the backend also 403s it).
     if (!q) {
-      if (canSeeNewGraph()) createItems.push({ kind: "new-graph" })
-      if (canSeeNewGraph() && canSeeTemplates())
-        createItems.push({ kind: "from-template" })
-      if (canSeeNewCompany())
-        createItems.push({ kind: "new-company", locked: !canCreateCompany() })
+      createItems.push({ kind: "new-graph" })
+      if (canSeeTemplates()) createItems.push({ kind: "from-template" })
+      createItems.push({ kind: "new-company", locked: !canCreateCompany() })
     }
     return [...graphItems, ...createItems]
   })
@@ -292,9 +289,7 @@ export default function GraphSwitcher(props: {
         preferredTarget?.isConnected &&
           !preferredTarget.closest("[inert], [aria-hidden='true']")
           ? preferredTarget
-          : document.querySelector<HTMLElement>(
-              "[data-modal-return-focus-default='true']"
-            )
+          : getModalReturnFocusDefault()
       )
     )
     previouslyFocused = null
@@ -320,10 +315,11 @@ export default function GraphSwitcher(props: {
     try {
       const res = await createSpace.mutate(name)
       track("graph_switcher", { action: "create_graph" })
-      // A dedicated graph's alias is its appID (same string the accessible list
-      // reports), so we can switch into it immediately.
+      // A dedicated graph's canonical alias is returned in `alias` (or `appID`
+      // on older payloads), matching GET /api/v5/knowledge-graphs.
+      const nextAlias = res?.alias || res?.appID
       runAfterSurfaceLeave(() => {
-        if (res?.appID) setActiveGraphAlias(res.appID)
+        if (nextAlias) setActiveGraphAlias(nextAlias)
         close()
       })
     } catch {

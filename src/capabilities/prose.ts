@@ -350,17 +350,82 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "ditto-code",
     category: "code",
     summary:
-      "Configure Ditto Code agent jobs: the harness and model used for coding tasks, plus Teleport capsules. Ditto Code's custom instructions are edited in Instructions & style.",
+      "Configure Ditto Code cloud defaults: the coding agent harness and model used for coding tasks. Ditto Code's custom instructions are edited in Instructions & style, and Teleport capsules live in Data controls → Teleport.",
     exampleQueries: [
       "change the coding model",
+      "pick a default coding agent",
       "set custom instructions for code tasks",
-      "show my teleport capsules",
     ],
     howTo: [
-      "Open Settings → Automation → Ditto Code",
-      "Pick a harness and model",
+      "Open Settings → Models → Ditto Code",
+      "Pick a default coding agent and model",
       "Edit Ditto Code's instructions in Settings → Instructions & style, with Apply to set to Ditto Code",
     ],
+  },
+  {
+    tab: "local-computer",
+    availability: "conditional",
+    platforms: ["web"],
+    constraints: [
+      "Only shown inside the Ditto Desktop app (macOS, Windows, and Linux), not on the web or mobile apps.",
+    ],
+    category: "code",
+    summary:
+      "Manage Ditto Desktop capabilities on this computer: local project and coding engine setup, local memory indexing and search, Ditto workspace tasks, account linking and Remote Control, local bridges (Obsidian and OmniSynth), and Cloud Browser Network / Ditto Edge.",
+    exampleQueries: [
+      "change my local project folder",
+      "index local files for memory search",
+      "configure local coding engines",
+      "manage desktop workspace tasks",
+      "pair my phone with Ditto Desktop",
+      "connect my Obsidian vault",
+    ],
+    howTo: [
+      "Open Settings → On this computer in Ditto Desktop",
+      "Use Open Workspace to jump into the local coding workspace, or open any capability drawer to configure it",
+      "Use Scan now to refresh local memory indexing",
+    ],
+    keywords: [
+      "on this computer",
+      "this computer",
+      "desktop",
+      "local project",
+      "coding engine",
+      "local memory",
+      "workspace tasks",
+      "remote control",
+      "tailnet",
+      "obsidian",
+      "omnisynth",
+      "ditto edge",
+    ],
+  },
+  {
+    tab: "email-sequences",
+    category: "integrations",
+    summary:
+      "Run cold email outreach from your own Google inboxes. A sequence is a first email and up to nine follow-ups with personalised placeholders. Each inbox keeps to a daily limit that warms up over time and to its sending hours, every email carries a footer and an unsubscribe link, and emails can wait in an approval queue until you approve them.",
+    exampleQueries: [
+      "how do I send a cold email sequence",
+      "set up email outreach",
+      "approve my outreach emails",
+      "add recipients to a sequence",
+      "can Ditto replace Instantly",
+    ],
+    howTo: [
+      "Open Settings → Email sequences",
+      "Add a sending inbox (a Google account connected with permission to send)",
+      "Create a sequence, set it to Active, then paste recipients with a header row and check the list before adding them",
+      "Approve, edit or reject emails in the approval queue",
+    ],
+    keywords: [
+      "cold email",
+      "outreach",
+      "sequence",
+      "follow-up",
+      "unsubscribe",
+    ],
+    requires: ["email_sequences"],
   },
   {
     tab: "workflows",
@@ -376,7 +441,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why didn't my workflow run",
     ],
     howTo: [
-      "Open Settings → Automation → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+      "Open Settings → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
       "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
       "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
       "Press Try it to run it once without posting or sending anything, then Create workflow",
@@ -543,6 +608,69 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "security-keys",
+    category: "account",
+    summary:
+      "Forward a hardware security key (such as a YubiKey) connected to your computer to Ditto's cloud browser with mandatory per-use approval, and manage passkeys used to approve purchases from this computer.",
+    exampleQueries: [
+      "use my YubiKey in the cloud browser",
+      "turn on hardware security keys",
+      "add a passkey for purchases",
+      "manage my passkeys",
+      "hardware security key passthrough",
+    ],
+    howTo: [
+      "Open Settings → Privacy & security → Security keys & passkeys (or /settings?id=security-keys)",
+      "Toggle Use hardware security keys in Ditto Desktop on macOS or Windows; you will be prompted to approve each use before your key is touched",
+      "Choose Add passkey to register a WebAuthn passkey for approving purchases from this computer",
+    ],
+    keywords: [
+      "security key",
+      "hardware security key",
+      "yubikey",
+      "fido2",
+      "webauthn",
+      "passkey",
+      "passkeys",
+      "purchase approval",
+    ],
+    constraints: [
+      "Hardware security key passthrough requires Ditto Desktop on macOS or Windows (not supported on Linux) and always requires explicit per-use approval",
+      "Passkeys require a WebAuthn-capable browser or Ditto Desktop",
+    ],
+  },
+  {
+    tab: "approvals",
+    category: "account",
+    summary:
+      "Review and revoke standing Always approve grants you created from chat approval cards. Each grant is scoped to one action type and one specific target (such as a recipient, channel, document, or calendar) and revoking it takes effect immediately.",
+    exampleQueries: [
+      "manage my always approve rules",
+      "revoke a standing approval",
+      "stop Ditto from auto-approving actions",
+      "see what I always approved",
+      "turn off always approve for Gmail",
+    ],
+    howTo: [
+      "Open Settings → Privacy & security → Approvals",
+      "Review each standing approval's action type, narrow target, and usage count",
+      "Choose Revoke on any grant to require an approval card again immediately",
+    ],
+    keywords: [
+      "always approve",
+      "standing approvals",
+      "standing approval",
+      "auto approve",
+      "approval cards",
+      "revoke approval",
+      "tool approvals",
+    ],
+    constraints: [
+      "Standing approvals are never global — each grant only matches the exact action type and target you explicitly allowed after approving it once",
+      "Destructive and outbound actions still require explicit approval first before offering Always approve",
+    ],
+  },
+  {
     tab: "secrets",
     category: "account",
     summary:
@@ -647,6 +775,31 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Keep it as a backup, verify it, or import it into another account",
     ],
     keywords: ["backup", "export", "download", "portable"],
+  },
+  {
+    tab: "teleport",
+    category: "files",
+    summary:
+      "Manage Teleport capsules that move coding sessions and repositories between your machines and Ditto Cloud: inspect generations and verified mirrors, resume a capsule in Ditto Code, and confirm before offloading.",
+    exampleQueries: [
+      "show my teleport capsules",
+      "teleport my project to the cloud",
+      "resume my coding session in ditto code",
+      "offload this repo to free disk space",
+    ],
+    howTo: [
+      "Open Settings → Data controls → Teleport",
+      "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+      "Click Open in Ditto Code to resume a capsule in the cloud, or offload once mirrors show verified",
+    ],
+    keywords: [
+      "teleport",
+      "capsule",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
   },
   {
     tab: "dev",
@@ -1528,7 +1681,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "discovery.whats-new",
     title: "What's new",
     summary:
-      "Release notes and feature announcements, shown when Ditto updates.",
+      "Release notes and feature announcements available on demand in Settings.",
     category: "discovery",
     kind: "screen",
     exampleQueries: [
@@ -1537,7 +1690,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "what changed recently",
     ],
     howTo: [
-      "Open What's New from the menu, or it appears automatically after an update",
+      "Open Settings → Help & feedback → About to read release notes for current and past versions",
     ],
     keywords: ["release notes", "changelog", "updates", "announcements"],
   },
@@ -1545,7 +1698,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "discovery.install-app",
     title: "Install Ditto as an app",
     summary:
-      "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
+      "Install Ditto on your phone or desktop as an app (PWA) with an offline shell and automatic updates on return; native iOS and Android apps are also available.",
     category: "discovery",
     kind: "action",
     exampleQueries: [
@@ -1557,7 +1710,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "On web, use your browser's Install/Add to Home Screen option",
       "Or download the native app from the App Store / Google Play",
-      "Ditto prompts you to refresh when a new version is ready",
+      "The web app updates automatically when you return after being away, and prompts only if a cached build requires a reload",
     ],
     keywords: ["pwa", "download", "home screen", "ios", "android", "desktop"],
   },
@@ -1808,14 +1961,13 @@ export const curatedCapabilities: AuthoredCapability[] = [
     keywords: ["agent tasks", "jobs", "progress", "queue", "logs"],
   },
   {
-    // Teleport is a section of the Ditto Code page, not a tab (DITTO-2124).
     id: "code.teleport",
     title: "Teleport",
     summary:
       "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
     category: "files",
     kind: "screen",
-    deepLink: "/settings/ditto-code",
+    deepLink: "/settings/teleport",
     exampleQueries: [
       "teleport my project to the cloud",
       "resume my coding session in ditto code",
@@ -1824,7 +1976,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-      "Open Settings → Ditto Code → Teleport to see the capsule, its generations and mirrors",
+      "Open Settings → Data controls → Teleport to see the capsule, its generations and mirrors",
       "Click Open in Ditto Code to resume the session in the cloud",
       "Run npx -y @heyditto/cli offload once every mirror shows verified",
     ],

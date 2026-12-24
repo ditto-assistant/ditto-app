@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
- * Switching between Dittos (sidebar Memory Orb + bottom-right PixelCompanion)
+ * Switching between Dittos (selected sidebar avatar + bottom-right PixelCompanion)
  * must stay purely client-side even when /conversations and secondary fetches
  * are slow.
  *
  * SIMULATOR_URL=http://127.0.0.1:4173 bun scripts/tests/simulator-ditto-switch.ts
  *   SWITCH_SLOW_MS=1200   network delay on slowed endpoints
- *   SWITCH_MAX_MS=250     max allowed click -> orb & companion agent switch
+ *   SWITCH_MAX_MS=250     max allowed click -> avatar & companion agent switch
  *   SWITCH_ZOOT_MAX_MS=400 max allowed click -> companion pop-up ("zooting")
  */
 import { type Browser, chromium } from "playwright"
@@ -23,12 +23,12 @@ interface SwitchMetrics {
   before: string
   targetName: string
   sidebarMs: number
-  orbMs: number
+  avatarMs: number
   compAgentMs: number
   compZootMs: number
-  orbTransitions: string[]
+  avatarTransitions: string[]
   afterAgent: string
-  afterOrb: string
+  afterAvatar: string
 }
 
 let failures = 0
@@ -67,7 +67,7 @@ async function runExpandedSuite(browser: Browser) {
       nth: 2,
       desc: "Ditto->Research",
       expectedAgent: "sim-chat-agent",
-      expectedOrb: "Research agent",
+      expectedAvatar: "Research agent",
       waitAfter: 600,
     },
     {
@@ -75,7 +75,7 @@ async function runExpandedSuite(browser: Browser) {
       nth: 0,
       desc: "Research->Ops",
       expectedAgent: "sim-chat-agent-ops",
-      expectedOrb: "Ops agent",
+      expectedAvatar: "Ops agent",
       waitAfter: 600,
     },
     {
@@ -83,7 +83,7 @@ async function runExpandedSuite(browser: Browser) {
       nth: 0,
       desc: "Ops->Ditto",
       expectedAgent: "main",
-      expectedOrb: "Ditto",
+      expectedAvatar: "Ditto",
       waitAfter: SLOW + 200,
     },
     {
@@ -91,7 +91,7 @@ async function runExpandedSuite(browser: Browser) {
       nth: 1,
       desc: "Ditto(settled)->Planning",
       expectedAgent: "sim-chat-agent-planning",
-      expectedOrb: "Planning agent",
+      expectedAvatar: "Planning agent",
       waitAfter: 600,
     },
   ]
@@ -118,9 +118,9 @@ async function runExpandedSuite(browser: Browser) {
             activeBtn
               ?.querySelector(".bot-row__name, .bot-primary__name")
               ?.textContent?.trim() ?? "none"
-          const orbOn = Array.from(
+          const selectedAvatars = Array.from(
             document.querySelectorAll(
-              '.bot-sidebar .pixel-avatar[data-departed="true"]'
+              '.bot-sidebar [aria-current="page"] .pixel-avatar:not([data-departed="true"])'
             )
           ).map(
             (el) =>
@@ -133,26 +133,26 @@ async function runExpandedSuite(browser: Browser) {
             compAgent: comp?.getAttribute("data-pixel-agent") ?? "none",
             compStage: comp?.getAttribute("data-pixel-stage") ?? "none",
             activeName,
-            orbKey: orbOn.join(","),
+            avatarKey: selectedAvatars.join(","),
           }
         }
         const before = read()
         const t0 = performance.now()
         let sidebarMs = -1
-        let orbMs = -1
+        let avatarMs = -1
         let compAgentMs = -1
         let compZootMs = -1
-        const orbTransitions: string[] = []
-        let lastOrb = before.orbKey
+        const avatarTransitions: string[] = []
+        let lastAvatar = before.avatarKey
         const check = () => {
           const dt = Math.round(performance.now() - t0)
           const st = read()
           if (sidebarMs < 0 && st.activeName !== before.activeName)
             sidebarMs = dt
-          if (st.orbKey !== lastOrb) {
-            orbTransitions.push(`${dt}ms:${st.orbKey}`)
-            lastOrb = st.orbKey
-            if (orbMs < 0) orbMs = dt
+          if (st.avatarKey !== lastAvatar) {
+            avatarTransitions.push(`${dt}ms:${st.avatarKey}`)
+            lastAvatar = st.avatarKey
+            if (avatarMs < 0) avatarMs = dt
           }
           if (compAgentMs < 0 && st.compAgent !== before.compAgent)
             compAgentMs = dt
@@ -165,7 +165,6 @@ async function runExpandedSuite(browser: Browser) {
           childList: true,
           attributeFilter: [
             "aria-current",
-            "data-departed",
             "data-pixel-agent",
             "data-pixel-stage",
           ],
@@ -193,22 +192,22 @@ async function runExpandedSuite(browser: Browser) {
           before: before.compAgent,
           targetName,
           sidebarMs,
-          orbMs,
+          avatarMs,
           compAgentMs,
           compZootMs,
-          orbTransitions,
+          avatarTransitions,
           afterAgent: finalState.compAgent,
-          afterOrb: finalState.orbKey,
+          afterAvatar: finalState.avatarKey,
         }
       },
       { sel: step.sel, nth: step.nth, slowMs: SLOW }
     )) as SwitchMetrics
 
     console.log(
-      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms orb=${metrics.orbMs}ms comp=${metrics.compAgentMs}ms zoot=${metrics.compZootMs}ms afterAgent=${metrics.afterAgent} orbTransitions=${JSON.stringify(metrics.orbTransitions)}`
+      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms avatar=${metrics.avatarMs}ms comp=${metrics.compAgentMs}ms zoot=${metrics.compZootMs}ms afterAgent=${metrics.afterAgent} avatarTransitions=${JSON.stringify(metrics.avatarTransitions)}`
     )
     assertBelow(`${step.desc} sidebar`, metrics.sidebarMs, MAX_MS)
-    assertBelow(`${step.desc} orb`, metrics.orbMs, MAX_MS)
+    assertBelow(`${step.desc} avatar`, metrics.avatarMs, MAX_MS)
     assertBelow(`${step.desc} compAgent`, metrics.compAgentMs, MAX_MS)
     assertBelow(`${step.desc} compZoot`, metrics.compZootMs, ZOOT_MAX_MS)
     if (metrics.afterAgent !== step.expectedAgent) {
@@ -217,15 +216,15 @@ async function runExpandedSuite(browser: Browser) {
       )
       failures += 1
     }
-    if (metrics.afterOrb !== step.expectedOrb) {
+    if (metrics.afterAvatar !== step.expectedAvatar) {
       console.error(
-        `FAIL ${step.desc} sidebar orb: expected ${step.expectedOrb}, got ${metrics.afterOrb}`
+        `FAIL ${step.desc} sidebar avatar: expected ${step.expectedAvatar}, got ${metrics.afterAvatar}`
       )
       failures += 1
     }
-    if (metrics.orbTransitions.length !== 1) {
+    if (metrics.avatarTransitions.length !== 1) {
       console.error(
-        `FAIL ${step.desc} orb flicker: expected 1 transition, got ${JSON.stringify(metrics.orbTransitions)}`
+        `FAIL ${step.desc} avatar flicker: expected 1 transition, got ${JSON.stringify(metrics.avatarTransitions)}`
       )
       failures += 1
     }
@@ -246,7 +245,7 @@ async function runExpandedSuite(browser: Browser) {
       )[2] as HTMLElement,
       document.querySelectorAll(".bot-primary__card")[0] as HTMLElement,
     ]
-    const observed: { orb: string; comp: string }[] = []
+    const observed: { avatar: string; comp: string }[] = []
     let lastComp =
       document
         .querySelector('[data-testid="pixel-companion"]')
@@ -269,9 +268,9 @@ async function runExpandedSuite(browser: Browser) {
         requestAnimationFrame(tick)
       })
       lastComp = comp
-      const orb = Array.from(
+      const avatar = Array.from(
         document.querySelectorAll(
-          '.bot-sidebar .pixel-avatar[data-departed="true"]'
+          '.bot-sidebar [aria-current="page"] .pixel-avatar:not([data-departed="true"])'
         )
       )
         .map(
@@ -282,7 +281,7 @@ async function runExpandedSuite(browser: Browser) {
               ?.textContent?.trim() ?? "?"
         )
         .join(",")
-      observed.push({ orb, comp })
+      observed.push({ avatar, comp })
       await new Promise((r) => setTimeout(r, 35))
     }
     return observed
@@ -333,9 +332,9 @@ async function runCollapsedRailSuite(browser: Browser) {
       const comp = document.querySelector(
         '[data-testid="pixel-companion"]'
       ) as HTMLElement | null
-      const orb = Array.from(
+      const avatar = Array.from(
         document.querySelectorAll(
-          '.studio-rail .pixel-avatar[data-departed="true"]'
+          '.studio-rail [aria-current="page"] .pixel-avatar:not([data-departed="true"])'
         )
       )
         .map((el) => el.closest("button")?.getAttribute("aria-label") ?? "?")
@@ -343,18 +342,18 @@ async function runCollapsedRailSuite(browser: Browser) {
       return {
         compAgent: comp?.getAttribute("data-pixel-agent") ?? "none",
         compStage: comp?.getAttribute("data-pixel-stage") ?? "none",
-        orb,
+        avatar,
       }
     }
     const before = read()
     const t0 = performance.now()
-    let orbMs = -1
+    let avatarMs = -1
     let compMs = -1
     let zootMs = -1
     const check = () => {
       const dt = Math.round(performance.now() - t0)
       const st = read()
-      if (orbMs < 0 && st.orb !== before.orb) orbMs = dt
+      if (avatarMs < 0 && st.avatar !== before.avatar) avatarMs = dt
       if (compMs < 0 && st.compAgent !== before.compAgent) compMs = dt
       if (zootMs < 0 && st.compStage === "zooting") zootMs = dt
     }
@@ -363,11 +362,7 @@ async function runCollapsedRailSuite(browser: Browser) {
       subtree: true,
       attributes: true,
       childList: true,
-      attributeFilter: [
-        "data-departed",
-        "data-pixel-agent",
-        "data-pixel-stage",
-      ],
+      attributeFilter: ["aria-current", "data-pixel-agent", "data-pixel-stage"],
     })
     agents[1]!.click()
     check()
@@ -386,18 +381,18 @@ async function runCollapsedRailSuite(browser: Browser) {
     })
     const after = read()
     return {
-      orbMs,
+      avatarMs,
       compMs,
       zootMs,
       afterAgent: after.compAgent,
-      afterOrb: after.orb,
+      afterAvatar: after.avatar,
     }
   }, SLOW)
 
   console.log(
-    `[collapsed-rail] Ditto->RailAg1: orb=${rail.orbMs}ms comp=${rail.compMs}ms zoot=${rail.zootMs}ms afterAgent=${rail.afterAgent} afterOrb=${rail.afterOrb}`
+    `[collapsed-rail] Ditto->RailAg1: avatar=${rail.avatarMs}ms comp=${rail.compMs}ms zoot=${rail.zootMs}ms afterAgent=${rail.afterAgent} afterAvatar=${rail.afterAvatar}`
   )
-  assertBelow("collapsed-rail orb", rail.orbMs, MAX_MS)
+  assertBelow("collapsed-rail avatar", rail.avatarMs, MAX_MS)
   assertBelow("collapsed-rail comp", rail.compMs, MAX_MS)
   assertBelow("collapsed-rail zoot", rail.zootMs, ZOOT_MAX_MS)
   if (rail.afterAgent !== "sim-chat-agent-ops") {
@@ -406,9 +401,9 @@ async function runCollapsedRailSuite(browser: Browser) {
     )
     failures += 1
   }
-  if (!rail.afterOrb.startsWith("Ops agent")) {
+  if (!rail.afterAvatar.startsWith("Ops agent")) {
     console.error(
-      `FAIL collapsed-rail orb: expected prefix "Ops agent", got ${rail.afterOrb}`
+      `FAIL collapsed-rail avatar: expected prefix "Ops agent", got ${rail.afterAvatar}`
     )
     failures += 1
   }

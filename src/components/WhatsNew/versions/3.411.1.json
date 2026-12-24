@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand unavailable Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a clear message when a Space link cannot open",
+          "description": "If a Space is removed, archived, or you no longer have access, Files now explains that it is unavailable instead of showing an empty memory map. Return to Personal Space, or restore an archived Space when that option is available."
+        }
+      ]
+    }
+  ]
+}

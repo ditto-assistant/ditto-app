@@ -8,6 +8,17 @@ const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
 let teeOnlyEnabled = false
+let currentAgentId = "agent-1"
+let mockAgents = [
+  { id: "agent-1", kind: "chat", name: "Researcher", kgId: "" },
+  { id: "main", kind: "main", name: "Main Ditto", kgId: "" },
+  {
+    id: "main:app_work_u1",
+    kind: "main",
+    name: "Space Main",
+    kgId: "app_work_u1",
+  },
+]
 
 function view(): AgentModel {
   const agentModel = stored
@@ -18,7 +29,7 @@ function view(): AgentModel {
     agentModel,
     source: agentModel && !unavailable ? "agent" : "account",
     agentModelUnavailable: !!agentModel && unavailable,
-    agentId: "agent-1",
+    agentId: currentAgentId,
     kgId: "",
   }
 }
@@ -85,7 +96,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({
     isSuccess: true,
     isRefetchError: false,
-    data: { agents: [{ id: "agent-1", name: "Researcher", kgId: "" }] },
+    data: { agents: mockAgents },
   }),
 }))
 vi.mock("@/lib/toast", () => ({
@@ -139,6 +150,7 @@ describe("AgentModelField", () => {
     stored = ""
     unavailable = false
     teeOnlyEnabled = false
+    currentAgentId = "agent-1"
   })
   afterEach(() => vi.clearAllMocks())
 
@@ -238,5 +250,18 @@ describe("AgentModelField", () => {
         body: { model: "gm/deepseek-v3.2-tee" },
       })
     )
+  })
+
+  it("hides Move… for personal Main Agent and Space Main Agent", async () => {
+    currentAgentId = "main"
+    const first = renderField()
+    expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
+    first.unmount()
+
+    currentAgentId = "main:app_work_u1"
+    renderField()
+    expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
   })
 })
