@@ -731,11 +731,11 @@ describe("approval card collapse behavior", () => {
     expect(screen.getByText("Check auth middleware")).toBeInTheDocument()
   })
 
-  it("omits the bordered footer strip when the footer renders nothing and shows it once eligible", () => {
+  it("omits the bordered footer strip when the footer renders nothing and shows it once eligible when expanded", () => {
     const [eligible, setEligible] = createSignal(false)
     const { container } = render(() => (
       <DecidedApprovalShell
-        expanded={() => false}
+        expanded={() => true}
         onToggle={() => {}}
         icon={<span>i</span>}
         title="Submit feedback"
@@ -759,5 +759,70 @@ describe("approval card collapse behavior", () => {
     expect(
       screen.getByText("Always approve Submit feedback?")
     ).toBeInTheDocument()
+  })
+
+  it("renders a resolved card collapsed to a single-line summary by default and expands details and Always approve on tap", () => {
+    const [expanded, setExpanded] = createSignal(false)
+    const { container } = render(() => (
+      <DecidedApprovalShell
+        expanded={expanded}
+        onToggle={() => setExpanded((open) => !open)}
+        icon={<span>check</span>}
+        title="Let users skip ask_user questions"
+        outcome="Sent to the Ditto team FB-162"
+        footer={
+          <div>
+            <p>Always approve Submit feedback for Feature request?</p>
+            <button type="button">Always approve</button>
+          </div>
+        }
+      >
+        <p>Allow users to skip optional clarifying questions in chat.</p>
+        <a href="https://heyditto.ai/feedback/FB-162">Review</a>
+      </DecidedApprovalShell>
+    ))
+
+    const card = container.querySelector('[data-approval-collapsed="true"]')
+    expect(card).not.toBeNull()
+
+    expect(
+      screen.getByText("Let users skip ask_user questions")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Sent to the Ditto team FB-162")
+    ).toBeInTheDocument()
+
+    const toggle = screen.getByRole("button", { name: /show details/i })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(container.querySelector("[data-approval-details]")).toBeNull()
+    expect(container.querySelector("[data-approval-footer]")).toBeNull()
+    expect(
+      screen.queryByText("Always approve Submit feedback for Feature request?")
+    ).toBeNull()
+
+    fireEvent.click(toggle)
+    flush()
+
+    expect(card).toHaveAttribute("data-approval-collapsed", "false")
+    const hideToggle = screen.getByRole("button", { name: /hide details/i })
+    expect(hideToggle).toHaveAttribute("aria-expanded", "true")
+    expect(container.querySelector("[data-approval-details]")).not.toBeNull()
+    expect(container.querySelector("[data-approval-footer]")).not.toBeNull()
+    expect(
+      screen.getByText(
+        "Allow users to skip optional clarifying questions in chat."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Always approve Submit feedback for Feature request?")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Review" })).toBeInTheDocument()
+
+    fireEvent.click(hideToggle)
+    flush()
+
+    expect(card).toHaveAttribute("data-approval-collapsed", "true")
+    expect(container.querySelector("[data-approval-details]")).toBeNull()
+    expect(container.querySelector("[data-approval-footer]")).toBeNull()
   })
 })
