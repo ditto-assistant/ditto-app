@@ -83689,6 +83689,90 @@
     "Show errors in the delete dialog": {
       "hash": "c00c9d87334eb7fb",
       "source": "Show errors in the delete dialog"
+    },
+    "After deleting or restoring an archived agent, keyboard focus now moves to the same control on a nearby row, or to the list if no rows remain. A key held during the change won’t accidentally activate a control on another row.": {
+      "source": "After deleting or restoring an archived agent, keyboard focus now moves to the same control on a nearby row, or to the list if no rows remain. A key held during the change won’t accidentally activate a control on another row.",
+      "hash": "28309708ce096581"
+    },
+    "Attach files from paste": {
+      "source": "Attach files from paste",
+      "hash": "438350bce5f86038"
+    },
+    "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.": {
+      "source": "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.",
+      "hash": "721466522ee9bc09"
+    },
+    "Avoid duplicate pasted content": {
+      "source": "Avoid duplicate pasted content",
+      "hash": "37c6a41a428c4878"
+    },
+    "Clearer attachment controls": {
+      "source": "Clearer attachment controls",
+      "hash": "6edd0f08470b1a72"
+    },
+    "Give sent pictures clearer names": {
+      "source": "Give sent pictures clearer names",
+      "hash": "f7952cfbafe12690"
+    },
+    "Identify pictures in chat": {
+      "source": "Identify pictures in chat",
+      "hash": "7ee4600d0ff8012e"
+    },
+    "Keep pasted spreadsheet text": {
+      "source": "Keep pasted spreadsheet text",
+      "hash": "ea4967d933e9d786"
+    },
+    "Keep your place in archived agents": {
+      "source": "Keep your place in archived agents",
+      "hash": "9061005f6f64eded"
+    },
+    "Manage attachments accessibly": {
+      "source": "Manage attachments accessibly",
+      "hash": "95bd94c97d076f15"
+    },
+    "Paste files into the composer": {
+      "source": "Paste files into the composer",
+      "hash": "9708ad485a81ccfc"
+    },
+    "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.": {
+      "source": "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.",
+      "hash": "1dd61f640938f3db"
+    },
+    "Restore focus when closing a chat file preview": {
+      "source": "Restore focus when closing a chat file preview",
+      "hash": "bd8f530bb21eeb75"
+    },
+    "Restore keyboard focus after an agent change": {
+      "source": "Restore keyboard focus after an agent change",
+      "hash": "d0fd0ac02973a2f6"
+    },
+    "Return to a file after preview": {
+      "source": "Return to a file after preview",
+      "hash": "8b44c91e34ef4a76"
+    },
+    "When pasted spreadsheet cells include a picture of the same content, the composer now keeps the text and skips the duplicate image. The unsupported-file message also now lists CSV files.": {
+      "source": "When pasted spreadsheet cells include a picture of the same content, the composer now keeps the text and skips the duplicate image. The unsupported-file message also now lists CSV files.",
+      "hash": "fcf57faa45f006ac"
+    },
+    "When you close a file preview opened from a chat message, keyboard focus now returns to the control that opened it, when it is still available. The side panel is also named “File preview” while the file is open.": {
+      "source": "When you close a file preview opened from a chat message, keyboard focus now returns to the control that opened it, when it is still available. The side panel is also named “File preview” while the file is open.",
+      "hash": "924141eea6ae759a"
+    },
+    "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": {
+      "source": "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.",
+      "hash": "1dd353bb36c95c08"
+    },
+    "Keep focus on the highlighted menu item": {
+      "hash": "f360b984297e1dbe",
+      "source": "Keep focus on the highlighted menu item"
+    },
+    "Keep keyboard access in modal menus": {
+      "hash": "fba085b414abba73",
+      "source": "Keep keyboard access in modal menus"
+    },
+    "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice.": {
+      "hash": "23e2e3e94fcdf339",
+      "source": "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice."
     }
   }
 }

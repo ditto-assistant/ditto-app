@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to a file after preview",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Restore focus when closing a chat file preview",
+          "description": "When you close a file preview opened from a chat message, keyboard focus now returns to the control that opened it, when it is still available. The side panel is also named “File preview” while the file is open."
+        }
+      ]
+    }
+  ]
+}
