@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep more of your text in PDF exports",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve accented characters in PDFs",
+          "description": "PDF exports now retain accented letters and common punctuation instead of dropping them. Characters a PDF can’t display now get a printable substitute rather than disappearing."
+        }
+      ]
+    }
+  ]
+}
