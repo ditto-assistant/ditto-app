@@ -230,6 +230,111 @@ describe("ImportTabContent layout", () => {
     ).toBeInTheDocument()
   })
 
+  const pasteAndPreview = async (text: string) => {
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    fireEvent.input(await screen.findByLabelText("Paste JSON"), {
+      target: { value: text },
+    })
+    flush()
+    const preview = screen.getByRole("button", { name: "Upload & preview" })
+    preview.focus()
+    // A click with no pointer count is what Enter and Space fire.
+    fireEvent.click(preview, { detail: 0 })
+    flush()
+  }
+
+  const failedJob = (error: string) => ({
+    ok: {
+      id: "job-failed",
+      vendor: "paste",
+      status: "error",
+      error,
+      counts: { memories: 0, sessions: 0, subjects: 0, flagged: 0 },
+      sample: [],
+      imported: 0,
+      skipped: 0,
+    },
+  })
+
+  it("explains malformed JSON beside the text without uploading it", async () => {
+    await pasteAndPreview("{not json")
+
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Paste JSON")
+    expect(screen.getByRole("alert")).toHaveTextContent(/This isn’t valid JSON/)
+    expect(field).toHaveAccessibleDescription(/This isn’t valid JSON/)
+    expect(field.value).toBe("{not json")
+    expect(document.activeElement).toBe(field)
+    expect(passportMocks.uploadPassportImport).not.toHaveBeenCalled()
+
+    fireEvent.input(field, { target: { value: "{}" } })
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps focus and the pasted text through a failed preview", async () => {
+    passportMocks.uploadPassportImport.mockResolvedValue(
+      failedJob(
+        "passport: parse failed: normalize paste: paste payload has no memories"
+      )
+    )
+    await pasteAndPreview('{"memories":[]}')
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(/couldn’t find memories in this JSON/)
+    expect(alert).not.toHaveTextContent(/passport|normalize/)
+    const retry = screen.getByRole("button", { name: "Try again" })
+    await waitFor(() => expect(document.activeElement).toBe(retry))
+
+    fireEvent.click(retry, { detail: 0 })
+    flush()
+    const field =
+      await screen.findByLabelText<HTMLTextAreaElement>("Paste JSON")
+    expect(field.value).toBe('{"memories":[]}')
+    await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
+  it("moves focus to the source, not the text field, after a tap", async () => {
+    passportMocks.uploadPassportImport.mockResolvedValue(
+      failedJob("job timed out")
+    )
+    await pasteAndPreview('{"memories":[]}')
+    expect(await screen.findByText("This import timed out.")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }), {
+      detail: 1,
+    })
+    flush()
+    const source = await screen.findByRole("combobox", {
+      name: "Import source",
+    })
+    await waitFor(() => expect(document.activeElement).toBe(source))
+  })
+
+  it("moves focus from the progress panel to the button when it fails", async () => {
+    passportMocks.uploadPassportImport.mockResolvedValue({
+      ok: { ...failedJob("").ok, status: "parsing" },
+    })
+    passportMocks.getPassportJob.mockResolvedValue(
+      failedJob("open staged upload: s3 secret-bucket")
+    )
+    await pasteAndPreview('{"memories":[]}')
+    const panel = (await screen.findByText("Parsing your export…")).closest(
+      '[tabindex="-1"]'
+    )
+    await waitFor(() => expect(document.activeElement).toBe(panel))
+    const retry = await screen.findByRole(
+      "button",
+      { name: "Try again" },
+      { timeout: 4000 }
+    )
+    expect(screen.queryByText(/secret-bucket/)).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(retry))
+  })
+
   afterEach(() => {
     vi.useRealTimers()
     Object.defineProperty(document, "visibilityState", {
