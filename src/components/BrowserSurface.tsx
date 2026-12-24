@@ -58,6 +58,7 @@ import {
   requestSettings,
   setBrowserMinimized,
 } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
@@ -117,6 +118,7 @@ export function liveViewReconnectDelay(
 }
 
 export default function BrowserSurface() {
+  const t = useT()
   const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
   const mobileCloudBrowserEnabled = useFeature(FLAG_MOBILE_CLOUD_BROWSER)
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
@@ -125,6 +127,8 @@ export default function BrowserSurface() {
   // read until the next flush, so a second click in the same tick (seen on
   // prod as two activate requests in one millisecond) got past the guard.
   let tabSwitchInFlight = false
+  // Session/frame identity may survive a tab switch, including away and back.
+  let clipboardTabRevision = 0
   let disposed = false
   let sessionRequestSeq = 0
   let tabsUnavailableForSeq = -1
@@ -401,6 +405,7 @@ export default function BrowserSurface() {
   const switchToTab = async (tabID: string) => {
     if (!tabID || tabSwitchInFlight) return
     tabSwitchInFlight = true
+    clipboardTabRevision += 1
     const seq = sessionRequestSeq
     setSwitchingTab(true)
     try {
@@ -606,8 +611,37 @@ export default function BrowserSurface() {
     else toast.info(message, receipt)
   }
 
-  const pasteClipboard = async () => {
+  const captureClipboardContext = () => {
     const scopeRev = getNotificationScopeRevision()
+    const session = viewSession()
+    const requestSeq = sessionRequestSeq
+    const tabRevision = clipboardTabRevision
+    return {
+      scopeRev,
+      remoteScope: sessionScope(),
+      isCurrent: () =>
+        !disposed &&
+        scopeRev === getNotificationScopeRevision() &&
+        session === viewSession() &&
+        requestSeq === sessionRequestSeq &&
+        tabRevision === clipboardTabRevision &&
+        !tabSwitchInFlight &&
+        browserOpen?.() !== false,
+    }
+  }
+
+  const pasteClipboard = async () => {
+    const context = captureClipboardContext()
+    const { scopeRev } = context
+    const canPaste = () => {
+      if (context.isCurrent()) return true
+      clipboardNotice(
+        t(msg("Remote browser changed. Try pasting again.")),
+        scopeRev
+      )
+      return false
+    }
+    if (!canPaste()) return
     // Read on the user's click, then forward directly to the focused remote
     // page. The value is never placed in app state, logs, or chat history.
     // Reading triggers the permission prompt (the browser's, or the desktop
@@ -627,6 +661,7 @@ export default function BrowserSurface() {
     try {
       text = await navigator.clipboard.readText()
     } catch (error) {
+      if (!context.isCurrent()) return
       // Chromium also rejects with NotAllowedError when this window lost
       // focus. That is not a refusal, so don't send the user to settings.
       const focusLost =
@@ -650,6 +685,7 @@ export default function BrowserSurface() {
       return
     }
     try {
+      if (!canPaste()) return
       if (!text) {
         clipboardNotice("Clipboard is empty", scopeRev)
         return
@@ -657,12 +693,13 @@ export default function BrowserSurface() {
       // The toolbar takes focus away from the cross-origin view. Restore it
       // before inserting so the remote page's focused field receives the text.
       liveViewFrame()?.focus()
-      const scope = sessionScope()
+      const scope = context.remoteScope
       if (scope) {
         await transferBrowserClipboard("paste", text, scope)
       } else {
         await transferBrowserClipboard("paste", text)
       }
+      if (!context.isCurrent()) return
       clipboardNotice(
         isDesktop()
           ? "Pasted into remote computer"
@@ -673,6 +710,7 @@ export default function BrowserSurface() {
         }
       )
     } catch {
+      if (!context.isCurrent()) return
       clipboardNotice("Couldn’t paste", scopeRev, {
         status: "error",
         description: "Click a text field on the remote page, then try again.",
@@ -681,14 +719,25 @@ export default function BrowserSurface() {
   }
 
   const copySelection = async () => {
-    const scopeRev = getNotificationScopeRevision()
+    const context = captureClipboardContext()
+    const { scopeRev } = context
+    const canCopy = () => {
+      if (context.isCurrent()) return true
+      clipboardNotice(
+        t(msg("Remote browser changed. Try copying again.")),
+        scopeRev
+      )
+      return false
+    }
+    if (!canCopy()) return
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")
-      const scope = sessionScope()
+      const scope = context.remoteScope
       const { text } = scope
         ? await transferBrowserClipboard("copy", "", scope)
         : await transferBrowserClipboard("copy")
+      if (!canCopy()) return
       if (!text) {
         clipboardNotice("No text selected", scopeRev, {
           description: "Select text in the remote browser, then copy again.",
@@ -696,6 +745,7 @@ export default function BrowserSurface() {
         return
       }
       await navigator.clipboard.writeText(text)
+      if (!context.isCurrent()) return
       liveViewFrame()?.focus()
       clipboardNotice(
         isDesktop()
@@ -707,6 +757,7 @@ export default function BrowserSurface() {
         }
       )
     } catch {
+      if (!context.isCurrent()) return
       clipboardNotice("Couldn’t copy", scopeRev, {
         status: "error",
         description: "Check clipboard permission.",
