@@ -93,7 +93,10 @@ export interface Appearance {
   userChat: ChatFont
   /** Typography for agent chat messages. */
   agentChat: ChatFont
-  /** oklch token overrides, only honored when theme === "custom". */
+  /**
+   * Allowlisted token overrides (hex, or a CSS colour function from older saved
+   * palettes), only honored when theme === "custom". See sanitizePalette.
+   */
   customPalette: Record<string, string> | null
 }
 
@@ -377,13 +380,50 @@ export function clampHue(hue: number): number {
   return ((hue % 360) + 360) % 360
 }
 
-function sanitizePalette(
-  palette: Record<string, string>
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+const COLOR_FUNCTION =
+  /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([-+0-9a-z.%\s,/]*\)$/i
+
+/**
+ * Normalize one custom-palette value, or return null when it is not a colour.
+ *
+ * Every palette token feeds `background`/`color` declarations app-wide, so an
+ * empty or malformed value (one that is not a colour) does not fall back by
+ * itself: it makes those declarations invalid and the UI paints transparent,
+ * which reads as a blank white screen (ditto-app#3001). Hex is lowercased and
+ * `#rgb` expanded, because `<input type="color">` only displays `#rrggbb`.
+ * Colour functions (older saved oklch palettes) are kept when the engine
+ * accepts them.
+ */
+export function normalizePaletteColor(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (HEX_COLOR.test(trimmed)) {
+    const hex = trimmed.slice(1).toLowerCase()
+    return hex.length === 3
+      ? `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`
+      : `#${hex}`
+  }
+  if (!COLOR_FUNCTION.test(trimmed)) return null
+  if (typeof CSS !== "undefined" && typeof CSS.supports === "function") {
+    return CSS.supports("color", trimmed) ? trimmed : null
+  }
+  return trimmed
+}
+
+/** The `#rrggbb` form a colour picker can show, or null for other values. */
+export function paletteHexValue(value: unknown): string | null {
+  const color = normalizePaletteColor(value)
+  return color && color.startsWith("#") ? color : null
+}
+
+export function sanitizePalette(
+  palette: Record<string, unknown>
 ): Record<string, string> | null {
   const out: Record<string, string> = {}
   for (const key of CUSTOM_PALETTE_KEYS) {
-    const value = palette[key]
-    if (typeof value === "string" && value.length > 0) out[key] = value
+    const value = normalizePaletteColor(palette[key])
+    if (value) out[key] = value
   }
   return Object.keys(out).length > 0 ? out : null
 }
@@ -406,7 +446,10 @@ export function appearanceMetaColor(
     return THEMES[base].metaColor
   }
   if (appearance.theme === "custom") {
-    return appearance.customPalette?.["--background"] ?? THEMES.custom.metaColor
+    return (
+      normalizePaletteColor(appearance.customPalette?.["--background"]) ??
+      THEMES.custom.metaColor
+    )
   }
   return THEMES[appearance.theme].metaColor
 }
@@ -483,7 +526,7 @@ export function applyAppearance(
   for (const key of ["--background", "--primary"]) {
     const previewKey = `--appearance-preview-custom-${key.slice(2)}`
     root.style.removeProperty(previewKey)
-    const value = appearance.customPalette?.[key]
+    const value = normalizePaletteColor(appearance.customPalette?.[key])
     if (value) root.style.setProperty(previewKey, value)
   }
 
@@ -492,8 +535,14 @@ export function applyAppearance(
     root.style.removeProperty(key)
     root.style.removeProperty(`--appearance-custom-${key.slice(2)}`)
   }
-  if (appearance.theme === "custom" && appearance.customPalette) {
-    for (const [key, value] of Object.entries(appearance.customPalette)) {
+  // Re-sanitized here so a caller that skipped normalizeAppearance still cannot
+  // write a non-colour (or a non-allowlisted key) onto the root.
+  const customPalette =
+    appearance.theme === "custom" && appearance.customPalette
+      ? sanitizePalette(appearance.customPalette)
+      : null
+  if (customPalette) {
+    for (const [key, value] of Object.entries(customPalette)) {
       root.style.setProperty(key, value)
       root.style.setProperty(`--appearance-custom-${key.slice(2)}`, value)
     }

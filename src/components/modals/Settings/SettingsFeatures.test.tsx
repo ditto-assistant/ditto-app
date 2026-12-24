@@ -1,9 +1,19 @@
 /// <reference lib="dom" />
 import { render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX, Suspense } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, Loading } from "solid-js"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
+import { preloadSettingsPage, settingsPageTabs } from "./settingsPages"
+import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -73,7 +83,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (url: string) => state.fetch(url),
 }))
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/api/userContent", () => ({ deleteUserAccount: vi.fn() }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
@@ -126,6 +136,9 @@ vi.mock("@/components/workflows/WorkflowsSurface", () => ({
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => null,
 }))
+vi.mock("@/components/modals/Settings/SkillsTabContent", () => ({
+  default: () => null,
+}))
 vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => null,
 }))
@@ -153,12 +166,6 @@ vi.mock("@/components/modals/Settings/MCPKeysTabContent", () => ({
 vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
   default: () => null,
 }))
-vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CompaniesTabContent", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
   default: () => null,
 }))
@@ -178,12 +185,11 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
   default: () => null,
 }))
 
+// local_computers still gates a Settings page on the web ("On this
+// computer"); the retired flags (apps, notifications, ...) gate nothing.
 const enabledFeatures = {
   features: {
-    companies: true,
-    dedicated_graphs: true,
-    apps: true,
-    chat_connectors: true,
+    local_computers: true,
   },
 }
 
@@ -204,6 +210,11 @@ async function waitForSuccess(client: QueryClient, uid: string) {
     })
   )
 }
+
+// The app loads pages while idle, so by the time one is opened it is ready.
+beforeAll(async () => {
+  await Promise.all(settingsPageTabs.map(preloadSettingsPage))
+})
 
 beforeEach(() => {
   state.uid = "feature-user-a"
@@ -237,13 +248,25 @@ describe("Settings feature projection", () => {
 
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="settings-suspended">Loading</p>}>
           <SettingsSurfaceContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
-    await screen.findByRole("tab", { name: "Companies" })
+    // The flag projection shows through the one web page still behind a
+    // flag, On this computer (local_computers). Connectors is ungated and
+    // opens on Apps whatever the flags say.
+    const expectFlaggedConnectors = (on: boolean) => {
+      expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
+        "id",
+        "settings-tab-apps"
+      )
+      expect(
+        document.getElementById("settings-tab-local-computer") !== null
+      ).toBe(on)
+    }
+    await waitFor(() => expectFlaggedConnectors(true))
     const draft = screen.getByRole("textbox", { name: "Settings draft" })
     draft.focus()
     const originalPanel = screen.getByRole("tabpanel")
@@ -255,7 +278,7 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Companies" })).toBeNull()
+      expectFlaggedConnectors(false)
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(screen.getByRole("textbox", { name: "Settings draft" })).toBe(
         draft
@@ -265,7 +288,7 @@ describe("Settings feature projection", () => {
 
     resetPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-a")
-    expect(screen.getByRole("tab", { name: "Companies" })).toBeInTheDocument()
+    expectFlaggedConnectors(true)
     expect(document.activeElement).toBe(draft)
 
     const nextUserPending = deferred<unknown>()
@@ -276,13 +299,13 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Companies" })).toBeNull()
+      expectFlaggedConnectors(false)
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(document.activeElement).toBe(draft)
     })
 
     nextUserPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-b")
-    expect(screen.getByRole("tab", { name: "Companies" })).toBeInTheDocument()
+    expectFlaggedConnectors(true)
   })
 })

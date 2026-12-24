@@ -46,6 +46,8 @@ function makeMCPAPIKeyListItem(
     createdAt: new Date("2026-01-15T10:00:00Z"),
     lastUsedAt: new Date("2026-02-01T08:00:00Z"),
     revokedAt: null,
+    tools: [],
+    chatConnections: [],
     ...overrides,
   }
 }
@@ -726,6 +728,25 @@ describe("API functions", () => {
   // --------------------------------------------------------------------------
 
   describe("verifyDeviceCode", () => {
+    it("sends the exact pair the owner reviewed for inbox recovery", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: { success: true, message: "ok" },
+      })
+      await verifyDeviceCode("ABCD-1234", {
+        inboxRecovery: {
+          previousAddress: "oauth_old",
+          currentAddress: "oauth_new",
+        },
+      })
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).toEqual({
+        user_code: "ABCD-1234",
+        inbox_recovery: {
+          previous_address: "oauth_old",
+          current_address: "oauth_new",
+        },
+      })
+    })
     it("calls fetchDittoAPI with POST method and user_code in body", async () => {
       mockFetchDittoAPI.mockResolvedValue({
         ok: { success: true, message: "Verified" },

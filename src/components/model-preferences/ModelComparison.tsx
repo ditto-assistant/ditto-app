@@ -101,7 +101,7 @@ export function ModelComparison(props: ModelComparisonProps) {
             class="overflow-x-auto"
             role="region"
             aria-label={t(msg("Model comparison table"))}
-            tabIndex={0}
+            tabindex={0}
           >
             <table class="model-comparison-table">
               <caption class="sr-only">

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover chat history more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry loading older messages in chat",
+          "description": "If older chat history cannot load, an inline message now lets you retry without leaving the conversation. Chat ignores cancelled page requests, and retrying a history load is less likely to interrupt other chat actions."
+        }
+      ]
+    }
+  ]
+}

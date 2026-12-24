@@ -18,6 +18,31 @@ describe("capability manifest", () => {
     expect(result.success).toBe(true)
   })
 
+  it("preserves qualification availability and real Settings gates", () => {
+    expect(getCapability("settings.dev")?.availability).toBe("internal")
+    expect(getCapability("integration.calendar")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("integration.calendar")?.requires).toContain(
+      "calendar-connected"
+    )
+    // apps / chat_connectors are retired (always on): Apps is ungated.
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([])
+    expect(getCapability("settings.referrals")?.requiresAny).toEqual([
+      "feature:referrals",
+    ])
+    expect(getCapability("settings.referrals")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
+    expect(getCapability("action.workflow-from-chat")?.requires).toContain(
+      "feature:workflow_from_chat"
+    )
+  })
+
   it("has unique ids", () => {
     const ids = allCapabilities().map((c) => c.id)
     expect(new Set(ids).size).toBe(ids.length)
@@ -64,6 +89,55 @@ describe("searchCapabilities", () => {
     expect(ids).toContain("settings.mcp")
   })
 
+  // DITTO-2651/2652: asking how to use Ditto from ChatGPT must lead to the
+  // page that sets it up, not to importing ChatGPT history.
+  it("sends ChatGPT setup questions to Use Ditto in other apps", () => {
+    for (const query of [
+      "use Ditto in ChatGPT",
+      "connect ChatGPT to Ditto",
+      "how do I connect ChatGPT",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("settings.ditto-mcp")
+    }
+  })
+
+  // DITTO-2651: both MCP pages are about servers. Ditto's own server is set up
+  // on Use Ditto in other apps; third-party servers are added on Custom tools.
+  it("tells Ditto's own MCP server apart from third-party servers", () => {
+    for (const query of [
+      "where is Ditto's MCP server",
+      "where is Ditto's MCP server URL",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("settings.ditto-mcp")
+    }
+    for (const query of [
+      "add an MCP server",
+      "connect a custom MCP server",
+      "reconnect an MCP server",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("settings.mcp")
+    }
+  })
+
+  // DITTO-2191: asking where connected chats are must not lead to the
+  // Connectors page, which only connects apps.
+  it("finds connected chat apps' chats, not the page that connects them", () => {
+    for (const query of [
+      "where are my Telegram chats",
+      "open my WhatsApp chats",
+      "find my Slack chats",
+    ]) {
+      const ids = searchCapabilities(query).map((c) => c.id)
+      expect(ids[0], query).toBe("screen.chat-app-chats")
+    }
+    expect(getCapability("screen.chat-app-chats")?.howTo?.[0]).toContain(
+      "Chat apps"
+    )
+  })
+
   it("returns nothing for an all-stopword query", () => {
     expect(searchCapabilities("what can you do")).toEqual([])
   })
@@ -100,11 +174,13 @@ describe("searchCapabilities", () => {
     expect(visibleFeatureResults.map((capability) => capability.id)).toEqual(
       expect.arrayContaining(["about.pricing", "code.byok"])
     )
-    for (const capability of visibleFeatureResults.filter((result) =>
-      ["about.pricing", "code.byok"].includes(result.id)
-    )) {
-      expect(capability.deepLink).toBe("/settings/usage")
-    }
+    // Pricing stays on Plans & usage; keys live on Models (DITTO-2127).
+    const deepLinks = Object.fromEntries(
+      visibleFeatureResults.map((result) => [result.id, result.deepLink])
+    )
+    expect(deepLinks["about.pricing"]).toBe("/settings/usage")
+    // Every page is a Settings tab (DITTO-2472).
+    expect(deepLinks["code.byok"]).toBe("/settings/models")
   })
 })
 
@@ -130,6 +206,7 @@ describe("parseCapabilityDeepLink", () => {
   })
 
   it.each([
+    ["/settings/models", "models"],
     ["/ai/models", "models"],
     ["/ai/router", "router"],
     ["/connections/apps", "apps"],

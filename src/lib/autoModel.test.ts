@@ -2,17 +2,23 @@ import type { TranslateFn } from "@/i18n"
 import { describe, expect, it } from "vitest"
 import type { LLMModel } from "@/api/schemas/model"
 import {
+  AUTO_BASE_MODEL,
   AUTO_LEVELS,
   autoLevelOf,
   autoModelDetails,
   autoModelId,
   autoModelLabel,
+  DEFAULT_AUTO_LEVEL,
   isAutoModel,
   modelRoutingSummary,
   stepAutoLevelOf,
 } from "./autoModel"
 
 describe("auto model ids", () => {
+  it("uses Haiku 5.5 as the backend fast rung", () => {
+    expect(AUTO_BASE_MODEL).toBe("anthropic/claude-haiku-5.5")
+  })
+
   it("round-trips every level through its model id", () => {
     for (const level of AUTO_LEVELS) {
       expect(autoLevelOf(autoModelId(level))).toBe(level)
@@ -42,9 +48,9 @@ describe("auto model ids", () => {
 
 describe("autoModelDetails", () => {
   const base = {
-    name: "openai/gpt-6-luna",
-    openrouterName: "openai/gpt-6-luna",
-    displayName: "GPT-6 Luna",
+    name: "anthropic/claude-haiku-5.5",
+    openrouterName: "anthropic/claude-haiku-5.5",
+    displayName: "Claude Haiku 5.5",
     catalogLabel: "OpenRouter",
     attachableImageCount: 10,
     maxReasoningLevel: 3,
@@ -70,13 +76,15 @@ describe("autoModelDetails", () => {
 })
 
 describe("stepAutoLevelOf", () => {
-  it("treats a step with no model chosen as Auto at the default level", () => {
-    expect(stepAutoLevelOf("")).toBe("quick")
-    expect(stepAutoLevelOf(undefined)).toBe("quick")
-    expect(stepAutoLevelOf("  ")).toBe("quick")
+  it("treats a step with no model chosen as Auto at the default balanced level", () => {
+    expect(DEFAULT_AUTO_LEVEL).toBe("balanced")
+    expect(stepAutoLevelOf("")).toBe("balanced")
+    expect(stepAutoLevelOf(undefined)).toBe("balanced")
+    expect(stepAutoLevelOf("  ")).toBe("balanced")
   })
 
   it("keeps a chosen Auto level and a picked model as they are", () => {
+    expect(stepAutoLevelOf("ditto/auto")).toBe("quick")
     expect(stepAutoLevelOf("ditto/auto-thorough")).toBe("thorough")
     expect(stepAutoLevelOf("openai/gpt-6-luna")).toBeUndefined()
   })

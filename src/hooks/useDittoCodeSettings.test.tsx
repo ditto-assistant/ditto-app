@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -73,6 +74,7 @@ describe("useDittoCodeSettings", () => {
   function renderSettings() {
     if (mocks.state.data)
       queryClient.setQueryData(["user", "user-1"], mocks.state.data)
+    flush()
     let settings!: ReturnType<typeof useDittoCodeSettings>
 
     const Harness = () => {
@@ -133,7 +135,9 @@ describe("useDittoCodeSettings", () => {
         })
     )
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
-    settings().save({ customInstructions: "New instructions" })
+    void settings()
+      .save({ customInstructions: "New instructions" })
+      .catch(() => {})
     await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
     const other = {
       preferences: {
@@ -141,6 +145,7 @@ describe("useDittoCodeSettings", () => {
       },
     }
     queryClient.setQueryData(["user", "user-2"], other)
+    flush()
     mocks.state.uid = "user-2"
     reject(new Error("Save failed"))
     await waitFor(() =>

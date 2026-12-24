@@ -1,0 +1,54 @@
+{
+  "sections": [
+    {
+      "title": "Connect desktop apps reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Complete TeamSnap, GroupMe, and Tailscale sign-in",
+          "description": "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection."
+        }
+      ]
+    },
+    {
+      "title": "Work with saved files and PDFs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Download files from storage",
+          "description": "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep images in PDF exports",
+          "description": "Exported PDFs now retain inline images from your documents."
+        }
+      ]
+    },
+    {
+      "title": "Keep chat attachments accessible",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Word and audio attachments in chat",
+          "description": "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails."
+        }
+      ]
+    },
+    {
+      "title": "Find updates and repositories more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Check for app updates more reliably",
+          "description": "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed."
+        },
+        {
+          "type": "improved",
+          "title": "Understand repository picker results",
+          "description": "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown."
+        }
+      ]
+    }
+  ]
+}

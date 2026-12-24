@@ -38,6 +38,14 @@ vi.mock("./sessionRevocation", () => ({ revalidateCredential }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import { clearSubjectUnlock, setSubjectUnlock } from "./subjectUnlock"
+import {
+  getResourceSubscription,
+  resourceSubscriptionURL,
+} from "@/api/resourceSubscriptions"
+import { AuthRequiredError } from "@/types/errors"
+import { updateOrgSpendControls } from "@/api/orgSpendControls"
+import { assignOrgSeat } from "@/api/resourceSubscriptions"
 
 // ============================================================================
 // Helpers
@@ -120,6 +128,60 @@ describe("waitForAuthReady", () => {
 // Tests: fetchWithDittoHeaders
 // ============================================================================
 
+describe("aborting before request dispatch", () => {
+  it("does not ask for a token or dispatch an already-aborted request", async () => {
+    mockFetch.mockClear()
+    auth.currentUser = { uid: "u-aborted", email: null, getIdToken: vi.fn() }
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      fetchWithDittoHeaders((uid) => `/users/${uid}`, {
+        method: "POST",
+        signal: controller.signal,
+      })
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(auth.currentUser.getIdToken).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("settles a stalled token wait and never posts after the token arrives late", async () => {
+    mockFetch.mockClear()
+    let finishToken!: (token: string) => void
+    auth.currentUser = {
+      uid: "user-stalled-token",
+      email: null,
+      getIdToken: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            finishToken = resolve
+          })
+      ),
+    }
+    const controller = new AbortController()
+    const request = fetchWithDittoHeaders(
+      (uid) => `/api/v5/users/${uid}/connector-threads/thread/messages`,
+      { method: "POST", signal: controller.signal }
+    ).then(
+      () => "sent",
+      () => "aborted"
+    )
+    await vi.waitFor(() =>
+      expect(auth.currentUser?.getIdToken).toHaveBeenCalled()
+    )
+    controller.abort(new DOMException("Send timed out", "TimeoutError"))
+    const outcome = await Promise.race([
+      request,
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still pending"), 0)
+      ),
+    ])
+    finishToken("late-token")
+    await request
+    expect(outcome).toBe("aborted")
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+})
+
 describe("fetchWithDittoHeaders", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -186,7 +248,9 @@ describe("fetchWithDittoHeaders", () => {
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBe("Bearer token-abc")
-      expect(callHeaders.get("X-Email")).toBe("auth@test.com")
+      // DITTO-2772: the backend identifies the account from the token; the
+      // address is never sent as a header (it was logged on every request).
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it("should not include auth headers when user is not logged in", async () => {
@@ -199,7 +263,7 @@ describe("fetchWithDittoHeaders", () => {
       expect(callHeaders.get("X-Email")).toBeNull()
     })
 
-    it("should set empty X-Email when user has no email", async () => {
+    it("should not send X-Email when user has no email", async () => {
       auth.currentUser = {
         uid: "user-no-email",
         email: null,
@@ -209,7 +273,8 @@ describe("fetchWithDittoHeaders", () => {
       await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
-      expect(callHeaders.get("X-Email")).toBe("")
+      expect(callHeaders.get("Authorization")).toBe("Bearer token-xyz")
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it.each([
@@ -259,6 +324,62 @@ describe("fetchWithDittoHeaders", () => {
   })
 
   // --------------------------------------------------------------------------
+  // Locked memory subjects
+  // --------------------------------------------------------------------------
+
+  describe("subject unlock header", () => {
+    const unlockToken = "dsu_" + "a".repeat(64)
+    const inAMinute = () => new Date(Date.now() + 60_000).toISOString()
+
+    afterEach(() => clearSubjectUnlock())
+
+    it("sends the unlock token to Ditto with the unlocking account", async () => {
+      auth.currentUser = {
+        uid: "user-123",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+      setSubjectUnlock(unlockToken, inAMinute(), "user-123")
+
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+
+      const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+      expect(callHeaders.get("X-Ditto-Subject-Unlock")).toBe(unlockToken)
+    })
+
+    it("never sends it for another account, a foreign host, or after locking", async () => {
+      auth.currentUser = {
+        uid: "user-other",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+      setSubjectUnlock(unlockToken, inAMinute(), "user-123")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+      expect(
+        (mockFetch.mock.calls[0][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
+
+      auth.currentUser.uid = "user-123"
+      await fetchWithDittoHeaders("https://attacker.example/data")
+      expect(
+        (mockFetch.mock.calls[1][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
+
+      clearSubjectUnlock()
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
+      expect(
+        (mockFetch.mock.calls[2][1].headers as Headers).get(
+          "X-Ditto-Subject-Unlock"
+        )
+      ).toBeNull()
+    })
+  })
+
+  // --------------------------------------------------------------------------
   // Authenticated Requests (URL Builder Function)
   // --------------------------------------------------------------------------
 
@@ -290,7 +411,7 @@ describe("fetchWithDittoHeaders", () => {
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBe("Bearer token-func")
-      expect(callHeaders.get("X-Email")).toBe("func@test.com")
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it("should return 401 response when user is not logged in and URL is a builder", async () => {
@@ -305,6 +426,42 @@ describe("fetchWithDittoHeaders", () => {
       expect(body).toEqual({ error: "User not logged in" })
     })
 
+    it("requires an authenticated actor before any company billing request reaches fetch", async () => {
+      auth.currentUser = null
+      setupAuthCallback(null)
+      const response = await fetchWithDittoHeaders(
+        resourceSubscriptionURL("org/one")
+      )
+      expect(response.status).toBe(401)
+      await expect(getResourceSubscription("org/one")).rejects.toBeInstanceOf(
+        AuthRequiredError
+      )
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("blocks signed-out spend-control and seat mutations before network access", async () => {
+      await expect(
+        updateOrgSpendControls("org/one", { memberLimits: [] })
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      await expect(
+        assignOrgSeat("org/one", "member/two", true)
+      ).rejects.toBeInstanceOf(AuthRequiredError)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+    it("keeps encoded company and member paths for authenticated seat mutations", async () => {
+      auth.currentUser = {
+        uid: "actor",
+        email: "actor@test.com",
+        getIdToken: vi.fn().mockResolvedValue("actor-token"),
+      }
+      await assignOrgSeat("org/one", "member/two", true)
+      expect(mockFetch).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v5/companies/org%2Fone/billing/subscription/seats/member%2Ftwo",
+        expect.objectContaining({ method: "PUT" })
+      )
+      expect(mockFetch.mock.calls[0][1].headers.get("Authorization")).toBe(
+        "Bearer actor-token"
+      )
+    })
     it("should not call fetch when URL builder is used and user is not logged in", async () => {
       auth.currentUser = null
 

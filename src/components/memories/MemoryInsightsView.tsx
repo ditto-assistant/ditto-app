@@ -4,6 +4,7 @@ import {
   createSignal,
   Match,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { AlertTriangle, Clock, Loader2, Sparkles } from "lucide-solid"
@@ -197,7 +198,7 @@ const MemoryInsightsView: Component = () => {
 
                     <InsightHistoryList
                       activeId={report().id}
-                      onSelect={(r) => setSelected(r)}
+                      onSelect={(r) => setSelected(snapshot(r))}
                     />
                   </Match>
                 </Switch>

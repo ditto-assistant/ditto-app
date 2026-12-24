@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Notifications",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose whether workflow questions appear in chat",
+          "description": "Settings → Notifications → Chat now has a separate “Workflow questions in chats” option. It starts off until you turn it on."
+        }
+      ]
+    }
+  ]
+}

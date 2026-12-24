@@ -114,7 +114,7 @@ for (const scenario of [
                 '.settings-surface-scroll[data-settings-tab="preferences"]'
               )!
               const copy = document
-                .querySelector(".v2-personalization-intro")!
+                .querySelector(".personalization-intro")!
                 .getBoundingClientRect()
               const box = scroll.getBoundingClientRect()
               return {
@@ -145,7 +145,7 @@ for (const scenario of [
           })
         }
         const gap = await page.evaluate(() => {
-          const intro = document.querySelector(".v2-personalization-intro")!
+          const intro = document.querySelector(".personalization-intro")!
           const copy = intro.querySelector("div > p")!.getBoundingClientRect()
           const separator = intro.nextElementSibling!.getBoundingClientRect()
           return separator.top - copy.bottom

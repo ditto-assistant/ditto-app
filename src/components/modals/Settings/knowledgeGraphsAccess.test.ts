@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import type { GraphShare } from "@/api/appStore"
 import {
   accessibleGraphToApp,
-  applyOptimisticCompanyShare,
   canManageAccessibleGraph,
   guestShareDisplayName,
   guestShareInput,
@@ -130,51 +129,4 @@ const share = (over: Partial<GraphShare> = {}): GraphShare => ({
   subjectId: "co-1",
   role: "viewer",
   ...over,
-})
-
-describe("applyOptimisticCompanyShare", () => {
-  it("upserts a new company share with a temp id", () => {
-    const next = applyOptimisticCompanyShare([], "co-1", "editor", "tmp")
-    expect(next).toEqual([
-      { id: "tmp", subjectType: "company", subjectId: "co-1", role: "editor" },
-    ])
-  })
-
-  it("updates an existing company share role, preserving its id", () => {
-    const next = applyOptimisticCompanyShare(
-      [share({ id: "real-id", role: "viewer" })],
-      "co-1",
-      "admin",
-      "tmp"
-    )
-    expect(next).toEqual([
-      {
-        id: "real-id",
-        subjectType: "company",
-        subjectId: "co-1",
-        role: "admin",
-      },
-    ])
-  })
-
-  it("removes the company share for role 'none'", () => {
-    const next = applyOptimisticCompanyShare(
-      [share({ id: "real-id" })],
-      "co-1",
-      "none",
-      "tmp"
-    )
-    expect(next).toEqual([])
-  })
-
-  it("leaves other subjects untouched", () => {
-    const other = share({ id: "s2", subjectType: "user", subjectId: "u9" })
-    const next = applyOptimisticCompanyShare(
-      [other, share({ id: "s1" })],
-      "co-1",
-      "none",
-      "tmp"
-    )
-    expect(next).toEqual([other])
-  })
 })

@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Library preferences",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your Library sort order",
+          "description": "Your Library now remembers the sort order you choose, so it stays in place when you return."
+        }
+      ]
+    },
+    {
+      "title": "Draft protection",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm before discarding an edited thread",
+          "description": "If you try to close a thread draft with unsaved edits or notes, Ditto asks you to confirm before discarding them. Unedited drafts still close right away."
+        }
+      ]
+    },
+    {
+      "title": "App search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find apps with more precise searches",
+          "description": "Search handles symbols and short queries more accurately, and punctuation-only searches now show an empty state instead of the full app catalog."
+        }
+      ]
+    }
+  ]
+}

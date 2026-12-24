@@ -1,11 +1,5 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 export const TRACE_PAGE_SIZE = 25
 const control =
@@ -26,8 +20,14 @@ export function TracePage<T>(props: {
     )
   )
   let rows: HTMLDivElement | undefined
-  createEffect(() => {
-    start()
+  let initialized = false
+  createEffect(start, () => {
+    // A newly mounted list is already at the top. Writing scrollTop during
+    // every trace mount forces layout across an increasingly long transcript.
+    if (!initialized) {
+      initialized = true
+      return
+    }
     if (rows) rows.scrollTop = 0
   })
   return (

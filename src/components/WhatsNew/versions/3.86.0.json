@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Chat on your phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More ways to use reply actions",
+          "description": "Press and hold a Ditto reply to open its actions, including copying, selecting text, and giving feedback. You can also open the same action sheet with a keyboard or screen reader; desktop keeps its inline actions."
+        }
+      ]
+    },
+    {
+      "title": "Clearer connection approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize more sign-in clients",
+          "description": "Connection approval now shows the name provided by clients that identify themselves through their metadata, instead of displaying a raw client address. If the name lookup is unavailable, you can still continue to the approval page."
+        }
+      ]
+    }
+  ]
+}

@@ -95,3 +95,8 @@ export function missingApps(
   }
   return [...missing.values()]
 }
+
+/** Whether any of these tools belongs to an app a person connects. */
+export function usesConnectableApp(tools: readonly string[]): boolean {
+  return tools.some((tool) => appOf(tool) !== undefined)
+}

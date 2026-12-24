@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when a TAO payment adds credits",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Wait for credits before confirming a TAO payment",
+          "description": "Pay with TAO now waits for your credits to appear before showing a payment as complete. If crediting is delayed, Ditto continues checking while respecting retry limits."
+        }
+      ]
+    }
+  ]
+}

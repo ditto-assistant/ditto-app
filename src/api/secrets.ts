@@ -1,8 +1,11 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
 /**
+ * Legacy client only. fetchDittoAPI checks live custody before any password
+ * request. Enrolled accounts use lib/sovereign/secrets instead.
  * Client for the per-user secrets vault (backend
  * docs/roadmap/2026-08-per-user-secrets.md).
  *
@@ -43,14 +46,48 @@ export function getSecretsVocabulary(): Promise<Result<SecretsVocabulary>> {
 
 // --- Keyring ----------------------------------------------------------------
 
+export const WalletUnlockModeSchema = z.enum([
+  "ed25519_hkdf",
+  "wallet_challenge",
+])
+export type WalletUnlockMode = z.infer<typeof WalletUnlockModeSchema>
+
+export interface WalletUnlockProof {
+  challengeId: string
+  signature: string
+}
+
+export const KeyringWalletSchema = z.object({
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  publicKey: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+})
+export type KeyringWallet = z.infer<typeof KeyringWalletSchema>
+
 export const KeyringSchema = z.object({
   configured: z.boolean(),
+  legacyPasswordAllowed: z.boolean().optional(),
   /** False when the vault is sealed: no server wrapping, so no 3am workflow. */
   unattendedAvailable: z.boolean(),
   rotatedAt: z.string().optional().nullable(),
   envTag: z.string().optional(),
+  hasPassphrase: z.boolean().optional(),
+  wallet: KeyringWalletSchema.optional(),
 })
 export type Keyring = z.infer<typeof KeyringSchema>
+
+export const VerifyWalletUnlockResponseSchema = z.object({
+  unlocked: z.boolean(),
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+  verifiedAt: z.string(),
+  graphKeyOpened: z.boolean(),
+})
+export type VerifyWalletUnlockResponse = z.infer<
+  typeof VerifyWalletUnlockResponseSchema
+>
 
 export const SetupKeyringResponseSchema = z.object({
   recoveryCode: z.string(),
@@ -59,6 +96,25 @@ export const SetupKeyringResponseSchema = z.object({
 export type SetupKeyringResponse = z.infer<typeof SetupKeyringResponseSchema>
 
 const StatusSchema = z.object({ status: z.string() })
+export const RotatePassphraseResponseSchema = z.object({
+  status: z.literal("rotated"),
+})
+export const RecoverPassphraseResponseSchema = z.object({
+  status: z.literal("recovered"),
+})
+export const ReissueRecoveryKitResponseSchema = z.object({
+  recoveryCode: z.string(),
+  issuedAt: z.string(),
+})
+export type RotatePassphraseResponse = z.infer<
+  typeof RotatePassphraseResponseSchema
+>
+export type RecoverPassphraseResponse = z.infer<
+  typeof RecoverPassphraseResponseSchema
+>
+export type ReissueRecoveryKitResponse = z.infer<
+  typeof ReissueRecoveryKitResponseSchema
+>
 
 export function getKeyring(): Promise<Result<Keyring>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", KeyringSchema)
@@ -78,33 +134,100 @@ export function setupKeyring(
   })
 }
 
+export interface SetupWalletKeyringInput {
+  challengeId: string
+  signature: string
+  mode?: WalletUnlockMode
+  confirmSignature?: string
+}
+
+/**
+ * First-time vault setup backed by a linked Bittensor coldkey. Returns the
+ * one-time recovery code shown exactly once.
+ */
+export function setupKeyringWithWallet(
+  input: SetupWalletKeyringInput
+): Promise<Result<SetupKeyringResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet",
+    SetupKeyringResponseSchema,
+    {
+      method: "POST",
+      body: input,
+    }
+  )
+}
+
+/**
+ * Verifies a live Bittensor wallet unlock round-trip against the vault DEK
+ * and any enrolled main memory graph key. Returns no key material.
+ */
+export function verifyWalletVaultUnlock(
+  walletProof: WalletUnlockProof
+): Promise<Result<VerifyWalletUnlockResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet/unlock",
+    VerifyWalletUnlockResponseSchema,
+    {
+      method: "POST",
+      body: { walletProof },
+    }
+  )
+}
+
 export function rotatePassphrase(
   currentPassphrase: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/rotate", KeyringSchema, {
-    method: "POST",
-    body: { currentPassphrase, newPassphrase },
-  })
+): Promise<Result<RotatePassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/rotate",
+    RotatePassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { currentPassphrase, newPassphrase },
+    }
+  )
 }
 
 export function recoverPassphrase(
   recoveryCode: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/recover", KeyringSchema, {
-    method: "POST",
-    body: { recoveryCode, newPassphrase },
-  })
+): Promise<Result<RecoverPassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recover",
+    RecoverPassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { recoveryCode, newPassphrase },
+    }
+  )
+}
+
+/**
+ * Issues a replacement recovery kit using the current passphrase or a
+ * Bittensor wallet proof, immediately invalidating the previous recovery code.
+ * The new code is shown EXACTLY once and is never retrievable again.
+ */
+export function reissueRecoveryKit(
+  auth: string | { walletProof: WalletUnlockProof }
+): Promise<Result<ReissueRecoveryKitResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recovery-kit",
+    ReissueRecoveryKitResponseSchema,
+    {
+      method: "POST",
+      body: typeof auth === "string" ? { currentPassphrase: auth } : auth,
+    }
+  )
 }
 
 /** Irreversible: deletes the keyring and every secret under it. */
 export function destroyVault(
-  passphrase: string
+  auth: string | { walletProof: WalletUnlockProof }
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", StatusSchema, {
     method: "DELETE",
-    body: { passphrase },
+    body: typeof auth === "string" ? { passphrase: auth } : auth,
   })
 }
 
@@ -124,6 +247,15 @@ export const SecretMetadataSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   lastUsedAt: z.string().optional().nullable(),
+  /**
+   * Set on a provider credential (a Discord bot token): the server validated
+   * it with the provider before storing, and fixed its policy.
+   */
+  provider: z.string().optional(),
+  /** The public identity validation returned, e.g. the bot's name. */
+  providerAccount: z
+    .object({ id: z.string(), label: z.string().optional() })
+    .optional(),
 })
 export type SecretMetadata = z.infer<typeof SecretMetadataSchema>
 
@@ -140,7 +272,9 @@ export function listSecrets(
 }
 
 export interface PutSecretInput {
-  passphrase: string
+  createOnly?: boolean
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   name: string
   value: string
   scope?: string
@@ -149,7 +283,15 @@ export interface PutSecretInput {
   accessMode?: string
   allowedHosts?: string[]
   allowedSurfaces?: string[]
+  /**
+   * "discord" stores a Discord bot token. The server checks it with Discord
+   * first and ignores the policy fields above; re-submitting the same name
+   * rotates the token for the same bot.
+   */
+  provider?: SecretProvider
 }
+
+export type SecretProvider = "discord" | "telegram_bot"
 
 /**
  * Create or replace a secret. Re-submitting an existing name rotates the value
@@ -178,6 +320,7 @@ export interface PatchSecretInput {
    * the safe action stays the cheap one.
    */
   passphrase?: string
+  walletProof?: WalletUnlockProof
 }
 
 export function patchSecret(
@@ -189,15 +332,29 @@ export function patchSecret(
   })
 }
 
-/** Irreversible — the ciphertext is gone. Gated on the passphrase for that reason. */
+export function renameSecret(
+  input: { name: string; newName: string; scope: string; passphrase: string },
+  user: User
+): Promise<Result<SecretMetadata>> {
+  return fetchDittoAPI("/api/v5/secrets/rename", SecretMetadataSchema, {
+    method: "POST",
+    body: input,
+    user,
+  })
+}
+
+/** Irreversible — the ciphertext is gone. Gated on passphrase or wallet proof. */
 export function deleteSecret(
   name: string,
-  passphrase: string,
+  auth: string | { walletProof: WalletUnlockProof },
   scope?: string
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets", StatusSchema, {
     method: "DELETE",
-    body: { name, passphrase, scope },
+    body:
+      typeof auth === "string"
+        ? { name, passphrase: auth, scope }
+        : { name, walletProof: auth.walletProof, scope },
   })
 }
 
@@ -221,7 +378,8 @@ const GrantsListSchema = z.object({ grants: z.array(GrantSchema) })
 export interface UnlockInput {
   sessionKind: string
   sessionId: string
-  passphrase: string
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   scope?: string
   /** Empty means every secret in the scope — the deliberate "unlock all". */
   names?: string[]

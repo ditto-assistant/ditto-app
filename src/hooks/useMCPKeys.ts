@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createMCPKey,
   type CreateMCPKeyInput,
@@ -13,6 +13,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { ChatAppChoicesResponseSchema } from "@/api/mcpChatApps"
 
 export interface RevokeMCPKeyInput {
   id: number
@@ -29,6 +30,23 @@ export function useMCPKeysList() {
     url: "/api/v2/mcp/keys",
     schema: MCPAPIKeyListResponseSchema,
     staleTime: 60 * 1000,
+  })
+}
+
+/**
+ * The signed-in person's chat apps with current bindings, for picking which
+ * ones an MCP connection may read (DITTO-2804). An older backend has no such
+ * route, which reads as "not enabled".
+ */
+export function useChatAppChoices(enabled: Accessor<boolean> = () => true) {
+  return useDittoQuery({
+    queryKey: "mcpChatChoices",
+    url: "/api/v2/mcp/chat-connections",
+    schema: ChatAppChoicesResponseSchema,
+    enabled,
+    staleTime: 0,
+    retry: false,
+    fallback: { enabled: false, connections: [] },
   })
 }
 
@@ -97,7 +115,7 @@ export interface VerifyDeviceCodeVars extends VerifyDeviceCodeOptions {
 export function useDeviceCodeContext(userCode: Accessor<string>) {
   const { user } = useAuth()
   return useQuery(() => ({
-    queryKey: ["deviceCodeContext", userCode()],
+    queryKey: ["deviceCodeContext", user()?.uid, userCode()],
     enabled: Boolean(user()?.uid) && userCode().length === 9,
     staleTime: 30 * 1000,
     retry: false,
@@ -120,6 +138,7 @@ export function useVerifyDeviceCode() {
       const result = await verifyDeviceCode(vars.userCode, {
         endpointId: vars.endpointId,
         setDefault: vars.setDefault,
+        inboxRecovery: vars.inboxRecovery,
       })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to verify device code")

@@ -1,5 +1,11 @@
 import { createHmac } from "node:crypto"
+import { readFileSync } from "node:fs"
+import {
+  ENCRYPTED_AGENT_SCENARIO,
+  ENCRYPTED_PREVIEW_FEATURES,
+} from "./preview-encrypted-scenario"
 import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
+import { ignoredDatabaseMarkerNote } from "./preview-backend"
 import { parseServiceSelection } from "./preview-services"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
@@ -78,6 +84,71 @@ function parseFeatures(value: unknown, handle: string): string[] | undefined {
     if (!keys.includes(key)) keys.push(key)
   }
   return keys.length ? keys : undefined
+}
+
+/**
+ * Simulated connected apps a preview backend can attach to an account
+ * (backend `pkg/previewsim`, DITTO-2213). Each is an in-process fake with
+ * canned data: no real provider, mailbox or message is ever reached.
+ */
+export const PREVIEW_CONNECTION_KEYS = [
+  "gmail",
+  "googlecalendar",
+  "notion",
+  "linear",
+  "google",
+  "mcp",
+] as const
+const PREVIEW_CONNECTION_ALIASES: Record<string, string> = {
+  calendar: "googlecalendar",
+  google_calendar: "googlecalendar",
+  "google-calendar": "googlecalendar",
+  mcp_server: "mcp",
+  "mcp-server": "mcp",
+}
+export const PREVIEW_CONNECTIONS_MAX = 10
+
+/** Validate and canonicalize a roster account's simulated `connections`. */
+function parseConnections(
+  value: unknown,
+  handle: string
+): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) {
+    fail(handle + ".connections must be an array of simulated app keys")
+  }
+  if (value.length > PREVIEW_CONNECTIONS_MAX) {
+    fail(
+      handle +
+        ".connections may list at most " +
+        PREVIEW_CONNECTIONS_MAX +
+        " apps"
+    )
+  }
+  const keys: string[] = []
+  for (const raw of value) {
+    const lowered = typeof raw === "string" ? raw.trim().toLowerCase() : ""
+    const key = PREVIEW_CONNECTION_ALIASES[lowered] ?? lowered
+    if (!(PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)) {
+      fail(
+        handle +
+          ".connections entries must be one of " +
+          PREVIEW_CONNECTION_KEYS.join(", ")
+      )
+    }
+    if (!keys.includes(key)) keys.push(key)
+  }
+  return keys.length ? keys : undefined
+}
+
+const CONNECTIONS_NOT_CONNECTED =
+  "simulated apps not connected by the backend: "
+
+/** Error text for simulated apps the backend did not echo back. */
+export function connectionsNotConnectedMessage(
+  keys: readonly string[]
+): string {
+  return CONNECTIONS_NOT_CONNECTED + keys.join(", ")
 }
 
 const FEATURES_NOT_GRANTED = "feature flags not granted by the backend: "
@@ -175,6 +246,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
   fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
@@ -202,6 +274,11 @@ export interface AccountSpec {
    * a prerequisite only takes effect when the prerequisite is listed too.
    */
   features?: string[]
+  /**
+   * Simulated connected apps (PREVIEW_CONNECTION_KEYS) the preview backend
+   * attaches to the account, backed by canned-data fakes.
+   */
+  connections?: string[]
 }
 
 export interface Roster {
@@ -292,6 +369,14 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.scenario !== undefined) {
+      if (rec.scenario !== ENCRYPTED_AGENT_SCENARIO || handle !== "encrypted")
+        fail(
+          handle +
+            ".scenario must be encrypted-agents-v1 on the encrypted persona"
+        )
+      spec.scenario = ENCRYPTED_AGENT_SCENARIO
+    }
     if (
       rec.fixtureState !== undefined &&
       rec.fixtureState !== "ready" &&
@@ -348,6 +433,15 @@ export function parseRoster(input: unknown): Roster {
     }
     const features = parseFeatures(rec.features, handle)
     if (features) spec.features = features
+    const connections = parseConnections(rec.connections, handle)
+    if (connections) spec.connections = connections
+    if (spec.scenario) {
+      if (spec.fixtureState === "fresh")
+        fail("encrypted scenario requires a ready fixture")
+      spec.features = [
+        ...new Set([...(spec.features ?? []), ...ENCRYPTED_PREVIEW_FEATURES]),
+      ]
+    }
     return spec
   })
   return { accounts }
@@ -378,6 +472,38 @@ export function rosterFromPRBody(
     fail("PR body preview-accounts block is not valid JSON: " + String(error))
   }
   return parseRoster(parsed)
+}
+
+/**
+ * A one-line account of the override a request carries, for the preflight
+ * that runs before a lane is provisioned (DITTO-1535). Throws, like
+ * `rosterFromPRBody`, when the block is malformed, so a bad override fails the
+ * preview before any lane, account or embedding work exists instead of
+ * surfacing after the deploy.
+ */
+export function describeRosterOverride(
+  body: string | undefined | null
+): string {
+  const roster = rosterFromPRBody(body)
+  if (!roster) return "no override; the lane's served roster applies"
+  if (roster.accounts.length === 0)
+    return "override disables minting (preview-accounts none)"
+  return (
+    "override with " +
+    roster.accounts.length +
+    " account(s): " +
+    roster.accounts
+      .map((account) => {
+        const extras: string[] = [account.planTier]
+        if (account.memories) extras.push(account.memories.count + " memories")
+        if (account.features?.length)
+          extras.push("features " + account.features.join("+"))
+        if (account.connections?.length)
+          extras.push("apps " + account.connections.join("+"))
+        return account.handle + " (" + extras.join(", ") + ")"
+      })
+      .join(", ")
+  )
 }
 
 export function resolveRoster(
@@ -508,20 +634,42 @@ export interface RosterLookup {
 export async function loadRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
-  const resolved = await loadBaseRoster(lookup)
-  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
-    return resolved
+  const staffRoster =
+    lookup.backroomStaffRoster && isAppPreviewScope(lookup.scope)
+      ? parseRoster(lookup.backroomStaffRoster())
+      : undefined
+  const resolved = await loadBaseRoster(lookup, staffRoster)
+  // Keep explicit overrides/disabled rosters intact. Default isolated app lanes
+  // gain a real encrypted persona alongside the existing plaintext controls.
+  if (
+    isAppPreviewScope(lookup.scope) &&
+    lookup.apiURL === `https://pr-${lookup.scope.slice(2)}-api.heyditto.ai` &&
+    resolved.source !== "pr-body" &&
+    resolved.roster.accounts.length &&
+    resolved.roster.accounts.length <
+      PREVIEW_ACCOUNTS_MAX -
+        missingBackroomStaffCount(resolved.roster, staffRoster) &&
+    !resolved.roster.accounts.some((account) => account.handle === "encrypted")
+  ) {
+    resolved.roster.accounts.push({
+      handle: "encrypted",
+      planTier: "hero",
+      balanceTokens: 50_000_000_000,
+      memories: { seed: 404, count: 6 },
+      scenario: ENCRYPTED_AGENT_SCENARIO,
+      features: [...ENCRYPTED_PREVIEW_FEATURES],
+    })
+  }
+  if (!staffRoster) return resolved
   return {
-    roster: withBackroomStaffAccounts(
-      resolved.roster,
-      parseRoster(lookup.backroomStaffRoster())
-    ),
+    roster: withBackroomStaffAccounts(resolved.roster, staffRoster),
     source: resolved.source,
   }
 }
 
 async function loadBaseRoster(
-  lookup: RosterLookup
+  lookup: RosterLookup,
+  staffRoster?: Roster
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
   if (override) return { roster: override, source: "pr-body" }
@@ -531,9 +679,7 @@ async function loadBaseRoster(
       // Staff's routine personas remain intact; reserve an explicit fresh
       // onboarding fixture when the maintained roster has room for one. Staff
       // accounts for a linked Backroom take precedence over that fixture.
-      const reserved = lookup.backroomStaffRoster
-        ? BACKROOM_STAFF_HANDLES.length
-        : 0
+      const reserved = missingBackroomStaffCount(served, staffRoster)
       if (
         served.accounts.length &&
         served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
@@ -556,6 +702,18 @@ async function loadBaseRoster(
 
 /** Handles an app lane borrows from the Backroom staff roster. */
 const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+function missingBackroomStaffCount(
+  roster: Roster,
+  staffRoster?: Roster
+): number {
+  if (!staffRoster) return 0
+  return BACKROOM_STAFF_HANDLES.filter(
+    (handle) =>
+      !roster.accounts.some((account) => account.handle === handle) &&
+      staffRoster.accounts.some((account) => account.handle === handle)
+  ).length
+}
 
 /**
  * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
@@ -749,6 +907,25 @@ export function derivePassword(secret: string, scope: string): string {
   return "Pv-" + digest.slice(0, 20)
 }
 
+/**
+ * The password a preview smoke test signs in with. CI never hands PR-head
+ * code the secret that derives every preview's password: a trusted step
+ * (scripts/ci/write-preview-qa-password.ts, run from the default branch)
+ * writes only this preview's password to QA_PASSWORD_FILE. QA_PASSWORD covers
+ * a manual run; PREVIEW_TEST_ACCOUNT_SECRET remains a local fallback.
+ */
+export function previewQAPassword(
+  scope: string,
+  env: Record<string, string | undefined> = process.env
+): string {
+  if (env.QA_PASSWORD?.trim()) return env.QA_PASSWORD.trim()
+  if (env.QA_PASSWORD_FILE)
+    return readFileSync(env.QA_PASSWORD_FILE, "utf8").trim()
+  if (env.PREVIEW_TEST_ACCOUNT_SECRET)
+    return derivePassword(env.PREVIEW_TEST_ACCOUNT_SECRET, scope)
+  return ""
+}
+
 function titleCase(handle: string): string {
   return handle
     .split("-")
@@ -785,7 +962,42 @@ export function deriveAccounts(
   })
 }
 
+/**
+ * The body of `POST /api/v2/users/{uid}/preview-test-account` for one account.
+ * `memories` is present only when the roster asks for them: the backend embeds
+ * every new seeded pair, so an account without it costs no embedding work.
+ */
+export function provisionRequestBody(
+  account: DerivedAccount,
+  scope: string
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    fixtureState: account.fixtureState ?? "ready",
+    aiConsentVersion: AI_DATA_CONSENT_VERSION,
+    scope,
+    planTier: account.planTier,
+    firstName: account.firstName,
+    lastName: account.lastName,
+  }
+  if (account.balanceTokens !== undefined)
+    body.balanceTokens = account.balanceTokens
+  if (account.memories && !account.scenario) body.memories = account.memories
+  if (account.backroomRole) body.backroomRole = account.backroomRole
+  if (account.orgRole) {
+    body.orgRole = account.orgRole
+    // Every account of one scope joins the same default org unless the roster
+    // names one, so owner and members of a PR land in one organization.
+    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
+    if (!account.orgSlug) body.orgName = "Preview QA " + scope
+  }
+  if (account.features?.length) body.features = account.features
+  if (account.connections?.length) body.connections = account.connections
+  return body
+}
+
 export interface ProvisionOutcome {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
+  scenarioAgents?: Record<string, string>
   fixtureState?: "ready" | "fresh"
   termsVersion?: string
   aiConsentVersion?: string
@@ -795,6 +1007,7 @@ export interface ProvisionOutcome {
   planTier: PlanTier
   status: "ready" | "failed" | "unsupported"
   balance?: number
+  memoriesUnavailable?: boolean
   memoriesInserted?: number
   memoriesSkipped?: number
   /** Backroom role the preview backend confirmed for this account, if any. */
@@ -804,6 +1017,8 @@ export interface ProvisionOutcome {
   orgSlug?: string
   /** Feature flags the preview backend confirmed it turned on, if any were requested. */
   features?: string[]
+  /** Simulated apps the preview backend confirmed it connected, if any were requested. */
+  connections?: string[]
   error?: string
 }
 
@@ -823,6 +1038,19 @@ export function confirmedPreviewFixture(
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
+
+/**
+ * ditto-app is a public repository, so the per-preview password is never
+ * written to a PR, a job summary or an artifact. Staff read it in Backroom
+ * (Preview logins) or through the Backroom MCP tool `get_preview_login`,
+ * which derive it from the same secret.
+ */
+export const BACKROOM_PREVIEW_LOGINS_URL =
+  "https://backroom.heyditto.ai/preview-logins"
+
+export function backroomPreviewLoginsLink(scope: string): string {
+  return BACKROOM_PREVIEW_LOGINS_URL + "?scope=" + encodeURIComponent(scope)
+}
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
 export interface CommentState {
@@ -854,6 +1082,8 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
       ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
         confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
     (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
+    (outcome.memoriesUnavailable === undefined ||
+      typeof outcome.memoriesUnavailable === "boolean") &&
     (outcome.memoriesInserted === undefined ||
       nonnegativeInteger(outcome.memoriesInserted)) &&
     (outcome.memoriesSkipped === undefined ||
@@ -865,6 +1095,11 @@ function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
     (outcome.features === undefined ||
       (Array.isArray(outcome.features) &&
         outcome.features.every((key) => FEATURE_KEY_PATTERN.test(key)))) &&
+    (outcome.connections === undefined ||
+      (Array.isArray(outcome.connections) &&
+        outcome.connections.every((key) =>
+          (PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)
+        ))) &&
     (outcome.error === undefined || typeof outcome.error === "string")
   )
 }
@@ -931,6 +1166,8 @@ export function reusablePreviewOutcomes(
       .filter((outcome) => {
         const account = accounts.get(outcome.handle)
         return (
+          !account?.scenario &&
+          !outcome.memoriesUnavailable &&
           outcome.status === "ready" &&
           account !== undefined &&
           outcome.email === account.email &&
@@ -942,7 +1179,8 @@ export function reusablePreviewOutcomes(
           outcome.termsVersion.length > 0 &&
           // A roster that gained or lost a flag must be provisioned again even
           // on the same backend build.
-          sameFeatures(outcome.features, account.features)
+          sameFeatures(outcome.features, account.features) &&
+          sameFeatures(outcome.connections, account.connections)
         )
       })
       .map((outcome) => [outcome.handle, outcome])
@@ -969,6 +1207,19 @@ export function publicProvisionFailure(error: unknown): string {
     return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
   // The keys are the roster's own (shape-checked) input, so naming them tells
   // the PR author what to fix without exposing anything from the backend.
+  if (message.startsWith(CONNECTIONS_NOT_CONNECTED)) {
+    const keys = message
+      .slice(CONNECTIONS_NOT_CONNECTED.length)
+      .split(", ")
+      .filter((key) =>
+        (PREVIEW_CONNECTION_KEYS as readonly string[]).includes(key)
+      )
+    return (
+      "Simulated apps: backend did not connect " +
+      (keys.length ? keys.map((key) => "`" + key + "`").join(", ") : "?") +
+      " — rebase the backend branch onto main"
+    )
+  }
   for (const [prefix, text, hint] of [
     [
       FEATURES_UNKNOWN,
@@ -1039,7 +1290,6 @@ export interface CommentInput {
   previewURL: string
   backendBranch: string
   backendSHA?: string
-  password: string
   outcomes: ProvisionOutcome[]
   /**
    * Exact sign-in link when it is not simply `<previewURL>/login`: backend-only
@@ -1051,6 +1301,7 @@ export interface CommentInput {
   rosterSource?: RosterSource
   /** `trimmed` or `full`, when the workflow knows which database the preview got. */
   databaseMode?: string
+  prTitle?: string
 }
 
 function rosterSourceNote(
@@ -1073,12 +1324,17 @@ function rosterSourceNote(
 
 function databaseModeNote(mode: string | undefined): string | null {
   if (!mode) return null
+  if (mode === "full-fallback")
+    return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
-    return "Database: full production clone (`[db:full]` or a compatibility lane)."
+    return "Database: full production clone (real user data). It predates the DITTO-2772 trim; only a redeploy under the tester-only coordinator replaces it with tester data."
+  if (mode === "synthetic")
+    return "Database: synthetic tester data with no imported production records."
+  if (mode !== "trimmed")
+    return "Database: unknown coordinator provenance (" + mode + ")."
   return (
     "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data. Add `[db:full]` to the PR title " +
-    "when a test needs the complete production clone."
+    "Backroom-listed accounts keep their data."
   )
 }
 
@@ -1108,9 +1364,11 @@ export function renderComment(input: CommentInput): string {
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const flags = input.outcomes.some((o) => o.features?.length)
+  const apps = input.outcomes.some((o) => o.connections?.length)
   const rows = input.outcomes.map((o) => {
-    const memories =
-      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+    const memories = o.memoriesUnavailable
+      ? "not seeded (pricing unavailable)"
+      : o.memoriesInserted === undefined && o.memoriesSkipped === undefined
         ? "none"
         : (o.memoriesInserted ?? 0) +
           " new / " +
@@ -1154,6 +1412,13 @@ export function renderComment(input: CommentInput): string {
             ? o.features.map((key) => "`" + key + "`").join(", ")
             : "—")
         : "") +
+      (apps
+        ? " | " +
+          (o.connections?.length
+            ? o.connections.map((key) => "`" + key + "`").join(", ")
+            : "—")
+        : "") +
+      (o.scenario ? " · encrypted synthetic agents" : "") +
       " | " +
       status +
       " |"
@@ -1163,6 +1428,7 @@ export function renderComment(input: CommentInput): string {
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
+    ignoredDatabaseMarkerNote(input.prTitle ?? ""),
     rosterSourceNote(input.rosterSource, input.scope),
   ].filter((line): line is string => line !== null)
   const lines = [
@@ -1192,7 +1458,13 @@ export function renderComment(input: CommentInput): string {
     "",
     "Sign in at " +
       (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
-      " with any email below and this password:",
+      " with any email below. Every account shares one password.",
+    "",
+    "**Password:** staff only, from Backroom → [Preview logins](" +
+      backroomPreviewLoginsLink(input.scope) +
+      ") or the Backroom MCP tool `get_preview_login` with `" +
+      input.scope +
+      "`. It is never posted on GitHub.",
     "",
     ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
       ? [
@@ -1203,19 +1475,17 @@ export function renderComment(input: CommentInput): string {
           "",
         ]
       : []),
-    "```",
-    input.password,
-    "```",
-    "",
     "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
       (flags ? " Flags |" : "") +
+      (apps ? " Simulated apps |" : "") +
       " Status |",
     "| --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
       (flags ? " --- |" : "") +
+      (apps ? " --- |" : "") +
       " --- |",
     ...rows,
     "",

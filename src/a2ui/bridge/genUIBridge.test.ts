@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import spanish from "@/locales/es.json"
 import catalog from "../catalog/ditto.catalog.json"
 import { type GenUICardValue, genUIToA2UI } from "./genUIBridge"
 
@@ -69,6 +70,148 @@ function assertRefsResolve(components: Record<string, unknown>[]) {
 }
 
 describe("genUIToA2UI", () => {
+  it("uses the supplied locale translator for the read-only billing notice", () => {
+    const { components } = genUIToA2UI(
+      { ...base, billingControl: { kind: "billing", view: "plans" } },
+      (key) => spanish[key as keyof typeof spanish] ?? key
+    )
+    expect(
+      components.find((component) => component.id === "billingControl")
+    ).toMatchObject({
+      text: "Los controles de facturación actualizan los precios y permisos de la cuenta. Los pagos requieren confirmación local.",
+    })
+  })
+  it.each(["checklist", "progress"] as const)(
+    "translates %s statuses in read-only billing facts",
+    (type) => {
+      const { data } = genUIToA2UI(
+        {
+          ...base,
+          billingControl: { kind: "billing", view: "plans" },
+          sections: [
+            {
+              type,
+              title: "Account",
+              body: "",
+              items: [
+                item({ status: "pending", value: "", description: "" }),
+                item({
+                  status: "complete",
+                  value: "Verified",
+                  description: "",
+                }),
+              ],
+            },
+          ],
+        },
+        (key) => spanish[key as keyof typeof spanish] ?? key
+      )
+      expect(data.facts0).toEqual([
+        { label: "Launch brief.pdf", value: "Esperando" },
+        { label: "Launch brief.pdf", value: "Verified · Hecho" },
+      ])
+    }
+  )
+  it.each(["checklist", "progress"] as const)(
+    "preserves %s statuses in read-only billing previews",
+    (type) => {
+      const { components, data } = genUIToA2UI({
+        ...base,
+        billingControl: { kind: "billing", view: "plans" },
+        sections: [
+          {
+            type,
+            title: "Account",
+            body: "",
+            items: [
+              item({
+                label: "Funding",
+                value: "",
+                description: "",
+                status: "pending",
+              }),
+              item({
+                label: "Setup",
+                value: "Verified",
+                description: "",
+                status: "complete",
+              }),
+            ],
+          },
+        ],
+      })
+      expect(data.facts0).toEqual([
+        { label: "Funding", value: "Waiting" },
+        { label: "Setup", value: "Verified · Done" },
+      ])
+      expect(components.some((component) => "action" in component)).toBe(false)
+      assertCatalogValid(components as never)
+    }
+  )
+  it("keeps billing facts visible without any generic interactive controls", () => {
+    const { components, data } = genUIToA2UI({
+      ...base,
+      billingControl: { kind: "billing", view: "plans" },
+      sections: [
+        {
+          type: "options",
+          title: "Plans",
+          body: "Choose locally",
+          items: [
+            item(),
+            item({
+              id: "empty-with-description",
+              label: "Empty value",
+              value: "",
+              description: "Explanation",
+            }),
+            item({
+              id: "empty",
+              label: "Unspecified",
+              value: undefined,
+              description: undefined,
+            }),
+          ],
+        },
+        {
+          type: "checklist",
+          title: "Files",
+          body: "",
+          items: [item({ fileId: "file-1" })],
+        },
+      ],
+      settingControl: {
+        key: "main_model",
+        label: "Model",
+        current: "auto",
+        options: [{ value: "auto", label: "Auto", description: "Automatic" }],
+      },
+      actions: [
+        {
+          id: "buy",
+          label: "Buy",
+          kind: "respond",
+          response: "Buy",
+          style: "primary",
+        },
+      ],
+    })
+    expect(components.some((component) => "action" in component)).toBe(false)
+    expect(
+      components.some((component) =>
+        ["Button", "Select", "RadioGroup", "ChoicePanel"].includes(
+          component.component
+        )
+      )
+    ).toBe(false)
+    expect(data.facts0).toEqual([
+      { label: "Launch brief.pdf", value: "2.4 MB" },
+      { label: "Empty value", value: "Explanation" },
+      { label: "Unspecified", value: "—" },
+    ])
+    assertCatalogValid(components as never)
+    assertRefsResolve(components as never)
+  })
   it("produces a valid, self-consistent tree for a minimal card", () => {
     const { components } = genUIToA2UI({
       ...base,

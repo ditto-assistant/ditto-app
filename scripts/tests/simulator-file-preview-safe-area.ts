@@ -35,11 +35,25 @@ for (const scenario of [
     })
     await openReadySimulator(page, url)
     await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+    // Finish the Library's cold hydration before opening its transient menu.
+    // Shell readiness is established before this lazy surface mounts.
+    await page.locator(".library").waitFor({ state: "visible" })
+    await page.waitForFunction(
+      () =>
+        !window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (query) =>
+              query.observerCount > 0 &&
+              !query.hasData &&
+              query.fetchStatus === "fetching"
+          )
+    )
     await page.getByRole("button", { name: "New", exact: true }).click()
     await page.getByRole("menuitem", { name: "Document", exact: true }).click()
-    const preview = page.locator(".v2-file-preview.is-document")
+    const preview = page.locator(".file-preview.is-document")
     await preview.waitFor()
-    await preview.locator(".v2-doc-page").waitFor()
+    await preview.locator(".doc-page").waitFor()
 
     if (scenario.width >= 768) {
       assert.equal(
@@ -47,11 +61,11 @@ for (const scenario of [
         false
       )
     } else {
-      await page.locator(".v2-file-preview.is-fullscreen").waitFor()
+      await page.locator(".file-preview.is-fullscreen").waitFor()
     }
     const measure = () =>
       preview.evaluate((root) => {
-        const bar = root.querySelector<HTMLElement>(".v2-preview-bar")!
+        const bar = root.querySelector<HTMLElement>(".preview-bar")!
         const controls = Array.from(
           bar.querySelectorAll<HTMLElement>("button, input")
         ).filter((el) => el.getBoundingClientRect().height > 0)

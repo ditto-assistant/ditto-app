@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Search Console on Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Complete the sign-in handoff more smoothly",
+          "description": "When connecting Google Search Console in Ditto Desktop, the passkey sign-in handoff now returns to Ditto more reliably. You can also close the connection flow and start again if needed."
+        }
+      ]
+    }
+  ]
+}

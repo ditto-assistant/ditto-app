@@ -16,6 +16,7 @@ export type AudioMimeType =
   | "audio/mpeg"
   | "audio/mpga"
   | "audio/ogg"
+  | "audio/opus"
   | "audio/pcm"
   | "audio/wav"
   | "audio/webm"
@@ -31,6 +32,9 @@ export type PromptContentType =
   | "text"
   | "text/markdown"
   | "text/csv"
+  | "application/json"
+  | "text/vtt"
+  | "application/x-subrip"
   | "image"
   | "application/pdf"
   | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -49,3 +53,6 @@ export type StoredContentType =
   | "seed_memories"
   | "token_usage"
   | "compaction"
+  // A system notification's card (backend sysnotify, DITTO-2784): JSON
+  // {kind, data?}, always after a text part that carries the message.
+  | "ditto_card"

@@ -11,7 +11,7 @@
  *   4. Switch to hero and back to friend from the saved-accounts list.
  *   5. Continue → the authorize call carries friend's ID token, the backend
  *      accepts it, and the success screen renders.
- *   6. Agent claim, Slack link and Discord link: nothing is sent on load; a
+ *   6. Agent claim, Slack link and Discord link: no claim or link on load; a
  *      press is sent as the shown account; switching clears the error and the
  *      next press is sent as the other account. The tokens are made up, so
  *      the backend rejects them and nothing is linked or claimed.
@@ -22,7 +22,8 @@
  * sent to a real third party.
  *
  * Runs in the preview workflow after the test accounts are minted; the
- * password is derived from the workflow secret and never printed. Errors are
+ * password comes from QA_PASSWORD_FILE (written by a trusted step; this script
+ * never sees the preview secret) and is never printed. Errors are
  * reported by stage only, and screenshots mask the password field.
  */
 import {
@@ -34,8 +35,8 @@ import {
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
 import {
-  derivePassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -45,11 +46,11 @@ import { passOnboardingIfShown } from "./onboardingFlow"
 
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
-const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
+const password = previewQAPassword(scope)
 const previewURL = process.env.PREVIEW_URL
 const api = process.env.API_URL?.replace(/\/+$/, "")
-if (!secret || !previewURL || !api)
-  throw new Error("Missing preview secret, preview URL or API URL")
+if (!password || !previewURL || !api)
+  throw new Error("Missing preview QA password, preview URL or API URL")
 
 const rosterFile = process.env.PREVIEW_ROSTER_FILE
 const roster =
@@ -92,7 +93,6 @@ if (!handles.has("hero") || !handles.has("friend")) {
   report()
   process.exit(0)
 }
-const password = derivePassword(secret, scope)
 const hero = {
   email: previewTestEmail(scope, "hero"),
   uid: previewTestUID(scope, "hero"),
@@ -125,7 +125,18 @@ const chooser = (page: Page) => page.getByTestId("acting-account-chooser")
 
 async function expectActing(page: Page, email: string): Promise<void> {
   await page.waitForURL((url) => url.pathname === "/oauth/consent")
-  await chooser(page).filter({ hasText: email }).waitFor()
+  // The expanded menu also contains the requested email while its switch is
+  // pending. Observe the active identity row, then wait for switching to finish.
+  await chooser(page)
+    .locator(":scope > div")
+    .first()
+    .filter({ hasText: email })
+    .waitFor()
+  await chooser(page)
+    .locator(
+      'button[aria-controls="oauth-consent-account-chooser"]:not(:disabled)'
+    )
+    .waitFor()
 }
 
 async function switchTo(page: Page, email: string): Promise<void> {
@@ -343,10 +354,31 @@ try {
       if (isAction(request)) early.push(request.url())
     }
     page.on("request", onRequest)
-    await page.goto(
-      new URL(`${target.path}pr${pr}-qa-${Date.now().toString(36)}`, previewURL)
-        .href
-    )
+    const fakeToken = `pr${pr}-qa-${Date.now().toString(36)}`
+    const peek = `${api}/api/v2/identity-links/peek`
+    // Identity-link pages now inspect the token before enabling the button.
+    // Supply context only for this synthetic token. Consume stays on the real
+    // preview API and must still reject both presses as the expected accounts.
+    if (target.id !== "agent-claim") {
+      await page.route(peek, (route) => {
+        const request = route.request()
+        if (
+          request.method() !== "POST" ||
+          request.postDataJSON()?.token !== fakeToken
+        )
+          return route.continue()
+        return route.fulfill({
+          json: {
+            provider: target.id.split("-")[0],
+            teamId: "qa-team",
+            teamName: "Preview team",
+            externalUserId: "qa-user",
+            authorized: true,
+          },
+        })
+      })
+    }
+    await page.goto(new URL(`${target.path}${fakeToken}`, previewURL).href)
     await chooser(page).filter({ hasText: active.email }).waitFor()
     await action.waitFor()
     await page.waitForTimeout(3_000)
@@ -357,7 +389,7 @@ try {
     checks.push({
       check: stage,
       status: "pass",
-      detail: `shows ${active.email.split("@")[0]}; no request in 3s`,
+      detail: `shows ${active.email.split("@")[0]}; no claim or consume in 3s`,
     })
 
     stage = `${target.name} is sent as the shown account`
@@ -385,6 +417,7 @@ try {
       status: "pass",
       detail: `error cleared; next press HTTP ${secondStatus} as the new account`,
     })
+    if (target.id !== "agent-claim") await page.unroute(peek)
     ;[active, other] = [other, active]
   }
 } catch (error) {

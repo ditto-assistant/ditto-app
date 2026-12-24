@@ -1,13 +1,3 @@
-# Backroom-only ephemeral preview: provision a `br-<Backroom PR>` lane on prod-2
-# for a ditto-assistant/backroom PR, route that PR's immutable Cloudflare Worker
-# version at https://br-N-backroom.heyditto.ai, mint staff-capable QA logins and
-# prove one of them can sign in to Backroom. See AGENTS.md "Backroom-only previews".
-#
-# Triggers:
-#   - workflow_dispatch from this repo (gh workflow run backroom-preview.yml ...)
-#   - repository_dispatch type `backroom-preview` with client_payload
-#     {action, backroom_pr, backroom_sha, backend_branch, backend_sha} sent by
-#     the backroom repository's preview workflow.
 name: Backroom-only preview
 on:
   workflow_dispatch:
@@ -36,13 +26,19 @@ on:
         required: false
   repository_dispatch:
     types: [backroom-preview]
+  pull_request:
+    paths:
+      - .github/workflows/backend-preview.yml
+      - .github/workflows/backroom-preview.yml
+      - scripts/ci/standalone-preview-workflow.test.ts
+      - scripts/ci/install-preview-transport.py
+      - scripts/ci/test_install_preview_transport.py
+
+permissions: {}
 
 concurrency:
-  group: backroom-preview-${{ inputs.backroom_pr || github.event.client_payload.backroom_pr }}
+  group: backroom-preview-${{ github.event_name == 'pull_request' && format('test-{0}', github.event.pull_request.number) || inputs.backroom_pr || github.event.client_payload.backroom_pr || github.run_id }}
   cancel-in-progress: false
-
-permissions:
-  contents: read
 
 env:
   PREVIEW_ACTION: ${{ inputs.action || github.event.client_payload.action || 'deploy' }}
@@ -52,19 +48,95 @@ env:
   BACKEND_SHA: ${{ inputs.backend_sha || github.event.client_payload.backend_sha }}
 
 jobs:
+  reject-non-main:
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Reject an unsupported dispatch ref
+        run: |
+          echo "Dispatch this preview workflow from main; no preview request ran." >&2
+          exit 1
+  route:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      provider: ${{ steps.owner.outputs.provider }}
+    steps:
+      - name: Read preview deployment owner from the default branch
+        id: owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          provider=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/preview-deployer.json" --jq .content | base64 -d | jq -er .provider)
+          case "$provider" in
+            github|paused) echo "provider=$provider" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$provider" == paused ]]; then
+            echo "::error::Preview deployment is paused. Retry the request after activation."
+            exit 1
+          fi
+
+  test:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun test ./scripts/ci/standalone-preview-workflow.test.ts
+      - run: python3 -m unittest discover -s scripts/ci -p test_install_preview_transport.py
   preview:
-    runs-on: [self-hosted]
+    needs: route
+    if: needs.route.outputs.provider == 'github' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
-          bun-version: latest
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Join the preview tailnet over OIDC
+        uses: tailscale/github-action@d1b6cd204f8dceda5b3eaad7f1f767be390056cd # v4.2.0
+        with:
+          oauth-client-id: ${{ vars.TS_APP_PREVIEW_CLIENT_ID }}
+          audience: ${{ vars.TS_APP_PREVIEW_AUDIENCE }}
+          tags: tag:preview-ci
+          args: --accept-dns=false
+          use-cache: "false"
+      - name: Install job-local preview SSH route and host pin
+        run: |
+          sudo tailscale set --accept-routes=false
+          python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Validate inputs
         run: |
+          set -euo pipefail
+          case "$PREVIEW_ACTION" in deploy|destroy) ;; *) echo "action must be deploy or destroy" >&2; exit 1 ;; esac
           if ! [[ "$BACKROOM_PR" =~ ^[1-9][0-9]*$ ]]; then
             echo "backroom_pr must be a positive integer (got '$BACKROOM_PR')" >&2
             exit 1
@@ -75,6 +147,11 @@ jobs:
           fi
           if [[ "$PREVIEW_ACTION" == "deploy" && -z "$BACKEND_BRANCH" ]]; then
             echo "backend_branch is required for deploy" >&2
+            exit 1
+          fi
+
+          if [[ "$PREVIEW_ACTION" == "deploy" && -n "$BACKEND_SHA" && ! "$BACKEND_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "backend_sha must be a hex commit id" >&2
             exit 1
           fi
 
@@ -89,7 +166,7 @@ jobs:
       - name: Mint read-only token for the Backroom build check
         if: env.PREVIEW_ACTION == 'deploy'
         id: preview_sources_token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
           private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
@@ -124,7 +201,9 @@ jobs:
           LOGIN_URL: ${{ steps.link.outputs.login_url }}
           PREVIEW_URL: ${{ steps.link.outputs.backroom_url }}
           BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          # Reporting only: never a database selection input.
+          DATABASE_MODE: ${{ steps.backend.outputs.database_mode }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           # Sticky comment on the *Backroom* PR. BACKROOM_REPO_COMMENT_TOKEN is a
@@ -138,7 +217,7 @@ jobs:
         run: bun scripts/manage-preview-test-accounts.ts seed
       - name: Upload test-account comment artifact
         if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-test-accounts-br-${{ env.BACKROOM_PR }}
           path: ${{ runner.temp }}/preview-test-accounts.md
@@ -147,16 +226,16 @@ jobs:
 
       - name: Install browser for Backroom preview QA
         if: env.PREVIEW_ACTION == 'deploy'
-        run: bunx playwright install chromium
+        run: bunx playwright install --with-deps chromium
       - name: QA staff sign-in on the Backroom preview
         if: env.PREVIEW_ACTION == 'deploy'
         env:
           PR_NUMBER: ${{ env.BACKROOM_PR }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
         run: bun scripts/tests/backroom-preview-smoke.ts
       - name: Upload Backroom preview QA evidence
         if: always() && env.PREVIEW_ACTION == 'deploy'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: backroom-preview-qa-${{ env.BACKROOM_PR }}
           path: test-results/backroom-preview
@@ -168,7 +247,7 @@ jobs:
         env:
           PR_NUMBER: ${{ env.BACKROOM_PR }}
           PREVIEW_SCOPE: br${{ env.BACKROOM_PR }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           COMMENT_REPO: ditto-assistant/backroom
           COMMENT_PR: ${{ env.BACKROOM_PR }}

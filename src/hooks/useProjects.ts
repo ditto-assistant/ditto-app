@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createMemo, untrack } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { listProjects, type Project, type ProjectList } from "@/api/projects"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 
 const EMPTY: ProjectList = { kgId: "", projects: [] }
 
@@ -28,9 +29,9 @@ const activityAt = (project: Project) =>
 /**
  * The active space's projects.
  *
- * Seeded with an empty list and read untracked (like useChatSections), so the
- * Code panel and the composer's workspace chip — both always-mounted chrome —
- * can never suspend a boundary on a cold or refetching query.
+ * A stale projects refetch must not hold Back to Code. Even an untracked
+ * query.data read can join a pending Solid transition. Read just this
+ * account and space's cache entry and react to replacements and removals.
  */
 export function useProjects(
   enabled: Accessor<boolean> = () => true
@@ -50,10 +51,11 @@ export function useProjects(
     retry: false,
   }))
 
+  const revision = useQueryCacheRevision(key)
   const projects = createMemo(() => {
-    void key()
-    void query.dataUpdatedAt
-    const list = untrack(() => query.data)
+    void revision()
+    if (!user()?.uid || kgID() === undefined) return []
+    const list = client.getQueryData<ProjectList>(key())
     const items = Array.isArray(list?.projects) ? list.projects : []
     return [...items]
       .filter((project) => !project.archivedAt)

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A simpler mobile composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find composer actions in one place",
+          "description": "The mobile composer brings attachment and chat actions into a streamlined control menu, keeping the message field clear while making it easy to add photos, files, connected sources, or start an audio message. You can also dictate a message and have the transcription added to your draft."
+        }
+      ]
+    }
+  ]
+}

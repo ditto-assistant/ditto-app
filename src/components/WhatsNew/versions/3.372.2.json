@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile home updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep message previews in view",
+          "description": "On mobile, the time now sits beside the agent name, with unread and Needs you badges stacked below. This gives message previews more room and keeps the row easier to scan."
+        }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { createEffect, createMemo, createSignal } from "solid-js"
 
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { hasErrorStatus } from "@/types/errors"
 
 const DEFAULT_FILTERS: FilterValues = {
@@ -26,7 +26,7 @@ const DEFAULT_FILTERS: FilterValues = {
 }
 
 const ALL_MODELS_PAGE_SIZE = 100
-const REFETCH_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
+const CATALOG_STALE_TIME_MS = 15 * 60 * 1000 // 15 minutes
 const SYNC_GC_TIME_MS = 60 * 60 * 1000 // 1 hour — keep catalog in memory for persist
 
 export const OPENROUTER_MODELS_SYNC_QUERY_KEY = [
@@ -90,7 +90,7 @@ async function fetchAllOpenRouterModels(
  *
  * Uses `useQuery` directly because the multi-page sync fetcher is not compatible
  * with `useDittoQuery`, which is designed for single-endpoint calls. All other
- * patterns (auth-gated query key, Zod validation, gcTime, staleTime, refetchInterval)
+ * patterns (auth-gated query key, Zod validation, gcTime, staleTime, focus refresh)
  * follow the same Ditto query conventions.
  */
 export function useModelsSync() {
@@ -108,9 +108,11 @@ export function useModelsSync() {
         return fetchAllOpenRouterModels(signal)
       },
       enabled: !!userId,
-      staleTime: REFETCH_INTERVAL_MS,
+      staleTime: CATALOG_STALE_TIME_MS,
       gcTime: SYNC_GC_TIME_MS,
-      refetchInterval: REFETCH_INTERVAL_MS,
+      // A model picker can remain open while someone edits a form. Keep its
+      // current rows and refresh a stale catalog when the app regains focus.
+      refetchOnWindowFocus: true,
     }
   })
 
@@ -121,28 +123,40 @@ export function useModelsSync() {
   const [models, setModels] = createStore<LLMModel[]>([])
   const [syncedAt, setSyncedAt] = createSignal(0)
   let retainedUID = user()?.uid
-  createEffect(() => {
-    const uid = user()?.uid
-    void query.dataUpdatedAt
-    const error = query.error
-    if (
-      !uid ||
-      uid !== retainedUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      retainedUID = uid
-      setModels(reconcile([], { key: "name" }))
-      setSyncedAt(0)
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      void query.dataUpdatedAt
+      return {
+        uid,
+        error: query.error,
+        data: uid
+          ? queryClient.getQueryData<ModelsSyncCatalog>(catalogQueryKey(uid))
+          : undefined,
+      }
+    },
+    ({ uid, error, data }) => {
+      if (
+        !uid ||
+        uid !== retainedUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        retainedUID = uid
+        setModels((draft) => {
+          reconcile([], "name")(draft)
+        })
+        setSyncedAt(0)
+      }
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+      if (!data) return
+      setModels((draft) => {
+        reconcile(data.models, "name")(draft)
+      })
+      setSyncedAt(data.syncedAt)
     }
-    if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) return
-    const data = queryClient.getQueryData<ModelsSyncCatalog>(
-      catalogQueryKey(uid)
-    )
-    if (!data) return
-    setModels(reconcile(data.models, { key: "name" }))
-    setSyncedAt(data.syncedAt)
-  })
+  )
   const allModels = () => models
 
   const filteredModels = createMemo(() => {
@@ -270,12 +284,12 @@ export function useModelsSync() {
     syncedAt,
 
     isLoading: () => query.isPending,
-    isSyncing: () => query.isFetching,
+    isSyncing: () => !!user()?.uid && query.isFetching,
     isError: () => query.isError,
     error: () => query.error,
 
     refetch: () => query.refetch(),
-    isRefetching: () => query.isFetching && !query.isPending,
+    isRefetching: () => !query.isPending && query.isFetching,
 
     filters,
     setFilters,

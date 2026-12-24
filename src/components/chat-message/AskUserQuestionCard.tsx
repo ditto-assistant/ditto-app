@@ -178,7 +178,7 @@ function QuestionRow(props: {
           <button
             type="button"
             class="mt-2 min-h-8 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            aria-expanded={optionsOpen()}
+            aria-expanded={optionsOpen() ? "true" : "false"}
             onClick={() => setShowOptions(!showOptions())}
           >
             <Show

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -32,14 +33,16 @@ vi.mock("@/api/referrals", () => ({
   claimReferralCode: (...args: unknown[]) => mocks.claim(...args),
 }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
   localStorage.clear()
   mocks.claim.mockReset()
   mocks.claim.mockResolvedValue({ ok: { result: "bound", inviter: "maya" } })
   setUser(null)
+  flush()
   setProfileReady(false)
+  flush()
   window.history.replaceState(null, "", "/")
 })
 afterEach(cleanup)
@@ -47,31 +50,46 @@ afterEach(cleanup)
 describe("ReferralClaimSync", () => {
   it("claims once the signed-in account exists on the backend, then clears", async () => {
     storeReferralCode("abcd-2345")
+    flush()
     render(() => <ReferralClaimSync />)
+    flush()
     expect(mocks.claim).not.toHaveBeenCalled()
 
     setUser({ uid: "u1" })
+    flush()
+    flush()
     expect(mocks.claim).not.toHaveBeenCalled()
 
     setProfileReady(true)
+    flush()
+    flush()
     expect(mocks.claim).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.claim).toHaveBeenCalledWith("abcd-2345", { uid: "u1" })
-    await flush()
+    await tick()
+    flush()
     expect(getStoredReferralCode()).toBeNull()
   })
 
   it("does not claim without a stored code", () => {
     setUser({ uid: "u1" })
+    flush()
     setProfileReady(true)
+    flush()
     render(() => <ReferralClaimSync />)
+    flush()
     expect(mocks.claim).not.toHaveBeenCalled()
   })
 
   it("claims a code stored after sign-in (a signed-in visitor opening /r/:code)", () => {
     setUser({ uid: "u1" })
+    flush()
     setProfileReady(true)
+    flush()
     render(() => <ReferralClaimSync />)
     storeReferralCode("abcd-2345")
+    flush()
+    flush()
     expect(mocks.claim).toHaveBeenCalledTimes(1)
   })
 
@@ -80,19 +98,27 @@ describe("ReferralClaimSync", () => {
       err: new Error("HTTP 503: down"),
     })
     storeReferralCode("abcd-2345")
+    flush()
     setUser({ uid: "u1" })
+    flush()
     setProfileReady(true)
+    flush()
     render(() => <ReferralClaimSync />)
-    await flush()
+    await tick()
     setProfileReady(false)
+    flush()
     setProfileReady(true)
+    flush()
+    flush()
     expect(mocks.claim).toHaveBeenCalledTimes(1)
+    flush()
     expect(getStoredReferralCode()).toBe("abcd-2345")
   })
 
   it("stores ?ref= from the boot URL", () => {
     window.history.replaceState(null, "", "/chat?ref=WXYZ-7777")
     render(() => <ReferralClaimSync />)
+    flush()
     expect(getStoredReferralCode()).toBe("wxyz-7777")
   })
 })

@@ -11,6 +11,10 @@ const TOOL_ACTIONS: Record<string, string> = {
   search_subjects: msg("looks up topics"),
   save_memory: msg("saves a memory"),
   save_artifact: msg("saves a file"),
+  publish_artifact: msg("publishes a file with a public share link"),
+  stage_site: msg("stages a multi-file site without publishing it"),
+  publish_site: msg("publishes a site or artifact to a live Ditto domain"),
+  attach_custom_domain: msg("attaches a custom domain to a site or artifact"),
   search_web: msg("searches the web"),
   search_x: msg("searches X"),
   read_links: msg("reads web pages"),
@@ -34,6 +38,10 @@ const TOOL_ABILITIES: Record<string, string> = {
   search_subjects: msg("look up topics"),
   save_memory: msg("save a memory"),
   save_artifact: msg("save a file"),
+  publish_artifact: msg("publish a file with a public share link"),
+  stage_site: msg("stage a multi-file site without publishing it"),
+  publish_site: msg("publish a site or artifact to a live Ditto domain"),
+  attach_custom_domain: msg("attach a custom domain to a site or artifact"),
   search_web: msg("search the web"),
   search_x: msg("search X"),
   read_links: msg("read web pages"),
@@ -48,11 +56,17 @@ const TOOL_ABILITIES: Record<string, string> = {
 }
 
 // Built-in tools whose effect reaches other people or can't be taken back.
-const OUTWARD_TOOLS = new Set(["send_email"])
+const OUTWARD_TOOLS = new Set([
+  "send_email",
+  "publish_artifact",
+  "publish_site",
+  "attach_custom_domain",
+])
 
 // Connected apps by their tool prefix ("slack__send_message"), as people
 // write them. Anything else is capitalized as-is.
 const APP_NAMES: Record<string, string> = {
+  t3_code: "T3 Code",
   slack: "Slack",
   gmail: "Gmail",
   github: "GitHub",
@@ -112,7 +126,7 @@ function connectedTool(
   const parts = name.split("__")
   if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined
   const app = parts[0].toLowerCase()
-  const appName = APP_NAMES[app] ?? app.charAt(0).toUpperCase() + app.slice(1)
+  const appName = APP_NAMES[app] ?? sentence(app.replace(/[_-]+/g, " "))
   // "slack__slack_send_message": the app name repeated in the action.
   const action = parts[1].toLowerCase()
   const bare = action.startsWith(`${app}_`)
@@ -294,6 +308,13 @@ function sentence(s: string): string {
 
 /** A tool as a standalone label, e.g. "Reads web pages". */
 export function toolActionTitle(name: string, t: TranslateFn): string {
+  const tool = connectedTool(name)
+  if (tool?.verb === "use" && tool.action) {
+    return t(msg("{{app}} · {{action}}"), {
+      app: tool.appName,
+      action: sentence(tool.action.replace(/[_-]+/g, " ")),
+    })
+  }
   return sentence(toolAction(name, t))
 }
 
@@ -338,10 +359,12 @@ interface DescribableStep {
 
 /**
  * One plain line for a goal or script step, or "" for control steps (their
- * callers already describe routing in words).
+ * callers already describe routing in words). A decision step is described by
+ * the question it asks.
  */
 export function stepDescription(s: DescribableStep, t: TranslateFn): string {
-  if (s.kind === "agentic") return goalDescription(s.goal ?? "")
+  if (s.kind === "agentic" || s.kind === "decision")
+    return goalDescription(s.goal ?? "")
   if (s.kind === "script") return scriptDescription(s.script ?? "", t)
   return ""
 }

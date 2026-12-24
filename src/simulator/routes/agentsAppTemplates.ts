@@ -56,7 +56,7 @@ export const agentAppTemplateRoutes: SimulatorRoute[] = [
           templateId: CRM.id,
           projectDir: dir,
           serviceName,
-          serviceUrl: `https://${serviceName}.example.test`,
+          serviceUrl: `https://${serviceName}-uc.a.run.app`,
           access,
           databaseId: "sim-db",
           fileCount: CRM.fileCount,

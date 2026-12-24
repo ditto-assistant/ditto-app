@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import type { AgentJob } from "@/api/agentJobs"
 /**
  * Turns the user's REAL agent jobs into gen_ui cards.
  *
@@ -10,7 +12,9 @@
  * to "what's running?" when nothing is.
  */
 
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { msg, useT } from "@/i18n"
+import { codeTaskTitle } from "@/components/code/codeTasks"
+import { createEffect, createSignal, onCleanup, untrack } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
   attentionCard,
@@ -23,7 +27,11 @@ import { getAgentJobArtifacts, listAgentJobEvents } from "@/api/agentJobs"
 import { jobDetailCard } from "@/a2ui/providers/jobDetail"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { useAuth } from "@/hooks/useAuth"
+
+/** Longest a question about tasks waits for a fresh list. */
+const REFRESH_WAIT_MS = 3_000
 
 /** "2m ago" / "3h ago" / "5d ago" — coarse on purpose. */
 function ago(iso: string | undefined): string {
@@ -39,48 +47,100 @@ function ago(iso: string | undefined): string {
 }
 
 export function useTaskCards() {
-  const jobs = useAgentJobsList()
+  const t = useT()
+  // Nothing here is on screen: these jobs are only read when a message asks
+  // about them. Load once, then refresh at that moment (see refreshJobs)
+  // instead of polling for as long as the composer is open.
+  const jobs = useAgentJobsList(undefined, { poll: false })
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  const [tasks, setTasks] = createSignal<TaskView[]>([])
-  // An eager memo can register the composer's Suspense boundary even when
-  // cached jobs are already successful. A later poll then detaches the focused
-  // textarea. Effect reads keep the same reactive query/account/graph behavior
-  // without owning a render boundary, including same-timestamp cache writes.
-  createEffect(() => {
-    const rows = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
-    setTasks(
-      rows.map((job) => ({
-        id: job.id,
-        title:
-          job.title?.trim() ||
-          job.prompt.split("\n")[0].trim().slice(0, 60) ||
-          "Task",
-        status: job.status,
-        age: ago(job.createdAt),
-        usage:
-          job.modelCalls > 0 || job.totalTokens > 0
-            ? {
-                modelCalls: job.modelCalls,
-                totalTokens: job.totalTokens,
-                runtimeSeconds: job.runtimeSeconds,
-                costMillicents: job.estimatedCostMillicents,
-              }
-            : undefined,
-      }))
-    )
+  const client = useQueryClient()
+  const [cacheVersion, setCacheVersion] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
   })
+  onCleanup(
+    client.getQueryCache().subscribe(({ query }) => {
+      const key = query.queryKey
+      if (key[0] !== "agent-jobs" || key[1] !== "all") return
+      // The graph scope can be resolving mid-switch; see untrackedSettled.
+      const kgID = untrackedSettled(activeKgID)
+      if (
+        kgID !== undefined &&
+        key[2] === kgID &&
+        key[3] === untrack(() => user()?.uid)
+      ) {
+        setCacheVersion((v) => v + 1)
+      }
+    })
+  )
+  const [tasks, setTasks] = createSignal<TaskView[]>([])
+  // Read the cache rather than the async query proxy so job refreshes never
+  // enlist the focused composer in a loading transition. Cache notifications,
+  // not timestamps, also cover multiple writes in the same millisecond.
+  const cachedJobs = () =>
+    client.getQueryData<{ jobs: AgentJob[] }>([
+      "agent-jobs",
+      "all",
+      activeKgID(),
+      user()?.uid,
+    ])?.jobs ?? []
+  const taskViews = (): TaskView[] =>
+    cachedJobs().map((job) => ({
+      id: job.id,
+      title: codeTaskTitle(job, t(msg("Task"))),
+      status: job.status,
+      age: ago(job.createdAt),
+      usage:
+        job.modelCalls > 0 || job.totalTokens > 0
+          ? {
+              modelCalls: job.modelCalls,
+              totalTokens: job.totalTokens,
+              runtimeSeconds: job.runtimeSeconds,
+              costMillicents: job.estimatedCostMillicents,
+            }
+          : undefined,
+    }))
+  createEffect(
+    () => {
+      cacheVersion()
+      return taskViews()
+    },
+    (rows) => {
+      setTasks(rows)
+    }
+  )
 
-  const statusCard = (): GenUICardValue | null => tasksCard(tasks())
-  const needsMeCard = (): GenUICardValue | null => attentionCard(tasks())
-  const costCard = (): GenUICardValue | null => usageCard(tasks())
+  // From the cache, not the signal: an answer built right after refreshJobs
+  // must not wait for the effect above to flush.
+  const currentTasks = () => untrack(taskViews)
+  const statusCard = (): GenUICardValue | null => tasksCard(currentTasks())
+  const needsMeCard = (): GenUICardValue | null => attentionCard(currentTasks())
+  const costCard = (): GenUICardValue | null => usageCard(currentTasks())
+
+  /**
+   * Read the jobs again before answering a question about them. A slow or
+   * paused request must not hold the message, so the last known jobs answer
+   * once the wait is up.
+   */
+  const refreshJobs = async (): Promise<void> => {
+    if (!untrack(() => user()?.uid) || untrack(activeKgID) === undefined) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      jobs.refetch({ cancelRefetch: false }).catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, REFRESH_WAIT_MS)
+      }),
+    ])
+    clearTimeout(timer)
+  }
 
   /** The job a message is asking about, matched on its title. */
   const findJob = (prompt: string) => {
     const text = prompt.toLowerCase()
-    const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
-    return raw.find((job) => {
+    return untrack(cachedJobs).find((job) => {
       const title = (job.title?.trim() || job.prompt).toLowerCase()
       // Match on a distinctive chunk of the title rather than the whole
       // string, so "what happened with the billing webhook" finds it.
@@ -98,7 +158,7 @@ export function useTaskCards() {
     jobId: string
   ): Promise<GenUICardValue | null> => {
     const uid = user()?.uid
-    const job = (jobs.data?.jobs ?? []).find((j) => j.id === jobId)
+    const job = untrack(cachedJobs).find((j) => j.id === jobId)
     if (!uid || !job) return null
 
     const kgID = activeKgID() ?? ""
@@ -120,7 +180,7 @@ export function useTaskCards() {
 
     return jobDetailCard({
       id: job.id,
-      title: job.title?.trim() || job.prompt.split("\n")[0].slice(0, 60),
+      title: codeTaskTitle(job, t(msg("Task"))),
       status: job.status,
       pipelineLabel: job.harness ?? "Ditto Code",
       paused: false,
@@ -151,7 +211,7 @@ export function useTaskCards() {
   // jobs. Returns null when there is nothing real to show, so the normal
   // response path is untouched.
   onCleanup(
-    registerCardProvider((prompt) => {
+    registerCardProvider(async (prompt) => {
       // A specific run, by name. Checked before the summary cards so
       // "what happened with the billing webhook" gets that run, not a list.
       if (
@@ -164,6 +224,7 @@ export function useTaskCards() {
           "why did"
         )
       ) {
+        await refreshJobs()
         const job = findJob(prompt)
         if (job) {
           return detailCardFor(job.id).then((card) =>
@@ -173,6 +234,7 @@ export function useTaskCards() {
       }
 
       if (mentions(prompt, "needs me", "need me", "waiting on me", "approve")) {
+        await refreshJobs()
         const card = needsMeCard()
         return card ? { card, text: "Here's what's waiting on you." } : null
       }
@@ -192,6 +254,7 @@ export function useTaskCards() {
           "what did that cost"
         )
       ) {
+        await refreshJobs()
         const card = costCard()
         return card ? { card, text: "Here's what that has used." } : null
       }
@@ -206,6 +269,7 @@ export function useTaskCards() {
           "running tasks"
         )
       ) {
+        await refreshJobs()
         const card = statusCard()
         return card ? { card, text: "Here's what Ditto is working on." } : null
       }

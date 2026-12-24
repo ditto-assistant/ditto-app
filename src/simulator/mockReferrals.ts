@@ -2,15 +2,27 @@
 // link, the reward table and one referral in every status, and the claim and
 // public code lookup answer instead of falling through to the network.
 
-const B = 1_000_000_000 // tokens per dollar
+const B = 1_000_000_000 // internal credit units per dollar
 
 const SIMULATOR_REFERRAL_CODE = "mayr-2x7k"
 
 const rewards = [
-  { planTier: 1, planName: "Spark", monthlyPriceCents: 500, dollars: 5 },
-  { planTier: 2, planName: "Strong", monthlyPriceCents: 1000, dollars: 10 },
-  { planTier: 3, planName: "Hero", monthlyPriceCents: 2000, dollars: 20 },
-  { planTier: 4, planName: "Legend", monthlyPriceCents: 10000, dollars: 100 },
+  {
+    planTier: 101,
+    planName: "Plus",
+    monthlyPriceCents: 1900,
+    dollars: 19,
+    planVersion: "2026_10_actual_usage_v5",
+    planKey: "solo",
+  },
+  {
+    planTier: 102,
+    planName: "Pro",
+    monthlyPriceCents: 9700,
+    dollars: 97,
+    planVersion: "2026_10_actual_usage_v5",
+    planKey: "pro",
+  },
 ].map(({ dollars, ...tier }) => {
   // Referee 50% of the monthly price, referrer 75%, split 40/60, Stayed Bonus
   // 25% of the referrer base (backend docs/referrals.md).
@@ -42,39 +54,45 @@ const referrals = [
     id: 5,
     status: "converted",
     displayName: "Priya N.",
-    planTier: 2,
+    planTier: 101,
+    planName: "Plus",
     attributedAt: "2026-04-10T10:00:00Z",
     convertedAt: "2026-04-12T10:00:00Z",
     qualifiesAt: "2026-05-12T10:00:00Z",
     qualifiedAt: null,
     stayedAt: null,
-    earnedTokens: 3 * B,
-    pendingTokens: 4.5 * B + 1.875 * B,
+    earnedTokens: rewards[0]!.instantTokens,
+    pendingTokens:
+      rewards[0]!.referrerTokens -
+      rewards[0]!.instantTokens +
+      rewards[0]!.stayedTokens,
   },
   {
     id: 4,
     status: "qualified",
     displayName: "Leo M.",
-    planTier: 3,
+    planTier: 102,
+    planName: "Pro",
     attributedAt: "2026-02-20T10:00:00Z",
     convertedAt: "2026-02-22T10:00:00Z",
     qualifiesAt: "2026-03-24T10:00:00Z",
     qualifiedAt: "2026-03-24T11:00:00Z",
     stayedAt: null,
-    earnedTokens: 15 * B,
-    pendingTokens: 3.75 * B,
+    earnedTokens: rewards[1]!.referrerTokens,
+    pendingTokens: rewards[1]!.stayedTokens,
   },
   {
     id: 3,
     status: "stayed",
     displayName: "Ana R.",
-    planTier: 1,
+    planTier: 101,
+    planName: "Plus",
     attributedAt: "2026-01-02T10:00:00Z",
     convertedAt: "2026-01-03T10:00:00Z",
     qualifiesAt: "2026-02-02T10:00:00Z",
     qualifiedAt: "2026-02-02T11:00:00Z",
     stayedAt: "2026-04-03T11:00:00Z",
-    earnedTokens: 3.75 * B + 0.9375 * B,
+    earnedTokens: rewards[0]!.referrerTokens + rewards[0]!.stayedTokens,
     pendingTokens: 0,
   },
   {
@@ -94,7 +112,8 @@ const referrals = [
     id: 1,
     status: "disqualified",
     displayName: "Jo T.",
-    planTier: 2,
+    planTier: 101,
+    planName: "Plus",
     attributedAt: "2025-11-15T10:00:00Z",
     convertedAt: "2025-11-16T10:00:00Z",
     qualifiesAt: "2025-12-16T10:00:00Z",

@@ -44,6 +44,7 @@ export interface ModelFamilyRowProps {
   userTier: number
   isModelAccessible: (model: LLMModel) => boolean
   isPending: boolean
+  disabled?: boolean
   pendingModel: string | undefined
   justSelected: string | null
   fusionEnabled: boolean
@@ -109,6 +110,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
     props.family.flavors.find(
       (flavor) => flavor.name === props.currentModelName
     )
+
+  // The in-use row names the exact model, as the composer chip does, so
+  // "GPT-5.6" here and "GPT-5.6 Luna" there do not read as two choices.
+  const rowName = () => activeFlavor()?.displayName || props.family.name
 
   const hasFlavors = () => props.family.flavors.length > 1
 
@@ -237,6 +242,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       <div class="model-family-main">
         <button
           type="button"
+          disabled={props.disabled}
           onClick={handleClick}
           onPointerDown={handlePointerDown}
           onPointerUp={clearLongPress}
@@ -244,30 +250,43 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           onPointerCancel={clearLongPress}
           class="model-family-select"
           role={props.fusionEnabled ? "checkbox" : undefined}
-          aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
-          aria-pressed={props.fusionEnabled ? undefined : isActiveFamily()}
-          aria-busy={isPendingInFamily() || undefined}
+          aria-checked={
+            props.fusionEnabled
+              ? isFusedFamily()
+                ? "true"
+                : "false"
+              : undefined
+          }
+          aria-pressed={
+            props.fusionEnabled
+              ? undefined
+              : isActiveFamily()
+                ? "true"
+                : "false"
+          }
+          aria-busy={isPendingInFamily() ? "true" : undefined}
           aria-label={
             props.fusionEnabled
               ? isFusedFamily()
                 ? t(msg("Remove {{name}} from fusion"), {
-                    name: props.family.name,
+                    name: rowName(),
                   })
-                : t(msg("Add {{name}} to fusion"), { name: props.family.name })
-              : t(msg("Select {{name}}"), { name: props.family.name })
+                : t(msg("Add {{name}} to fusion"), { name: rowName() })
+              : t(msg("Select {{name}}"), { name: rowName() })
           }
         >
           <div class="model-family-provider-icon" aria-hidden="true">
             {getModelIcon(
               props.family.flavors[0].displayName,
               provider(),
-              "text-foreground"
+              "text-foreground",
+              props.family.flavors[0].name
             ) ?? <Bot class="h-5 w-5" />}
           </div>
 
           <div class="min-w-0 flex-1">
             <div class="model-family-heading">
-              <span class="model-family-name">{props.family.name}</span>
+              <span class="model-family-name">{rowName()}</span>
               <Show when={isRecommendedFamily()}>
                 <span class="model-family-recommendation">
                   {props.recommendationLabel || <T>Recommended</T>}
@@ -390,7 +409,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 aria-label={t(msg("Compare {{name}}"), {
                   name: displayModel().displayName,
                 })}
-                aria-pressed={props.isCompared?.(displayModel()) ?? false}
+                aria-pressed={
+                  (props.isCompared?.(displayModel()) ?? false)
+                    ? "true"
+                    : "false"
+                }
                 disabled={
                   props.comparisonFull && !props.isCompared?.(displayModel())
                 }
@@ -446,7 +469,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         <button
           type="button"
           class="model-family-secondary-action"
-          aria-pressed={props.isStarred(displayModel())}
+          aria-pressed={props.isStarred(displayModel()) ? "true" : "false"}
           aria-label={
             props.isStarred(displayModel())
               ? t(msg("Remove {{name}} from favorites"), {
@@ -465,7 +488,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             class={cn(
               "h-4 w-4",
               props.isStarred(displayModel()) &&
-                "fill-current text-[var(--v2-warning,var(--status-warning))]"
+                "fill-current text-[var(--app-warning,var(--status-warning))]"
             )}
           />
         </button>
@@ -516,9 +539,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 return (
                   <button
                     type="button"
+                    disabled={props.disabled}
                     role={props.fusionEnabled ? "checkbox" : "radio"}
-                    aria-checked={isSelected()}
-                    tabIndex={
+                    aria-checked={isSelected() ? "true" : "false"}
+                    tabindex={
                       props.fusionEnabled ||
                       (selectedBaseFlavor()?.name ||
                         visibleFlavors()[0]?.name) === flavor.name
@@ -569,14 +593,15 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           <Show when={proVariantLayout()}>
             <button
               type="button"
+              disabled={props.disabled}
               role="switch"
-              aria-checked={isProSelected()}
+              aria-checked={isProSelected() ? "true" : "false"}
               aria-label={t(msg("Use {{name}} Pro variants"), {
                 name: props.family.name,
               })}
               onClick={(event) => {
                 event.stopPropagation()
-                toggleProMode()
+                if (!props.disabled) toggleProMode()
               }}
               class={cn(
                 "model-family-option inline-flex items-center gap-1.5 text-xs font-medium",
@@ -644,7 +669,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               type="button"
               onClick={(event) => {
                 event.stopPropagation()
-                props.onReasoningChange("")
+                if (!props.disabled) props.onReasoningChange("")
               }}
               class={cn(
                 "model-family-option font-medium text-xs",
@@ -652,7 +677,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
               )}
-              aria-pressed={!props.reasoningEffort}
+              disabled={props.disabled}
+              aria-pressed={!props.reasoningEffort ? "true" : "false"}
             >
               <T>Auto</T>
             </button>
@@ -662,7 +688,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation()
-                    props.onReasoningChange(level.value)
+                    if (!props.disabled) props.onReasoningChange(level.value)
                   }}
                   class={cn(
                     "model-family-option font-medium text-xs",
@@ -670,7 +696,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
                   )}
-                  aria-pressed={props.reasoningEffort === level.value}
+                  disabled={props.disabled}
+                  aria-pressed={
+                    props.reasoningEffort === level.value ? "true" : "false"
+                  }
                 >
                   {t(level.label)}
                 </button>
@@ -691,7 +720,7 @@ function modelBadges(model: LLMModel) {
     model.catalogProvider === "engy" ||
     model.zeroDataRetentionSupported === true
   ) {
-    badges.push("ZDR")
+    badges.push(msg("No data retention"))
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
   if (model.supportsTools) badges.push(msg("Tools"))

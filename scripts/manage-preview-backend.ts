@@ -17,7 +17,7 @@
  *       Backroom Worker version is routed at br-N-backroom.heyditto.ai; no
  *       ditto-app frontend is involved.
  *
- * All need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT when set.
+ * Coordinator operations need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT.
  */
 import { spawnSync } from "node:child_process"
 import {
@@ -30,8 +30,6 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
-  aliasAPIURL,
-  aliasLane,
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
@@ -42,13 +40,12 @@ import {
   backroomPreviewShareURL,
   type DatabaseMode,
   describeDatabaseMode,
+  ignoredDatabaseMarkerNote,
+  isTesterDatabaseScope,
   isValidBackendBranch,
   parseBackendSelection,
-  parseDatabaseSelection,
   previewAPIURL,
   type PreviewKind,
-  probeLane,
-  QA_LANE,
   stagingAppLoginURL,
 } from "./preview-backend"
 
@@ -99,25 +96,24 @@ interface Manifest {
   branch?: string
   snapshot?: unknown
   /** Reported by coordinators that support trimmed templates. */
+  database_scope?: string
   database_mode?: string
   [key: string]: unknown
 }
 
-/**
- * The database the coordinator should clone for a branch preview. The
- * request only carries `full_database: true` when a full clone was asked for,
- * so older coordinators (which ignore unknown keys) keep working unchanged.
- */
-function databaseRequest(mode: DatabaseMode): Record<string, unknown> {
-  return mode === "full" ? { full_database: true } : {}
+function previewGeneration(manifest: Manifest): string {
+  const generation = manifest.generation
+  if (typeof generation !== "string" || !/^[a-f0-9]{8}$/.test(generation))
+    throw new Error("Missing isolated database generation")
+  return generation
 }
 
 function reportedDatabaseMode(
   manifest: Manifest,
-  requested: DatabaseMode
+  _requested: DatabaseMode
 ): string {
-  const reported = manifest.database_mode
-  return typeof reported === "string" && reported ? reported : requested
+  const reported = manifest.database_scope ?? manifest.database_mode
+  return typeof reported === "string" && reported ? reported : "unknown"
 }
 
 /**
@@ -150,7 +146,58 @@ function previewHostAddress(): string {
  * interpolated into a remote shell command, because PR titles and branch
  * names are attacker-controlled text.
  */
+const REQUIRED_DATABASE_POLICY = "named-previews-trimmed-v1"
+
 function callPreviewHost(request: Record<string, unknown>): Manifest {
+  if (request.action === "deploy" && request.pr) {
+    // Check before provisioning: unknown/older controllers must never see deploy.
+    const capabilities = previewHostTransport({ action: "capabilities" })
+    if (
+      capabilities.database_policy !== REQUIRED_DATABASE_POLICY ||
+      capabilities.synthetic_preview_database !== true
+    )
+      throw new Error(
+        "Preview coordinator lacks synthetic database support; reinstall it before deploying"
+      )
+    const manifest = previewHostTransport({
+      ...request,
+      require_database_policy: REQUIRED_DATABASE_POLICY,
+      allow_synthetic_database: true,
+    })
+    if (!isTesterDatabaseScope(manifest.database_scope)) {
+      // A policy-advertising controller violated its contract. Do not publish or
+      // mint logins; retire the unexpected generation before reporting failure.
+      let cleanupStatus = "preview destroyed"
+      try {
+        const cleanup = previewHostTransport({
+          action: "destroy",
+          pr: request.pr,
+          ...(request.kind ? { kind: request.kind } : {}),
+        })
+        if (cleanup.status !== "destroyed")
+          cleanupStatus =
+            "cleanup not confirmed; the preview may still be running with full production data"
+      } catch (cleanupError) {
+        cleanupStatus =
+          "destroy failed (" +
+          (cleanupError instanceof Error
+            ? cleanupError.message
+            : String(cleanupError)) +
+          "); the preview may still be running with full production data"
+      }
+      throw new Error(
+        "Preview coordinator did not affirm synthetic scope; " + cleanupStatus
+      )
+    }
+    return manifest
+  }
+  return previewHostTransport(request)
+}
+
+function previewHostTransport(
+  request: Record<string, unknown>,
+  timeoutMs = 3_600_000
+): Manifest {
   if (!process.env.DITTOBOX_SSH_KEY)
     throw new Error("DITTOBOX_SSH_KEY is required")
   const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
@@ -185,7 +232,7 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
         // Stream the coordinator's progress as it happens; buffering it hid an
         // hour of template work until the timeout dumped it all at once.
         stdio: ["pipe", "pipe", "inherit"],
-        timeout: 3_600_000,
+        timeout: timeoutMs,
         maxBuffer: 16 * 1024 * 1024,
       }
     )
@@ -193,7 +240,9 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
       (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
     )
       throw new Error(
-        "Preview host operation exceeded 60 minutes; the coordinator keeps running on the host and logs to /opt/ditto/preview/state/logs/<preview>.log"
+        "Preview host operation exceeded " +
+          Math.round(timeoutMs / 60_000) +
+          " minutes; the coordinator keeps running on the host and logs to /opt/ditto/preview/state/logs/<preview>.log"
       )
     if (result.status !== 0) throw new Error("Preview host operation failed")
     return JSON.parse(result.stdout) as Manifest
@@ -213,12 +262,7 @@ function runBackendPreview() {
   const expected = backendPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH ?? ""
   const sha = process.env.BACKEND_SHA ?? ""
-  // Backend-only previews have no PR title to carry a marker; the dispatching
-  // workflow passes DATABASE_MODE=full (e.g. from a `preview-full-db` label).
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "synthetic"
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
       throw new Error(
@@ -231,9 +275,7 @@ function runBackendPreview() {
     action,
     kind: "backend",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
   })
   if (action === "deploy") {
     if (manifest.status !== "ready" || manifest.api_url !== expected)
@@ -273,7 +315,7 @@ function runBackendPreview() {
         "\n\nOpen: " +
         outputs.login_url +
         "\n\nDatabase: " +
-        describeDatabaseMode(outputs.database_mode as DatabaseMode) +
+        describeDatabaseMode(outputs.database_mode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot)
     )
@@ -302,12 +344,7 @@ function runBackroomPreview() {
   const expected = backroomPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH || "main"
   const sha = process.env.BACKEND_SHA ?? ""
-  // Like be-N, a Backroom lane carries no title marker into this script; the
-  // dispatching workflow passes DATABASE_MODE=full for a full production clone.
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "synthetic"
   let artifact: ServiceArtifact | undefined
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
@@ -339,9 +376,7 @@ function runBackroomPreview() {
     action,
     kind: "backroom",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
     ...(action === "link" ? { services: { backroom: artifact } } : {}),
   })
   if (action === "deploy") {
@@ -413,83 +448,119 @@ if (previewKind === "backroom") {
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
+const databaseMode: DatabaseMode = "synthetic"
+const ignoredMarker = ignoredDatabaseMarkerNote(process.env.PR_TITLE ?? "")
+if (ignoredMarker) summarize(ignoredMarker)
+
+// A companion owns only its Firebase frontend, never the referenced database.
+// One primary canonical frontend plus one exact linked Firebase origin is the
+// existing backend auth contract. The coordinator preserves primary routing.
+if (selection.kind === "preview") {
+  const ownerPR = Number(selection.value.slice("preview/pr-".length))
+  if (ownerPR === pr) throw new Error("A preview cannot share itself")
+  if (action === "destroy") {
+    summarize("Shared backend left intact; it belongs to PR #" + ownerPR)
+    process.exit(0)
+  }
+  const manifest = callPreviewHost({ action: "status", pr: ownerPR })
+  const api = previewAPIURL(ownerPR)
+  if (
+    manifest.status !== "ready" ||
+    manifest.api_url !== api ||
+    !/^[a-f0-9]{40}$/.test(String(manifest.sha)) ||
+    !manifest.app_url ||
+    !isTesterDatabaseScope(manifest.database_scope) ||
+    !manifest.database ||
+    !manifest.generation
+  ) {
+    throw new Error(
+      "The referenced preview must be ready with an exact backend commit and a tester database"
+    )
+  }
+  if (action === "deploy") {
+    emitSelection({
+      preview_generation: previewGeneration(manifest),
+      backend_alias: api,
+      kind: "preview",
+      api_url: api,
+      backend_label: "shared pr-" + ownerPR,
+      backend_sha: String(manifest.sha),
+      mint: "false",
+      database_mode: reportedDatabaseMode(manifest, databaseMode),
+    })
+    summarize(
+      "Sharing " +
+        api +
+        " without deploying or resetting it. Reuse PR #" +
+        ownerPR +
+        "'s test accounts."
+    )
+  } else if (action === "link") {
+    const url = process.env.PREVIEW_URL
+    const sha = process.env.PREVIEW_HEAD_SHA
+    if (!url || !sha || !/^[a-f0-9]{40}$/.test(sha))
+      throw new Error("Exact companion frontend artifact required")
+    const linked = callPreviewHost({
+      action: "link",
+      pr: ownerPR,
+      url,
+      secondary_app: { pr, url, sha },
+    })
+    const secondary = linked.secondary_app as
+      | { pr?: number; url?: string; sha?: string }
+      | undefined
+    if (
+      linked.api_url !== api ||
+      linked.app_url !== manifest.app_url ||
+      linked.sha !== manifest.sha ||
+      linked.database !== manifest.database ||
+      linked.generation !== manifest.generation ||
+      secondary?.pr !== pr ||
+      secondary?.sha !== sha ||
+      secondary?.url !== url
+    ) {
+      throw new Error(
+        "Companion linking did not preserve the shared backend and database"
+      )
+    }
+    summarize(
+      "Both frontends use " +
+        api +
+        ": primary https://pr-" +
+        ownerPR +
+        "-app.heyditto.ai and companion " +
+        url
+    )
+    summarize(
+      "Verified shared backend " +
+        String(linked.sha) +
+        "; isolated database " +
+        String(linked.database) +
+        "; generation " +
+        String(linked.generation)
+    )
+  } else {
+    throw new Error("Unsupported shared-preview action")
+  }
+  process.exit(0)
+}
 
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
   kind: "alias",
-  api_url: aliasAPIURL("prod"),
+  api_url: "https://api.heyditto.ai",
   backend_label: "production",
   backend_sha: "",
   mint: "false",
 }
 
-if (action === "deploy" && selection.kind === "alias") {
-  const lane = aliasLane(selection.value)
-  if (lane === null) {
-    emitSelection(PRODUCTION_OUTPUTS)
-    process.exit(0)
-  }
-  const health = await probeLane(lane)
-  if (!health.ready) {
-    // An explicitly pinned lane must never be silently swapped for production.
-    if (!selection.implicit) {
-      throw new Error(
-        "Backend " + selection.value + " is not serving: " + health.detail
-      )
-    }
-    summarize(
-      "QA lane staging-" +
-        lane +
-        " is unavailable (" +
-        health.detail +
-        "); building against production without test accounts. " +
-        "Deploy the lane from backend main, or pin a backend with a [backend:...] title marker."
-    )
-    emitSelection(PRODUCTION_OUTPUTS)
-    process.exit(0)
-  }
-  const laneName = "staging-" + lane
-  const label =
-    (selection.value === laneName
-      ? laneName
-      : selection.value + " (" + laneName + ")") +
-    (health.commit ? " @ " + health.commit.slice(0, 7) : "")
-  emitSelection({
-    backend_alias: selection.value,
-    kind: "alias",
-    api_url: aliasAPIURL(selection.value),
-    backend_label: label,
-    backend_sha: health.commit ?? "",
-    mint: "true",
-    // Compatibility lanes always carry the full production clone.
-    database_mode: "full",
-  })
-  summarize(
-    "Backend: " +
-      label +
-      " at " +
-      aliasAPIURL(selection.value) +
-      (databaseMode === "full"
-        ? ""
-        : " (compatibility lanes always use the full production clone; [db:full] is implied)")
-  )
-  process.exit(0)
-}
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
   throw new Error("Unsupported preview action")
 }
-// Production has nothing to link, and the shared QA lane must not be relinked
-// per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
-// preview would fight over it. Match on the lane, not the alias, so an explicit
-// `[backend:staging-1]` pin cannot relink the lane behind `qa` either.
-if (
-  action === "link" &&
-  selection.kind === "alias" &&
-  (aliasLane(selection.value) === null ||
-    aliasLane(selection.value) === QA_LANE)
-)
+if (selection.kind === "alias" && action !== "destroy") {
+  if (action === "deploy") emitSelection(PRODUCTION_OUTPUTS)
   process.exit(0)
+}
 const serviceArtifacts =
   action === "link" && process.env.PREVIEW_SERVICES_FILE
     ? JSON.parse(readFileSync(process.env.PREVIEW_SERVICES_FILE, "utf8"))
@@ -501,12 +572,8 @@ if (
   throw new Error("Exact app head SHA required for unified service linking")
 const request = {
   action,
-  ...(action === "link" && selection.kind === "alias"
-    ? { lane: aliasLane(selection.value) }
-    : { pr }),
-  ...(action === "deploy"
-    ? { branch: selection.value, ...databaseRequest(databaseMode) }
-    : {}),
+  pr,
+  ...(action === "deploy" ? { branch: selection.value } : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   ...(serviceArtifacts
     ? {
@@ -521,8 +588,10 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
-if (action === "link" && request.services)
-  verifyUnifiedLink(pr, request.services, manifest)
+if (action === "link" && request.services) {
+  const linkedAppURL = verifyUnifiedLink(pr, request.services, manifest)
+  if (process.env.GITHUB_OUTPUT) emitSelection({ linked_app_url: linkedAppURL })
+}
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {
@@ -530,6 +599,7 @@ if (action === "deploy") {
   }
   const reportedMode = reportedDatabaseMode(manifest, databaseMode)
   emitSelection({
+    preview_generation: previewGeneration(manifest),
     backend_alias: expected,
     kind: "branch",
     backend_branch: selection.value,
@@ -547,7 +617,7 @@ if (action === "deploy") {
         "\n\nBackend commit: " +
         manifest.sha +
         "\n\nDatabase: " +
-        describeDatabaseMode(reportedMode as DatabaseMode) +
+        describeDatabaseMode(reportedMode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot) +
         "\n"

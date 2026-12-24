@@ -1,0 +1,19 @@
+// Ported from T3 Code (https://github.com/pingdotgg/t3code), MIT License,
+// Copyright (c) 2026 T3 Tools Inc. See ./LICENSE and ./UPSTREAM.json.
+//
+// Verbatim extracts of packages/shared/src/path.ts (foldLatinDiacritics) and
+// packages/shared/src/git.ts (worktree branch naming), with the Effect and
+// @t3tools/contracts imports replaced by local copies of BranchNamingMode and
+// BranchNamingOptions (packages/contracts/src/settings.ts).
+// .github/workflows/sync-t3code.yml checks these sources weekly and opens a
+// pull request when upstream changes them. Keep edits here minimal so the
+// upstream diff applies cleanly.
+
+export type BranchNamingMode = "static" | "semantic" | "custom"
+
+export interface BranchNamingOptions {
+  mode: BranchNamingMode
+  prefix: string
+  instructions: string
+}
+

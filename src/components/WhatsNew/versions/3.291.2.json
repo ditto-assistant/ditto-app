@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Report assistant replies",
+      "features": [
+        {
+          "type": "new",
+          "title": "Flag a reply from its actions menu",
+          "description": "Use Report response on an assistant message to tell us about a reply. The option is available from the message actions on mobile and desktop."
+        }
+      ]
+    }
+  ]
+}

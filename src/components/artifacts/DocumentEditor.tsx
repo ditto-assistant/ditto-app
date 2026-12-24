@@ -1,15 +1,17 @@
 import type { Editor } from "@tiptap/core"
 import {
   createEffect,
+  createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { Search } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import {
@@ -25,6 +27,10 @@ import {
   hydrateDocumentEditorImages,
   replaceDocumentEditorContent,
 } from "./documentEditorEngine"
+import {
+  createDocumentAssistantEditorBridge,
+  type DocumentAssistantEditorBridge,
+} from "./documentAssistantEditor"
 import "./DocumentEditor.css"
 
 /** The editor owns selection and undo. The preview continues to own drafts,
@@ -39,9 +45,13 @@ export default function DocumentEditor(props: {
   showToolbar: boolean
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
+  onAssistantBridge?: (
+    bridge: DocumentAssistantEditorBridge | undefined
+  ) => void
 }) {
   const t = useT()
   const { viewArtifact } = useArtifactViewer()
+  const followDesktopLink = useDesktopAppLink()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
   const [editor, setEditor] = createSignal<Editor>()
@@ -53,15 +63,15 @@ export default function DocumentEditor(props: {
   const [findOpen, setFindOpen] = createSignal(false)
   const [incompatible, setIncompatible] = createSignal(false)
   let canvas: HTMLDivElement | undefined
-  let lastContent = props.content
-  let appliedRestoreToken = props.restoreToken
+  let lastContent = untrack(() => props.content)
+  let appliedRestoreToken = untrack(() => props.restoreToken)
 
   const openFind = () => {
     setFindOpen(true)
     queueMicrotask(() =>
       canvas
-        ?.closest(".v2-document-editor")
-        ?.querySelector<HTMLInputElement>(".v2-doc-search-panel input")
+        ?.closest(".document-editor")
+        ?.querySelector<HTMLInputElement>(".doc-search-panel input")
         ?.focus({ preventScroll: true })
     )
   }
@@ -80,16 +90,18 @@ export default function DocumentEditor(props: {
         : (text.match(/\S+/g)?.length ?? 0)
     )
   }
+  const canEdit = createMemo(() => props.canEdit)
   let disposed = false
   const initialize = () => {
     if (!canvas || disposed) return
+    props.onAssistantBridge?.(undefined)
     editor()?.destroy()
     setEditor(undefined)
     try {
       const instance = createDocumentEditor({
         element: canvas,
         markdown: props.content,
-        editable: props.canEdit,
+        editable: canEdit(),
         resolveArtifactImageURL: props.resolveArtifactImageURL,
         loadArtifactImageURL: props.loadArtifactImageURL,
         onUpdate: (markdown, current) => {
@@ -102,6 +114,7 @@ export default function DocumentEditor(props: {
         onSave: () => (props.canEdit ? props.onSave() : undefined),
       })
       setEditor(instance)
+      props.onAssistantBridge?.(createDocumentAssistantEditorBridge(instance))
       countWords(instance)
       lastContent = props.content
       appliedRestoreToken = props.restoreToken
@@ -111,8 +124,8 @@ export default function DocumentEditor(props: {
       setIncompatible(true)
     }
   }
-  onMount(initialize)
-  onMount(() => {
+  onSettled(initialize)
+  onSettled(() => {
     const handleFind = (event: KeyboardEvent) => {
       if (event.isComposing) return
       if (
@@ -125,73 +138,75 @@ export default function DocumentEditor(props: {
       }
     }
     document.addEventListener("keydown", handleFind)
-    onCleanup(() => document.removeEventListener("keydown", handleFind))
+    return () => document.removeEventListener("keydown", handleFind)
   })
   onCleanup(() => {
     disposed = true
+    props.onAssistantBridge?.(undefined)
     editor()?.destroy()
   })
   createEffect(
-    on(
-      () => [props.content, props.restoreToken] as const,
-      ([content, restoreToken]) => {
-        if (content === lastContent && restoreToken === appliedRestoreToken)
-          return
-        if (incompatible()) {
-          setIncompatible(false)
-          queueMicrotask(initialize)
-          return
-        }
-        const instance = editor()
-        if (!instance) return
-        try {
-          replaceDocumentEditorContent(instance, content)
-          lastContent = content
-          appliedRestoreToken = restoreToken
-          countWords(instance)
-          setRevision((value) => value + 1)
-        } catch {
-          instance.destroy()
-          setEditor(undefined)
-          setIncompatible(true)
-        }
+    () => [props.content, props.restoreToken] as const,
+    ([content, restoreToken]) => {
+      if (content === lastContent && restoreToken === appliedRestoreToken)
+        return
+      if (incompatible()) {
+        setIncompatible(false)
+        queueMicrotask(initialize)
+        return
       }
-    )
+      const instance = editor()
+      if (!instance) return
+      try {
+        replaceDocumentEditorContent(instance, content)
+        lastContent = content
+        appliedRestoreToken = restoreToken
+        countWords(instance)
+        setRevision((value) => value + 1)
+      } catch {
+        props.onAssistantBridge?.(undefined)
+        instance.destroy()
+        setEditor(undefined)
+        setIncompatible(true)
+      }
+    }
   )
-  createEffect(() => {
-    const instance = editor()
-    if (!instance) return
-    instance.setEditable(props.canEdit, false)
-    instance.view.dom.setAttribute("aria-readonly", String(!props.canEdit))
-    instance.view.dom.setAttribute("tabindex", "0")
-  })
   createEffect(
-    on(
-      () => props.imageHydrationToken,
-      () => {
-        const instance = editor()
-        if (instance)
-          hydrateDocumentEditorImages(
-            instance,
-            props.resolveArtifactImageURL,
-            props.loadArtifactImageURL
-          )
-      },
-      { defer: true }
-    )
+    () => [editor(), props.canEdit] as const,
+    ([instance, canEdit]) => {
+      if (!instance || instance.isDestroyed) return
+      instance.setEditable(canEdit, false)
+      instance.view.dom.setAttribute("aria-readonly", String(!canEdit))
+      instance.view.dom.setAttribute("tabindex", "0")
+    }
+  )
+  createEffect(
+    () => props.imageHydrationToken,
+    (_, previous) => {
+      if (previous === undefined) return
+      const instance = editor()
+      if (instance)
+        hydrateDocumentEditorImages(
+          instance,
+          props.resolveArtifactImageURL,
+          props.loadArtifactImageURL
+        )
+    }
   )
 
   return (
     <div
-      class="v2-document-editor v2-doc-editor"
-      classList={{ "v2-doc-dark-page": darkPage(), "v2-doc-wide": wide() }}
+      class={[
+        "document-editor doc-editor",
+        { "doc-dark-page": darkPage(), "doc-wide": wide() },
+      ]}
       style={{ "--doc-zoom": `${zoom()}%` }}
     >
       <Show
         when={!incompatible()}
         fallback={
           <>
-            <p class="v2-doc-compatibility" role="status">
+            <p class="doc-compatibility" role="status">
               {t(
                 msg(
                   "This document includes formatting that needs source editing. Open Source to edit it without losing content."
@@ -212,19 +227,15 @@ export default function DocumentEditor(props: {
           when={props.showToolbar}
           fallback={
             <div
-              class="v2-doc-toolbar v2-doc-reading-toolbar"
+              class="doc-toolbar doc-reading-toolbar"
               role="toolbar"
               aria-label={t(msg("Document tools"))}
             >
-              <button
-                type="button"
-                class="v2-doc-menu-trigger"
-                onClick={openFind}
-              >
+              <button type="button" class="doc-menu-trigger" onClick={openFind}>
                 <Search size={18} aria-hidden="true" />
                 {t(msg("Find"))}
               </button>
-              <label class="v2-doc-reading-zoom">
+              <label class="doc-reading-zoom">
                 <span class="sr-only">{t(msg("Document zoom"))}</span>
                 <select
                   value={zoom()}
@@ -284,8 +295,9 @@ export default function DocumentEditor(props: {
           ref={(element) => {
             canvas = element
           }}
-          class="v2-document-content-scroll v2-doc-canvas"
+          class="document-content-scroll doc-canvas"
           onClick={(event) => {
+            if (!canEdit() && followDesktopLink(event)) return
             const target =
               event.target instanceof Element
                 ? event.target.closest<HTMLElement>("[data-ditto-kind]")

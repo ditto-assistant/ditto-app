@@ -1,7 +1,12 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Suspense } from "solid-js"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
+import { For, Loading } from "solid-js"
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
 import { useModelsSync } from "./useModelsSync"
@@ -110,9 +115,9 @@ describe("useModelsSync", () => {
     }
     render(() => (
       <QueryClientProvider client={queryClient}>
-        <Suspense fallback={<p>Suspended</p>}>
+        <Loading fallback={<p>Suspended</p>}>
           <View />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const original = await screen.findByRole("button", { name: "GPT-4" })
@@ -133,8 +138,11 @@ describe("useModelsSync", () => {
         fetchStatus: "fetching",
       })
     )
+    flush()
     expect(screen.queryByText("Suspended")).toBeNull()
+    flush()
     expect(screen.getByRole("button", { name: "GPT-4" })).toBe(original)
+    flush()
     expect(document.activeElement).toBe(draft)
     resolve({ ...response, models: [...openRouterFixtures].reverse() })
     await reset
@@ -144,12 +152,48 @@ describe("useModelsSync", () => {
         fetchStatus: "idle",
       })
     )
+    flush()
     expect(screen.getByRole("button", { name: "GPT-4" })).toBe(original)
+    flush()
     expect(document.activeElement).toBe(draft)
     queryClient.setQueryData(key, { models: [], syncedAt: Date.now() + 1 })
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "GPT-4" })).toBeNull()
     )
+  })
+
+  it("refreshes a stale catalog on focus, not on a timer", async () => {
+    vi.useFakeTimers()
+    try {
+      mockFetchOpenRouterModelsPage.mockReset().mockResolvedValue({
+        models: [openRouterFixtures[0]],
+        recommendedModelIds: [],
+        filterOptions: emptyFilterOptions,
+        page: 1,
+        nextPage: 0,
+        pageSize: 100,
+      })
+      const Picker = () => {
+        useModelsSync()
+        return null
+      }
+      focusManager.setFocused(true)
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <Picker />
+        </QueryClientProvider>
+      ))
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(1)
+
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(2)
+    } finally {
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
+    }
   })
 
   it("should fetch all OpenRouter models with pagination", async () => {
@@ -189,11 +233,15 @@ describe("useModelsSync", () => {
     const sync = renderModelsSync()
 
     await waitFor(() => {
+      flush()
       expect(sync().allModels().length).toBeGreaterThan(0)
     })
 
+    flush()
     expect(sync().allModels()).toHaveLength(2)
+    flush()
     expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(2)
+    flush()
     expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledWith(
       expect.objectContaining({ includeLegacy: true })
     )
@@ -212,12 +260,15 @@ describe("useModelsSync", () => {
     const sync = renderModelsSync()
 
     await waitFor(() => {
+      flush()
       expect(sync().allModels()).toHaveLength(2)
     })
 
     sync().setFilters({ ...sync().filters(), search: "gpt" })
 
+    flush()
     expect(sync().filteredModels()).toHaveLength(1)
+    flush()
     expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
   })
 
@@ -234,17 +285,22 @@ describe("useModelsSync", () => {
     const sync = renderModelsSync()
 
     await waitFor(() => {
+      flush()
       expect(sync().allModels()).toHaveLength(2)
     })
 
     sync().setFilters({ ...sync().filters(), pricing: "free" })
 
+    flush()
     expect(sync().filteredModels()).toHaveLength(1)
+    flush()
     expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
 
     sync().setFilters({ ...sync().filters(), pricing: "paid" })
 
+    flush()
     expect(sync().filteredModels()).toHaveLength(1)
+    flush()
     expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
   })
 
@@ -261,12 +317,15 @@ describe("useModelsSync", () => {
     const sync = renderModelsSync()
 
     await waitFor(() => {
+      flush()
       expect(sync().allModels()).toHaveLength(2)
     })
 
     sync().setFilters({ ...sync().filters(), capability: "image" })
 
+    flush()
     expect(sync().filteredModels()).toHaveLength(1)
+    flush()
     expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
   })
 
@@ -283,15 +342,20 @@ describe("useModelsSync", () => {
     const sync = renderModelsSync()
 
     await waitFor(() => {
+      flush()
       expect(sync().allModels()).toHaveLength(2)
     })
 
+    flush()
     expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
+    flush()
     expect(sync().filteredModels()[1].name).toBe("openai/gpt-4")
 
     sync().setFilters({ ...sync().filters(), releaseSort: "release_asc" })
 
+    flush()
     expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
+    flush()
     expect(sync().filteredModels()[1].name).toBe("anthropic/claude-3")
   })
 
@@ -315,15 +379,19 @@ describe("useModelsSync", () => {
 
     const sync = renderModelsSync()
 
+    flush()
     expect(sync().isLoading()).toBe(true)
+    flush()
     expect(sync().isSyncing()).toBe(true)
 
     resolveFetch()
 
     await waitFor(() => {
+      flush()
       expect(sync().isLoading()).toBe(false)
     })
 
+    flush()
     expect(sync().allModels()).toHaveLength(2)
   })
 })

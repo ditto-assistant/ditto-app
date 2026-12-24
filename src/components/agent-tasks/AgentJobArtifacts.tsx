@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Ban,
   Database,
@@ -11,7 +12,7 @@ import {
   Music,
   Package,
 } from "lucide-solid"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { VirtualizedList } from "@/components/ui/VirtualizedList"
@@ -20,6 +21,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
+import type { JSX } from "@solidjs/web"
 
 interface AgentJobArtifactsProps {
   jobId: string
@@ -381,7 +383,7 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const t = useT()
   const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
   const pages = createMemo(() =>
-    query.isPending ? [] : (query.data?.pages ?? [])
+    query.isPending ? [] : (queryData(query)?.pages ?? [])
   )
   const { viewArtifact } = useArtifactViewer()
 

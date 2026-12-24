@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import { GenUICardSchema } from "@/components/chat-message/genUIProtocol"
 import {
@@ -113,33 +114,46 @@ describe("it must not swallow ordinary messages", () => {
 })
 
 describe("capability destination mapping", () => {
+  // Every page is a Settings tab (DITTO-2472); links written with a retired
+  // Customize prefix (an older manifest, the backend's copy) still land.
   it.each([
-    ["/settings/preferences", "preferences", "settings"],
-    ["/settings/models", "models", "ai"],
-    ["/ai/models", "models", "ai"],
-    ["/ai/agents", "agents", "ai"],
-    ["/ai/router", "endpoints", "ai"],
-    ["/connections/apps", "apps", "connections"],
-    ["/connections/mcp", "mcp", "connections"],
-    ["/connections/storage", "storage", "connections"],
-  ])(
-    "resolves %s to its supported tab and owning space",
-    async (path, tab, space) => {
-      const { mainSurface, requestSettings, settingsSurfaceTab } =
-        await import("@/hooks/useHomeScreen")
-      const target = tabForCapabilityLink(path)
-      expect(target).toBe(tab)
-      requestSettings(target!)
-      expect(mainSurface()).toBe(space)
-      expect(settingsSurfaceTab()).toBe(tab)
-    }
-  )
+    ["/settings/preferences", "preferences"],
+    ["/settings/models", "models"],
+    ["/ai/models", "models"],
+    ["/ai/agents", "agents"],
+    ["/customize/models", "models"],
+    ["/customize/workflows", "workflows"],
+    ["/settings/consoles", "consoles"],
+    ["/connections/apps", "apps"],
+    ["/settings/apps", "apps"],
+    ["/connections/mcp", "mcp"],
+    // Moved to Settings > Data & Privacy (DITTO-2126); old links still land.
+    ["/connections/storage", "storage"],
+    ["/settings/storage", "storage"],
+    ["/connections/secrets", "secrets"],
+    ["/connections/models", "models"],
+    // Ditto Code lives under Models; Teleport has its own tab under Data controls.
+    ["/connections/ditto-code", "ditto-code"],
+    ["/connections/teleport", "teleport"],
+    ["/customize/teleport", "teleport"],
+    ["/settings/teleport", "teleport"],
+    ["/settings/local-computer", "local-computer"],
+  ])("resolves %s to Settings → %s", async (path, tab) => {
+    const { mainSurface, requestSettings, settingsSurfaceTab } =
+      await import("@/hooks/useHomeScreen")
+    const target = tabForCapabilityLink(path)
+    expect(target).toBe(tab)
+    requestSettings(target!)
+    flush()
+    expect(mainSurface()).toBe("settings")
+    expect(settingsSurfaceTab()).toBe(tab)
+  })
 
   it.each([
     undefined,
     "/ai/unknown",
-    "/ai/usage",
-    "/connections/models",
+    "/connections/unknown",
+    "/customize/unknown",
     "/settings/unknown",
     "https://example.com/ai/models",
     "/files",

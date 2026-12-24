@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent replies in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay in your conversation while access updates",
+          "description": "Agent replies stay visible while Ditto checks which knowledge graphs you can access. Switching chats is also less likely to be interrupted by background updates."
+        }
+      ]
+    }
+  ]
+}

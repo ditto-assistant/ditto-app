@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest"
+import { documentAssistantRoutes } from "./documentAssistant"
+import { createRouter } from "./router"
+
+const dispatch = createRouter(documentAssistantRoutes)
+
+describe("stateless document assistant simulator", () => {
+  it("returns a clearly labelled answer without proposing mutations", () => {
+    const response = dispatch("/v1/prompt", "POST", {
+      systemPrompt: "Return a structured document answer.",
+      userPrompt: "Summarize this document.",
+    })
+    expect(response?.status).toBe(200)
+    expect(response?.body).toEqual({
+      type: "answer",
+      message: expect.stringContaining("simulator response"),
+    })
+    expect(response?.body).not.toHaveProperty("operations")
+  })
+
+  it("rejects missing instructions and does not handle unrelated requests", () => {
+    expect(dispatch("/v1/prompt", "POST", {})?.status).toBe(400)
+    expect(dispatch("/v1/prompt", "GET", {})).toBeNull()
+    expect(dispatch("/other", "POST", {})).toBeNull()
+  })
+})

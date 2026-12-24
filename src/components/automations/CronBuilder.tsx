@@ -1,5 +1,5 @@
-import { Component, createEffect, For, Show } from "solid-js"
-import { createStore } from "solid-js/store"
+import { Component, createEffect, For, Show, untrack } from "solid-js"
+import { createStore } from "solid-js"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -114,25 +114,32 @@ export const CronBuilder: Component<{
   onChange: (cron: string) => void
 }> = (props) => {
   const t = useT()
-  const [b, setB] = createStore<BuilderState>(parseCron(props.value))
+  const [b, setB] = createStore<BuilderState>(
+    untrack(() => parseCron(props.value))
+  )
   // Track the last expression we emitted so an external change (e.g. a template
   // or the Advanced field) re-seeds the builder, but our own emits don't loop.
-  let lastEmit = props.value
+  let lastEmit = untrack(() => props.value)
 
-  createEffect(() => {
-    const v = props.value
-    if (v !== lastEmit) {
-      setB(parseCron(v))
-      lastEmit = v
+  createEffect(
+    () => props.value,
+    (v) => {
+      if (v !== lastEmit) {
+        setB(() => parseCron(v))
+        lastEmit = v
+      }
     }
-  })
+  )
 
   // Apply a state patch, then emit the rebuilt cron (unless we're in custom mode,
   // where the raw field owns the value).
   const patch = (p: Partial<BuilderState>) => {
-    setB(p)
-    if (b.freq === "custom") return
-    const c = buildCron(b)
+    const next = { ...b, ...p }
+    setB((draft) => {
+      Object.assign(draft, p)
+    })
+    if (next.freq === "custom") return
+    const c = buildCron(next)
     lastEmit = c
     props.onChange(c)
   }
@@ -231,7 +238,7 @@ export const CronBuilder: Component<{
             {(label, i) => (
               <button
                 type="button"
-                aria-pressed={b.days.includes(i())}
+                aria-pressed={b.days.includes(i()) ? "true" : "false"}
                 class={`rounded-md border px-2 py-1 text-xs ${
                   b.days.includes(i())
                     ? "border-primary bg-primary text-primary-foreground"

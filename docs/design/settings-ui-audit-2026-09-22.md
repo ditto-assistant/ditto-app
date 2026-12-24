@@ -32,7 +32,7 @@ No purchases, account deletion, role changes, API-key writes, profile saves, imp
 
 The three-column row switches on according to viewport width, although the two navigation columns have consumed much of that width. Its minimum tracks cannot shrink enough.
 
-**Owners:** `src/components/v2/v2.css:19917–19929`, `V2StudioSettings.css:552–626`, `V2StudioSettingsLayout.tsx:159–172`.
+**Owners:** `src/components/shell/app.css:19917–19929`, `V2StudioSettings.css:552–626`, `V2StudioSettingsLayout.tsx:159–172`.
 
 **Fix direction:** choose the row layout using the actual content container width; stack the controls before their minimum tracks stop fitting. Do not hide the Settings navigation to compensate. Verify expanded/collapsed shell states at 760, 1024, and 1280px and with enlarged text.
 
@@ -64,7 +64,7 @@ The three-column row switches on according to viewport width, although the two n
 
 **Evidence: Source.** Successful embedded saves do not refresh the editing snapshot. Saving again can repeat mutations, and the editor's “current handle” can stay stale until reset or re-entry.
 
-**Owners:** `AccountTabContent.tsx:249–255,693–702,750–766`; `src/components/v2/V2AccountSurface.tsx:960–962`.
+**Owners:** `AccountTabContent.tsx:249–255,693–702,750–766`; `src/components/shell/AccountSurface.tsx:960–962`.
 
 **Fix direction:** replace the baseline after success without remounting the form or losing focus. Test save → save again and handle change → displayed current handle. **Reset changes itself is implemented correctly; this is not a broken-reset finding.**
 
@@ -88,7 +88,7 @@ The three-column row switches on according to viewport width, although the two n
 
 **Evidence: Live + Source.** The nested identity photo is 22 × 40px and the saved-account photo 22 × 36px instead of square. Shared Settings icon CSS forces their wrapper to 22px wide, including bare/avatar wrappers, while image heights remain 40/36px.
 
-**Owners:** `AccountTabContent.tsx:910–914,967–981`; `src/components/v2/V2SettingsPrimitives.tsx:99–107`; `V2StudioSettings.css:316–324`; `v2.css:12667–12689`.
+**Owners:** `AccountTabContent.tsx:910–914,967–981`; `src/components/shell/SettingsPrimitives.tsx:99–107`; `V2StudioSettings.css:316–324`; `v2.css:12667–12689`.
 
 **Fix direction:** scope icon dimensions to actual icons and give avatar slots an explicit non-shrinking square size. Verify identity, saved accounts, and ordinary settings icons together.
 
@@ -256,3 +256,42 @@ Appearance saves immediately, Profile has Save/Reset, provider editors can show 
 5. **Finish visual QA:** light/dark theme pairs, focus visibility, contrast measurements, 200% zoom, RTL, and native-specific notification/billing checks. Confirm scroll and focus survive navigation and background updates.
 
 All component references without a full prefix in this document are under `src/components/modals/Settings/`; V2 layout/CSS references are under `src/components/v2/`. References describe the serving worktree captured above and may move as existing uncommitted work changes.
+
+## Remediation checkpoint
+
+This checkpoint separates the original September 22 browser/source snapshot above from later code. The original evidence and reproduction conditions remain unchanged; its findings are not a current-state claim by themselves.
+
+### Original snapshot
+
+The audit was captured from the serving working tree identified under **Coverage and evidence**. It records the observed defects and source risks at that time, including F01's measured clipping. Findings labelled Live, Source, or Conditional retain those meanings and were not retroactively rewritten.
+
+### Committed baseline: `31b81830b`
+
+The committed remediation baseline includes shared Settings layout/compactness work and updates across Account, Companies, Providers, Dev, Notifications, Voice, Usage, Import/Export, and Code Mode documentation. It also includes the pending-user billing-layout stabilization, focused tests, and simulator stability harness changes. PR #2860 merged this baseline into `v2` as `3379d69f4`; their source trees match. This is not proof that every original finding is closed or that the merged code is deployed.
+
+### Current follow-up working tree
+
+Changes made after that baseline include a modest desktop inner inset for Settings section headings and content; adjacent avatar actions while preserving the current inline Profile editor; a compact Export summary with technical details disclosed; feedback empty-state navigation; company eligibility messaging; localized, compact keyboard rows; a selected-voice summary and searchable voice list; and receipt formatting for very small charges. The existing notification hook and its current workflow notification kinds are preserved. These are code changes under review, not deployment claims.
+
+### Remaining work and acceptance boundary
+
+- **Appearance information architecture:** response/custom instructions still sit within Appearance. Keep them discoverable while choosing an appropriate existing destination or progressive disclosure; no relocation/new route is claimed here.
+- **Plan benefit copy and feature labels:** benefit text and feature labels are sourced verbatim from the subscriptions API. Resolve inconsistencies at that source or agree on a safe presentation contract before changing frontend copy; do not silently paraphrase catalog claims.
+- **Locale and platform acceptance:** `msg`/`T` wiring is not proof of completed translations. Verify a real non-English locale and longer strings. Native notification/billing behavior, RTL, 200% zoom, measured contrast in light/dark themes, and screen-reader output remain unverified.
+- **Original findings:** do not close remaining F/D items from visual changes alone. Use the original evidence labels and controlled fixtures for delayed/error states, and record new live measurements when a finding is rechecked.
+
+### Validation status
+
+Local validation completed:
+
+- Regular production and production simulator builds, typecheck, changed-file lint, and formatting pass.
+- The full suite passed 8,208 tests across 631 files, with 6 skipped. A later Profile scroll fix passed all 32 focused Account tests, including two new regressions for pending data and account isolation.
+- Nine selected production-simulator stability scenarios pass: Account, Usage, Keyboard, App development, Export, Voice, Settings-to-composer focus, and the 320px/390px layout gates. The combined final run passed eight; Account passed separately after its obsolete Cancel-button cleanup was updated for the new disclosure. Scroll, focus, draft, and DOM-preservation assertions were retained.
+- A real browser check caught Profile's identity summary collapsing during a query reset and moving the editor by 94px. The fix retains displayed identity only for the same authenticated user; the final browser probe keeps scroll at 846px through pending, settled, and normal refetch states with no DOM removal or lost input focus.
+- Manual production-simulator checks at 320, 390, 1024, and 1280px cover the changed layouts in light/dark appearances: Export's Download action is visible on the initial phone screen, voice search preserves the selected voice, closing/reopening Profile preserves its draft, Escape cancels shortcut recording with focus retained, and the desktop header/body inset leaves both navigation columns visible.
+
+These checks use simulator fixtures. Live sign-in, payment/export operations, native devices, translation coverage, contrast measurements, RTL, and 200% zoom remain outside this validation. No production account or billing data was mutated.
+
+## October 8 ownership rebase
+
+The branch now contains only the original follow-up commit and scoped repairs on current main. The existing inline Profile editor, current notification kinds, and main Settings spacing are preserved. Identity retention is keyed by account and cleared when a settled profile is empty. Earlier September simulator results above describe the original branch; they do not establish QA of this rebased head. Current-head validation is recorded in the PR.

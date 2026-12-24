@@ -38,8 +38,8 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 vi.mock("@/components/WhatsNew/versionsList", () => ({
-  ALL_VERSIONS_NEWEST_FIRST: Array.from({ length: 12 }, (_, index) => ({
-    version: `${12 - index}.0.0`,
+  ALL_VERSIONS_NEWEST_FIRST: Array.from({ length: 700 }, (_, index) => ({
+    version: `${700 - index}.0.0`,
     Component: () => null,
   })),
 }))
@@ -57,12 +57,15 @@ describe("AboutTabContent", () => {
     cleanup()
   })
 
-  it("shows the Ditto version without native app details on web", () => {
+  it("shows the Ditto version without native app details on web", async () => {
     render(() => <AboutTabContent />)
 
     expect(screen.getByText("Ditto version")).toBeInTheDocument()
     expect(screen.getByText(`v${appVersion}`)).toBeInTheDocument()
     expect(screen.queryByText("App version")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "What's new" })
+    ).not.toBeInTheDocument()
     expect(mocks.getInfo).not.toHaveBeenCalled()
   })
 
@@ -88,25 +91,22 @@ describe("AboutTabContent", () => {
     expect(mocks.getInfo).toHaveBeenCalledTimes(1)
   })
 
-  it("renders recent release notes first and expands the full history on demand", async () => {
+  it("keeps the release list bounded while navigating older notes", async () => {
     render(() => <AboutTabContent />)
-
-    expect(
-      screen.getByRole("button", { name: "Release notes for v12.0.0" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Release notes for v4.0.0" })
-    ).toBeNull()
-
+    const rows = () =>
+      screen.getAllByRole("button", { name: /Release notes for/ })
+    const newer = screen.getByRole("button", { name: "Newer versions" })
+    expect(newer).toBeDisabled()
+    expect(rows()).toHaveLength(20)
+    expect(rows()[0]).toHaveAccessibleName("Release notes for v700.0.0")
     await fireEvent.click(
-      screen.getByRole("button", { name: "Show all 12 versions" })
+      screen.getByRole("button", { name: "Older versions" })
     )
-
-    expect(
-      screen.getByRole("button", { name: "Release notes for v4.0.0" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Show recent versions" })
-    ).toHaveAttribute("aria-expanded", "true")
+    expect(rows()).toHaveLength(20)
+    expect(rows()[0]).toHaveAccessibleName("Release notes for v680.0.0")
+    await fireEvent.click(rows()[1]!)
+    expect(rows()[1]).toHaveAttribute("aria-expanded", "true")
+    await fireEvent.click(newer)
+    expect(rows()[0]).toHaveAccessibleName("Release notes for v700.0.0")
   })
 })

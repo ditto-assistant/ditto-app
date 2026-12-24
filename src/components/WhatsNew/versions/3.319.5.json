@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay in control while chats reconnect",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear lingering typing and loading indicators",
+          "description": "Chats now recover more reliably when a connector is connecting, polling, or reconnecting. The composer no longer stays stuck on a typing message after a reply has finished."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote sessions",
+      "features": [
+        {
+          "type": "new",
+          "title": "Share trusted terminal control by session",
+          "description": "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared."
+        }
+      ]
+    }
+  ]
+}

@@ -28,6 +28,11 @@ export function parseStructuredRecord(
 
   const trimmed = value.trim()
   if (!trimmed) return null
+  // Plain tool text is common in long Router histories. Only an object, an
+  // encoded string or a fenced block can resolve to a record, so skip the
+  // JSON.parse (and its thrown exception) for everything else.
+  if (trimmed[0] !== "{" && trimmed[0] !== '"' && !trimmed.includes("```"))
+    return null
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
 
   try {

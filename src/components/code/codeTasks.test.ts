@@ -3,7 +3,11 @@ import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubStatus } from "@/api/github"
 import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
+  codeTaskNeedsAttention,
+  codeTaskTitle,
+  filterCodeTasks,
   groupCodeTasksByRepo,
+  groupWorkflowTasks,
   latestRunPerTask,
   loadCodeTaskPrefs,
   moveRepoInOrder,
@@ -81,6 +85,85 @@ describe("repoRefFromUrl", () => {
     const b = repoRefFromUrl("https://gitlab.com/team/proj")
     expect(a.key).toBe(b.key)
     expect(a.fullName).toBe("team/proj")
+  })
+})
+
+describe("workflow task organization", () => {
+  const source = {
+    recipeId: "daily-audit",
+    recipeName: "Daily data-exfiltration audit",
+    runId: "run-one",
+    stepId: "scan",
+    stepName: "Scan",
+  }
+  it("groups separate daily runs by trusted source while preserving manual tasks", () => {
+    const jobs = [
+      job({ id: "old", workflowId: "fanout-one", workflowSource: source }),
+      job({
+        id: "new",
+        workflowId: "fanout-two",
+        workflowSource: { ...source, runId: "run-two" },
+      }),
+      job({ id: "manual", title: "My custom title" }),
+    ]
+    const entries = groupWorkflowTasks(jobs)
+    expect(entries).toHaveLength(2)
+    expect(entries.find((entry) => entry.kind === "workflow")).toMatchObject({
+      key: "recipe:daily-audit",
+      name: source.recipeName,
+      tasks: expect.arrayContaining([
+        expect.objectContaining({ id: "old" }),
+        expect.objectContaining({ id: "new" }),
+      ]),
+    })
+    expect(entries.find((entry) => entry.kind === "task")).toMatchObject({
+      job: { id: "manual" },
+    })
+  })
+  it("groups native workflow jobs that have no fanout workflow ID", () => {
+    expect(groupWorkflowTasks([job({ workflowSource: source })])).toMatchObject(
+      [{ kind: "workflow", key: "recipe:daily-audit", name: source.recipeName }]
+    )
+  })
+  it("does not infer recurring origins from identical prompts or labels", () => {
+    const groups = groupWorkflowTasks([
+      job({ workflowId: "one", prompt: "## Daily audit" }),
+      job({ workflowId: "two", prompt: "## Daily audit" }),
+    ])
+    expect(groups).toHaveLength(2)
+    expect(
+      groups.map((entry) => entry.kind === "workflow" && entry.key)
+    ).toEqual(["run:one", "run:two"])
+  })
+  it("uses the prompt when a worker label is only whitespace", () => {
+    expect(
+      codeTaskTitle(
+        job({ subjobLabel: " \n \t", prompt: "## Audit repositories" })
+      )
+    ).toBe("Audit repositories")
+  })
+  it("accepts a translated empty-title fallback without changing custom titles", () => {
+    expect(codeTaskTitle(job({ prompt: " ", subjobLabel: " " }), "Tâche")).toBe(
+      "Tâche"
+    )
+    expect(codeTaskTitle(job({ title: "Task", prompt: " " }), "Tâche")).toBe(
+      "Task"
+    )
+  })
+  it("shows plain worker and prompt fallbacks but leaves custom titles intact", () => {
+    expect(
+      codeTaskTitle(job({ prompt: "## **Audit backend**\nFull instructions" }))
+    ).toBe("Audit backend")
+    expect(
+      codeTaskTitle(
+        job({ prompt: "## Workflow goal", subjobLabel: "- `Audit app`" })
+      )
+    ).toBe("Audit app")
+    expect(
+      codeTaskTitle(
+        job({ title: "# My chosen title", prompt: "something else" })
+      )
+    ).toBe("# My chosen title")
   })
 })
 
@@ -192,6 +275,20 @@ describe("manual order + pins", () => {
     expect(moveRepoInOrder(visible, "b", -1)).toEqual(["b", "a", "c"])
     expect(moveRepoInOrder(visible, "c", 1)).toEqual(["a", "b", "c"])
     expect(moveRepoInOrder(visible, "a", -1)).toEqual(["a", "b", "c"])
+  })
+
+  it("moves past hidden projects without disturbing their positions", () => {
+    const all = ["a", "empty", "b", NO_REPO_KEY]
+    expect(moveRepoInOrder(all, "b", -1, ["a", "b"])).toEqual([
+      "b",
+      "empty",
+      "a",
+    ])
+    expect(moveRepoInOrder(all, "b", 1, ["a", "b"])).toEqual([
+      "a",
+      "empty",
+      "b",
+    ])
   })
 
   it("toggles pins but never pins the no-repo bucket", () => {
@@ -393,5 +490,86 @@ describe("latestRunPerTask", () => {
       job({ id: "b1", threadId: "t-b", createdAt: "2026-09-01T00:00:00.000Z" }),
     ])
     expect(rows.map((row) => row.id).sort()).toEqual(["a2", "b1", "legacy"])
+  })
+})
+
+describe("filterCodeTasks & codeTaskNeedsAttention", () => {
+  const tasks = [
+    job({
+      id: "run-1",
+      status: "running",
+      title: "Fix authz middleware",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+      harness: "claude-code",
+    }),
+    job({
+      id: "appr-1",
+      status: "awaiting_approval",
+      title: "Deploy migration",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+    }),
+    job({
+      id: "fail-1",
+      status: "failed",
+      title: "Lint failures on mobile",
+      repoUrl: "https://github.com/ditto-assistant/ditto-app",
+      canResume: true,
+    }),
+    job({
+      id: "done-1",
+      status: "completed",
+      title: "Add unit tests",
+      repoUrl: "https://github.com/ditto-assistant/ditto-app",
+    }),
+  ]
+
+  it("identifies awaiting_approval and resumable failed tasks as needing attention", () => {
+    expect(codeTaskNeedsAttention(tasks[0])).toBe(false)
+    expect(codeTaskNeedsAttention(tasks[1])).toBe(true)
+    expect(codeTaskNeedsAttention(tasks[2])).toBe(true)
+    expect(
+      codeTaskNeedsAttention(job({ status: "failed", canResume: false }))
+    ).toBe(false)
+    expect(codeTaskNeedsAttention(tasks[3])).toBe(false)
+  })
+
+  it("filters by status bucket and search query across title, repo, and harness", () => {
+    expect(filterCodeTasks(tasks, "", "all").map((t) => t.id)).toEqual([
+      "run-1",
+      "appr-1",
+      "fail-1",
+      "done-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "active").map((t) => t.id)).toEqual([
+      "run-1",
+      "appr-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "attention").map((t) => t.id)).toEqual([
+      "appr-1",
+      "fail-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "failed").map((t) => t.id)).toEqual([
+      "fail-1",
+    ])
+    expect(
+      filterCodeTasks(tasks, "claude-code", "all").map((t) => t.id)
+    ).toEqual(["run-1"])
+    expect(
+      filterCodeTasks(tasks, "ditto-app", "attention").map((t) => t.id)
+    ).toEqual(["fail-1"])
+    expect(filterCodeTasks(tasks, "nonexistent", "all")).toEqual([])
+    const multiRepo = job({
+      id: "multi-1",
+      status: "running",
+      title: "Cross-repo refactor",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+      repoUrls: [
+        "https://github.com/ditto-assistant/backend",
+        "https://github.com/ditto-assistant/landing-astro",
+      ],
+    })
+    expect(
+      filterCodeTasks([multiRepo], "landing-astro", "all").map((t) => t.id)
+    ).toEqual(["multi-1"])
   })
 })

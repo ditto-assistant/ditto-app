@@ -1,3 +1,4 @@
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
@@ -10,6 +11,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import MCPServersTabContent from "./MCPServersTabContent"
+import { clearMCPReconnect, openMCPReconnect } from "@/lib/mcpReconnect"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 
 const mocks = vi.hoisted(() => ({
   servers: [] as MCPServer[],
@@ -19,8 +22,38 @@ const mocks = vi.hoisted(() => ({
   deleteServer: vi.fn(),
   startOAuth: vi.fn(),
   disconnectOAuth: vi.fn(),
+  refreshTools: vi.fn(),
   showConfirmationDialog: vi.fn(),
   refetch: vi.fn(),
+  dataUpdatedAt: undefined as (() => number) | undefined,
+  toastSuccess: vi.fn(),
+  requestSettings: vi.fn(),
+  requestConnectorManager: vi.fn(),
+}))
+
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/components/apps/connectorManagerRequest", () => ({
+  requestConnectorManager: mocks.requestConnectorManager,
+}))
+
+const routerMocks = vi.hoisted(() => ({
+  searchParams: {} as Record<string, string | undefined>,
+  setSearchParams: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [
+    routerMocks.searchParams,
+    routerMocks.setSearchParams,
+  ],
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -45,6 +78,9 @@ vi.mock("@/hooks/useMCPServers", () => ({
     get data() {
       return { servers: mocks.servers }
     },
+    get dataUpdatedAt() {
+      return mocks.dataUpdatedAt?.()
+    },
     refetch: mocks.refetch,
   }),
   useMCPServerTools: () => ({
@@ -55,6 +91,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
   }),
   useCreateMCPServer: () => ({
     isPending: false,
+    mutate: mocks.createServer,
     mutateAsync: mocks.createServer,
   }),
   useUpdateMCPServer: () => ({
@@ -65,10 +102,16 @@ vi.mock("@/hooks/useMCPServers", () => ({
   useDeleteMCPServer: () => ({ mutate: mocks.deleteServer }),
   useStartMCPServerOAuth: () => ({
     isPending: false,
+    mutate: mocks.startOAuth,
     mutateAsync: mocks.startOAuth,
   }),
   useDisconnectMCPServerOAuth: () => ({
     mutate: mocks.disconnectOAuth,
+  }),
+  useRefreshMCPServerTools: () => ({
+    isPending: false,
+    mutate: mocks.refreshTools,
+    mutateAsync: mocks.refreshTools,
   }),
 }))
 
@@ -95,8 +138,7 @@ const makeServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   ...overrides,
 })
 
-const renderTab = () => {
-  const queryClient = new QueryClient()
+const renderTab = (queryClient = new QueryClient()) => {
   // The tab keeps its rows in an effect-owned store fed from the authenticated
   // cache entry, so a background refresh cannot blank them (#2628). Seed the
   // same key the component reads.
@@ -126,7 +168,7 @@ describe("MCPServersTabContent", () => {
       within(group).getByRole("button", { name: "Add Server" })
     ).toBeInTheDocument()
     expect(
-      within(group).getByText("No MCP servers configured")
+      within(group).getByText("No third-party servers yet")
     ).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
   })
@@ -143,6 +185,7 @@ describe("MCPServersTabContent", () => {
     expect(disclosure.contains(edit)).toBe(false)
 
     fireEvent.click(disclosure)
+    flush()
 
     expect(disclosure).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Created:")).toBeInTheDocument()
@@ -152,5 +195,464 @@ describe("MCPServersTabContent", () => {
     expect(
       screen.getByRole("button", { name: "Delete server" })
     ).toBeInTheDocument()
+  })
+
+  it("moves focus into the Create Server form and back to Add Server on Cancel", async () => {
+    renderTab()
+
+    const add = screen.getByRole("button", { name: "Add Server" })
+    add.focus()
+    fireEvent.click(add)
+    flush()
+
+    const name = await screen.findByLabelText("Name *")
+    await vi.waitFor(() => expect(document.activeElement).toBe(name))
+    expect(screen.queryByRole("button", { name: "Add Server" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+
+    // Add Server comes back as a new node; focus lands on it, not <body>.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add Server" })
+      )
+    )
+  })
+
+  it("returns focus to the server's Edit button when the edit form is cancelled", async () => {
+    mocks.servers = [makeServer()]
+    renderTab()
+
+    const edit = screen.getByRole("button", { name: "Edit server" })
+    edit.focus()
+    fireEvent.click(edit)
+    flush()
+
+    const name = await screen.findByLabelText("Name *")
+    await vi.waitFor(() => expect(document.activeElement).toBe(name))
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
+  it("refreshes custom MCP server tools from both the row action and expanded panel with per-row loading state", async () => {
+    let resolveRefresh!: (value: unknown) => void
+    mocks.refreshTools.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        })
+    )
+    mocks.servers = [
+      makeServer({
+        id: "srv-backroom",
+        name: "sn118_backroom",
+        tool_count: 2,
+      }),
+      makeServer({
+        id: "srv-disabled",
+        name: "Disabled server",
+        enabled: false,
+      }),
+    ]
+    renderTab()
+
+    // Enabled server shows tool count badge and row-level refresh button; disabled server hides refresh button.
+    expect(screen.getByText("2 tools")).toBeInTheDocument()
+    const enabledRow = document.getElementById("mcp-server-srv-backroom")!
+    const disabledRow = document.getElementById("mcp-server-srv-disabled")!
+    const rowRefreshBtn = within(enabledRow).getByRole("button", {
+      name: "Refresh tools",
+    })
+    expect(
+      within(disabledRow).queryByRole("button", {
+        name: "Refresh tools",
+      })
+    ).toBeNull()
+
+    // Clicking triggers refresh and disables the button while in flight.
+    fireEvent.click(rowRefreshBtn)
+    flush()
+    expect(mocks.refreshTools).toHaveBeenCalledWith({
+      id: "srv-backroom",
+      name: "sn118_backroom",
+    })
+    expect(rowRefreshBtn).toBeDisabled()
+    expect(rowRefreshBtn).toHaveAttribute("aria-label", "Refreshing tools…")
+    expect(rowRefreshBtn).toHaveAttribute("aria-busy", "true")
+
+    // Expanding shows the in-panel Refresh tools button in its loading state too.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand details for sn118_backroom",
+      })
+    )
+    flush()
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled()
+
+    // Resolving re-enables both buttons cleanly.
+    resolveRefresh({
+      server_id: "srv-backroom",
+      server_name: "sn118_backroom",
+      added: ["new_tool"],
+      updated: [],
+      removed: [],
+      total: 3,
+      refreshedAt: new Date("2026-11-29T19:00:00Z"),
+      tools: [],
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    expect(rowRefreshBtn).not.toBeDisabled()
+    expect(
+      within(enabledRow).getAllByRole("button", { name: "Refresh tools" })
+    ).toHaveLength(2)
+    for (const btn of within(enabledRow).getAllByRole("button", {
+      name: "Refresh tools",
+    })) {
+      expect(btn).not.toBeDisabled()
+    }
+  })
+})
+
+// A branded connector is the partner's app and lives only on Connectors with
+// the person's other apps. Custom tools (MCP) lists the person's own servers
+// and points at Connectors for the rest. Every connector the backend
+// registry serves is checked.
+describe("MCPServersTabContent branded connectors", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routerMocks.searchParams = {}
+    mocks.servers = []
+  })
+  afterEach(() => {
+    clearMCPReconnect()
+    vi.unstubAllGlobals()
+    cleanup()
+    routerMocks.searchParams = {}
+  })
+
+  const brandedServer = (
+    connector: (typeof FIXTURE_CONNECTORS)[number],
+    overrides: Partial<MCPServer> = {}
+  ) =>
+    makeServer({
+      id: `srv-${connector.id}`,
+      name: "my renamed server",
+      config: { url: connector.url, auth_type: "oauth" },
+      oauth_status: "connected",
+      connector,
+      ...overrides,
+    })
+
+  it.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
+    "does not list a %s server, and points to Connectors instead",
+    async (_, connector) => {
+      mocks.servers = [brandedServer(connector), makeServer()]
+      const { container } = renderTab()
+      expect(
+        screen.queryByRole("button", {
+          name: `Expand details for ${connector.name}`,
+        })
+      ).toBeNull()
+      expect(screen.queryByText("my renamed server")).toBeNull()
+      expect(screen.queryByText(connector.url)).toBeNull()
+      expect(container.querySelector("img")).toBeNull()
+      // The person's own server is still listed.
+      expect(
+        screen.getByRole("button", { name: "Expand details for Test server" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          `${connector.name} is on Connectors with your other apps.`
+        )
+      ).toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Connectors" })
+      )
+      expect(mocks.requestSettings).toHaveBeenCalledWith("apps")
+    }
+  )
+
+  it("names every branded app the person has, once", () => {
+    mocks.servers = FIXTURE_CONNECTORS.slice(0, 2).flatMap((connector) => [
+      brandedServer(connector),
+      brandedServer(connector, { id: `again-${connector.id}` }),
+    ])
+    renderTab()
+    const [first, second] = FIXTURE_CONNECTORS
+    expect(
+      screen.getByText(
+        `${first.name} and ${second.name} are on Connectors with your other apps.`
+      )
+    ).toBeInTheDocument()
+    // With only branded servers, the list itself is empty.
+    expect(screen.getByText("No third-party servers yet")).toBeInTheDocument()
+  })
+
+  const addServer = async (url: string) => {
+    await fireEvent.click(screen.getByRole("button", { name: "Add Server" }))
+    fireEvent.input(screen.getByLabelText("Name *"), {
+      target: { value: "hand added" },
+    })
+    fireEvent.input(screen.getByLabelText("URL *"), {
+      target: { value: url },
+    })
+    flush()
+    await fireEvent.submit(screen.getByLabelText("URL *").closest("form")!)
+  }
+
+  it("hands a partner's server added by hand to its app on Connectors, announced once", async () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.createServer.mockResolvedValue(
+      brandedServer(connector, {
+        id: "created",
+        config: { url: connector.url },
+      })
+    )
+    renderTab()
+    await addServer(connector.url)
+    await vi.waitFor(() =>
+      expect(mocks.requestConnectorManager).toHaveBeenCalledWith({
+        connectorId: connector.id,
+        serverId: "created",
+        popup: undefined,
+      })
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+      `${connector.name} is on Connectors with your other apps`
+    )
+  })
+
+  it("announces the person's own new server once, as a server", async () => {
+    mocks.createServer.mockResolvedValue(makeServer({ id: "created" }))
+    renderTab()
+    await addServer("https://mcp.example.com")
+    await vi.waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+        "MCP server created"
+      )
+    )
+    expect(mocks.requestConnectorManager).not.toHaveBeenCalled()
+  })
+
+  it("says nothing about Connectors when every server is the person's own", () => {
+    mocks.servers = [makeServer()]
+    renderTab()
+    expect(screen.queryByTestId("branded-connectors-moved")).toBeNull()
+  })
+
+  it("sends a reconnect link for a branded server to its manager on Connectors", () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.servers = [brandedServer(connector, { oauth_status: "expired" })]
+    routerMocks.searchParams = { reconnect: `srv-${connector.id}` }
+    renderTab()
+    flush()
+    expect(mocks.requestConnectorManager).toHaveBeenCalledExactlyOnceWith({
+      connectorId: connector.id,
+      serverId: `srv-${connector.id}`,
+    })
+    expect(document.querySelectorAll("[data-reconnect-target]")).toHaveLength(0)
+  })
+
+  it("hands a branded server's reconnect window to its manager on Connectors", () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.servers = [brandedServer(connector, { oauth_status: "expired" })]
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect(`/connections/mcp?reconnect=srv-${connector.id}`)
+    renderTab()
+    flush()
+    expect(mocks.requestConnectorManager).toHaveBeenCalledExactlyOnceWith({
+      connectorId: connector.id,
+      serverId: `srv-${connector.id}`,
+      popup,
+    })
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+})
+
+// DITTO-1639: a lapsed MCP sign-in notifies its owner with a link to
+// /connections/mcp?reconnect=<id>. Following it must land on that server's
+// Reconnect button, not on a list the person has to search.
+describe("MCP reconnect deep link", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routerMocks.searchParams = {}
+    mocks.servers = [
+      makeServer({ id: "other", name: "Other server" }),
+      makeServer({
+        id: "srv-1",
+        name: "SN118 Backroom",
+        config: { url: "https://backroom.example.com/mcp", auth_type: "oauth" },
+        oauth_status: "expired",
+      }),
+    ]
+  })
+  afterEach(() => {
+    clearMCPReconnect()
+    vi.unstubAllGlobals()
+    cleanup()
+    routerMocks.searchParams = {}
+  })
+
+  it("starts the named server's OAuth flow in the window opened by the notification", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    const open = vi.fn(() => popup)
+    vi.stubGlobal("open", open)
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+    expect(mocks.startOAuth).toHaveBeenCalledExactlyOnceWith("srv-1")
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it("closes the reserved window without starting OAuth for an unknown server", () => {
+    const popup = { close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect("/connections/mcp?reconnect=gone")
+    renderTab()
+    flush()
+
+    expect(popup.close).toHaveBeenCalledOnce()
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+  })
+
+  it("expands, marks and focuses the named server's Reconnect button", async () => {
+    routerMocks.searchParams = { reconnect: "srv-1" }
+    renderTab()
+    flush()
+
+    const reconnect = await screen.findByRole("button", {
+      name: "Reconnect SN118 Backroom",
+    })
+    await vi.waitFor(() => expect(document.activeElement).toBe(reconnect))
+    const row = reconnect.closest("[data-reconnect-target]")
+    expect(row).not.toBeNull()
+    expect(
+      within(row as HTMLElement).getByRole("button", {
+        name: "Collapse details for SN118 Backroom",
+      })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(document.querySelectorAll("[data-reconnect-target]")).toHaveLength(1)
+    expect(routerMocks.setSearchParams).toHaveBeenCalledWith(
+      { reconnect: undefined },
+      { replace: true, scroll: false }
+    )
+
+    // One tap on it starts that server's sign-in.
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    fireEvent.click(reconnect)
+    await vi.waitFor(() =>
+      expect(mocks.startOAuth).toHaveBeenCalledWith("srv-1")
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it("ignores a server id it does not know", () => {
+    routerMocks.searchParams = { reconnect: "gone" }
+    renderTab()
+    flush()
+    expect(document.querySelectorAll("[data-reconnect-target]")).toHaveLength(0)
+    expect(
+      screen.queryByRole("button", { name: /^Reconnect / })
+    ).not.toBeInTheDocument()
+  })
+})
+
+// DITTO-1818: a HighLevel MCP sign-in finished but Ditto never noticed. The
+// authorization server's Cross-Origin-Opener-Policy severs the popup, so its
+// postMessage never arrives and popup.closed reads true straight away.
+describe("MCP OAuth completion without the popup's help", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.servers = []
+  })
+  afterEach(() => {
+    cleanup()
+    mocks.dataUpdatedAt = undefined
+    vi.unstubAllGlobals()
+  })
+
+  it("announces the connection once the server reports it, when the tab regains focus", async () => {
+    const [updatedAt, setUpdatedAt] = createSignal(1)
+    mocks.dataUpdatedAt = updatedAt
+    const oauthServer = makeServer({
+      config: { url: "https://mcp.example.com", auth_type: "oauth" },
+      oauth_status: "not_connected",
+    })
+    mocks.servers = [oauthServer]
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    // Once it leaves about:blank for the authorization server, COOP severs
+    // it and the opener can only ever see it as closed.
+    const popup = {
+      location: { href: "" },
+      get closed() {
+        return popup.location.href !== ""
+      },
+      close: vi.fn(),
+    }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    const queryClient = new QueryClient()
+    renderTab(queryClient)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect via OAuth" }))
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+
+    // The authorization server redirected to the backend callback, which
+    // stored the token. The popup closed itself; nothing was posted here.
+    mocks.servers = [{ ...oauthServer, oauth_status: "connected" }]
+    queryClient.setQueryData(["mcpServers", "test-user"], {
+      servers: mocks.servers,
+    })
+    setUpdatedAt(2)
+    flush()
+    window.dispatchEvent(new Event("focus"))
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("MCP server connected")
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+
+    // A popup that kept its opener may still post its hint afterwards; the
+    // connection was already announced.
+    const hint = new MessageEvent("message", {
+      origin: "https://api.example.com",
+      data: { type: "ditto-mcp-oauth", success: true },
+    })
+    Object.defineProperty(hint, "source", { value: popup })
+    window.dispatchEvent(hint)
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
   })
 })

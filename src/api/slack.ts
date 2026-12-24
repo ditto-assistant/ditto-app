@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 export const SlackInstallSettingsSchema = z.object({
   responseMode: z.enum(["mention", "all"]).optional(),
@@ -117,8 +118,7 @@ export async function updateSlackInstall(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update Slack install: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return SlackInstallSchema.parse(data)
@@ -136,6 +136,32 @@ export async function deleteSlackInstall(
     const text = await res.text()
     throw new Error(text || `Failed to remove Slack install: ${res.status}`)
   }
+}
+
+export interface IdentityLinkContext {
+  provider: string
+  teamId: string
+  teamName?: string
+  externalUserId: string
+  authorized: boolean
+}
+
+export async function peekIdentityLink(
+  token: string
+): Promise<IdentityLinkContext> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/identity-links/peek`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to inspect account link: ${res.status}`)
+  }
+  return (await res.json()) as IdentityLinkContext
 }
 
 export async function consumeIdentityLink(token: string): Promise<void> {

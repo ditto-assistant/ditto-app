@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { getSubjectById } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { ModalId, useModal } from "@/hooks/useModal"

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/i18n", () => ({
@@ -10,7 +10,9 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { startGuidePrompt } from "@/components/workflows/startGuide"
-import { WorkflowGuideCard, WorkflowGuideSchema } from "./WorkflowGuideCard"
+import { WorkflowGuideCard } from "./WorkflowGuideCard"
+import { WorkflowGuideSchema } from "./workflowGuideCardProtocol"
+import type { JSX } from "@solidjs/web"
 
 describe("a guide started in a chat", () => {
   const result = {

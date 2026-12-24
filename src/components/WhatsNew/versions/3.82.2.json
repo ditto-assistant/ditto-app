@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Pick up where you left off on Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Your Home conversation survives a reload",
+          "description": "Return to Home or reload the app and your recent question and answer are still there. If a reload interrupts an answer, your question returns to the composer so you can choose whether to send it again."
+        }
+      ]
+    }
+  ]
+}

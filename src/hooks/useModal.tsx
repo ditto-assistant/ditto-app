@@ -1,15 +1,32 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
 import {
+  type Component,
   createContext,
-  ErrorBoundary,
-  Index,
-  JSX,
+  Errored,
+  For,
+  Loading,
   Show,
-  Suspense,
   useContext,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { captureDialogOpener } from "@/lib/modal-accessibility"
+import {
+  applyUpdate,
+  updateApplyError,
+  updateApplying,
+} from "@/lib/updateService"
+import { dynamic, type JSX } from "@solidjs/web"
 
 // Numeric const-enum pattern for O(1) array access
 export const ModalId = {
@@ -44,6 +61,12 @@ interface SingleModalState {
   component: () => JSX.Element
   initialTabId?: string
   openingContext?: "agent"
+  /**
+   * What had focus when the modal was opened. A cold open mounts the modal more
+   * than once (its loading view, then the real one), and by the second mount
+   * focus has left the opener, so the modal can't capture it itself.
+   */
+  openedFrom?: HTMLElement | null
 }
 
 interface ModalContextType {
@@ -63,9 +86,17 @@ const ModalContext = createContext<ModalContextType | null>(null)
 interface ModalProviderProps {
   children: JSX.Element
   registry: ModalRegistry
+  /** Shared app state needed by both the page and registered modals.
+   * Runs inside ModalContext, so the provider can call useModal itself. */
+  contentProvider?: Component<{ children: JSX.Element }>
 }
 
+const Passthrough: Component<{ children: JSX.Element }> = (props) =>
+  props.children
+
 export function ModalProvider(props: ModalProviderProps) {
+  const t = useT()
+  const ContentProvider = dynamic(() => props.contentProvider ?? Passthrough)
   // Pre-sized array store for O(1) access by numeric ModalId
   const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
     Array(MODAL_COUNT).fill(undefined)
@@ -99,18 +130,26 @@ export function ModalProvider(props: ModalProviderProps) {
             console.error(`No modal registered for id: ${id}`)
             return
           }
+          // Opening again while open comes from inside the modal: keep the
+          // control that first opened it.
+          const openedFrom = modals[id]?.openedFrom ?? captureDialogOpener()
           // Store the component factory function to be called during render
-          setModals(id, {
-            component: registration.component,
-            zIndex: getMaxZIndex() + 1,
-            initialTabId: tabId,
-            // Always write this key so a normal reopen clears agent copy.
-            openingContext,
+          setModals((draft) => {
+            draft[id] = {
+              component: registration.component,
+              zIndex: getMaxZIndex() + 1,
+              initialTabId: tabId,
+              // Always write this key so a normal reopen clears agent copy.
+              openingContext,
+              openedFrom,
+            }
           })
         },
         close: () => {
           triggerHaptic(HapticPattern.Medium)
-          setModals(id, undefined)
+          setModals((draft) => {
+            draft[id] = undefined
+          })
         },
         bringToFront: () => {
           const currentModal = modals[id]
@@ -125,7 +164,10 @@ export function ModalProvider(props: ModalProviderProps) {
 
           if (currentModal.zIndex >= maxZIndex) return
 
-          setModals(id, "zIndex", maxZIndex + 1)
+          setModals((draft) => {
+            const modal = draft[id]
+            if (modal) modal.zIndex = maxZIndex + 1
+          })
         },
       })
     }
@@ -168,60 +210,105 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   // Error fallback for modal chunk load failures
-  const modalErrorFallback = (error: Error, reset: () => void) => {
-    console.error("[ModalProvider] Modal render error:", error)
+  const modalErrorFallback = (error: () => unknown, reset: () => void) => {
+    console.error("[ModalProvider] Modal render error:", error())
     return (
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-        <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
-          <div class="flex items-center gap-3 mb-4">
-            <div class="p-2 bg-destructive/10 rounded-full">
-              <AlertTriangle class="h-6 w-6 text-destructive" />
-            </div>
-            <h3 class="text-lg font-semibold text-foreground">
-              Failed to Load Modal
-            </h3>
-          </div>
-          <p class="text-sm text-muted-foreground mb-4">
-            There was an error loading this component. This may be due to a
-            network issue or an outdated app version.
-          </p>
-          <div class="flex gap-3">
-            <button
-              onClick={() => {
-                reset()
-                closeAllModals()
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !updateApplying()) {
+            closeAllModals()
+            reset()
+          }
+        }}
+      >
+        <DialogContent
+          hideCloseButton={updateApplying()}
+          aria-busy={updateApplying() ? "true" : "false"}
+          tabindex="-1"
+          onEscapeKeyDown={(event) => {
+            if (updateApplying()) event.preventDefault()
+          }}
+          onPointerDownOutside={(event) => {
+            if (updateApplying()) event.preventDefault()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle class="flex items-center gap-2">
+              <AlertTriangle class="size-5 shrink-0" aria-hidden="true" />
+              {updateApplying()
+                ? t(msg("Reloading Ditto"))
+                : t(msg("Couldn’t open this panel"))}
+            </DialogTitle>
+            <DialogDescription>
+              {updateApplying()
+                ? t(msg("Drafts are kept. Ditto will reload when ready."))
+                : t(
+                    msg(
+                      "Check your connection and try again. If the problem continues, reload Ditto."
+                    )
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <Show when={updateApplyError()}>
+            {(error) => (
+              <p role="alert" class="feedback-callout">
+                {error()}
+              </p>
+            )}
+          </Show>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={updateApplying()}
+              aria-busy={updateApplying() ? "true" : "false"}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest<HTMLElement>('[data-slot="dialog-content"]')
+                  ?.focus({ preventScroll: true })
+                applyUpdate()
               }}
-              class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
             >
-              <RefreshCw class="h-4 w-4" />
-              Retry
-            </button>
-            <button
-              onClick={() => window.location.reload()}
-              class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
-            >
-              Reload App
-            </button>
-          </div>
-        </div>
-      </div>
+              <span class="notification-action-label">
+                <span class="is-reserved" aria-hidden="true">
+                  {t(msg("Reload Ditto"))}
+                </span>
+                <span class="is-reserved" aria-hidden="true">
+                  {t(msg("Reloading…"))}
+                </span>
+                <span class="is-current" aria-live="polite">
+                  {updateApplying()
+                    ? t(msg("Reloading…"))
+                    : t(msg("Reload Ditto"))}
+                </span>
+              </span>
+            </Button>
+            <Button disabled={updateApplying()} onClick={reset}>
+              <RefreshCw class="size-4" aria-hidden="true" />
+              {t(msg("Try again"))}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     )
   }
 
   return (
-    <ModalContext.Provider value={contextValue}>
-      {props.children}
-      {/* Render modals with ErrorBoundary to catch chunk load failures*/}
-      <ErrorBoundary fallback={modalErrorFallback}>
-        <Index each={modals}>
-          {(modal) => (
-            <Show when={modal()}>
-              {(m) => <Suspense>{m().component()}</Suspense>}
-            </Show>
-          )}
-        </Index>
-      </ErrorBoundary>
-    </ModalContext.Provider>
+    <ModalContext value={contextValue}>
+      <ContentProvider>
+        {props.children}
+        {/* Render modals with ErrorBoundary to catch chunk load failures*/}
+        <Errored fallback={modalErrorFallback}>
+          <For keyed={false} each={modals}>
+            {(modal) => (
+              <Show when={modal()}>
+                {(m) => <Loading>{m().component()}</Loading>}
+              </Show>
+            )}
+          </For>
+        </Errored>
+      </ContentProvider>
+    </ModalContext>
   )
 }
 

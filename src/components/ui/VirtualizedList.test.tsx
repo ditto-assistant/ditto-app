@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@solidjs/testing-library"
+import { render, screen, waitFor } from "@solidjs/testing-library"
 import { VirtualizedList } from "./VirtualizedList"
 
 describe("VirtualizedList", () => {
@@ -73,5 +73,27 @@ describe("VirtualizedList", () => {
     ))
 
     expect(container.querySelector(".custom-class")).toBeInTheDocument()
+  })
+
+  it("disconnects its resize observer when unmounted", async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = observe
+        disconnect = disconnect
+      }
+    )
+    const { unmount } = render(() => (
+      <VirtualizedList
+        items={mockItems}
+        itemHeight={50}
+        renderItem={(item) => <div>{item.name}</div>}
+      />
+    ))
+    await waitFor(() => expect(observe).toHaveBeenCalledOnce())
+    unmount()
+    expect(disconnect).toHaveBeenCalledOnce()
   })
 })

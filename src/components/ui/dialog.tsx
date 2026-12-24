@@ -11,28 +11,137 @@ import {
 } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
 import {
-  ComponentProps,
+  type Accessor,
+  createContext,
   createEffect,
-  JSX,
+  createSignal,
+  omit,
   onCleanup,
-  splitProps,
+  Show,
+  untrack,
+  useContext,
 } from "solid-js"
 
 import { T } from "@/i18n"
-import { lockAppRootForModal } from "@/lib/modal-accessibility"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
+import {
+  captureDialogOpener,
+  getModalReturnFocusDefault,
+  lockAppRootForModal,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
+import { EnclosingDialogContext } from "@/lib/overlayMount"
+import {
+  acquireTopDrawerDialog,
+  createTopDrawerDialogSlot,
+  getTopDrawerPortalRoot,
+} from "@/lib/topDrawer"
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
-const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
-  document.getElementById("modal-root") ?? document.body
+const DEFAULT_DIALOG_PORTAL_MOUNT = getTopDrawerPortalRoot
 
 const DIALOG_MODAL_Z_INDEX = 50
 
-function Dialog(props: ComponentProps<typeof DialogRoot>) {
-  // Use stable subpath exports rather than Kobalte's mutable compound namespace.
-  // Loading AlertDialog from the root barrel assigns AlertDialog.Content onto the
-  // shared root function in Kobalte 0.13, which otherwise turns ordinary dialogs
-  // into alert dialogs depending on module evaluation order.
-  return <DialogRoot data-slot="dialog" {...props} />
+export const DrawerDialogContext = createContext<{
+  requestedOpen: Accessor<boolean>
+  active: Accessor<boolean>
+  isUnmounted?: () => boolean
+  returnFocusTo?: () => HTMLElement | null
+} | null>(null)
+
+function Dialog(
+  props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }
+) {
+  // Use stable subpath exports rather than Kobalte's compound namespace (in
+  // Kobalte 0.13 loading AlertDialog mutated the shared root function).
+  const parent = useContext(DrawerDialogContext)
+  const local = props
+  const rest = omit(
+    props,
+    "children",
+    "open",
+    "defaultOpen",
+    "onOpenChange",
+    "drawerPriority",
+    "forceMount"
+  )
+  const [uncontrolledOpen, setUncontrolledOpen] = createSignal(
+    local.defaultOpen ?? false
+  )
+  const [scopeCanceled, setScopeCanceled] = createSignal(false)
+  const callerRequestedOpen = () => local.open ?? uncontrolledOpen()
+  const requestedOpen = () => !scopeCanceled() && callerRequestedOpen()
+  const slot = createTopDrawerDialogSlot()
+  const [hasPresented, setHasPresented] = createSignal(false)
+  let unmounted = false
+  let capturedOpener: HTMLElement | null = untrack(requestedOpen)
+    ? captureDialogOpener()
+    : null
+  createEffect(requestedOpen, (open, previous) => {
+    if (open && previous === false) {
+      capturedOpener = captureDialogOpener()
+    }
+  })
+  onCleanup(() => {
+    unmounted = true
+  })
+  createEffect(
+    () => (requestedOpen() ? slot.isActive() : undefined),
+    (active) => {
+      if (active === undefined) setHasPresented(false)
+      else if (active) setHasPresented(true)
+    }
+  )
+  createEffect(callerRequestedOpen, (requested) => {
+    if (!requested) setScopeCanceled(false)
+  })
+  onCleanup(
+    onNotificationScopeReset(() => {
+      // Initial account setup also resets the scope. A closed, mounted dialog
+      // has no stale request to cancel and must remain available to open later.
+      const wasRequested = callerRequestedOpen()
+      setScopeCanceled(wasRequested)
+      setUncontrolledOpen(false)
+      slot.release()
+      if (wasRequested) local.onOpenChange?.(false)
+    })
+  )
+  createEffect(
+    () =>
+      requestedOpen()
+        ? !!local.drawerPriority ||
+          (!!parent && parent.requestedOpen() && parent.active())
+        : undefined,
+    (priority) => {
+      if (priority === undefined) slot.release()
+      else slot.request(priority)
+    }
+  )
+  onCleanup(slot.release)
+  return (
+    <DialogRoot
+      data-slot="dialog"
+      {...rest}
+      forceMount={local.forceMount || (requestedOpen() && hasPresented())}
+      open={requestedOpen() && slot.isActive()}
+      onOpenChange={(open) => {
+        setUncontrolledOpen(open)
+        local.onOpenChange?.(open)
+      }}
+    >
+      <DrawerDialogContext
+        value={{
+          requestedOpen,
+          active: slot.isActive,
+          isUnmounted: () => unmounted,
+          returnFocusTo: () => capturedOpener,
+        }}
+      >
+        {local.children}
+      </DrawerDialogContext>
+    </DialogRoot>
+  )
 }
 
 function DialogTrigger({
@@ -60,14 +169,12 @@ function DialogClose({
 }
 
 function DialogOverlay(props: ComponentProps<typeof DialogOverlayPrimitive>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogOverlayPrimitive
       data-slot="dialog-overlay"
-      class={cn(
-        "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80",
-        local.class
-      )}
+      class={cn("top-drawer-backdrop fixed inset-0 z-50", local.class)}
       {...rest}
     />
   )
@@ -82,57 +189,108 @@ function DialogContent(
   }
 ) {
   const context = useDialogContext()
-  const [local, rest] = splitProps(props, [
+  const drawer = useContext(DrawerDialogContext)
+  let contentElement: HTMLElement | undefined
+  const local = props
+  const rest = omit(
+    props,
     "children",
     "class",
     "forceMount",
     "hideCloseButton",
     "ref",
-  ])
+    "onCloseAutoFocus"
+  )
 
-  createEffect(() => {
-    if (!context.isOpen()) return
+  createEffect(
+    () => (context.isOpen() ? context.modal() : undefined),
+    (modal) => {
+      if (modal === undefined) return
 
-    const releaseBackgroundLock = lockAppRootForModal()
-    onCleanup(() => {
-      releaseBackgroundLock()
-    })
-  })
+      const releaseBackgroundLock = modal ? lockAppRootForModal() : undefined
+      const releaseDrawer = acquireTopDrawerDialog()
+      return () => {
+        releaseBackgroundLock?.()
+        releaseDrawer()
+      }
+    }
+  )
 
   return (
     <DialogPortalPrimitive
       data-slot="dialog-portal"
       mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
     >
-      <DialogOverlayPrimitive
-        data-slot="dialog-overlay"
-        class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80"
-      />
+      <Show when={context.modal()}>
+        <DialogOverlayPrimitive
+          hidden={!context.isOpen()}
+          data-slot="dialog-overlay"
+          class="top-drawer-backdrop fixed inset-0 z-50"
+        />
+      </Show>
       <DialogContentPrimitive
+        hidden={!context.isOpen()}
+        inert={!context.isOpen()}
+        onCloseAutoFocus={(event) => {
+          if (
+            drawer &&
+            !drawer.isUnmounted?.() &&
+            drawer.requestedOpen() &&
+            !drawer.active()
+          ) {
+            event.preventDefault()
+            return
+          }
+          local.onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          const trigger = context.triggerRef()
+          const opener = drawer?.returnFocusTo?.() ?? null
+          const target =
+            (trigger?.isConnected ? trigger : null) ??
+            (opener?.isConnected ? opener : null) ??
+            getModalReturnFocusDefault()
+          if (!target) return
+          event.preventDefault()
+          restoreFocusAfterModalClose(target, {
+            explicit: false,
+            closingRoot: contentElement ?? null,
+          })
+        }}
         ref={(element) => {
+          contentElement = element
           if (typeof local.ref === "function") {
             local.ref(element)
           }
         }}
         data-slot="dialog-content"
+        data-has-close={!local.hideCloseButton ? "true" : "false"}
         data-modal-root="true"
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
-        aria-modal="true"
+        aria-modal={context.modal() ? "true" : "false"}
+        // One column that never grows past the drawer: with the implicit
+        // `auto` track, a grid item's min-content (an unwrapped code line,
+        // a wide table) sized the track, so the whole body widened and the
+        // dialog scrolled sideways. Long content scrolls in its own box.
         class={cn(
-          "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          !local.hideCloseButton && "[&_[data-slot=dialog-header]]:pr-10",
+          "top-drawer-dialog z-50 grid w-full grid-cols-[minmax(0,1fr)] gap-4 p-6 sm:max-w-lg",
           local.class
         )}
         {...rest}
       >
-        {local.children}
+        <EnclosingDialogContext
+          value={{
+            mount: DEFAULT_DIALOG_PORTAL_MOUNT,
+            close: () => context.close(),
+          }}
+        >
+          {local.children}
+        </EnclosingDialogContext>
         {!local.hideCloseButton && (
           <DialogCloseButtonPrimitive
             data-slot="dialog-close"
-            class="ring-offset-background focus-visible:ring-ring absolute right-2 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30"
-            style={{ top: "calc(0.5rem + env(safe-area-inset-top, 0px))" }}
+            class="top-drawer-icon-button absolute z-30 disabled:pointer-events-none"
           >
-            <XIcon />
+            <XIcon size={18} />
             <span class="sr-only">
               <T>Close</T>
             </span>
@@ -144,7 +302,8 @@ function DialogContent(
 }
 
 function DialogHeader(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="dialog-header"
@@ -158,7 +317,8 @@ function DialogHeader(props: ComponentProps<"div">) {
 }
 
 function DialogFooter(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="dialog-footer"
@@ -172,7 +332,8 @@ function DialogFooter(props: ComponentProps<"div">) {
 }
 
 function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogTitlePrimitive
       data-slot="dialog-title"
@@ -188,7 +349,8 @@ function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
 function DialogDescription(
   props: ComponentProps<typeof DialogDescriptionPrimitive>
 ) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogDescriptionPrimitive
       data-slot="dialog-description"

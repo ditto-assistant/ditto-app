@@ -685,6 +685,29 @@ describe("loose Hippius bucket file actions", () => {
     expect(loadedQueryDataOrNull(pendingQuery)).toBeNull()
   })
 
+  it("keeps a first-read failure out of the surrounding modal boundary", () => {
+    const unavailableQuery = {
+      isLoading: false,
+      isPending: false,
+      isError: true,
+      isRefetchError: false,
+      get data(): string {
+        throw new Error("HTTP 404")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(unavailableQuery)).toBeNull()
+    expect(
+      loadedQueryDataOrNull({
+        isLoading: false,
+        isPending: false,
+        isError: true,
+        isRefetchError: true,
+        data: "Previously loaded file",
+      })
+    ).toBe("Previously loaded file")
+  })
+
   it("keeps Open hidden for loose bucket objects", () => {
     expect(
       shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))
@@ -984,6 +1007,31 @@ describe("all-conversations artifact grouping", () => {
       new Set(["agent-1", "agent-2"])
     )
   })
+
+  it.each(["isRepoArchive", "isRepoPlaceholder"])(
+    "retains a repository represented by one %s resource",
+    (kind) => {
+      const groups = groupArtifactsByProject([
+        artifact("managed-repository", {
+          path: "code-repositories/job/repo.zip",
+          metadata: {
+            projectDir: "repository",
+            projectType: "code",
+            [kind]: true,
+          },
+        }),
+        artifact("ordinary-note", {
+          path: "notes/note.md",
+          metadata: { projectDir: "notes" },
+        }),
+      ])
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).toMatchObject({
+        projectDir: "repository",
+        fileCount: 1,
+      })
+    }
+  )
 
   it("scopes duplicate path checks to the target agent", () => {
     const artifacts = [
@@ -1371,7 +1419,7 @@ describe("markdownToEditableHtml — untouched structure fidelity", () => {
     const host = loadIntoDom("+ one\n+ two")
 
     expect(host.querySelectorAll("ul > li")).toHaveLength(2)
-    expect(editableElementToMarkdown(host)).toBe("- one\n- two")
+    expect(editableElementToMarkdown(host)).toBe("+ one\n+ two")
   })
 
   it("keeps mismatched table rows as literal Markdown", () => {

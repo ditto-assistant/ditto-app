@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createInferenceAPIKey,
   createInferenceEndpoint,
@@ -31,7 +31,10 @@ export const INFERENCE_WEBHOOKS_QUERY_KEY = "inferenceEndpointWebhooks"
  * The caller's endpoints. With a `kg` accessor the list is instead every
  * endpoint recording into that graph (any owner), for that Ditto's members.
  */
-export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
+export function useInferenceEndpoints(
+  kg?: Accessor<string | undefined>,
+  enabled?: Accessor<boolean>
+) {
   const scope = () => kg?.() || ""
   return useDittoQuery({
     // The caller-scoped list keeps its original key so persisted caches stay
@@ -45,6 +48,7 @@ export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
         ? `/api/v5/inference/endpoints?kg=${encodeURIComponent(scope())}`
         : "/api/v5/inference/endpoints",
     schema: InferenceEndpointsResponseSchema,
+    enabled,
     staleTime: 60 * 1000,
   })
 }

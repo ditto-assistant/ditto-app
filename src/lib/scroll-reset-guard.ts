@@ -53,6 +53,18 @@ export function scrollPageToTop(from: Element | null | undefined): void {
   }
 }
 
+/**
+ * Moves a guarded scroller to `top` on purpose (a search result, a jump
+ * link): its reset guard takes the new position as the reader's, so landing
+ * at the very top is not "restored" back to where they were. Instant, because
+ * a smooth scroll's intermediate positions would be remembered along the way.
+ */
+export function scrollGuardedTo(element: HTMLElement, top: number): void {
+  const target = Math.max(0, Math.round(top))
+  guardsByElement.get(element)?.reset(target)
+  element.scrollTop = target
+}
+
 const now = () =>
   typeof performance !== "undefined" ? performance.now() : Date.now()
 

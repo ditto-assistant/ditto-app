@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up your own Discord bot in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect a Discord bot without leaving the conversation",
+          "description": "Follow the guided setup in chat, enter your Discord application ID, configure your Secrets vault, and save your bot token securely. The token stays out of your messages and conversation."
+        }
+      ]
+    }
+  ]
+}

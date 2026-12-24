@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.heyditto.ai wss://api.heyditto.ai"
+    />
+    <title>Ditto Live</title>
+    <link rel="stylesheet" href="./client/aura.css" />
+  </head>
+  <body>
+    <div id="aura" class="aura">
+      <div id="aura-orb" class="aura-host"></div>
+    </div>
+    <script src="./aura-shell.js"></script>
+    <script type="module" src="./client/index.js"></script>
+  </body>
+</html>

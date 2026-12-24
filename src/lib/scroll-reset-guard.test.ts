@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { installScrollResetGuard, scrollPageToTop } from "./scroll-reset-guard"
+import {
+  installScrollResetGuard,
+  scrollGuardedTo,
+  scrollPageToTop,
+} from "./scroll-reset-guard"
 
 function createScrollElement(initialScrollTop = 0) {
   const state = { scrollTop: initialScrollTop }
@@ -46,6 +50,25 @@ describe("installScrollResetGuard", () => {
     element.dispatchEvent(new Event("scroll"))
 
     expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
+  it("keeps an intended jump to the top (scrollGuardedTo)", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+    element.dispatchEvent(new Event("scroll"))
+
+    scrollGuardedTo(element, -12)
+    element.dispatchEvent(new Event("scroll"))
+    flushRaf()
+    flushRaf()
+
+    expect(state.scrollTop).toBe(0)
     guard.dispose()
   })
 

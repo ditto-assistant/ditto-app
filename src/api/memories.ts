@@ -1,10 +1,17 @@
+import { MessageContextSchema } from "@/types/messageContext"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 // Import shared types
 import type { ContentV2, Memory } from "@/types/memory"
 import type { StoredContentType } from "@/types/content"
-import { PairMetadataSchema } from "@/api/workflowSuggestions"
+import {
+  MentionChainSchema,
+  MessageMentionSchema,
+  PairMetadataSchema,
+  RespondingAgentSchema,
+} from "@/api/workflowSuggestions"
+import { MemoryFeedSummarySchema } from "@/api/conversationFeedSummary"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
@@ -26,6 +33,7 @@ const ToolCallResponseSchema = z
   .object({
     id: z.coerce.string().optional().default(""),
     output: z.string().optional().default(""),
+    originToolName: z.string().optional(),
   })
   .passthrough()
 
@@ -69,6 +77,35 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
   })
   .passthrough()
 
+const MemoryMatchKindSchema = z
+  .enum([
+    "direct",
+    "entity_bridge",
+    "graph_hop",
+    "date_backlink",
+    "descriptive_echo",
+    "relationship_chain",
+    "fuzzy_match",
+    "entity_timeline",
+    "temporal_anchor",
+    "taxonomic_match",
+    "canonical_gloss",
+  ])
+  .optional()
+  .catch(undefined)
+
+const DisambiguatedNameSchema = z
+  .object({
+    mention: z.string().catch(""),
+    resolved_full_name: z.string().catch(""),
+  })
+  .catch({ mention: "", resolved_full_name: "" })
+
+const MemoryTemporalStateSchema = z
+  .enum(["current", "historical", "superseded", "rival"])
+  .optional()
+  .catch(undefined)
+
 // ============================================================================
 // V3 Memories API
 // ============================================================================
@@ -88,11 +125,40 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
+  // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome",
+  // "chat_platform", "approval_outcome", "system_notification"); see
+  // Memory.messageOrigin.
+  messageContext: MessageContextSchema.optional().catch(undefined),
+  messageOrigin: z
+    .enum([
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+      "approval_outcome",
+      "workflow_authoring",
+      "away_digest",
+      "system_notification",
+      "background_task",
+    ])
+    .optional()
+    .catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),
   lexicalRank: z.number().optional(),
   lexicalTerms: z.number().optional(),
+  matchKind: MemoryMatchKindSchema,
+  bridgeTerm: z.string().optional(),
+  linkedDate: z.string().optional(),
+  temporalState: MemoryTemporalStateSchema,
+  supersededBy: z.string().optional(),
+  correctsMemoryID: z.string().optional(),
+  correctedByMemoryID: z.string().optional(),
+  disambiguated_names: z
+    .array(DisambiguatedNameSchema)
+    .optional()
+    .catch(undefined),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -124,6 +190,17 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         lexicalRank: z.number().optional(),
         lexicalSnippet: z.string().optional(),
         lexicalTerms: z.number().optional(),
+        matchKind: MemoryMatchKindSchema,
+        bridgeTerm: z.string().optional(),
+        linkedDate: z.string().optional(),
+        temporalState: MemoryTemporalStateSchema,
+        supersededBy: z.string().optional(),
+        correctsMemoryID: z.string().optional(),
+        correctedByMemoryID: z.string().optional(),
+        disambiguated_names: z
+          .array(DisambiguatedNameSchema)
+          .optional()
+          .catch(undefined),
       })
     )
     .optional(),
@@ -145,6 +222,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       reranked: z.boolean().optional(),
       hybrid: z.boolean().optional(),
       lexicalHits: z.number().optional(),
+      multiHopHits: z.number().optional(),
     })
     .optional(),
   tokenUsage: z
@@ -167,11 +245,33 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       stopped: z.boolean().optional(),
       execution: z
         .object({
+          orchestration: z
+            .object({
+              mode: z.string(),
+              mainModel: z.string(),
+              costNanoUsd: z.number().nonnegative(),
+              limitNanoUsd: z.number().nonnegative(),
+              steps: z.array(
+                z.object({
+                  role: z.string(),
+                  model: z.string(),
+                  costNanoUsd: z.number().nonnegative(),
+                  elapsedMs: z.number().nonnegative(),
+                  usagePending: z.boolean().optional(),
+                })
+              ),
+            })
+            .optional()
+            .catch(undefined),
           requestID: z.string().optional(),
           // Display-only. A record with an odd routing block drops just that
           // block: one unparseable pair would fail the whole conversations page.
           routing: z
             .object({
+              // Auto's own choice, so a finished reply's header matches the
+              // one announced while it streamed.
+              model: z.string().optional(),
+              effort: z.string().optional(),
               mode: z.string().default(""),
               level: z.string().default(""),
               tier: z.string().default(""),
@@ -221,6 +321,40 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
           ),
         })
         .optional(),
+      routedToolGroups: z
+        .array(
+          z.object({
+            server: z.string(),
+            active: z.number(),
+            total: z.number(),
+            expanded: z.boolean().optional(),
+            reason: z.string().optional(),
+          })
+        )
+        .optional()
+        .catch(undefined),
+      revokedTools: z.array(z.string()).optional().catch(undefined),
+      excludedToolGroups: z.array(z.string()).optional().catch(undefined),
+      blockedSideEffects: z
+        .array(
+          z.object({
+            toolName: z.string(),
+            reason: z.string(),
+          })
+        )
+        .optional()
+        .catch(undefined),
+      memoryComputation: z
+        .object({
+          memoriesAnalyzed: z.number(),
+          summary: z.string(),
+          operation: z.string().optional(),
+          details: z.array(z.string()).optional(),
+          durationMs: z.number(),
+          verified: z.boolean(),
+        })
+        .optional()
+        .catch(undefined),
       estimatedInputBreakdown: z
         .object({
           systemPromptTokens: z.number(),
@@ -235,10 +369,16 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // keys pass through. Absent or null on older pairs; a malformed value is
   // dropped rather than failing the whole page.
   metadata: PairMetadataSchema.optional().catch(undefined),
+  mentions: z.array(MessageMentionSchema).optional().catch(undefined),
+  respondingAgent: RespondingAgentSchema.optional().catch(undefined),
+  mentionChain: MentionChainSchema.optional().catch(undefined),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),
   imageUrls: z.array(z.string()).optional(),
+  // Set by the v5 feed reader (feedItemToMemory), kept on re-parse so a
+  // restored row still knows what it left out.
+  feed: MemoryFeedSummarySchema.optional().catch(undefined),
 })
 
 const MemoriesResponseSchema = z.object({
@@ -367,7 +507,7 @@ export async function deleteExternalMemory(id: string) {
 }
 
 // Full response schema with memories and details
-const SearchWithDetailsResponseSchema = z.object({
+export const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),
   details: z.record(z.string(), SearchWithDetailsPairSchema),
   externalMemories: z.array(ExternalMemorySchema).optional().default([]),

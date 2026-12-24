@@ -9,11 +9,15 @@
  * Dev-only; not routed into the production app.
  */
 
-import { createEffect, createSignal, For } from "solid-js"
+import { createEffect, createMemo, createSignal, For } from "solid-js"
+import { useT } from "@/i18n"
 import { A2UISurface } from "./render/A2UIRenderer"
 import { createSurface } from "./runtime/surface"
 import type { A2UIComponent } from "./runtime/types"
 import { type GenUICardValue, genUIToA2UI } from "./bridge/genUIBridge"
+import { VIEW_SURFACE_CLASS, viewToA2UI } from "./bridge/viewBridge"
+import servedViews from "@/components/chat-message/served-views.json"
+import { ViewSchema } from "@/components/chat-message/viewProtocol"
 import { DITTO_CATALOG_ID } from "./index"
 
 interface Scene {
@@ -21,6 +25,8 @@ interface Scene {
   note: string
   /** Rendered inside a conversation → V2 light chat-card material. */
   conversation?: boolean
+  /** A show_* view, which gets the view-only layout rules. */
+  view?: boolean
   data: Record<string, unknown>
   components: A2UIComponent[]
 }
@@ -198,6 +204,21 @@ const backendCard: GenUICardValue = {
 
 const bridged = genUIToA2UI(backendCard)
 
+// The backend's own output for one show_<kind> call each, through the view
+// bridge — the exact tree a chat answer draws.
+const viewScenes: Scene[] = (servedViews as unknown[]).map((raw) => {
+  const view = ViewSchema.parse(raw)
+  const { components, data } = viewToA2UI(view)
+  return {
+    title: `View: ${view.type}`,
+    conversation: true,
+    view: true,
+    note: "A show_* tool result from the backend fixture. The model chose the kind and the data; the backend wrote which rows differ, the date words and the trend; the bridge chose every component.",
+    data,
+    components,
+  }
+})
+
 const scenes: Scene[] = [
   {
     title: "Backend gen_ui → full luma (the wiring)",
@@ -205,6 +226,76 @@ const scenes: Scene[] = [
     note: "One real backend#2125 card, expanded by the bridge: facts→Table, checklist→List+StatusChip, progress→Progress, options→ChoicePanel, settingControl→RadioGroup, actions→Buttons. The model supplied only data; this tree is derived deterministically on the client.",
     data: bridged.data,
     components: bridged.components,
+  },
+
+  ...viewScenes,
+
+  {
+    title: "Metric and Timeline",
+    conversation: true,
+    note: "The two components views added. A trend is a glyph and a word, never a colour; an estimate says so. Timeline dates arrive already in words, with a machine date for <time>.",
+    data: {
+      steps: [6100, 7200, 5400, 8800, 9214],
+      events: [
+        {
+          when: "Tue, Oct 6, 7:05 AM",
+          datetime: "2026-10-06T07:05",
+          title: "Fly to Lisbon",
+          detail: "TP 1351",
+        },
+        {
+          when: "Sat, Oct 10",
+          datetime: "2026-10-10",
+          title: "Fly home",
+          tone: "caution",
+        },
+      ],
+    },
+    components: [
+      {
+        id: "root",
+        component: "Column",
+        gap: "lg",
+        children: ["metrics", "timeline"],
+      },
+      {
+        id: "metrics",
+        component: "Row",
+        gap: "lg",
+        children: ["steps", "spend"],
+      },
+      {
+        id: "steps",
+        component: "Metric",
+        weight: 1,
+        label: "Steps today",
+        value: "9,214",
+        detail: "Goal 10,000",
+        series: { path: "/steps" },
+        trend: "up",
+      },
+      {
+        id: "spend",
+        component: "Metric",
+        weight: 1,
+        label: "Spent this month",
+        value: "$1,240",
+        trend: "down",
+        estimate: true,
+      },
+      {
+        id: "timeline",
+        component: "Timeline",
+        items: { path: "/events" },
+        emptyState: "timelineEmpty",
+      },
+      {
+        id: "timelineEmpty",
+        component: "Text",
+        variant: "caption",
+        text: "No events yet.",
+      },
+    ],
   },
 
   {
@@ -1248,6 +1339,12 @@ function ScenePanel(props: { scene: Scene }) {
     functions: {
       // Local function demonstrating client-side handling with no round-trip.
       openSheet: () => surface.setData("/sheetOpen", true),
+      // A view's follow-up fills the chat composer; here it is logged.
+      fillComposer: (args) =>
+        setLog((l) => [
+          `fillComposer ${JSON.stringify(args)}`,
+          ...l.slice(0, 2),
+        ]),
     },
   })
 
@@ -1276,9 +1373,11 @@ function ScenePanel(props: { scene: Scene }) {
       <A2UISurface
         surface={surface}
         conversation={props.scene.conversation}
-        class="dt-pad-md"
+        class={
+          props.scene.view ? `dt-pad-md ${VIEW_SURFACE_CLASS}` : "dt-pad-md"
+        }
       />
-      <div class="ditto-a2ui v2-portal-scope">
+      <div class="ditto-a2ui portal-scope">
         <div
           class="dt-pad-md dt-col dt-gap-xs"
           style={{ "border-top": "1px solid var(--border)" }}
@@ -1323,14 +1422,22 @@ function ThemeFrame(props: { theme: "light" | "dark" }) {
 }
 
 export default function A2UIDemo() {
+  const t = useT()
+  const translatedScenes = createMemo(() => {
+    const current = genUIToA2UI(backendCard, t)
+    return [
+      { ...scenes[0]!, data: current.data, components: current.components },
+      ...scenes.slice(1),
+    ]
+  })
   const params = new URLSearchParams(window.location.search)
   const embedded = params.get("embed") === "1"
   const forced = params.get("theme")
 
   // V2 is dark-first; light is `html:not(.dark)`.
   const [dark, setDark] = createSignal(forced ? forced === "dark" : true)
-  createEffect(() => {
-    document.documentElement.classList.toggle("dark", dark())
+  createEffect(dark, (value) => {
+    document.documentElement.classList.toggle("dark", value)
   })
 
   // The outer page is just a splitter; the panes do the rendering.
@@ -1351,13 +1458,13 @@ export default function A2UIDemo() {
 
   return (
     <div
-      class="v2-product-shell"
+      class="product-shell"
       style={{
         "min-height": "100vh",
-        // The --v2-* tokens are scoped to this shell, so the page background
+        // The --app-* tokens are scoped to this shell, so the page background
         // must come from here rather than from body.
-        background: "var(--v2-canvas)",
-        color: "var(--v2-ink)",
+        background: "var(--app-canvas)",
+        color: "var(--app-ink)",
       }}
     >
       <button
@@ -1372,9 +1479,9 @@ export default function A2UIDemo() {
           "min-height": "36px",
           padding: "0 14px",
           "border-radius": "999px",
-          border: "1px solid var(--v2-line)",
-          background: "var(--v2-surface)",
-          color: "var(--v2-ink)",
+          border: "1px solid var(--app-line)",
+          background: "var(--app-surface)",
+          color: "var(--app-ink)",
           font: "600 12px -apple-system, BlinkMacSystemFont, sans-serif",
           cursor: "pointer",
         }}
@@ -1384,7 +1491,7 @@ export default function A2UIDemo() {
       <header
         style={{
           padding: "32px 24px 16px",
-          color: "var(--v2-ink)",
+          color: "var(--app-ink)",
           "font-family": "-apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
@@ -1406,13 +1513,13 @@ export default function A2UIDemo() {
         </p>
       </header>
 
-      <For each={scenes}>
+      <For each={translatedScenes()}>
         {(scene) => (
           <section style={{ "margin-bottom": "24px" }}>
             <div
               style={{
                 padding: "8px 24px",
-                color: "var(--v2-ink)",
+                color: "var(--app-ink)",
                 "font-family": "-apple-system, BlinkMacSystemFont, sans-serif",
               }}
             >
@@ -1430,7 +1537,7 @@ export default function A2UIDemo() {
               <p
                 style={{
                   margin: "4px 0 0",
-                  color: "var(--v2-muted)",
+                  color: "var(--app-muted)",
                   "font-size": "0.8125rem",
                   "max-width": "80ch",
                 }}

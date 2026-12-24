@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pick up where you left off",
+          "description": "Selecting an agent now opens its Main conversation where you left it. Start a new thread or browse all of an agent’s chats from its menu."
+        }
+      ]
+    }
+  ]
+}

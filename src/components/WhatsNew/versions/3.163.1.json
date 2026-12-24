@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More room for your agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the phone home focused on your list",
+          "description": "The phone home no longer repeats an Agents title above the agent list, leaving the Space switcher to lead the screen."
+        }
+      ]
+    }
+  ]
+}

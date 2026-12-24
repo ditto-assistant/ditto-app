@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Publish from your current account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use the active account when publishing",
+          "description": "App publishing now uses the account you’re signed in with, so Ditto attributes each publish action to the correct account."
+        }
+      ]
+    }
+  ]
+}

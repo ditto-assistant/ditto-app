@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Control shared-space app access",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review chat app access requests",
+          "description": "When this feature is available in a shared space, you can review a chat app's request to read its messages and choose whether to allow it. Manage standing approvals in Settings and revoke access when needed."
+        }
+      ]
+    }
+  ]
+}

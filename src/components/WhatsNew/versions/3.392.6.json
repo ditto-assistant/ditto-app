@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover from a rejected X reply",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish your reply in Ditto Browser",
+          "description": "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected."
+        }
+      ]
+    }
+  ]
+}

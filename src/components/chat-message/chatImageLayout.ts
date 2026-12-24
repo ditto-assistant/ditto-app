@@ -1,5 +1,6 @@
-// Reserve chat image geometry on non-replaced elements. Browsers may revise
-// <img> sizing after natural dimensions load, but wrapper boxes stay stable.
+// Reserve attachment geometry on the wrapper so mixed image dimensions do not
+// shift the carousel while each image loads. Generated images use their own
+// intrinsic ratio because a fixed square leaves large blank bands on landscapes.
 export const CHAT_ATTACHMENT_IMAGE_FRAME_CLASS =
   "relative flex w-72 max-w-full items-center justify-center overflow-hidden rounded-md border border-border bg-muted/30 sm:w-[28rem]"
 
@@ -10,9 +11,8 @@ export const CHAT_ATTACHMENT_IMAGE_FRAME_STYLE = {
 export const CHAT_GENERATED_IMAGE_FRAME_CLASS =
   "relative flex w-72 max-w-full items-center justify-center overflow-hidden rounded-md border border-border bg-muted/50 sm:w-[28rem]"
 
-export const CHAT_GENERATED_IMAGE_FRAME_STYLE = {
-  "aspect-ratio": "1 / 1",
-} as const
-
 export const CHAT_IMAGE_OBJECT_CLASS =
   "h-full w-full object-contain cursor-pointer transition-opacity hover:opacity-90"
+
+export const CHAT_GENERATED_IMAGE_OBJECT_CLASS =
+  "h-auto w-full max-h-[min(70dvh,38rem)] object-contain cursor-pointer transition-opacity hover:opacity-90"

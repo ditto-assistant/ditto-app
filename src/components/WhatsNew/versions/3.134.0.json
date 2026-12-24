@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start from Home in your Main chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "See your Home overview in the conversation",
+          "description": "Home now opens your Main conversation with an overview of what happened while you were away, what's waiting, and your recent chats and photos. Choose a suggested reply to send it directly to Main."
+        }
+      ]
+    }
+  ]
+}

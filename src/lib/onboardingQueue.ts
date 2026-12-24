@@ -106,12 +106,17 @@ export class OnboardingQueue {
   }
 
   restore(selections: OnboardingSelection[]) {
+    // TLA+ counterexample (noSelectAfterTerminal):
+    // State 1 (init: jobs=[]) -> State 2 (enqueueActivate: jobs=["activate"])
+    // -> State 3 (restore: jobs=["activate", "select"]).
+    // Guard restore and retry with the same disposed/terminal boundary as enqueue.
+    if (this.disposed || this.terminal) return
     this.failed = selections
     this.retry()
   }
 
   retry() {
-    if (this.disposed) return
+    if (this.disposed || this.terminal) return
     this.error = undefined
     const selections = this.failed
     this.failed = []

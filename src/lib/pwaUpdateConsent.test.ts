@@ -45,6 +45,26 @@ describe("Ditto PWA update configuration", () => {
     expect(config).not.toContain('registerType: "autoUpdate"')
   })
 
+  it("serves OAuth consent from the network, never a cached build", () => {
+    // A connector's sign-in lands on /oauth/consent from another app. With the
+    // cached shell it renders whichever consent screen the browser installed
+    // last, and the update prompt is no help to a one-off visit (DITTO-1057).
+    expect(config).toContain("navigateFallback: undefined")
+    expect(config).toContain("url: offlineShell")
+    expect(config).toMatch(/runtimeCaching:\s*\[\s*navigationRoute,/)
+    // The network copy is only current because hosting never caches it.
+    const hosting = JSON.parse(readRepoFile("firebase.json")) as {
+      hosting: {
+        headers: { source: string; headers: { key: string; value: string }[] }[]
+      }
+    }
+    const all = hosting.hosting.headers.find((rule) => rule.source === "/*")
+    expect(all?.headers).toContainEqual({
+      key: "Cache-Control",
+      value: "no-store",
+    })
+  })
+
   it("leaves a new worker waiting so deferring an update stays safe", () => {
     // With skipWaiting the new worker claims the page immediately and
     // cleanupOutdatedCaches deletes the chunks the RUNNING build still needs,

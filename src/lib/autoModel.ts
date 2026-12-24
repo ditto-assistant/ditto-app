@@ -1,5 +1,4 @@
 import type { LLMModel } from "@/api/schemas/model"
-import { DEFAULT_PREFERENCES } from "@/constants"
 import { msg, type TranslateFn } from "@/i18n"
 import type { Model } from "@/types/llm"
 
@@ -21,7 +20,7 @@ export const AUTO_LEVELS: readonly AutoLevel[] = [
   "thorough",
 ]
 
-export const DEFAULT_AUTO_LEVEL: AutoLevel = "quick"
+export const DEFAULT_AUTO_LEVEL: AutoLevel = "balanced"
 
 const AUTO_MODEL_IDS: Record<AutoLevel, string> = {
   quick: "ditto/auto",
@@ -56,9 +55,9 @@ export function stepAutoLevelOf(
 /**
  * The model Auto starts every message on. Attachment support and the like are
  * read from it, since a message only moves to models that can do at least as
- * much. It is the app's default model, the backend ladder's first rung.
+ * much. It is the backend ladder's first rung, not the Auto preference itself.
  */
-export const AUTO_BASE_MODEL: Model = DEFAULT_PREFERENCES.mainModel
+export const AUTO_BASE_MODEL: Model = "anthropic/claude-haiku-5.5"
 
 /**
  * Model details for an Auto preference: the base model's capabilities under

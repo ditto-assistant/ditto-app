@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
@@ -5,6 +6,7 @@ import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { subjectsUnlocked } from "@/lib/subjectUnlock"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -42,7 +44,22 @@ interface TopSubjectsResult {
  * Uses infinite query for pagination support.
  * Both the sidebar list and AI context derive from this.
  */
-export function useTopSubjects(): TopSubjectsResult {
+export function useTopSubjects(
+  options: {
+    /**
+     * Include hidden subjects. Only the Memories subject list, which owns the
+     * "Show hidden" toggle, passes this; pickers elsewhere never show them.
+     */
+    includeHidden?: () => boolean
+    /**
+     * Optional gate to defer prefetching top subjects until after first paint
+     * or until a disclosure is opened. Defaults to enabled.
+     */
+    enabled?: () => boolean
+  } = {}
+): TopSubjectsResult {
+  const includeHidden = () => options.includeHidden?.() ?? false
+  const isEnabled = () => options.enabled?.() ?? true
   const { user } = useAuth()
   const queryClient = useQueryClient()
   // Scope to the RESOLVED kg_id (app_<appID>_<ownerUid> / "" for main), NOT the
@@ -52,7 +69,15 @@ export function useTopSubjects(): TopSubjectsResult {
   const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid, activeKgID()],
+    // The list changes with "show hidden" and with the unlock state, so both
+    // are part of the key (and never served from another state's cache).
+    queryKey: [
+      "top-subjects",
+      user()?.uid,
+      activeKgID(),
+      includeHidden(),
+      subjectsUnlocked(),
+    ],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return {
@@ -69,6 +94,7 @@ export function useTopSubjects(): TopSubjectsResult {
         limit: PAGE_SIZE,
         offset: pageParam,
         kg,
+        includeHidden: includeHidden(),
       })
       const subjects = result.results ?? []
       return {
@@ -80,7 +106,7 @@ export function useTopSubjects(): TopSubjectsResult {
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled: !!user()?.uid && activeKgID() !== undefined && isEnabled(),
     staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
     refetchOnMount: "always",
@@ -90,17 +116,20 @@ export function useTopSubjects(): TopSubjectsResult {
 
   // Listen for memory updates (deletions) and invalidate subjects query
   // When memories are deleted, orphaned subjects are cleaned up, so we need to refresh
-  createEffect(() => {
-    const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({
-        queryKey: ["top-subjects", user()?.uid],
-      })
-    }
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      const handleMemoryUpdate = () => {
+        queryClient.invalidateQueries({
+          queryKey: ["top-subjects", uid],
+        })
+      }
 
-    if (user()?.uid) {
-      return onMemoryUpdated(handleMemoryUpdate)
+      if (uid) {
+        return onMemoryUpdated(handleMemoryUpdate)
+      }
     }
-  })
+  )
 
   const updateSubjectInCache = (
     subjectId: string,
@@ -109,8 +138,9 @@ export function useTopSubjects(): TopSubjectsResult {
     const uid = user()?.uid
     if (!uid) return
 
-    queryClient.setQueryData(
-      ["top-subjects", uid, activeKgID()],
+    // Every visibility variant of this graph's list holds the subject.
+    queryClient.setQueriesData(
+      { queryKey: ["top-subjects", uid, activeKgID()] },
       (
         oldData:
           | {
@@ -141,18 +171,22 @@ export function useTopSubjects(): TopSubjectsResult {
     subjects: () =>
       query.isPending
         ? []
-        : (query.data?.pages.flatMap((page) => page.results) ?? []),
+        : (queryData(query)?.pages.flatMap((page) => page.results) ?? []),
     // Just the first page (top 15) for AI context
     topSubjects: () =>
-      query.isPending ? [] : (query.data?.pages[0]?.results ?? []),
+      query.isPending ? [] : (queryData(query)?.pages[0]?.results ?? []),
     // Total count from API metadata (falls back to loaded count)
     totalCount: () =>
       query.isPending
         ? 0
-        : (query.data?.pages[0]?.totalCount ??
-          query.data?.pages.flatMap((p) => p.results).length ??
+        : (queryData(query)?.pages[0]?.totalCount ??
+          queryData(query)?.pages.flatMap((p) => p.results).length ??
           0),
-    isLoading: () => query.isLoading,
+    isLoading: () =>
+      query.isPending &&
+      !!user()?.uid &&
+      activeKgID() !== undefined &&
+      isEnabled(),
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,

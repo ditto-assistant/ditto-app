@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Access your vault across devices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Unlock memory and saved secrets together",
+          "description": "Use your local vault unlock to access both protected memories and encrypted secrets. Your device unlocks vault contents locally."
+        },
+        {
+          "type": "new",
+          "title": "Pair another device with your vault",
+          "description": "Create an invitation on a trusted device that expires after two minutes, then use it with your vault passphrase to pair another device and restore access to your vault."
+        },
+        {
+          "type": "improved",
+          "title": "Manage passkeys in Ditto Desktop",
+          "description": "Open passkey settings in a separate Ditto Desktop window to manage website passkey requests."
+        }
+      ]
+    }
+  ]
+}

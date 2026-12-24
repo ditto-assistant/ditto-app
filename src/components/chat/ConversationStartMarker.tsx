@@ -79,7 +79,7 @@ export const ConversationStartMarker: Component<
         </span>
         <Show when={when()}>
           <span aria-hidden="true">·</span>
-          <time class="shrink-0 font-normal" dateTime={props.at.toISOString()}>
+          <time class="shrink-0 font-normal" datetime={props.at.toISOString()}>
             {when()}
           </time>
         </Show>
@@ -89,8 +89,8 @@ export const ConversationStartMarker: Component<
               type="button"
               onClick={() => onMove()()}
               disabled={props.moving || props.disabled}
-              aria-busy={props.moving}
-              aria-pressed={props.queued ? true : undefined}
+              aria-busy={props.moving ? "true" : "false"}
+              aria-pressed={props.queued ? "true" : undefined}
               title={
                 props.queued
                   ? t(msg("Press again to keep it in this chat"))

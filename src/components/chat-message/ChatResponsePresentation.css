@@ -1,3 +1,547 @@
+/* Clean sender label above assistant replies (Pixel chat redesign). */
+.chat-assistant-who {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #5ce1e6;
+  margin-bottom: 2px;
+}
+
+html:not(.dark) .chat-assistant-who {
+  color: #0e7490;
+}
+
+/* Clean three-dot typing indicator while Ditto thinks/works. */
+.chat-typing-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 1.5rem;
+  padding: 2px 0;
+}
+
+.chat-typing-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-muted, var(--muted-foreground));
+  animation: chat-typing-dot 1s ease-in-out infinite;
+}
+
+/* FB-116: the same dots, inline in a one-line folded agent row. */
+.chat-typing-dots.chat-typing-dots-inline {
+  display: inline-flex;
+  gap: 3px;
+  height: auto;
+  padding: 0;
+}
+
+.chat-typing-dots.chat-typing-dots-inline > span {
+  width: 4px;
+  height: 4px;
+}
+
+.chat-typing-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.chat-typing-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes chat-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Single-line rolling agent progress bar with overlapping app icons and
+   left-to-right muted-gray -> bright-white shimmer wave (Claude Code / Grok style).
+   When a multi-stage operation (such as an initial Gmail scan) supplies a step
+   counter or time-expectation detail, expands cleanly into a compact progress card. */
+.chat-progress-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  height: 1.5rem;
+  padding: 2px 0;
+}
+
+.chat-progress-line.has-detail {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  height: auto;
+  width: 100%;
+  max-width: min(100%, 24rem);
+  padding: 10px 13px;
+  margin-top: 2px;
+  border-radius: 12px;
+  border: 1px solid
+    color-mix(in oklch, var(--app-ink, var(--foreground)) 11%, transparent);
+  background: color-mix(
+    in oklch,
+    var(--app-raised, var(--secondary)) 55%,
+    transparent
+  );
+}
+
+.chat-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-progress-step {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-progress-bar-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 12%,
+    transparent
+  );
+}
+
+.chat-progress-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ea5e9 0%, #5ce1e6 100%);
+  transition: width 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+html:not(.dark) .chat-progress-bar-fill {
+  background: linear-gradient(90deg, #0284c7 0%, #0e7490 100%);
+}
+
+.chat-progress-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: chat-progress-bar-sheen 1.8s ease-in-out infinite;
+}
+
+.chat-progress-bar-fill.is-indeterminate {
+  width: 38%;
+  transition: none;
+  animation: chat-progress-bar-indeterminate 1.6s ease-in-out infinite;
+}
+
+.chat-progress-bar-fill.is-indeterminate::after {
+  animation: none;
+  display: none;
+}
+
+.chat-progress-detail {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+@keyframes chat-progress-bar-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes chat-progress-bar-sheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.chat-progress-icons {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chat-progress-icon-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--background) 88%, var(--foreground) 12%);
+  border: 1.5px solid var(--background);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.chat-progress-icon-badge + .chat-progress-icon-badge {
+  margin-inline-start: -6px;
+}
+
+.chat-progress-icon-badge > img,
+.chat-progress-icon-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+}
+
+.chat-progress-icon-svg > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.chat-progress-text-track {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  height: 1.35rem;
+  overflow: hidden;
+}
+
+.chat-progress-text {
+  grid-area: 1 / 1;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  text-align: left;
+  color: rgba(203, 213, 225, 0.62);
+  background-image: linear-gradient(
+    90deg,
+    rgba(186, 198, 216, 0.5) 0%,
+    rgba(186, 198, 216, 0.5) 36%,
+    rgba(255, 255, 255, 0.98) 50%,
+    rgba(186, 198, 216, 0.5) 64%,
+    rgba(186, 198, 216, 0.5) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 110% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: chat-progress-shimmer 2.1s linear infinite;
+}
+
+html:not(.dark) .chat-progress-text {
+  color: rgba(71, 85, 105, 0.72);
+  background-image: linear-gradient(
+    90deg,
+    rgba(100, 116, 139, 0.62) 0%,
+    rgba(100, 116, 139, 0.62) 36%,
+    rgba(15, 23, 42, 0.98) 50%,
+    rgba(100, 116, 139, 0.62) 64%,
+    rgba(100, 116, 139, 0.62) 100%
+  );
+}
+
+.chat-progress-text-in {
+  animation:
+    chat-progress-wipe-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    chat-progress-shimmer 2.1s linear infinite;
+}
+
+.chat-progress-text-out {
+  pointer-events: none;
+  animation: chat-progress-wipe-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes chat-progress-shimmer {
+  0% {
+    background-position: 115% 0;
+  }
+  100% {
+    background-position: -115% 0;
+  }
+}
+
+@keyframes chat-progress-wipe-in {
+  0% {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes chat-progress-wipe-out {
+  0% {
+    opacity: 0.75;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+}
+
+/* Inline Memory Orb card ("Remembered" / "Saved to memory"). */
+.chat-memory-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 14px 10px 10px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(92, 225, 230, 0.28);
+  background: rgba(92, 225, 230, 0.06);
+}
+
+html:not(.dark) .chat-memory-card {
+  border-color: rgba(14, 116, 144, 0.24);
+  background: rgba(14, 116, 144, 0.06);
+}
+
+.chat-memory-card-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-memory-card-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #5ce1e6;
+}
+
+html:not(.dark) .chat-memory-card-title {
+  color: #0e7490;
+}
+
+.chat-memory-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.chat-memory-card-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+  max-width: min(320px, 100%);
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 0;
+  background: color-mix(in oklch, var(--app-ink, #eef2ff) 9%, transparent);
+  color: var(--app-ink, var(--foreground));
+  font-size: 0.78rem;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.chat-memory-card-pill--muted {
+  opacity: 0.78;
+}
+
+.chat-memory-card-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.chat-memory-card-badge {
+  flex: 0 0 auto;
+  font-size: 0.66rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(92, 225, 230, 0.16);
+  color: #5ce1e6;
+}
+
+html:not(.dark) .chat-memory-card-badge {
+  background: rgba(14, 116, 144, 0.12);
+  color: #0e7490;
+}
+
+.chat-memory-card-badge--temporal-muted {
+  background: color-mix(in oklch, var(--app-ink, #eef2ff) 11%, transparent);
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-memory-card-badge--temporal-current {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+html:not(.dark) .chat-memory-card-badge--temporal-current {
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+.chat-memory-card-badge--hint {
+  background: rgba(129, 140, 248, 0.15);
+  color: #a5b4fc;
+}
+
+html:not(.dark) .chat-memory-card-badge--hint {
+  background: rgba(79, 70, 229, 0.1);
+  color: #4338ca;
+}
+
+.chat-memory-card-pill:hover {
+  background: rgba(92, 225, 230, 0.16);
+  opacity: 1;
+}
+
+.chat-memory-card-more {
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-memory-card-status {
+  font-size: 0.75rem;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+/* Main chat empty hero matching the Pixel redesign. */
+.chat-empty-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 100%;
+  padding: 24px 24px 88px;
+  text-align: center;
+}
+
+.chat-empty-hero-title {
+  font-size: clamp(1.875rem, 4vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  color: var(--app-ink, var(--foreground));
+}
+
+.chat-empty-hero-subtitle {
+  max-width: 420px;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-empty-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 520px;
+}
+
+.chat-empty-hero-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid
+    color-mix(in oklch, var(--app-ink, #eef2ff) 16%, transparent);
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.875rem;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.chat-empty-hero-chip:hover,
+.chat-empty-hero-chip:focus-visible {
+  background: rgba(92, 225, 230, 0.1);
+  border-color: rgba(92, 225, 230, 0.55);
+  color: var(--app-ink, var(--foreground));
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-typing-dots > span {
+    animation: none;
+    opacity: 0.65;
+  }
+  .chat-progress-text,
+  .chat-progress-text-in,
+  .chat-progress-text-out {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .chat-progress-text-out {
+    display: none;
+  }
+  .chat-progress-bar-fill {
+    transition: none;
+  }
+  .chat-progress-bar-fill.is-indeterminate {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.55;
+  }
+  .chat-progress-bar-fill::after {
+    animation: none;
+    display: none;
+  }
+}
+
 /* Owned by ChatMessage: the answer, its optional details, and its action row.
    Geometry changes are immediate; the details controller preserves the reader
    anchor instead of animating transcript height. Existing theme/font tokens win. */
@@ -91,27 +635,27 @@
 
 /* Root rem scaling is the user's Appearance text-size setting. Keep prose at
    its full reading size, rather than inheriting a compact tool-card text size. */
-.v2-product-shell
+.product-shell
   .chat-message-row
   .chat-message-card
   :is(.chat-text-user, .chat-text-agent),
-.v2-product-shell .chat-message-row .chat-message-card .markdown-content {
+.product-shell .chat-message-row .chat-message-card .markdown-content {
   font-size: 1rem !important;
 }
 
 /* The 44px utility controls own their vertical space; avoid adding another
    paragraph-sized gap around each rail and around nested parts containers. */
-.v2-product-shell .chat-message-row.has-response-layout,
-.v2-product-shell .chat-message-row.is-user {
+.product-shell .chat-message-row.has-response-layout,
+.product-shell .chat-message-row.is-user {
   margin-bottom: 8px;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-message-parts {
+.product-shell .chat-message-row.has-response-layout .chat-message-parts {
   margin-bottom: 0;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-response-details {
+.product-shell .chat-message-row.has-response-layout .chat-response-details {
   margin-block: 0;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-message-meta {
+.product-shell .chat-message-row.has-response-layout .chat-message-meta {
   margin-top: 0 !important;
 }
 
@@ -135,6 +679,566 @@
   min-width: 0;
   margin-block: 0 !important;
 }
-.v2-product-shell .chat-message-row.is-user .chat-message-card {
+.chat-generated-image-disclosure,
+.chat-generated-image-disclosure-inner {
+  width: 100%;
+}
+.chat-generated-image-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.chat-generated-image-toggle:hover {
+  background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+.chat-generated-image-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.chat-generated-image-toggle-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.chat-generated-image-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.chat-image-result-title {
+  overflow: hidden;
+  max-width: min(48ch, 62vw);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-image-result-status {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.chat-response-utility-row .chat-image-result-open {
+  flex: 0 0 auto;
+  min-height: 36px;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 6px;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chat-response-utility-row .chat-image-result-open:hover {
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--foreground);
+}
+.chat-response-utility-row .chat-activity-group-trigger {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding-inline: 8px;
+}
+.chat-response-billing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 16px;
+  min-width: 0;
+}
+.chat-response-billing-row .chat-token-usage {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+/* Open, the breakdown takes the reply's full width instead of the width of
+   the one-line summary above it. */
+.chat-response-billing-row .chat-token-usage[data-expanded] {
+  flex-basis: 100%;
+}
+.chat-response-billing-row .chat-response-details {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.chat-message-row.has-response-layout
+  .chat-response-billing-row
+  .chat-response-details
+  .chat-activity-group-trigger {
+  min-height: 22px;
+  padding-block: 0;
+}
+@media (max-width: 640px) {
+  .chat-generated-image-toggle {
+    gap: 8px;
+  }
+  .chat-image-result-title {
+    max-width: calc(100vw - 104px);
+  }
+  .chat-response-utility-row .chat-image-result-open {
+    min-height: 36px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+}
+.product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
+}
+
+/* Auto's choice heads the reply, above Details: it is made before any of the
+   reply's work. One quiet line in the Details row's type, so it reads as the
+   turn's provenance rather than as content. */
+/* Ditto tuning the request. A brief line at the head of a reply: the
+   Settings sliders dial in, then the model and reasoning meter appear, then
+   the whole row collapses once the agent starts. Timings follow the motion
+   table in DESIGN.md (State 190ms quart, Surface 240ms expo). */
+.chat-reply-start {
+  display: grid;
+  grid-template-rows: 1fr;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  /* Height lives in the line box, not padding, so the fold reaches 0. */
+  line-height: 21px;
+  white-space: nowrap;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    margin 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 190ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+.chat-reply-start-row {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+}
+/* Collapsing: the row folds to nothing, taking the gap below it along, so
+   the reply's text rises into place instead of jumping. */
+.chat-reply-start[data-leaving] {
+  grid-template-rows: 0fr;
+  margin-block: 0 !important;
+  opacity: 0;
+}
+/* Typing dots: three square dots, the same square knobs as the Settings
+   sliders, pulsing in turn. */
+.chat-reply-start-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
+}
+.chat-reply-start-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.chat-auto-decision-label {
+  flex: none;
+}
+/* "Ditto is thinking…" until the first step lands; a long agent name
+   ellipses rather than widening the row. */
+.chat-reply-start-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The rung Auto chose, as a chip that gains weight with capability: a plain
+   word for Fast, an outline for Capable, a tint for Strong, solid ink for
+   Strongest. The more capable the model, the harder it reads at a glance.
+   The fill sits on its own layer so it can charge in from the left. */
+.chat-auto-decision-tier {
+  --tier-fill: transparent;
+  --tier-rule: transparent;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 17px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+.chat-auto-decision-tier::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--tier-fill);
+  box-shadow: inset 0 0 0 1px var(--tier-rule);
+  content: "";
+}
+.chat-auto-decision-tier[data-tier="0"] {
+  padding-inline: 0;
+  color: inherit;
+  font-weight: 400;
+}
+.chat-auto-decision-tier[data-tier="1"] {
+  --tier-rule: color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+.chat-auto-decision-tier[data-tier="2"] {
+  --tier-fill: color-mix(in oklab, var(--foreground) 20%, transparent);
+}
+/* Strongest inverts: its fill layer carries the label again in paper, so
+   as the fill charges in, each letter flips exactly where the fill reaches. */
+.chat-auto-decision-tier[data-tier="3"]::after {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: inherit;
+  border-radius: inherit;
+  background: var(--foreground);
+  color: var(--background);
+  content: attr(data-label);
+}
+.chat-auto-decision-model {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+/* The reasoning meter: equal segments, filled up to the effort. */
+.chat-auto-decision-effort {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.chat-auto-decision-bar {
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: color-mix(in oklab, currentColor 22%, transparent);
+}
+.chat-auto-decision-bar[data-filled] {
+  background: currentColor;
+}
+/* The start. The dots pulse while the reply gets going; "Tuning…" breathes
+   while Auto's notice reads, then the rung, model and meter come in after
+   one another. */
+.chat-reply-start[data-animate] .chat-reply-start-dot {
+  animation: chat-reply-start-pulse 1100ms ease-in-out
+    calc(var(--dot-index) * 160ms) infinite;
+}
+.chat-reply-start[data-animate] .chat-auto-decision-label {
+  animation:
+    chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both,
+    chat-auto-decision-breathe 900ms 190ms ease-in-out infinite alternate;
+}
+.chat-reply-start[data-animate] .chat-auto-decision-tier {
+  animation: chat-auto-decision-in 190ms 60ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+.chat-reply-start[data-animate] .chat-auto-decision-model {
+  animation: chat-auto-decision-in 190ms 120ms cubic-bezier(0.25, 1, 0.5, 1)
+    both;
+}
+.chat-reply-start[data-animate] .chat-auto-decision-effort {
+  animation: chat-auto-decision-in 190ms 180ms cubic-bezier(0.25, 1, 0.5, 1)
+    both;
+}
+.chat-reply-start[data-animate] .chat-auto-decision-bar[data-filled] {
+  animation: chat-auto-decision-fill 150ms calc(240ms + var(--bar-index) * 40ms)
+    ease-out both;
+}
+/* The charge: the chip's fill sweeps in from the left, taking longer the
+   higher the rung, so a stronger model visibly powers up. */
+.chat-reply-start[data-animate] .chat-auto-decision-tier::before,
+.chat-reply-start[data-animate] .chat-auto-decision-tier::after {
+  animation: chat-auto-decision-charge calc(140ms + var(--tier-index, 0) * 80ms)
+    90ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes chat-reply-start-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@keyframes chat-auto-decision-breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+@keyframes chat-auto-decision-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@keyframes chat-auto-decision-charge {
+  from {
+    clip-path: inset(0 100% 0 0 round 5px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 5px);
+  }
+}
+@keyframes chat-auto-decision-fill {
+  from {
+    background: color-mix(in oklab, currentColor 22%, transparent);
+  }
+}
+/* What Ditto recalled before answering: one quiet line at the head of the
+   reply. While the reply starts it names the first few memories as pills;
+   once finished it is the label alone. Same 21px line either way, so the
+   swap from starting to finished never moves the answer. */
+.chat-recalled-memories {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  /* Clip sideways only, so the 44px hit areas can reach past the line. */
+  overflow-x: clip;
+  overflow-y: visible;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 21px;
+  white-space: nowrap;
+}
+.chat-recalled-memories-label,
+.chat-recalled-memories-pill {
+  position: relative;
+  flex: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* A 44px tall hit area on a 21px line. */
+.chat-recalled-memories-label::after,
+.chat-recalled-memories-pill::after {
+  position: absolute;
+  inset: -11px 0;
+  content: "";
+}
+.chat-recalled-memories-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.chat-recalled-memories-label:hover {
+  color: var(--foreground);
+}
+.chat-recalled-memories-chevron {
+  width: 14px;
+  height: 14px;
+  transition: transform 160ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+.chat-recalled-memories-pill {
+  /* Memory titles give way on a narrow rail so "+N" always shows. */
+  flex: 0 1 auto;
+  min-width: 4ch;
+  max-width: 16ch;
+  height: 19px;
+  padding-inline: 7px;
+  overflow-x: clip;
+  overflow-y: visible;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+}
+.chat-recalled-memories-more {
+  flex: none;
+}
+.chat-recalled-memories-label[aria-expanded="true"]
+  .chat-recalled-memories-chevron {
+  transform: rotate(90deg);
+}
+/* The expanded list opens in place under the line, set off by a rule, so it
+   reads as part of the reply in the feed and in any dialog it is shown in.
+   Positioned so it paints above the label's 44px hit area (::after), which
+   reaches 11px below the line and would otherwise take clicks on the top of
+   the first row and collapse the list. */
+.chat-recalled-memories-list {
+  position: relative;
+  max-height: 18rem;
+  margin: 6px 0 12px;
+  padding-left: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--border);
+  font-size: 13px;
+}
+.chat-recalled-memories-list ul {
+  display: grid;
+  gap: 2px;
+}
+.chat-recalled-memory-row,
+.chat-recalled-memories-why {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-recalled-memory-row:hover,
+.chat-recalled-memories-why:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+.chat-recalled-memory-row:focus-visible,
+.chat-recalled-memories-why:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.chat-recalled-memory-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-recalled-memory-date,
+.chat-recalled-memories-why,
+.chat-recalled-memories-status {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.chat-recalled-memory-date {
+  flex: none;
+}
+.chat-recalled-memories-status {
+  padding: 6px 8px;
+}
+@media (pointer: coarse) {
+  .chat-recalled-memory-row,
+  .chat-recalled-memories-why {
+    min-height: 44px;
+    align-items: center;
+  }
+}
+.chat-recalled-memories-pill:hover {
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.chat-recalled-memories-label:focus-visible,
+.chat-recalled-memories-pill:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.chat-recalled-memories[data-starting] .chat-recalled-memories-pill {
+  animation: chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+/* The popover trigger is the first sibling button, so the pills are
+   nth-of-type 2 onward: the first memory, the second, then "+N". */
+.chat-recalled-memories[data-starting]
+  .chat-recalled-memories-pill:nth-of-type(3) {
+  animation-delay: 50ms;
+}
+.chat-recalled-memories[data-starting]
+  .chat-recalled-memories-pill:nth-of-type(4) {
+  animation-delay: 100ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-reply-start,
+  .chat-reply-start *,
+  .chat-recalled-memories *,
+  .chat-recalled-memories-list * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* A chat reply's Details opens into a bounded box with its own scroll, so
+   expanding it never fills the screen or shoves the conversation far down.
+   One scroller only: tool payloads inside give up their own height cap. */
+.chat-details-scroll {
+  max-height: clamp(220px, 40vh, 420px);
+  max-height: clamp(220px, 40dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Soft top and bottom edges say the list scrolls; they fall in the
+     content's own padding, so a short list loses nothing. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent
+  );
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent)
+    transparent;
+  scrollbar-width: thin;
+}
+/* The edge fade would also fade the ring's top and bottom strokes. */
+.chat-details-scroll:focus-visible {
+  -webkit-mask-image: none;
+  mask-image: none;
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.chat-details-scroll pre,
+.chat-details-scroll [data-tool-result-transcript] {
+  max-height: none;
+}
+
+/* A reply that failed part-way keeps its text; this says so, quietly. */
+.chat-reply-interrupted {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat-reply-interrupted__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 999px;
+  color: var(--app-ink, var(--foreground));
+  font-size: 14px;
+}
+
+.chat-reply-interrupted__retry:hover {
+  background: var(--app-control-hover, var(--muted));
+}
+
+.chat-reply-interrupted__retry:disabled {
+  opacity: 0.6;
 }

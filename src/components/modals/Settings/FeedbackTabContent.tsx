@@ -1,5 +1,14 @@
+import { queryData } from "@/lib/queryData"
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
   type FeedbackReport,
@@ -15,14 +24,15 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   useFeedbackReport,
   useFeedbackReports,
   useFeedbackSummary,
 } from "@/hooks/useFeedbackReports"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -72,54 +82,76 @@ const FeedbackTabContent: Component = () => {
   const summary = useFeedbackSummary()
   const selected = useFeedbackReport(selectedId)
 
+  // A feedback status notification links here as ?report=<id> (DITTO-3786).
+  // Open that report, then consume the parameter so Back or a reload does not
+  // reopen it after the person closed it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedReport = () => {
+    const value = searchParams.report
+    return typeof value === "string" ? value.trim() : ""
+  }
+  createEffect(requestedReport, (requested) => {
+    if (!requested) return
+    setSelectedId(requested)
+    setSearchParams({ report: undefined }, { replace: true, scroll: false })
+  })
+
+  // The list, summary and detail poll while visible. A failed background
+  // refetch keeps the last settled data on screen (queryData returns it on
+  // isRefetchError) instead of swapping the list for an error state.
+  const hasData = (q: { isSuccess: boolean; isRefetchError: boolean }) =>
+    q.isSuccess || q.isRefetchError
   const visible = createMemo(() =>
-    reports.isSuccess ? filterReports(reports.data ?? [], filter()) : []
+    filterReports(queryData(reports) ?? [], filter())
   )
-  const counts = () => (summary.isSuccess ? summary.data.counts : {})
+  const counts = () => queryData(summary)?.counts ?? {}
   const openCount = () =>
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
-  const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
+  const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
+  const selectedReport = () => queryData(selected) ?? undefined
+  const startReportInChat = useStartFeedbackReport()
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Feedback</T>}
-        description={
-          <T>
-            Track your reports and replies from the Ditto team. Ask Ditto in
-            chat to report a problem or suggest an improvement.
-          </T>
-        }
+        description={<T>Track your reports and replies from the Ditto team.</T>}
       />
-      <Show when={summary.isSuccess}>
+      <Button class="min-h-11" onClick={startReportInChat}>
+        <MessageSquareReply class="mr-2 size-4" />
+        <T>Start a report in chat</T>
+      </Button>
+      <Show when={hasData(summary)}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
             <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
-            drafts · <Var>{counts().resolved ?? 0}</Var> resolved
+            drafts · <Var>{closedCount()}</Var> closed
           </T>
         </p>
       </Show>
-      <div
-        class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
-        role="group"
-        aria-label={t(msg("Filter feedback"))}
-      >
-        <For each={FILTERS}>
-          {(f) => (
-            <Button
-              size="sm"
-              class="min-h-11 min-w-0 px-2"
-              aria-pressed={filter() === f.id}
-              variant={filter() === f.id ? "default" : "outline"}
-              onClick={() => setFilter(f.id)}
-            >
-              {t(f.label)}
-            </Button>
-          )}
-        </For>
-      </div>
+      <Show when={hasData(reports)}>
+        <div
+          class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
+          role="group"
+          aria-label={t(msg("Filter feedback"))}
+        >
+          <For each={FILTERS}>
+            {(f) => (
+              <Button
+                size="sm"
+                class="min-h-11 min-w-0 px-2"
+                aria-pressed={filter() === f.id ? "true" : "false"}
+                variant={filter() === f.id ? "default" : "outline"}
+                onClick={() => setFilter(f.id)}
+              >
+                {t(f.label)}
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
 
       <Show when={reports.isPending}>
         <div class="space-y-2">
@@ -127,28 +159,39 @@ const FeedbackTabContent: Component = () => {
           <Skeleton class="h-16 w-full" />
         </div>
       </Show>
-      <Show when={reports.isError}>
+      <Show when={reports.isLoadingError}>
         <ErrorState
           title={t(msg("Couldn't load your feedback"))}
           message={reports.error?.message ?? ""}
           onRetry={() => void reports.refetch()}
         />
       </Show>
-      <Show when={reports.isSuccess && visible().length === 0}>
-        <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <Show when={hasData(reports) && visible().length === 0}>
+        <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <Inbox class="h-6 w-6" />
           <Show
             when={filter() === "all"}
-            fallback={<T>Nothing here for this filter.</T>}
+            fallback={
+              <p>
+                <T>Nothing here for this filter.</T>
+              </p>
+            }
           >
-            <T>
-              No feedback yet. Tell Ditto about a bug or an idea and it will
-              draft a report for the team.
-            </T>
+            <div class="space-y-1">
+              <p class="font-medium text-foreground">
+                <T>No feedback reports yet</T>
+              </p>
+              <p>
+                <T>
+                  Start in chat. Ditto will help prepare a draft, and nothing is
+                  sent until you choose to send it.
+                </T>
+              </p>
+            </div>
           </Show>
         </div>
       </Show>
-      <Show when={reports.isSuccess && visible().length > 0}>
+      <Show when={hasData(reports) && visible().length > 0}>
         <ul class="divide-y rounded-lg border bg-card">
           <For each={visible()}>
             {(r) => (
@@ -174,7 +217,18 @@ const FeedbackTabContent: Component = () => {
                       )}
                     </span>
                     <FeedbackStatusBadge status={r.status} />
-                    <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    {/* A resolved report whose fix shipped would otherwise
+                        read "Resolved Resolved". */}
+                    <Show
+                      when={
+                        !(
+                          r.status === "resolved" &&
+                          r.engineering?.state === "shipped"
+                        )
+                      }
+                    >
+                      <FeedbackEngineeringBadge state={r.engineering?.state} />
+                    </Show>
                     <Show when={hasUnreadTeamReply(r)}>
                       <span class="inline-flex items-center gap-1 text-xs text-primary">
                         <MessageSquareReply size={12} />
@@ -215,7 +269,7 @@ const FeedbackTabContent: Component = () => {
           if (!open) setSelectedId(undefined)
         }}
       />
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

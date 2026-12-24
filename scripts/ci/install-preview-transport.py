@@ -6,12 +6,57 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import subprocess
+import sys
+import time
 
 TAILNET_HOST = '100.95.18.117'
 # Public IPs are legacy CLI aliases to rewrite, never connection fallbacks.
 HOSTS = (TAILNET_HOST, '65.109.79.83')
 LEGACY_HOSTS = ('100.119.209.6', '88.99.56.60')
 HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL82tQakuFFMBj/l6ZYf3e+U/1SdBlvCOD828g7GsF12'
+ATTEMPTS = 12
+CONNECT_TIMEOUT = 3
+RETRY_DELAY = 5
+
+
+def diagnose():
+    """Print a small allowlist of network state, never command output or credentials."""
+    for name, command in (
+        ('route', ['ip', '-j', 'route', 'get', TAILNET_HOST]),
+        ('tailscale', ['tailscale', 'status', '--json']),
+    ):
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=True)
+            data = json.loads(result.stdout)
+            if name == 'route':
+                details = {'interface': data[0].get('dev')} if data else {}
+            else:
+                peer = next((p for p in (data.get('Peer') or {}).values()
+                             if TAILNET_HOST in (p.get('TailscaleIPs') or [])), {})
+                details = {'backend': data.get('BackendState'), 'peer_online': peer.get('Online'),
+                           'peer_active': peer.get('Active')}
+            print(f'Preview SSH diagnostic {name}: {json.dumps(details)}', file=sys.stderr)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            print(f'Preview SSH diagnostic {name}: unavailable', file=sys.stderr)
+
+
+def wait_for_tailnet():
+    start = time.monotonic()
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with socket.create_connection((TAILNET_HOST, 22), timeout=CONNECT_TIMEOUT):
+                if attempt > 1:
+                    print(f'Preview SSH reachable on attempt {attempt} after {time.monotonic() - start:.1f}s')
+                return
+        except OSError as error:
+            print(f'Preview SSH attempt {attempt}/{ATTEMPTS} failed '
+                  f'({type(error).__name__}, errno={error.errno}); elapsed {time.monotonic() - start:.1f}s',
+                  file=sys.stderr)
+            if attempt == ATTEMPTS:
+                diagnose()
+                raise RuntimeError('Preview SSH requires the omniaura Tailscale network; public SSH is closed') from error
+            time.sleep(RETRY_DELAY)
 
 
 def install(directory, executable, address):
@@ -48,11 +93,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     address = TAILNET_HOST
-    try:
-        with socket.create_connection((TAILNET_HOST, 22), timeout=3):
-            address = TAILNET_HOST
-    except OSError as error:
-        raise RuntimeError("Preview SSH requires the omniaura Tailscale network; public SSH is closed") from error
+    wait_for_tailnet()
     executable = shutil.which('ssh')
     if not executable:
         raise RuntimeError('OpenSSH is required')

@@ -5,7 +5,9 @@
 // exception: it navigates THIS tab to the provider and lands on
 // `/connect/oauth/:provider`, which normally finishes in Settings → Apps. When
 // that trip started inside onboarding, the person should land back on the step
-// they were on, not in Settings with setup silently abandoned.
+// they were on, not in Settings with setup silently abandoned: the
+// `/onboarding` route, or Ditto's chat (`/`) for conversational onboarding,
+// which never sends anyone to Settings (DITTO-2778).
 //
 // Tab-scoped (sessionStorage) and short-lived, so a trip started in Settings
 // an hour later can never be hijacked back into onboarding.
@@ -16,7 +18,9 @@ const TTL_MS = 15 * 60_000
 type Stored = { path: string; at: number }
 
 function isOnboardingPath(path: string): boolean {
-  return path === "/onboarding" || path.startsWith("/onboarding?")
+  return (
+    path === "/" || path === "/onboarding" || path.startsWith("/onboarding?")
+  )
 }
 
 export function setOnboardingReturn(path: string): void {

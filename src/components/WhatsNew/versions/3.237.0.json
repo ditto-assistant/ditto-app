@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Dictate as you speak",
+      "features": [
+        {
+          "type": "new",
+          "title": "See your words appear in real time",
+          "description": "Dictation now streams partial text into the composer while you speak, so you can follow your transcript before you finish recording."
+        }
+      ]
+    }
+  ]
+}

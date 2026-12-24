@@ -66,10 +66,13 @@ try {
     window.__dittoSimulator?.clearEndpointOverride("/kg/graph")
   )
   try {
+    // The graph polls every 30 seconds. Under the preceding three viewport
+    // browser shards, the first scheduled poll can miss a cycle, so allow two
+    // intervals while still requiring recovery without navigation or retry.
     await page
       .getByText("Daily Life & Planning")
       .first()
-      .waitFor({ timeout: 45_000 })
+      .waitFor({ timeout: 75_000 })
   } catch (error) {
     await page.screenshot({
       path: ".tmp/atlas-refresh-failure.png",

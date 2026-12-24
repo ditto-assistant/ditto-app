@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow Ditto’s system updates in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See system notifications as chat markers",
+          "description": "When Ditto sends a system notification, its first line now appears as a marker above Ditto’s message instead of looking like something you wrote. Notifications without a marker remain hidden from the conversation."
+        }
+      ]
+    }
+  ]
+}

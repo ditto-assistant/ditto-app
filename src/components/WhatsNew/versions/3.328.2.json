@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages on Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the right sign-in details for pairing",
+          "description": "Google Messages pairing now uses the account cookies expected by the connection, helping avoid sign-in failures when Google provides cookies for different services."
+        }
+      ]
+    }
+  ]
+}

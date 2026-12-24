@@ -1,31 +1,63 @@
+import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
-import { marked, Marked, type Tokens } from "marked"
+import { marked, Marked, type Token, type Tokens } from "marked"
+import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   onCleanup,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { Portal } from "@solidjs/web"
+import {
+  BlockHtmlCache,
+  type InlineLexState,
+  lexBlocks,
+  patchMarkdownBlocks,
+  type PlacedBlock,
+  spliceTableRows,
+} from "@/lib/markdownBlocks"
+import { toast } from "@/lib/toast"
+import {
+  extractExternalImageHost,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
+import {
+  type DittoLinkKind,
+  parseDittoLink,
+  parseDittoLinkInCode,
+} from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { brandedConnectorsVersion } from "@/lib/brandedConnectors"
 import {
   type ContextMentionKind,
   decorateContextMentionsForMarkdown,
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
+import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
+import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
+import { InlineLinkPreviewPopover } from "@/components/chat-message/InlineLinkPreviewPopover"
+import {
+  buildCompactLinkFallback,
+  isCustomLinkLabel,
+  isPreviewableLinkUrl,
+  isSafePreviewMediaUrl,
+  parentDomainFaviconUrl,
+} from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
 // Markup parsed here is never inserted as-is: elements created in this inert
@@ -169,6 +201,14 @@ const safeFontFamilies = new Map([
   ["arial", "Arial"],
   ["georgia", "Georgia"],
   ["courier new", '"Courier New"'],
+  ["inter", "Inter"],
+  ["open sans", '"Open Sans"'],
+  ["nunito", "Nunito"],
+  ["lora", "Lora"],
+  ["playfair display", '"Playfair Display"'],
+  ["source serif 4", '"Source Serif 4"'],
+  ["jetbrains mono", '"JetBrains Mono"'],
+  ["ditto brand local", '"Ditto Brand Local"'],
   ["system-ui", "system-ui"],
   ["serif", "serif"],
   ["sans-serif", "sans-serif"],
@@ -307,13 +347,17 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const id = node.dataset.dittoId
     if (["artifact", "memory", "subject"].includes(kind ?? "") && id) {
       const label = node.querySelector("[data-ditto-link-label]")
+      const labelHtml = label
+        ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
+        : children
+      if (dittoLinksDisabled) {
+        return labelHtml
+      }
       return renderDittoLinkButton({
         kind: kind as DittoLinkKind,
         id,
         agentId: kind === "artifact" ? node.dataset.agentid : undefined,
-        text: label
-          ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
-          : children,
+        text: labelHtml,
         title: node.getAttribute("title"),
       })
     }
@@ -332,6 +376,9 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const title = node.getAttribute("title")
     const dittoLink = parseDittoLink(href)
     if (dittoLink) {
+      if (dittoLinksDisabled) {
+        return children
+      }
       return renderDittoLinkButton({ ...dittoLink, text: children, title })
     }
     if (!href || !isSafeLinkHref(href)) return children
@@ -377,25 +424,33 @@ export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
     renderSafeStyledHtml(match)
   )
 
-/** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
-export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
-  const container = inertDocument.createElement("div")
-  container.innerHTML = html
+const inlineOpeningTagPattern = /^<([a-z][a-z0-9]*)\b/i
+const inlineClosingTagPattern = /^<\/([a-z][a-z0-9]*)\s*>$/i
 
-  container
-    .querySelectorAll("span.markdown-html-inline, mark.markdown-html-inline")
-    .forEach((element) => {
-      const next = element.nextSibling
-      if (next?.nodeType !== Node.TEXT_NODE) return
-
-      const text = next.textContent ?? ""
-      if (!text) return
-
-      element.appendChild(document.createTextNode(text))
-      next.remove()
-    })
-
-  return container.innerHTML
+/**
+ * Inline raw HTML reaches the renderer one tag at a time: "a <b>bold</b> word"
+ * is the tokens `<b>`, `bold` and `</b>`. Rendering each tag as a whole
+ * element would close `<b>` before its text, so an opening tag renders as the
+ * sanitized element's opening tag alone and a closing tag as itself. The
+ * block's final DOMPurify pass balances whatever is left open, so a tag can
+ * never reach past the block it is in.
+ */
+const renderSafeInlineHtmlTag = (tag: string) => {
+  const closing = inlineClosingTagPattern.exec(tag.trim())
+  if (closing) {
+    const name = closing[1]!.toUpperCase()
+    return styledHtmlTags.has(name) && name !== "BR" && name !== "HR"
+      ? `</${name.toLowerCase()}>`
+      : ""
+  }
+  const rendered = renderSafeStyledHtml(tag)
+  const name = inlineOpeningTagPattern.exec(tag.trim())?.[1]?.toLowerCase()
+  const end = `</${name}>`
+  // A tag the sanitizer rebuilt as something else (a Ditto link button) or
+  // dropped is kept as rendered.
+  return name && rendered.startsWith(`<${name}`) && rendered.endsWith(end)
+    ? rendered.slice(0, -end.length)
+    : rendered
 }
 
 const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
@@ -507,24 +562,29 @@ export const renderDittoLinkButton = ({
 function MarkdownFileMention(props: {
   id: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const { title } = useArtifactMention(() => props.id)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated buttons.
-    void props.html
-    const label = title()
-    props
-      .container()
-      ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
-      .forEach((button) => {
-        if (button.dataset.contextFileId !== props.id) return
-        const text = button.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        button.setAttribute("aria-label", `Open artifact: ${label}`)
-        button.title = label
-      })
-  })
+  createEffect(
+    () => ({
+      blocks: props.blocks,
+      label: title(),
+      id: props.id,
+      container: props.container(),
+    }),
+    ({ label, id, container }) => {
+      container
+        ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
+        .forEach((button) => {
+          if (button.dataset.contextFileId !== id) return
+          const text = button.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          button.setAttribute("aria-label", `Open artifact: ${label}`)
+          button.title = label
+        })
+    }
+  )
   return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
@@ -532,33 +592,40 @@ function MarkdownFileMention(props: {
 function MarkdownMemoryMention(props: {
   shareId: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated links.
-    void props.html
-    const data = share.isSuccess ? share.data : undefined
-    const unavailable = share.isError || data === null
-    const title = data?.title
-    if (!unavailable && !title) return
-    const label = unavailable ? t(msg("Unavailable memory")) : title!
-    const accessible = unavailable
-      ? label
-      : t(msg("Memory link: {{title}}"), { title: label })
-    props
-      .container()
-      ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
-      .forEach((link) => {
-        if (link.dataset.memoryShareId !== props.shareId) return
-        const text = link.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        link.setAttribute("aria-label", accessible)
-        link.title = accessible
-        link.toggleAttribute("data-memory-unavailable", unavailable)
-      })
-  })
+  createEffect(
+    () => ({
+      blocks: props.blocks,
+      data: queryData(share),
+      isError: share.isError,
+      shareId: props.shareId,
+      container: props.container(),
+      unavailableLabel: t(msg("Unavailable memory")),
+    }),
+    ({ data, isError, shareId, container, unavailableLabel }) => {
+      const unavailable = isError || data === null
+      const title = data?.title
+      if (!unavailable && !title) return
+      const label = unavailable ? unavailableLabel : title!
+      const accessible = unavailable
+        ? label
+        : t(msg("Memory link: {{title}}"), { title: label })
+      container
+        ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
+        .forEach((link) => {
+          if (link.dataset.memoryShareId !== shareId) return
+          const text = link.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          link.setAttribute("aria-label", accessible)
+          link.title = accessible
+          link.toggleAttribute("data-memory-unavailable", unavailable)
+        })
+    }
+  )
   return null
 }
 
@@ -591,6 +658,51 @@ export const isSafeLinkHref = (href: string) =>
 
 export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
+
+// Scoped toggle mirroring `withMath` so signed-out local surfaces render
+// Ditto artifact/memory/subject links as non-interactive text instead of
+// focusable buttons whose cloud viewers are unavailable.
+let dittoLinksDisabled = false
+const withDittoLinksDisabled = <T,>(run: () => T): T => {
+  const previous = dittoLinksDisabled
+  dittoLinksDisabled = true
+  try {
+    return run()
+  } finally {
+    dittoLinksDisabled = previous
+  }
+}
+
+// Scoped toggle mirroring `withDittoLinksDisabled` so chat messages render
+// public HTTP(S) links as favicon links inline in prose (with a preview on
+// hover or long press) and a link alone in its paragraph as a full preview
+// card, while non-chat surfaces render the exact plain anchor HTML as before.
+let linkPreviewsEnabled = false
+// Set while rendering a paragraph whose only content is one previewable link.
+let standaloneLinkParagraph = false
+
+/** The one previewable link a paragraph consists of, ignoring whitespace. */
+const isStandaloneLinkParagraph = (tokens: Token[]): boolean => {
+  const meaningful = tokens.filter(
+    (token) =>
+      token.type !== "br" && !(token.type === "text" && !token.raw.trim())
+  )
+  const only = meaningful[0]
+  return (
+    meaningful.length === 1 &&
+    only?.type === "link" &&
+    isPreviewableLinkUrl((only as Tokens.Link).href)
+  )
+}
+const withLinkPreviewsEnabled = <T,>(run: () => T): T => {
+  const previous = linkPreviewsEnabled
+  linkPreviewsEnabled = true
+  try {
+    return run()
+  } finally {
+    linkPreviewsEnabled = previous
+  }
+}
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
@@ -630,11 +742,37 @@ marked.use({
       </div>`
     },
     codespan({ text }: { text: string }) {
+      // A Ditto link the model put in backticks is still a link (FB-148).
+      const dittoLinkInCode = parseDittoLinkInCode(text)
+      if (dittoLinkInCode) {
+        const { link, label } = dittoLinkInCode
+        const linkText = label ?? dittoLinkLabels[link.kind]
+        if (dittoLinksDisabled) {
+          return `<span class="ditto-link-text">${renderLinkText(linkText)}</span>`
+        }
+        return renderDittoLinkButton({
+          kind: link.kind,
+          id: link.id,
+          agentId: link.agentId,
+          text: linkText,
+        })
+      }
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
-    html({ text }: { text: string }) {
-      return renderSafeStyledHtml(text)
+    paragraph({ tokens }: Tokens.Paragraph) {
+      if (!linkPreviewsEnabled || !isStandaloneLinkParagraph(tokens)) {
+        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+      }
+      standaloneLinkParagraph = true
+      try {
+        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+      } finally {
+        standaloneLinkParagraph = false
+      }
+    },
+    html({ text, block }: Tokens.HTML | Tokens.Tag) {
+      return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
     },
     link({
       href,
@@ -646,20 +784,24 @@ marked.use({
       text: string
     }) {
       const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow)\/(.+)$/
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow|agent|user|space)\/(.+)$/
       )
       if (contextMention) {
         const kind = contextMention[1] as ContextMentionKind
         const id = contextMention[2] ?? ""
         const display = resolveContextMentionDisplay(kind, id)
         const fileId = kind === "artifact" ? artifactMentionId(id) : null
-        if (fileId)
+        if (fileId) {
+          if (dittoLinksDisabled) {
+            return `<span class="context-mention integration-mention integration-mention-artifact">${escapeHtml("Attached file")}</span>`
+          }
           return renderDittoLinkButton({
             kind: "artifact",
             id: fileId,
             text: "Attached file",
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
+        }
         const label = escapeHtml(display.label)
         const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
@@ -667,7 +809,7 @@ marked.use({
         // linked turn's title once the share is read.
         // A memory id that is not a share id cannot be a link; render it as
         // a plain mention rather than letting the generic branch link it.
-        if (kind === "memory" && !isShareId(id))
+        if (kind === "memory" && (!isShareId(id) || dittoLinksDisabled))
           return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
         if (kind === "memory" && display.href)
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
@@ -679,6 +821,9 @@ marked.use({
       }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
+        if (dittoLinksDisabled) {
+          return `<span class="ditto-link-text">${renderLinkText(text)}</span>`
+        }
         return renderDittoLinkButton({
           kind: dittoLink.kind,
           id: dittoLink.id,
@@ -690,6 +835,49 @@ marked.use({
       // Disallowed schemes (javascript:, data:, ...) render as plain text.
       if (!isSafeLinkHref(href ?? "")) {
         return renderLinkText(text)
+      }
+      if (linkPreviewsEnabled && isPreviewableLinkUrl(href)) {
+        const escapedHref = escapeHtmlAttribute(href)
+        const accessibleLabel = getAccessibleLinkText(text)
+        const customLabel = isCustomLinkLabel(accessibleLabel, href)
+          ? accessibleLabel
+          : ""
+        const labelAttr = customLabel
+          ? ` data-link-preview-label="${escapeHtmlAttribute(customLabel)}"`
+          : ""
+        const fallback = buildCompactLinkFallback(
+          href,
+          customLabel || undefined
+        )
+        if (standaloneLinkParagraph) {
+          // Alone in its paragraph: a full preview card mounts here.
+          const placeholderText = escapeHtml(fallback.title || fallback.domain)
+          return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
+        }
+        // In prose: the site's favicon and the link text, underlined. The
+        // preview (with Copy) opens on hover, focus or long press. A bare URL
+        // reads as its domain; the full URL is in the preview.
+        const parentFavicon = parentDomainFaviconUrl(href)
+        const favicon = isSafePreviewMediaUrl(fallback.faviconUrl)
+          ? `<img class="chat-inline-link-favicon" src="${escapeHtmlAttribute(fallback.faviconUrl!)}"${parentFavicon ? ` data-fallback-src="${escapeHtmlAttribute(parentFavicon)}"` : ""} alt="" aria-hidden="true" loading="lazy" referrerpolicy="no-referrer" />`
+          : ""
+        const label = customLabel
+          ? renderLinkText(text)
+          : escapeHtml(fallback.domain || href)
+        const ariaLabel = customLabel
+          ? ""
+          : ` aria-label="${escapeHtmlAttribute(href)}"`
+        // The favicon stays on the line of the label's first word.
+        const firstSpace = label.indexOf(" ")
+        // A label with inline markup is left whole so it can still wrap.
+        const plainLabel = !label.includes("<")
+        const glued =
+          favicon && plainLabel && firstSpace > 0
+            ? `<span class="chat-inline-link-lead">${favicon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
+            : favicon && plainLabel
+              ? `<span class="chat-inline-link-lead">${favicon}${label}</span>`
+              : `${favicon}${label}`
+        return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
@@ -713,31 +901,194 @@ marked.use({
       const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const escapedAlt = text ? escapeHtmlAttribute(text) : ""
       const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+      // Defer third-party remote images behind click-to-load (P2-5 / DITTO-3914)
+      // so prompt-injected markdown images cannot exfiltrate data on render.
+      if (!isFirstPartyAutoLoadImageSrc(href ?? "")) {
+        const escapedHost = escapeHtml(extractExternalImageHost(href ?? ""))
+        const label = escapedAlt
+          ? `Load external image "${escapedAlt}" (${escapedHost})`
+          : `Load external image (${escapedHost})`
+        return `<div class="image-container markdown-external-image-gate"><button type="button" class="markdown-load-external-image inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60" data-external-image-src="${escapedHref}" data-external-image-alt="${escapedAlt}"${escapedTitle}>${label}</button></div>`
+      }
       // The `loaded` class is added by a delegated listener, not an inline
       // handler, so rendered markdown never needs inline script.
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" referrerpolicy="no-referrer" /></div>`
     },
   },
 })
+
+// Typeset \(…\), $…$, \[…\] and $$…$$ (DITTO-1496). Registered on the
+// shared instance but inert outside withMath, which the `math` prop and chat
+// copy (MessageActions) turn on.
+marked.use(markdownMath())
 
 // Last line of defence over the whole rendered string. The renderers above
 // already escape and allowlist, so this should be a no-op; it exists so one
 // missed escape cannot become script. It keeps what they legitimately emit:
 // styles, data-/aria- attributes, copy buttons, inline SVG icons and links'
 // target="_blank".
+// KaTeX's MathML wraps each formula in <semantics> with its TeX in an
+// <annotation>; both hold only text, so they are kept for screen readers
+// (annotation-xml, which can carry HTML, stays forbidden).
 const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
-  ADD_ATTR: ["target"],
+  ADD_ATTR: ["target", "encoding", "referrerpolicy"],
+  ADD_TAGS: ["semantics", "annotation"],
 }
 
-const renderMarkdownToHtml = (source: string) => {
-  const preprocessed = decorateContextMentionsForMarkdown(
-    sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-  )
-  const parsed = marked.parse(preprocessed) as string
-  return DOMPurify.sanitize(
-    repairStyledInlineSpansInParsedMarkdown(parsed),
-    renderedMarkdownPurifyConfig
-  )
+// A purifier of its own with the config set once: passing a config to every
+// sanitize call makes DOMPurify rebuild its allowlists each time, a large
+// share of the time spent on a streaming block. Its own instance also keeps
+// this config away from the app's other DOMPurify callers.
+const markdownPurifier = DOMPurify(window)
+markdownPurifier.setConfig(renderedMarkdownPurifyConfig)
+
+const sanitizeRenderedMarkdown = (parsed: string) =>
+  markdownPurifier.sanitize(parsed)
+
+// Rendered HTML of one top-level block, by everything that decides it: the
+// block's source, whether math is on and typeset, and the document's link
+// reference definitions (the lexer resolves [text][ref] against them).
+const blockHtmlCache = new BlockHtmlCache()
+// The block a reply is still writing, kept apart so its many intermediate
+// versions do not crowd finished blocks out of blockHtmlCache. It still needs
+// a cache: a pass whose new text is held back (a half-written link or table
+// row) asks for the same version again.
+const streamingTailCache = new BlockHtmlCache(8)
+// The tables replies are writing, as last rendered. A streaming table renders
+// once per row (closeStreamingMarkdown holds back the row still arriving), and
+// rendering and sanitizing only that row, then splicing it in, keeps each
+// row's cost from growing with the table. A few are kept so replies streaming
+// at the same time each find their own; a table finds the one it extends.
+interface StreamingTable {
+  context: string
+  raw: string
+  rows: number
+  html: string
+  /** marked's inline state after its last cell; the next row starts there. */
+  state: InlineLexState
+}
+const streamingTables: StreamingTable[] = []
+
+/**
+ * Render markdown as its top-level blocks, each lexed once with the whole
+ * source and then parsed and sanitized on its own (cached by its source), so
+ * a growing reply re-renders only its last block. A cached block is not even
+ * inline-lexed (lexBlocks). Joined, the blocks are the same HTML a single
+ * marked.parse of the source produces: this marked instance has no hooks or
+ * walkTokens, and its parser renders tokens independently. (One exception,
+ * from lexBlocks: an unclosed raw <a>, <pre>, <code>, <kbd> or <script> tag
+ * no longer changes how later blocks lex.)
+ *
+ * While `streaming`, the last block is still being written, and its versions
+ * go to streamingTailCache instead: kept in blockHtmlCache, every
+ * intermediate version of a long code block stayed alive until the LRU
+ * evicted it.
+ */
+export const renderMarkdownBlocks = (
+  source: string,
+  math = false,
+  streaming = false,
+  disableDittoLinks = false,
+  linkPreviews = false
+) => {
+  const run = () => {
+    const preprocessed = decorateContextMentionsForMarkdown(
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+    )
+    const { blocks: tokens, lexInline } = lexBlocks(
+      preprocessed,
+      marked.defaults
+    )
+    const links = Object.keys(tokens.links ?? {}).length
+      ? JSON.stringify(tokens.links)
+      : ""
+    const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    const dittoMode = disableDittoLinks ? "nolinks" : "links"
+    // A branded connector's mention draws as its app once its server list
+    // has loaded; a block rendered before that renders again.
+    const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
+      ? brandedConnectorsVersion()
+      : 0
+    const render = (token: Token) =>
+      sanitizeRenderedMarkdown(marked.parser([token]) as string)
+    let growing = -1
+    if (streaming)
+      for (let index = tokens.length - 1; index >= 0; index -= 1)
+        if (tokens[index]!.type !== "space") {
+          growing = index
+          break
+        }
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}`
+    // The growing table with the rows it gained since it was last rendered.
+    const renderTable = (table: Tokens.Table, index: number) => {
+      const at = streamingTables.findIndex(
+        (previous) =>
+          previous.context === context &&
+          previous.rows > 0 &&
+          table.rows.length > previous.rows &&
+          // Every row it had is a finished line, unchanged.
+          table.raw.startsWith(`${previous.raw}\n`)
+      )
+      const previous = at === -1 ? undefined : streamingTables[at]
+      let html: string | undefined
+      // marked's inline state after the table's last cell.
+      let state: InlineLexState | undefined
+      if (previous) {
+        const rows = table.rows.slice(previous.rows)
+        // The new cells start where the table's earlier cells left marked's
+        // inline state (an unclosed raw <code> in one cell reaches the next).
+        state = lexInline(
+          index,
+          new Set(rows.flat().map((cell) => cell.tokens)),
+          previous.state
+        )
+        html = spliceTableRows(
+          previous.html,
+          render({ ...table, header: [], rows } as Tokens.Table)
+        )
+      }
+      if (html === undefined || state === undefined) {
+        // Whatever is not lexed yet: every cell, or the header and the rows
+        // before the new ones (which then come first, as in a full lex).
+        const rest = lexInline(index)
+        state ??= rest
+        html = render(table)
+      }
+      if (previous) streamingTables.splice(at, 1)
+      streamingTables.unshift({
+        context,
+        raw: table.raw,
+        rows: table.rows.length,
+        html,
+        state,
+      })
+      streamingTables.length = Math.min(streamingTables.length, 4)
+      return html
+    }
+    return tokens.map((token, index) => {
+      const key = `${context}\u0000${token.raw}`
+      const renderBlock = () => {
+        lexInline(index)
+        return render(token)
+      }
+      if (index === growing)
+        return streamingTailCache.get(key, () =>
+          token.type === "table"
+            ? renderTable(token as Tokens.Table, index)
+            : renderBlock()
+        )
+      // A block that just stopped growing was last rendered as the tail.
+      return blockHtmlCache.get(
+        key,
+        () => streamingTailCache.peek(key) ?? renderBlock()
+      )
+    })
+  }
+  const runWithLinks = () =>
+    disableDittoLinks ? withDittoLinksDisabled(run) : run()
+  const runWithPreviews = () =>
+    linkPreviews ? withLinkPreviewsEnabled(runWithLinks) : runWithLinks()
+  return math ? withMath(runWithPreviews) : runWithPreviews()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -746,20 +1097,116 @@ const markLoadedMarkdownImage = (event: Event) => {
     target.classList.add("loaded")
 }
 
+// Mention ids of one rendered block, by attribute. Every pass asks again for
+// every block, and a block's HTML is the same string from pass to pass, so
+// the answer (most often "none") is cached with the block: scanning the whole
+// reply's HTML on each pass cost more than rendering its last block. The last
+// block is scanned uncached: while a reply streams it is a new string on every
+// pass, and caching each version would keep them all alive.
+const blockMentionCaches = new Map<string, Map<string, readonly string[]>>()
+const noMentions: readonly string[] = []
+const scanMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): readonly string[] => {
+  if (!html.includes(`${attribute}=`)) return noMentions
+  const template = document.createElement("template")
+  template.innerHTML = html
+  return Array.from(
+    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
+  ).map(read)
+}
+const blockMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): readonly string[] => {
+  let cache = blockMentionCaches.get(attribute)
+  if (!cache) blockMentionCaches.set(attribute, (cache = new Map()))
+  const hit = cache.get(html)
+  if (hit) return hit
+  const ids = scanMentionIds(html, attribute, read)
+  cache.set(html, ids)
+  if (cache.size > 2000) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  return ids
+}
+
+/**
+ * The rendered markdown container. Its children are written only here, block
+ * by block (patchMarkdownBlocks): a block whose HTML did not change keeps its
+ * DOM nodes, so finished paragraphs, tables and code blocks of a streaming
+ * reply stay mounted while the last block grows.
+ */
+function MarkdownBlocks(props: {
+  blocks: readonly string[]
+  class: string
+  onClick: (event: MouseEvent) => void
+  ref: (element: HTMLDivElement) => void
+}) {
+  const element = (
+    <div class={props.class} onClick={props.onClick} />
+  ) as HTMLDivElement
+  // load does not bubble, so listen in the capture phase.
+  element.addEventListener("load", markLoadedMarkdownImage, true)
+  props.ref(element)
+  let placed: PlacedBlock[] = []
+  createRenderEffect(
+    () => props.blocks,
+    (next) => {
+      placed = patchMarkdownBlocks(element, placed, next)
+    }
+  )
+  return element
+}
+
 interface MarkdownRendererProps {
   class?: string
   className?: string
   children?: string
+  /** The source is still streaming: render its half-written tail cleanly. */
+  streaming?: boolean
+  /**
+   * Typeset \(…\), $…$, \[…\] and $$…$$ (chat replies). Off elsewhere: in
+   * CommonMark documents "\(" is an escaped parenthesis.
+   */
+  math?: boolean
+  /**
+   * Disable signed-in Ditto cloud link viewers and mention queries (used by
+   * the signed-out desktop local-first shell).
+   */
+  disableDittoLinks?: boolean
+  /**
+   * Chat links: public HTTP(S) links render as favicon links in prose, with a
+   * preview card (and Copy) on hover, focus or long press, and a link alone in
+   * its paragraph renders as the full preview card.
+   */
+  linkPreviews?: boolean
 }
 
-const MarkdownRenderer = (props: MarkdownRendererProps) => {
-  const t = useT()
-  const cssClass = () => props.class || props.className || ""
+interface LinkPreviewSlot {
+  host: HTMLElement
+  url: string
+  label?: string
+}
 
-  // Use the shared viewer hooks for handling memory and subject links
-  const { viewArtifact } = useArtifactViewer()
-  const { viewMemory } = useMemoryViewer()
-  const { viewSubjectById } = useSubjectViewer()
+// Cap concurrently mounted preview cards per rendered message so a link-heavy
+// message cannot fan out an unbounded burst of metadata requests at once.
+const MAX_ACTIVE_LINK_PREVIEWS = 8
+
+interface MarkdownRendererBodyProps extends MarkdownRendererProps {
+  viewArtifact?: (artifactID: string, agentID?: string) => void
+  viewMemory?: (pairID: string) => Promise<void> | void
+  viewSubjectById?: (subjectID: string) => Promise<void> | void
+}
+
+const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
+  const t = useT()
+  const followDesktopLink = useDesktopAppLink()
+  const cssClass = () => props.class || props.className || ""
 
   // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
   // the ENTIRE accumulated string and replaces innerHTML, so re-parsing on every
@@ -773,8 +1220,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const [parseSource, setParseSource] = createSignal(currentSource())
   let lastParseAt = 0
   let trailingTimer: ReturnType<typeof setTimeout> | undefined
-  createEffect(() => {
-    const src = currentSource() // track props.children
+  createEffect(currentSource, (src) => {
     const now = performance.now()
     if (now - lastParseAt >= MARKDOWN_THROTTLE_MS) {
       // Leading edge — apply immediately.
@@ -800,54 +1246,188 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (trailingTimer) clearTimeout(trailingTimer)
   })
 
-  // Use createMemo for reactive markdown parsing
-  const htmlContent = createMemo(() => {
+  // The rendered blocks. Math re-renders once KaTeX has loaded (until then
+  // it shows its TeX source); renderMarkdownBlocks reads that signal.
+  const blocks = createMemo(() => {
     const source = parseSource()
-    if (!source) return ""
-    return renderMarkdownToHtml(source)
+    if (!source) return [] as string[]
+    const markdown = props.streaming ? closeStreamingMarkdown(source) : source
+    return renderMarkdownBlocks(
+      markdown,
+      !!props.math,
+      !!props.streaming,
+      !!props.disableDittoLinks,
+      !!props.linkPreviews
+    )
+  })
+  let contentElement: HTMLDivElement | undefined
+  const [linkPreviewSlots, setLinkPreviewSlots] = createSignal<
+    LinkPreviewSlot[]
+  >([])
+  let previousLinkSlots = new Map<HTMLElement, LinkPreviewSlot>()
+  let linkPreviewObserver: IntersectionObserver | undefined
+  let visibleLinkHosts = new WeakSet<HTMLElement>()
+  onCleanup(() => {
+    linkPreviewObserver?.disconnect()
+    linkPreviewObserver = undefined
   })
 
-  let contentElement: HTMLDivElement | undefined
-  const memoryMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-memory-share-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-memory-share-id]"
-          )
-        ).map((node) => node.dataset.memoryShareId!)
-      ),
-    ]
-  })
-  const fileMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-context-file-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-context-file-id]"
-          )
-        ).map((node) => node.dataset.contextFileId!)
-      ),
-    ]
-  })
+  const syncLinkPreviewSlots = (enabled: boolean) => {
+    // Choose the budget in document order before observing. Scrolling up
+    // must never evict a mounted card (or its original clickable link).
+    const nodes: HTMLElement[] = []
+    if (contentElement && props.linkPreviews) {
+      for (const host of contentElement.querySelectorAll<HTMLElement>(
+        "[data-link-preview-url]"
+      )) {
+        const eligible = nodes.length < MAX_ACTIVE_LINK_PREVIEWS
+        host.classList.toggle("is-preview-reserved", eligible)
+        if (eligible) nodes.push(host)
+        else linkPreviewObserver?.unobserve(host)
+      }
+    }
+    if (!enabled || !contentElement) {
+      linkPreviewObserver?.disconnect()
+      linkPreviewObserver = undefined
+      if (previousLinkSlots.size > 0) {
+        previousLinkSlots = new Map()
+        setLinkPreviewSlots([])
+      }
+      return
+    }
+    const canObserve = typeof IntersectionObserver === "function"
+    if (canObserve) {
+      if (!linkPreviewObserver) {
+        linkPreviewObserver = new IntersectionObserver(
+          (entries) => {
+            let changed = false
+            for (const entry of entries) {
+              if (entry.isIntersecting && entry.target instanceof HTMLElement) {
+                if (!visibleLinkHosts.has(entry.target)) {
+                  visibleLinkHosts.add(entry.target)
+                  changed = true
+                }
+                linkPreviewObserver?.unobserve(entry.target)
+              }
+            }
+            if (changed)
+              syncLinkPreviewSlots(!!props.linkPreviews && !props.streaming)
+          },
+          { rootMargin: "200px 0px" }
+        )
+      }
+      for (const host of nodes) {
+        if (!visibleLinkHosts.has(host)) {
+          linkPreviewObserver.observe(host)
+        }
+      }
+    }
+
+    const nextMap = new Map<HTMLElement, LinkPreviewSlot>()
+    const nextList: LinkPreviewSlot[] = []
+    for (const host of nodes) {
+      const url = host.dataset.linkPreviewUrl ?? ""
+      if (!url) continue
+      if (canObserve && !visibleLinkHosts.has(host)) continue
+      const label = host.dataset.linkPreviewLabel || undefined
+      const existing = previousLinkSlots.get(host)
+      const hasMountedCard =
+        host.querySelector('[data-testid="link-preview-card"]') !== null
+      if (
+        existing &&
+        hasMountedCard &&
+        existing.url === url &&
+        existing.label === label
+      ) {
+        nextMap.set(host, existing)
+        nextList.push(existing)
+      } else {
+        const slot: LinkPreviewSlot = { host, url, label }
+        nextMap.set(host, slot)
+        nextList.push(slot)
+      }
+    }
+    previousLinkSlots = nextMap
+    setLinkPreviewSlots(nextList)
+  }
+
+  createEffect(
+    () => ({
+      enabled: !!props.linkPreviews,
+      rendered: blocks(),
+      streaming: !!props.streaming,
+    }),
+    ({ enabled, streaming }) => {
+      syncLinkPreviewSlots(enabled && !streaming)
+    }
+  )
+  const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
+    createMemo(() => {
+      const found = new Set<string>()
+      const all = blocks()
+      // The last block with content: a trailing blank line renders empty.
+      let last = all.length - 1
+      while (last > 0 && !all[last]) last -= 1
+      all.forEach((html, index) => {
+        const ids =
+          index === last
+            ? scanMentionIds(html, attribute, read)
+            : blockMentionIds(html, attribute, read)
+        for (const id of ids) found.add(id)
+      })
+      return [...found]
+    })
+  const memoryMentionIds = mentionIds(
+    "data-memory-share-id",
+    (node) => node.dataset.memoryShareId!
+  )
+  const fileMentionIds = mentionIds(
+    "data-context-file-id",
+    (node) => node.dataset.contextFileId!
+  )
 
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
+    // Explicit click-to-load gate for third-party markdown images (P2-5)
+    const loadImageButton = target.closest(
+      ".markdown-load-external-image"
+    ) as HTMLButtonElement | null
+    if (loadImageButton && loadImageButton.dataset.externalImageSrc) {
+      e.preventDefault()
+      e.stopPropagation()
+      const src = loadImageButton.dataset.externalImageSrc
+      if (isSafeImageSrc(src)) {
+        const img = document.createElement("img")
+        img.src = src
+        img.alt = loadImageButton.dataset.externalImageAlt ?? ""
+        if (loadImageButton.title) img.title = loadImageButton.title
+        img.className = "markdown-image"
+        img.loading = "lazy"
+        img.referrerPolicy = "no-referrer"
+        img.setAttribute("referrerpolicy", "no-referrer")
+        const container = loadImageButton.closest(".image-container")
+        if (container) {
+          container.classList.remove("markdown-external-image-gate")
+          container.replaceChildren(img)
+        } else {
+          loadImageButton.replaceWith(img)
+        }
+      }
+      return
+    }
+    if (followDesktopLink(e)) return
+
     // Check for artifact link button
     const artifactButton = target.closest(
       ".artifact-link-button"
     ) as HTMLButtonElement
-    if (artifactButton && artifactButton.dataset.artifactid) {
+    if (
+      artifactButton &&
+      artifactButton.dataset.artifactid &&
+      props.viewArtifact
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(artifactButton)
@@ -857,8 +1437,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         const agentID = artifactButton.dataset.agentid
-        if (agentID) viewArtifact(artifactID, agentID)
-        else viewArtifact(artifactID)
+        if (agentID) props.viewArtifact(artifactID, agentID)
+        else props.viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
       }
@@ -869,7 +1449,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const subjectButton = target.closest(
       ".subject-link-button"
     ) as HTMLButtonElement
-    if (subjectButton && subjectButton.dataset.subjectid) {
+    if (
+      subjectButton &&
+      subjectButton.dataset.subjectid &&
+      props.viewSubjectById
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(subjectButton)
@@ -878,7 +1462,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       subjectButton.classList.add("loading")
 
       try {
-        await viewSubjectById(subjectID)
+        await props.viewSubjectById(subjectID)
       } finally {
         subjectButton.classList.remove("loading")
       }
@@ -889,7 +1473,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const memoryButton = target.closest(
       ".memory-link-button"
     ) as HTMLButtonElement
-    if (memoryButton && memoryButton.dataset.pairid) {
+    if (memoryButton && memoryButton.dataset.pairid && props.viewMemory) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(memoryButton)
@@ -901,7 +1485,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         // Use the shared viewMemory function from the hook
-        await viewMemory(pairID)
+        await props.viewMemory(pairID)
       } finally {
         memoryButton.classList.remove("loading")
       }
@@ -959,40 +1543,81 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
   return (
     <Show when={hasContent()}>
-      <div
+      <MarkdownBlocks
+        blocks={blocks()}
+        class={`markdown-content ${cssClass()}`}
+        onClick={handleClick}
         ref={(element) => {
           contentElement = element
-          // load does not bubble, so listen in the capture phase.
-          element.addEventListener("load", markLoadedMarkdownImage, true)
         }}
-        class={`markdown-content ${cssClass()}`}
-        innerHTML={htmlContent()}
-        onClick={handleClick}
       />
-      <For each={memoryMentionIds()}>
-        {(shareId) => (
-          <MarkdownMemoryMention
-            shareId={shareId}
-            container={() => contentElement}
-            html={htmlContent()}
-          />
-        )}
-      </For>
-      <Show when={fileMentionIds().length > 0}>
-        <div class="flex flex-wrap gap-2" aria-label="Attached images">
-          <For each={fileMentionIds()}>
-            {(id) => (
-              <MarkdownFileMention
-                id={id}
-                container={() => contentElement}
-                html={htmlContent()}
+      <Show when={props.linkPreviews}>
+        <InlineLinkPreviewPopover container={() => contentElement} />
+      </Show>
+      <Show when={props.linkPreviews && linkPreviewSlots().length > 0}>
+        <For each={linkPreviewSlots()}>
+          {(slot) => (
+            <Portal mount={slot.host}>
+              <LinkPreviewCard
+                url={slot.url}
+                label={slot.label}
+                streaming={props.streaming}
               />
-            )}
-          </For>
-        </div>
+            </Portal>
+          )}
+        </For>
+      </Show>
+      <Show when={!props.disableDittoLinks}>
+        <For each={memoryMentionIds()}>
+          {(shareId) => (
+            <MarkdownMemoryMention
+              shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <Show when={fileMentionIds().length > 0}>
+          <div class="flex flex-wrap gap-2" aria-label="Attached images">
+            <For each={fileMentionIds()}>
+              {(id) => (
+                <MarkdownFileMention
+                  id={id}
+                  container={() => contentElement}
+                  blocks={blocks()}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
       </Show>
     </Show>
   )
 }
+
+const MarkdownRendererWithDittoLinks = (props: MarkdownRendererProps) => {
+  // Use the shared viewer hooks for handling artifact, memory, and subject links.
+  const { viewArtifact } = useArtifactViewer()
+  const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
+
+  return (
+    <MarkdownRendererBody
+      {...props}
+      viewArtifact={viewArtifact}
+      viewMemory={viewMemory}
+      viewSubjectById={viewSubjectById}
+    />
+  )
+}
+
+const MarkdownRenderer = (props: MarkdownRendererProps) => (
+  <Show
+    when={!props.disableDittoLinks}
+    fallback={<MarkdownRendererBody {...props} />}
+  >
+    <MarkdownRendererWithDittoLinks {...props} />
+  </Show>
+)
 
 export default MarkdownRenderer

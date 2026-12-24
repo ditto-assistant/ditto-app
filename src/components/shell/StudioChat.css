@@ -1,0 +1,1439 @@
+/* Presentation only: ChatFeed continues to own stable rows, scroll anchors,
+   streaming, tools, attachments and the original composer. */
+
+/* Adaptive SMS-pill <-> expanded-card chat composer (desktop & mobile).
+   Compact mode keeps [+ | field | mic + live/send] on one 50px pill row.
+   As text grows past the inline slot or attachments appear, the field expands
+   to full width and the buttons glide cleanly underneath via FLIP. */
+@keyframes composer-action-icon-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+html:is(.dark, :not(.dark)) .product-shell.product-shell .composer-form-body {
+  --composer-control-hit: 44px;
+  --composer-circle-inset: 4px;
+  --composer-secondary-bg: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-surface)
+  );
+  --composer-secondary-bg-hover: color-mix(
+    in oklch,
+    var(--app-ink) 18%,
+    var(--app-surface)
+  );
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+  display: grid !important;
+  grid-template-columns: var(--composer-control-hit) minmax(0, 1fr) auto !important;
+  align-items: center;
+  column-gap: 2px;
+  row-gap: 0;
+  min-height: 50px;
+  border: 1px solid var(--app-bar-border, var(--app-line)) !important;
+  border-radius: 26px !important;
+  padding: 3px 4px !important;
+  background: var(--app-header-surface, var(--app-surface)) !important;
+  box-shadow: none !important;
+  transition:
+    border-radius 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]:not(
+    [data-voice-dictating="true"]
+  )
+  .composer-message-box-row {
+  display: none !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-dictating="true"]
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  [data-testid="inline-voice-recorder"] {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 1;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-dictating="true"] {
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 10px 8px 8px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]:has(
+    > .composer-reply-banner,
+    > .message-edit-status,
+    > .composer-attachments-tray,
+    > .composer-artifact-mentions,
+    > .composer-status
+  ) {
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 8px 6px 6px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  :is(.composer-plus-slot, .composer-trailing-group) {
+  display: none !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"])::before {
+  display: none;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]):focus-within {
+  border-color: color-mix(
+    in oklch,
+    var(--app-ink) 28%,
+    var(--app-line)
+  ) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]:not(
+    [data-v2-composer-layout="blocked"]
+  ) {
+  column-gap: 4px;
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 8px 6px 6px !important;
+}
+
+@media (min-width: 1024px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="blocked"]) {
+    border-top-color: transparent !important;
+    border-radius: 0 0 26px 26px !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body[data-composer-expanded="true"]:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="blocked"]) {
+    border-top-color: transparent !important;
+    border-radius: 0 0 22px 22px !important;
+  }
+}
+
+/* Full-width banners, edit notice, reply banner, upload progress, and in-card attachments */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  > :is(
+    .composer-status,
+    .message-edit-status,
+    .composer-reply-banner,
+    [data-testid="send-upload-progress"],
+    .composer-attachments-tray,
+    .composer-artifact-mentions,
+    details[data-failed-submission],
+    p[role="status"]
+  ) {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
+  min-width: 0;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  > .composer-reply-banner {
+  margin: 0 2px 2px !important;
+  border-radius: 14px;
+}
+
+/* Read-aloud audio bar above the composer: match the composer rail and stay
+   clear of the desktop context deck and Pixel companion. */
+html .product-shell.studio-shell .audio-controls-overlay {
+  position: relative;
+  z-index: 3;
+  max-width: var(--app-message-rail-max);
+  margin: 0 auto 8px;
+  border: 1px solid var(--app-bar-border, var(--app-line));
+  border-radius: 18px;
+}
+
+@media (min-width: 1024px) {
+  html .product-shell.studio-shell .audio-controls-overlay {
+    width: min(
+      calc(100% - 2 * var(--app-chat-gutter)),
+      var(--app-message-rail-max)
+    );
+  }
+
+  html
+    .product-shell.studio-shell
+    .audio-controls-overlay:has(
+      + .composer-form-body:is(
+          [data-v2-composer-layout="context"],
+          [data-v2-composer-layout="model"]
+        )
+    ) {
+    margin-bottom: 64px;
+  }
+}
+
+html
+  .product-shell.studio-shell
+  .audio-controls-overlay
+  + .composer-form-body
+  > :is(.pixel-companion-clip, .pixel-companion-ledge) {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+html
+  .product-shell.studio-shell
+  .audio-controls-overlay
+  + .composer-form-body
+  > .pixel-companion-clip
+  .pixel-companion-dismiss {
+  visibility: hidden;
+}
+
+/* In-card attachment previews */
+.product-shell .composer-attachments-tray {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 4px;
+}
+
+.product-shell .composer-attachment-thumb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklch, var(--app-line) 80%, transparent);
+  border-radius: 14px;
+  background: var(--app-raised);
+  flex: none;
+}
+
+.product-shell .composer-attachment-thumb--image {
+  width: 72px;
+  height: 72px;
+  cursor: pointer;
+}
+
+.product-shell .composer-attachment-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.product-shell .composer-attachment-thumb--file {
+  width: 56px;
+  height: 56px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove {
+  position: absolute !important;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  padding: 0 !important;
+  background: rgb(255 255 255 / 0.94) !important;
+  background-image: none !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.36) !important;
+  cursor: pointer;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove:hover {
+  background: #ffffff !important;
+  color: #030712 !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove
+  > svg {
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 2.25;
+}
+
+/* Message textarea row: inline in compact pill, full-width in expanded card */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row {
+  grid-column: 2;
+  grid-row: 1;
+  order: 2;
+  min-width: 0;
+  min-height: var(--composer-control-hit);
+  margin: 0 !important;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:is(
+    [data-composer-expanded="true"],
+    :has(> .composer-attachments-tray)
+  )
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
+  min-height: 36px;
+  align-items: stretch;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  width: 100%;
+  min-height: var(--composer-control-hit) !important;
+  max-height: 240px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 11px 6px !important;
+  background: transparent !important;
+  color: var(--app-ink) !important;
+  caret-color: var(--composer-agent-bg, var(--app-ink)) !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+  line-height: 22px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  padding: 11px 6px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Keep empty compact pill single-line on narrow viewports (e.g. 320px) so a
+   long agent placeholder never wraps to two lines and inflates scrollHeight. */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  textarea:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap) {
+  min-height: 36px !important;
+  padding: 4px 10px 6px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  padding: 4px 10px 6px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  .composer-mention-overlay {
+  padding: 11px 6px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  .composer-mention-overlay {
+  padding: 4px 10px 6px;
+}
+
+/* Action slots: inline in compact pill, bottom bar in expanded card */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-plus-slot {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  grid-column: 1;
+  grid-row: 1;
+  order: 1;
+  width: var(--composer-control-hit);
+  height: var(--composer-control-hit);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-trailing-group {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  grid-column: 3;
+  grid-row: 1;
+  order: 3;
+  justify-self: end;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-plus-slot,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-trailing-group {
+  grid-row: auto;
+  align-self: center;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot {
+  display: flex !important;
+  align-items: center;
+  grid-column: auto;
+  grid-row: auto;
+  margin-left: 0;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-submit-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Mobile context deck (model chip): tucked away in ultra-compact pill mode
+   (model is reachable from + menu), revealed cleanly in the bottom row once
+   the composer expands or the model drawer opens. */
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-composer-expanded="false"]:not(
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="picker"])
+    .composer-context-deck {
+    display: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-composer-expanded="true"]:not(
+      [data-voice-recording="true"]
+    )
+    .composer-context-deck {
+    display: grid !important;
+    position: static;
+    grid-column: 2;
+    grid-row: auto;
+    order: 2;
+    min-width: 0;
+    height: var(--composer-control-hit);
+    min-height: var(--composer-control-hit);
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-voice-recording="true"]
+    .composer-context-deck {
+    display: none !important;
+  }
+}
+
+/* Secondary circular controls: simple + and dedicated gray Mic button.
+   44px hit target with a 4px transparent inset paints a crisp 36px circle
+   that is optically concentric with the 26px pill radius. Specificity (0,8,2)
+   cleanly outranks app.css mobile :is(..., .composer-send-slot:not(...) button:not(...))
+   which carries (0,7,2). */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button) {
+  display: inline-flex !important;
+  position: relative;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 var(--composer-control-hit);
+  width: var(--composer-control-hit) !important;
+  height: var(--composer-control-hit) !important;
+  min-width: var(--composer-control-hit);
+  min-height: var(--composer-control-hit) !important;
+  padding: 0 !important;
+  border: var(--composer-circle-inset) solid transparent !important;
+  border-radius: 50% !important;
+  background: var(--composer-secondary-bg) !important;
+  background-clip: padding-box !important;
+  background-image: none !important;
+  color: color-mix(in oklch, var(--app-ink) 80%, transparent) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms ease-out !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):hover:not(
+    :disabled
+  ) {
+  background: var(--composer-secondary-bg-hover) !important;
+  background-clip: padding-box !important;
+  color: var(--app-ink) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):active:not(
+    :disabled
+  ) {
+  transform: scale(0.94);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button)
+  > :is(.brand-icon, svg) {
+  width: 18px !important;
+  height: 18px !important;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-plus-slot
+  button[data-expanded]
+  > :is(.brand-icon, svg) {
+  transform: rotate(45deg);
+}
+
+/* Primary multipurpose circular action button (agent-colored Live <-> Send) */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--composer-control-hit) !important;
+  height: var(--composer-control-hit) !important;
+  min-width: var(--composer-control-hit);
+  min-height: var(--composer-control-hit) !important;
+  padding: 0 !important;
+  border: var(--composer-circle-inset) solid transparent !important;
+  border-radius: 50% !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out,
+    transform 120ms ease-out !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button) {
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  background-clip: padding-box !important;
+  color: var(
+    --composer-agent-ink,
+    var(--app-surface, var(--app-bg))
+  ) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button):hover:not(
+    :disabled
+  ) {
+  background: var(
+    --composer-agent-bg-hover,
+    var(--composer-agent-bg, var(--app-ink))
+  ) !important;
+  background-clip: padding-box !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button):active:not(
+    :disabled
+  ) {
+  transform: scale(0.94);
+}
+
+/* When no audio input is available and draft is empty, mute the Send circle */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="idle"]
+  button.composer-submit-button.composer-primary-action-button:not(
+    .composer-stop-button
+  ) {
+  background: var(--composer-secondary-bg) !important;
+  background-clip: padding-box !important;
+  color: var(--app-muted) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="stop"]
+  button,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button.composer-stop-button {
+  background: var(--app-danger) !important;
+  background-clip: padding-box !important;
+  color: var(--app-danger-ink, #ffffff) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button
+  > :is(.brand-icon, svg) {
+  width: 18px !important;
+  height: 18px !important;
+  animation: composer-action-icon-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button.composer-stop-button
+  > svg,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="stop"]
+  button.composer-submit-button
+  > svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body
+    .composer-send-slot
+    button
+    > :is(.brand-icon, svg) {
+    animation: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ):active {
+    transform: none !important;
+  }
+}
+
+html .product-shell.studio-shell {
+  --app-chat-gutter: 24px;
+}
+
+/* One reading rail for messages and the composer. Preserve the list's block
+   padding: it provides bottom clearance for Pixel peeking above the composer
+   (and for a growing mobile draft). Publish the resolved value so the latest
+   turn's send buffer stays within the live viewport. */
+html .product-shell.studio-shell .messages-list {
+  --chat-feed-list-bottom-padding: max(
+    156px,
+    var(--app-mobile-bottom-clearance),
+    var(--chat-feed-bottom-reserve, 0px)
+  );
+  width: min(
+    100%,
+    calc(var(--app-message-rail-max) + 2 * var(--app-chat-gutter))
+  );
+  padding-inline: var(--app-chat-gutter);
+  padding-bottom: var(--chat-feed-list-bottom-padding);
+}
+@media (max-width: 767px) {
+  html .product-shell.studio-shell .messages-list {
+    --chat-feed-list-bottom-padding: max(
+      124px,
+      var(--app-mobile-bottom-clearance),
+      var(--chat-feed-bottom-reserve, 0px)
+    );
+  }
+}
+html .product-shell.studio-shell .message-pair {
+  padding-inline: 0;
+}
+html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
+  max-width: var(--app-message-rail-max);
+}
+@media (min-width: 1024px) {
+  html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
+    width: min(
+      calc(100% - 2 * var(--app-chat-gutter)),
+      var(--app-message-rail-max)
+    ) !important;
+  }
+  /* Connected threads share the composer with private Ditto replies. Match
+     the connector field's existing 720px rail across the destination toggle. */
+  html
+    .studio-shell
+    .chat-feed-container:has(.connector-chat)
+    .primary-compose-shell
+    .composer-form-body {
+    max-width: 720px;
+    width: min(calc(100% - 2 * var(--app-chat-gutter)), 720px) !important;
+  }
+}
+@media (max-width: 1023px) {
+  html .product-shell.studio-shell {
+    --app-chat-gutter: 16px;
+  }
+  html .product-shell.studio-shell .mobile-command-region {
+    /* The region paints nothing, so the pill sits on the chat gutter. */
+    padding-inline: var(--app-chat-gutter);
+  }
+}
+/* The transcript canvas continues behind the composer. Only the rounded
+   command card paints a raised surface, never its full-width layout wrapper. */
+html .product-shell.studio-shell .chat-feed-container,
+html .product-shell.studio-shell .messages-container,
+html .product-shell.studio-shell .messages-scroll-view,
+html .product-shell.studio-shell .custom-scroll-to-bottom {
+  background: var(--app-canvas) !important;
+}
+html .product-shell.studio-shell .primary-compose-shell {
+  background: transparent;
+}
+html .product-shell.studio-shell .chat-message-row {
+  margin-bottom: 24px;
+}
+/* Keep each prompt close to its answer, with a clearer pause between turns. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user:not(.is-agent-memory) {
+  margin-bottom: 18px;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory) {
+  margin-bottom: 20px;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  .chat-message-card {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  .chat-message-card
+  > div {
+  padding: 0 !important;
+}
+/* Ditto's answer reads as text on the canvas under its name (design pass,
+   Dec 2026; previously a bordered bubble, DITTO-2635). Your own turns keep
+   the tonal bubble, so who said what stays obvious. Only the answer, the
+   reply's final prose, carries `.chat-answer-bubble`:
+   recalled memories, Details and cards stay on the rail above it, so the row
+   and its card stay flat (the rules above). `.chat-answer-bubble` is set on
+   the answer's markdown root by MessagePartsRenderer (and by ChatMessage for
+   a reply saved without parts), only on `.is-assistant-bubble` rows; Ditto
+   Code stays flat. Short answers hug their text; code and tables scroll
+   inside the bubble. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-answer-bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-ink);
+  box-shadow: none;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-assistant-who
+  + .chat-answer-bubble {
+  margin-top: 6px;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+  .chat-answer-bubble:has(pre, table) {
+  width: 100%;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
+  > :first-child {
+  margin-top: 0;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
+  > :last-child {
+  margin-bottom: 0;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
+  :is(pre, table) {
+  max-width: 100%;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant.is-assistant-bubble
+  .chat-answer-bubble
+  pre {
+  overflow-x: auto;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user:not(.is-agent-memory)
+  .chat-message-card {
+  border: 1px solid transparent !important;
+  border-radius: 18px 18px 6px 18px !important;
+  background: color-mix(
+    in srgb,
+    var(--app-raised) 82%,
+    var(--app-canvas)
+  ) !important;
+  box-shadow: none !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user:not(.is-agent-memory)
+  .chat-message-card
+  > div {
+  padding: 10px 18px !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row
+  .chat-message-card
+  :is(.chat-text-user, .chat-text-agent, .markdown-content) {
+  font-size: 1rem !important;
+  line-height: max(1.55, var(--line-height-base, 1.55)) !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row
+  .markdown-content
+  :is(p, li) {
+  line-height: inherit;
+}
+/* Limit ordinary answer prose, leaving code, tables, media and tool cards on
+   the full rail. Direct children keep nested previews and details untouched. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(p, ul, ol, blockquote) {
+  max-inline-size: 70ch;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.3;
+  font-weight: 600;
+  margin-block: 1.1em 0.5em;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h1 {
+  font-size: 1.5em;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h2 {
+  font-size: 1.375em;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h3 {
+  font-size: 1.125em;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h4, h5, h6) {
+  font-size: 1em;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+html .product-shell.studio-shell .chat-message-row .markdown-content h2 {
+  font-size: 1.4em;
+  line-height: 1.3;
+  font-weight: 600;
+  margin-block: 1.15em 0.65em;
+}
+html .product-shell.studio-shell .chat-message-row .markdown-content h3 {
+  font-size: 1.1em;
+  font-weight: 600;
+  margin-block: 1.1em 0.55em;
+}
+html .product-shell.studio-shell .chat-message-row .chat-message-meta {
+  font-size: 0.75rem;
+  gap: 2px;
+  color: var(--app-muted);
+}
+html .product-shell.studio-shell .chat-message-row .chat-response-utility-row {
+  gap: 10px;
+  margin-top: 6px;
+}
+html
+  .product-shell.studio-shell
+  .chat-response-utility-row
+  .chat-activity-group-trigger {
+  font-size: 0.75rem;
+  border: 0;
+  background: transparent;
+}
+html .product-shell.studio-shell [data-chat-card="generated"] > :first-child,
+html .product-shell.studio-shell [data-chat-inline-card] {
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+html .product-shell.studio-shell .home-surface {
+  background: var(--app-canvas);
+}
+html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
+  background: var(--app-canvas);
+}
+@media (max-width: 767px) {
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-user
+    .chat-message-bubble {
+    max-width: 94% !important;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-user:not(.is-agent-memory)
+    .chat-message-card
+    > div {
+    padding: 9px 14px !important;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+    .chat-answer-bubble {
+    padding: 0;
+  }
+}
+
+/* Self-authored prompts do not need a repeated profile badge. Shared graph
+   authors retain their identity. Hover reveals utilities without reflow. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user:not(.has-other-author)
+  .chat-message-meta
+  > [role="img"] {
+  display: none;
+}
+html .product-shell.studio-shell .chat-message-row.is-user .chat-message-parts {
+  margin-bottom: 0;
+}
+html .product-shell.studio-shell .chat-message-row .chat-message-meta {
+  margin-block: 2px;
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  html
+    .product-shell.studio-shell
+    .chat-message-row
+    .response-actions
+    > button {
+    min-width: 32px;
+    width: 32px;
+    min-height: 32px;
+    height: 32px;
+    padding: 6px;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row
+    .chat-activity-group-trigger {
+    min-height: 32px;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-user:not(.has-other-author)
+    .chat-message-meta {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  html
+    .product-shell.studio-shell
+    .chat-message-row.is-user:not(.has-other-author):is(:hover, :focus-within)
+    .chat-message-meta {
+    opacity: 1;
+  }
+  /* Copy stays visible. Secondary controls keep their space and keyboard
+     targets, and remain visible while a menu or the details panel is open. */
+  html
+    .product-shell.studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant:not(.is-agent-memory)
+    :is(
+      .response-actions > [aria-haspopup],
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow-slot]
+    ) {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  html
+    .product-shell.studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant:not(.is-agent-memory):is(
+      :hover,
+      :focus-within,
+      :has([aria-expanded="true"])
+    )
+    :is(
+      .response-actions > [aria-haspopup],
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow-slot]
+    ) {
+    opacity: 1;
+  }
+  /* On a bubbled reply the Details toggle heads the reply above its answer
+     bubble, so an invisible one would leave a blank strip. Keep it shown. */
+  html
+    .product-shell.studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
+    .chat-response-utility-row
+    > [data-slot="collapsible-trigger"] {
+    opacity: 1;
+  }
+  /* Drafting a workflow is in progress: keep its working state in view. */
+  html
+    .product-shell.studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant:not(.is-agent-memory)
+    .chat-response-utility-row
+    > [data-save-as-workflow-slot][aria-busy="true"] {
+    opacity: 1;
+  }
+}
+
+.studio-shell .is-assistant .message-glyph-avatar {
+  display: none;
+}
+
+.studio-shell .response-actions .response-save-document {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--app-line);
+  border-radius: 7px;
+  color: var(--app-muted);
+  background: transparent;
+  font-size: 11px;
+}
+@media (max-width: 1279px) {
+  .studio-shell .response-actions .response-save-document {
+    min-height: 44px;
+  }
+}
+
+/* A prompt and its menu form one row. Utility targets remain full-sized on
+   touch screens without reserving an otherwise empty row below the bubble. */
+html .product-shell.studio-shell .is-user.has-compact-message-meta {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 4px;
+}
+html
+  .product-shell.studio-shell
+  .is-user.has-compact-message-meta
+  .chat-message-bubble {
+  min-width: 0;
+  max-width: calc(100% - 48px) !important;
+}
+html
+  .product-shell.studio-shell
+  .has-compact-message-meta
+  .is-compact-message-meta {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  margin: 0 !important;
+}
+html
+  .product-shell.studio-shell
+  .is-compact-message-meta
+  .chat-message-utility-content {
+  flex: 0 0 auto;
+  gap: 0;
+}
+/* The disclosure content clips its own animation; its action row must leave
+   room for keyboard focus rings at the transcript edge. */
+html
+  .product-shell.studio-shell
+  .has-compact-message-meta
+  .chat-response-details {
+  overflow: visible;
+}
+html
+  .product-shell.studio-shell
+  .has-compact-message-meta
+  .chat-response-utility-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+}
+html
+  .product-shell.studio-shell
+  .has-compact-message-meta
+  .chat-activity-group-trigger {
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  gap: 4px;
+}
+html .product-shell.studio-shell .has-compact-message-meta .response-actions {
+  min-height: 44px;
+  gap: 0;
+}
+html
+  .product-shell.studio-shell
+  .has-compact-message-meta
+  .response-actions
+  > button:not(.response-save-document) {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px;
+  min-height: 44px !important;
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  html
+    .product-shell.studio-shell
+    .has-compact-message-meta
+    :is(
+      .is-compact-message-meta,
+      .response-actions,
+      .chat-activity-group-trigger
+    ) {
+    min-height: 32px;
+  }
+  html
+    .product-shell.studio-shell
+    .is-user.has-compact-message-meta
+    .is-compact-message-meta {
+    margin-top: 6px !important;
+  }
+  html
+    .product-shell.studio-shell
+    .has-compact-message-meta
+    .response-actions
+    > button:not(.response-save-document) {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px;
+    min-height: 32px !important;
+  }
+}
+
+/* A Home send in flight: the message sits where the chat will draw it. */
+.thread-departing {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 16px 16px 0;
+}
+/* Conversational onboarding (DITTO-2776): Ditto's welcome sits low in the
+   empty chat, next to the composer, like the start of any conversation. Its
+   own class, so no centred empty-state rule reaches it. */
+.thread-zero-welcome {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 55dvh;
+  /* The composer overlaps the feed's foot; clear it like the message list. */
+  padding-bottom: var(--chat-feed-bottom-reserve, 72px);
+}
+@media (max-width: 767px) {
+  .thread-zero-welcome {
+    min-height: 48dvh;
+  }
+}
+
+.thread-departing__bubble {
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--app-raised, var(--secondary));
+  color: var(--app-ink);
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Server-attributed MCP turns retain the same thread position and controls.
+   Color supports the persistent text label; it never carries origin alone. */
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card {
+  background: color-mix(
+    in srgb,
+    var(--ditto-surface) 94%,
+    var(--ditto-action)
+  ) !important;
+  color: var(--ditto-ink) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--ditto-action) 40%,
+    var(--ditto-rule)
+  ) !important;
+}
+html
+  .product-shell.studio-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card
+  > .chat-agent-message-label {
+  color: var(--ditto-ink);
+}
+html
+  .product-shell
+  .chat-message-row.is-user:is(.is-agent-message, .is-voice-agent-message)
+  .chat-message-card {
+  gap: 0 !important;
+}
+html
+  .product-shell
+  .chat-message-row.is-user:is(.is-agent-message, .is-voice-agent-message)
+  .chat-message-card
+  > .chat-agent-message-label {
+  padding-block-end: 0 !important;
+}
+
+/* The Add menu now includes recall preferences as well as media. Keep every
+   item reachable on short screens and above the software keyboard. */
+.compact-composer-menu {
+  max-height: min(70dvh, var(--kb-popper-content-available-height, 70dvh));
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}

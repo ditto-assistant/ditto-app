@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { InputParam } from "@/api/recipes"
 
@@ -12,8 +13,11 @@ vi.mock("@/i18n", () => ({
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
 }))
+// The module also holds the workflow page, whose own reads need no client here.
+vi.mock("@/hooks/useAutomations", () => ({ useAutomationTools: vi.fn() }))
 
 import { RunInputsForm } from "./RecipeDetail"
+import type { JSX } from "@solidjs/web"
 
 const params: InputParam[] = [
   {
@@ -49,10 +53,13 @@ describe("RunInputsForm", () => {
     fireEvent.input(screen.getByLabelText(/Repository/), {
       target: { value: "ditto/backend" },
     })
+    flush()
     fireEvent.input(screen.getByLabelText(/Max items/), {
       target: { value: "5" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Run/ }))
+    flush()
     expect(onRun).toHaveBeenCalledWith({
       repo_name: "ditto/backend",
       max_items: 5,
@@ -110,8 +117,11 @@ describe("RunInputsForm", () => {
     fireEvent.input(screen.getByLabelText(/Channel/), {
       target: { value: "#eng" },
     })
+    flush()
     fireEvent.input(providers, { target: { value: "Pinecone, Qdrant" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Run/ }))
+    flush()
     expect(onRun).toHaveBeenCalledWith({
       providers: ["Pinecone", "Qdrant"],
       days_back: 7,
@@ -164,18 +174,23 @@ describe("RunInputsForm", () => {
     // The choice is needed and nothing is picked yet.
     expect(run).toHaveProperty("disabled", true)
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    flush()
     expect(run).toHaveProperty("disabled", false)
 
     fireEvent.click(screen.getByRole("checkbox", { name: "ai" }))
+    flush()
     fireEvent.click(screen.getByRole("checkbox", { name: "Something else" }))
+    flush()
     // "Something else" with nothing typed cannot be sent.
     expect(run).toHaveProperty("disabled", true)
     fireEvent.input(screen.getByLabelText("Areas — other"), {
       target: { value: "shipping" },
     })
+    flush()
     expect(run).toHaveProperty("disabled", false)
 
     fireEvent.click(run)
+    flush()
     expect(onRun).toHaveBeenCalledWith({
       tone: "warm",
       areas: ["ai", "shipping"],
@@ -218,7 +233,9 @@ describe("RunInputsForm", () => {
       />
     ))
     setLive([tone("brief"), depth])
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run" }))
+    flush()
     expect(onRun).toHaveBeenCalledWith({ tone: "brief", depth: "deep" })
   })
 })

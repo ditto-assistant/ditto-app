@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open images from Files more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "View private and older image files",
+          "description": "Images in Files now open using their secure preview link, fixing first-load failures for private images. Older image files without a MIME type can also display, while files identified as non-images remain blocked."
+        }
+      ]
+    }
+  ]
+}

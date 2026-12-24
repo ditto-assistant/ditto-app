@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send messages from Home more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Your first message from Home now sends",
+          "description": "Starting a conversation from Home no longer interrupts your first message as the app opens the chat. Ditto sends the message to the conversation you chose."
+        }
+      ]
+    }
+  ]
+}

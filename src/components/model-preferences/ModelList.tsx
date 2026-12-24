@@ -1,13 +1,22 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  deep,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
+import { createStore, reconcile } from "solid-js"
+import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import {
   useModelCuration,
   useStarModel,
@@ -18,6 +27,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { autoLevelOf } from "@/lib/autoModel"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
@@ -28,6 +38,11 @@ import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  workspaceMissing?: boolean
+  billingError?: boolean
+  billingReady?: boolean
+  canWrite: boolean
+  billingKGID?: string
   models: (LLMModel | ImageModel)[]
   activeTab: "main"
   groupedModels: Record<string, unknown>
@@ -40,7 +55,7 @@ interface ModelListProps {
   paginationKey?: string
   fusionEnabled: boolean
   isInFusion: (model: LLMModel) => boolean
-  onToggleFusionModel: (model: LLMModel) => boolean
+  onToggleFusionModel: (model: LLMModel) => boolean | undefined
   onResetFilters?: () => void
   onToggleCompare?: (model: LLMModel) => void
   isCompared?: (model: LLMModel) => boolean
@@ -57,7 +72,7 @@ const modelFamilyKey = (family: ModelFamily) =>
 export const ModelList = (props: ModelListProps) => {
   const t = useT()
   const userQuery = useUser()
-  const modelPrefs = useModelPreferences()
+  const modelPrefs = useModelPreferences(() => props.billingKGID)
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
@@ -79,20 +94,20 @@ export const ModelList = (props: ModelListProps) => {
     Record<string, ModelFamily>
   >({})
   const [familyKeys, setFamilyKeys] = createSignal<string[]>([])
-  createEffect(() => {
-    const families = isLLMGroup()
-      ? groupIntoFamilies(props.models as LLMModel[])
-      : []
-    setFamilyKeys(families.map(modelFamilyKey))
-    setFamilyRecords(
-      reconcile(
-        Object.fromEntries(
-          families.map((family) => [modelFamilyKey(family), family] as const)
-        ),
-        { key: "name" }
-      )
-    )
-  })
+  createEffect(
+    () => (isLLMGroup() ? groupIntoFamilies(props.models as LLMModel[]) : []),
+    (families) => {
+      setFamilyKeys(families.map(modelFamilyKey))
+      setFamilyRecords((records) => {
+        reconcile(
+          Object.fromEntries(
+            families.map((family) => [modelFamilyKey(family), family] as const)
+          ),
+          "name"
+        )(records)
+      })
+    }
+  )
   const sortedFamilies = createMemo(() =>
     familyKeys()
       .map((key) => familyRecords[key])
@@ -113,16 +128,25 @@ export const ModelList = (props: ModelListProps) => {
   // id still selects fresh metadata as soon as the catalog recovers.
   const [selectedModelDetailsSnapshot, setSelectedModelDetailsSnapshot] =
     createSignal<LLMModel | ImageModel | null>(null)
-  createEffect(() => {
-    const selectedId = selectedModelDetailsId()
-    if (!selectedId) {
-      setSelectedModelDetailsSnapshot(null)
-      return
+  createEffect(
+    () => {
+      const selectedId = selectedModelDetailsId()
+      const current = selectedId ? modelById().get(selectedId) : undefined
+      return {
+        selectedId,
+        current: current ? snapshot(deep(current)) : undefined,
+        loading: props.isCatalogLoading,
+      }
+    },
+    ({ selectedId, current, loading }) => {
+      if (!selectedId) {
+        setSelectedModelDetailsSnapshot(null)
+        return
+      }
+      if (current) setSelectedModelDetailsSnapshot(current)
+      else if (!loading) setSelectedModelDetailsSnapshot(null)
     }
-    const current = modelById().get(selectedId)
-    if (current) setSelectedModelDetailsSnapshot(current)
-    else if (!props.isCatalogLoading) setSelectedModelDetailsSnapshot(null)
-  })
+  )
   const selectedModelDetails = selectedModelDetailsSnapshot
 
   const recommendedModelName = createMemo(() => {
@@ -137,10 +161,7 @@ export const ModelList = (props: ModelListProps) => {
     return undefined
   })
 
-  const redirectToAPIKeysTab = () => {
-    setSettingsSurfaceTab("usage")
-    requestSettings()
-  }
+  const redirectToAPIKeysTab = () => openProviderKeys()
   const accessTier = () => effectivePlanTier(user())
   const isLLMModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
@@ -151,7 +172,7 @@ export const ModelList = (props: ModelListProps) => {
   const starredModelIdSet = createMemo(
     () =>
       new Set(
-        modelCuration.isLoading || modelCuration.isPending
+        modelCuration.isPending
           ? []
           : (modelCuration.data?.starredModelIds ?? [])
       )
@@ -170,17 +191,22 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const selectLLMModel = (model: LLMModel) => {
+    if (!props.canWrite) return
     track("model_preferences", {
       action: "select",
       context: model.name,
     })
     triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
+      if (!props.canWrite) return
       modelPrefs.updatePreferences({
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
           model,
-          modelPrefs.preferences?.reasoningEffort ?? ""
+          !modelPrefs.preferences ||
+            autoLevelOf(modelPrefs.preferences.mainModel)
+            ? DEFAULT_MANUAL_REASONING
+            : (modelPrefs.preferences?.reasoningEffort ?? "")
         ),
       })
       setJustSelected(model.name)
@@ -191,17 +217,17 @@ export const ModelList = (props: ModelListProps) => {
   const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
     showConfirmationDialog({
       title: t(msg("Expensive Model")),
-      content: (
+      content: () => (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-red-500">
-            <CircleAlert class="h-5 w-5 shrink-0" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="space-y-1 text-sm text-muted-foreground">
+          <div class="space-y-1 text-sm text-[var(--app-muted)]">
             <div>
               <T>
                 Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}
@@ -234,12 +260,13 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const toggleFusionModel = (model: LLMModel) => {
-    triggerHaptic(VibrationPatterns.Success)
-    if (!props.onToggleFusionModel(model)) {
+    if (!props.canWrite) return
+    const applied = props.onToggleFusionModel(model)
+    if (applied === false) {
       toast.error(
         t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
       )
-    }
+    } else if (applied) triggerHaptic(VibrationPatterns.Success)
   }
 
   const viewMode = () => props.viewMode ?? "grid"
@@ -253,12 +280,10 @@ export const ModelList = (props: ModelListProps) => {
   // remaining pages.
   let lastTriggeredHeight = 0
   createEffect(
-    on(
-      () => props.paginationKey,
-      () => {
-        lastTriggeredHeight = 0
-      }
-    )
+    () => props.paginationKey,
+    () => {
+      lastTriggeredHeight = 0
+    }
   )
   const handleScroll = (event?: Event) => {
     const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef
@@ -273,7 +298,28 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   return (
-    <Show when={modelPrefs.preferences} fallback={null}>
+    <Show
+      when={props.billingReady !== false && modelPrefs.preferences}
+      fallback={
+        props.billingReady === false ? (
+          <p class="p-4 text-sm text-muted-foreground" role="status">
+            <Show
+              when={props.workspaceMissing}
+              fallback={
+                <Show
+                  when={props.billingError}
+                  fallback={<T>Checking model access…</T>}
+                >
+                  <T>Could not check model access. Please try again.</T>
+                </Show>
+              }
+            >
+              <T>This workspace is unavailable. Choose another workspace.</T>
+            </Show>
+          </p>
+        ) : null
+      }
+    >
       <div class="flex h-full min-h-0 w-full flex-col">
         {/* Keep the nested scroller mounted while a cold catalog resets. */}
         <div
@@ -364,6 +410,7 @@ export const ModelList = (props: ModelListProps) => {
                               )?.label
                         }
                         userTier={accessTier()}
+                        disabled={!props.canWrite}
                         isModelAccessible={isLLMModelAccessible}
                         isPending={modelPrefs.isPending}
                         pendingModel={modelPrefs.pendingModel}
@@ -378,11 +425,12 @@ export const ModelList = (props: ModelListProps) => {
                         onToggleCompare={props.onToggleCompare}
                         isCompared={props.isCompared}
                         comparisonFull={props.comparisonFull}
-                        onReasoningChange={(effort) =>
+                        onReasoningChange={(effort) => {
+                          if (!props.canWrite) return
                           modelPrefs.updatePreferences({
                             reasoningEffort: effort as any,
                           })
-                        }
+                        }}
                         onSelectPill={(name) => {
                           const model = family.flavors.find(
                             (flavor) => flavor.name === name

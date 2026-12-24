@@ -1,4 +1,3 @@
-import { Sparkles } from "lucide-solid"
 import { type Component, createUniqueId, For, Show } from "solid-js"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -6,6 +5,7 @@ import {
   type AutoLevel,
   DEFAULT_AUTO_LEVEL,
 } from "@/lib/autoModel"
+import { SiDittoRouter } from "@/lib/brand-icons"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +27,12 @@ interface AutoModelControlProps {
    * switch turns Auto off and back on.
    */
   offByPickingModel?: boolean
+  /** The plan requires Auto; no manual model list is available. */
+  lockedToAuto?: boolean
+  /** TEE-only mode restricts Auto strictly to confidential TEE endpoints. */
+  teeOnly?: boolean
+  /** Access is being checked; do not allow preference writes yet. */
+  disabled?: boolean
   class?: string
 }
 
@@ -55,13 +61,15 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
   const t = useT()
   const enabled = () => props.level !== undefined
   // On, with nothing for the switch to turn it off to.
-  const heldOn = () => enabled() && !!props.offByPickingModel
+  const heldOn = () =>
+    enabled() && !!(props.offByPickingModel || props.lockedToAuto)
   // The switch is named by its visible label, so a voice-control user who
   // says "Auto" reaches it (WCAG 2.5.3); the line under it describes it.
   const labelId = createUniqueId()
   const descriptionId = createUniqueId()
   const heldOnHintId = createUniqueId()
   const choose = (level: AutoLevel | undefined) => {
+    if (props.disabled) return
     triggerHaptic(VibrationPatterns.Success)
     props.onChange(level)
   }
@@ -78,6 +86,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
     const step = stepFor(event.key)
     if (step === 0) return
     event.preventDefault()
+    if (props.disabled) return
     const count = AUTO_LEVELS.length
     const next = (index + step + count) % count
     radios[next]?.focus()
@@ -95,16 +104,16 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
       <button
         type="button"
         role="switch"
-        aria-checked={enabled()}
+        aria-checked={enabled() ? "true" : "false"}
         aria-labelledby={labelId}
         aria-describedby={
           heldOn() ? `${descriptionId} ${heldOnHintId}` : descriptionId
         }
         // Not `disabled`: the switch stays focusable, so focus is not lost
         // when Auto comes on, and a screen reader still reads it as on.
-        aria-disabled={heldOn() ? "true" : undefined}
+        aria-disabled={heldOn() || props.disabled ? "true" : undefined}
         onClick={(event) => {
-          if (heldOn()) return
+          if (heldOn() || props.disabled) return
           // Turning Auto off removes the level buttons. Where a click does not
           // focus a button (Safari), focus would be left on one of them and
           // then lost; put it on the switch first.
@@ -125,11 +134,21 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                 : "bg-muted text-muted-foreground"
             )}
           >
-            <Sparkles class="h-4 w-4" aria-hidden="true" />
+            <SiDittoRouter class="h-4 w-4" aria-hidden="true" />
           </span>
           <span class="min-w-0">
-            <span id={labelId} class="block text-sm font-medium">
-              <T>Auto</T>
+            <span
+              id={labelId}
+              class="flex items-center gap-2 text-sm font-medium"
+            >
+              <span>
+                <T>Auto</T>
+              </span>
+              <Show when={props.teeOnly}>
+                <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                  <T>TEE only</T>
+                </span>
+              </Show>
             </span>
             <span
               id={descriptionId}
@@ -137,7 +156,14 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             >
               <Show
                 when={props.description}
-                fallback={<T>Ditto picks the model for each message</T>}
+                fallback={
+                  <Show
+                    when={props.teeOnly}
+                    fallback={<T>Ditto picks the model for each message</T>}
+                  >
+                    <T>Ditto picks a confidential TEE model for each message</T>
+                  </Show>
+                }
               >
                 {props.description}
               </Show>
@@ -176,8 +202,9 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     }}
                     type="button"
                     role="radio"
-                    aria-checked={level() === option}
-                    tabIndex={level() === option ? 0 : -1}
+                    aria-disabled={props.disabled ? "true" : undefined}
+                    aria-checked={level() === option ? "true" : "false"}
+                    tabindex={level() === option ? 0 : -1}
                     onClick={() => {
                       if (level() !== option) choose(option)
                     }}
@@ -198,12 +225,19 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             <p class="mt-2 text-[11px] leading-snug text-muted-foreground">
               {t(LEVEL_DESCRIPTIONS[level()])}
             </p>
-            <Show when={props.offByPickingModel}>
+            <Show when={props.offByPickingModel || props.lockedToAuto}>
               <p
                 id={heldOnHintId}
                 class="mt-2 text-[11px] leading-snug text-muted-foreground"
               >
-                <T>To use one model every time, pick it from the list.</T>
+                <Show
+                  when={props.lockedToAuto}
+                  fallback={
+                    <T>To use one model every time, pick it from the list.</T>
+                  }
+                >
+                  <T>Auto stays enabled on your plan.</T>
+                </Show>
               </p>
             </Show>
             <details class="mt-2 text-[11px] leading-snug text-muted-foreground">
@@ -238,12 +272,23 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     cost and the time.
                   </T>
                 </li>
-                <li>
-                  <T>
-                    Auto only uses models your plan and region allow. Pick a
-                    model from the list to turn Auto off.
-                  </T>
-                </li>
+                <Show when={props.teeOnly}>
+                  <li>
+                    <T>
+                      TEE-only mode is active: Auto routes strictly to
+                      confidential TEE models without sending your messages to
+                      non-TEE providers.
+                    </T>
+                  </li>
+                </Show>
+                <Show when={!props.lockedToAuto}>
+                  <li>
+                    <T>
+                      Auto only uses models your plan and region allow. Pick a
+                      model from the list to turn Auto off.
+                    </T>
+                  </li>
+                </Show>
               </ul>
             </details>
           </div>

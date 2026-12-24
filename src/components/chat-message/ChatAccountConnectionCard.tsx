@@ -1,0 +1,414 @@
+import {
+  createMemo,
+  createSignal,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
+import AppIcon from "@/components/apps/AppIcon"
+import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { Button } from "@/components/ui/button"
+import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
+import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
+import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
+import { msg, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { notifyError } from "@/lib/errors/notifyError"
+import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  isDesktopExternalSignInPopup,
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
+import { type ConnectorAccountAction } from "./chatAccountConnectionCardProtocol"
+
+/**
+ * "Add another Gmail account" / "Reconnect work@example.com": the agent
+ * offers the action, the person starts it. The button runs the same flow
+ * Settings uses for that kind of account; nothing connects until the person
+ * finishes signing in.
+ */
+export function ChatAccountConnectionCard(props: {
+  action: ConnectorAccountAction
+}) {
+  const t = useT()
+  const reconnect = () => props.action.action === "reconnect"
+  const accountLabel = () => {
+    const account = props.action.account
+    if (!account) return ""
+    if (account.name && account.email)
+      return `${account.name} (${account.email})`
+    return account.name || account.email
+  }
+  const isMcp = () => props.action.app.source === "mcp"
+  const title = () =>
+    props.action.action === "connect"
+      ? t(msg("Connect {{appName}}"), { appName: props.action.app.name })
+      : reconnect()
+        ? accountLabel()
+          ? t(msg("Reconnect {{account}}"), { account: accountLabel() })
+          : t(msg("Reconnect {{appName}}"), { appName: props.action.app.name })
+        : t(msg("Add another {{appName}} account"), {
+            appName: props.action.app.name,
+          })
+  const detail = () =>
+    isMcp()
+      ? props.action.action === "add_account"
+        ? t(
+            msg(
+              "Sign in to {{appName}} with another account. Your current {{appName}} connection stays connected."
+            ),
+            { appName: props.action.app.name }
+          )
+        : t(
+            msg(
+              "Sign in to {{appName}} with your own account so Ditto can use its tools. Nothing is connected until you finish."
+            ),
+            { appName: props.action.app.name }
+          )
+      : reconnect()
+        ? t(
+            msg(
+              "Sign in to {{appName}} again so Ditto can use this account. Nothing changes until you finish."
+            ),
+            { appName: props.action.app.name }
+          )
+        : t(
+            msg(
+              "Sign in with the other account. Your current {{appName}} accounts stay connected."
+            ),
+            { appName: props.action.app.name }
+          )
+  const iconURL = () =>
+    props.action.app.source === "composio"
+      ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(props.action.app.slug)}/icon`
+      : props.action.app.slug === "teamsnap"
+        ? TEAMSNAP_ICON_URL
+        : undefined
+  // The visible label is the button's accessible name too: the Composio
+  // button labels itself "Connect/Reconnect {{appName}}", and a voice-control
+  // user says what they see (WCAG 2.5.3 Label in Name).
+  const buttonLabel = () =>
+    reconnect()
+      ? t(msg("Reconnect {{appName}}"), { appName: props.action.app.name })
+      : t(msg("Connect {{appName}}"), { appName: props.action.app.name })
+
+  return (
+    <section
+      class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
+      data-chat-inline-card
+      data-testid="chat-account-connection"
+      data-account-action={props.action.action}
+      aria-label={title()}
+    >
+      <div class="flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center">
+          <Show
+            when={iconURL()}
+            fallback={
+              <ConnectorLogo
+                provider={props.action.app.slug}
+                size={32}
+                decorative
+              />
+            }
+          >
+            {(url) => <AppIcon url={url()} alt="" class="h-10 w-10" />}
+          </Show>
+        </span>
+        <div class="min-w-0 flex-1">
+          <h3 class="text-sm font-medium break-words">{title()}</h3>
+          <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
+            {detail()}
+          </p>
+          <Show when={props.action.mcp?.url}>
+            {(url) => (
+              <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
+                {url()}
+              </p>
+            )}
+          </Show>
+        </div>
+      </div>
+      <div class="mt-3 flex">
+        <Switch>
+          <Match when={props.action.app.source === "composio"}>
+            <ChatComposioConnectButton
+              slug={props.action.app.slug}
+              name={props.action.app.name}
+              reconnectId={
+                reconnect() ? props.action.account?.connectionId : undefined
+              }
+              connectionStatus={reconnect() ? "needs_attention" : undefined}
+              class="gap-2"
+            >
+              <Plug size={14} aria-hidden="true" />
+              {buttonLabel()}
+            </ChatComposioConnectButton>
+          </Match>
+          <Match when={props.action.app.source === "google"}>
+            <GoogleAccountButton label={buttonLabel()} />
+          </Match>
+          <Match when={props.action.app.source === "app"}>
+            <NativeAccountButton action={props.action} label={buttonLabel()} />
+          </Match>
+          <Match when={props.action.mcp}>
+            {(mcp) => (
+              <McpServerSignInButton
+                serverId={mcp().serverId}
+                appName={props.action.app.name}
+                label={buttonLabel()}
+              />
+            )}
+          </Match>
+        </Switch>
+      </div>
+    </section>
+  )
+}
+
+/**
+ * Google's consent screen always offers the account chooser
+ * (prompt=select_account), so the same flow adds a second account or signs an
+ * existing one in again.
+ */
+function GoogleAccountButton(props: { label: string }) {
+  const t = useT()
+  const google = useGoogleOAuth()
+  const start = async () => {
+    if (google.isConnecting()) return
+    try {
+      await google.connect()
+    } catch {
+      toast.error(t(msg("Couldn't start the Google sign-in.")))
+    }
+  }
+  return (
+    <Button
+      variant="outline"
+      class="min-h-11 gap-2"
+      aria-busy={google.isConnecting() ? "true" : undefined}
+      disabled={google.isConnecting()}
+      onClick={() => void start()}
+    >
+      <Show
+        when={google.isConnecting()}
+        fallback={<Plug size={14} aria-hidden="true" />}
+      >
+        <Loader2
+          size={14}
+          class="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+      </Show>
+      {props.label}
+    </Button>
+  )
+}
+
+function NativeAccountButton(props: {
+  action: ConnectorAccountAction
+  label: string
+}) {
+  const t = useT()
+  const apps = useNativeApps(() => true)
+  const native = useConnectNativeApp()
+  const provider = createMemo(() => {
+    const app = queryData(apps)?.apps.find(
+      (app) => app.id === props.action.app.slug && app.enabled
+    )
+    return app?.providers.find(
+      (provider) =>
+        provider.id === props.action.app.provider && provider.canConnect
+    )
+  })
+  const authorization = () => {
+    const found = provider()
+    const access = found ? nativeAppConnectAccess(found) : {}
+    return props.action.action === "reconnect" && props.action.account
+      ? { ...access, connectionId: props.action.account.connectionId }
+      : access
+  }
+  const busy = () =>
+    apps.isPending ||
+    native.isConnecting(
+      props.action.app.slug,
+      props.action.app.provider,
+      authorization()
+    )
+  const start = async () => {
+    const found = provider()
+    if (!found) {
+      toast.error(t(msg("This app is not available for your account.")))
+      return
+    }
+    try {
+      await native.connect(props.action.app.slug, found.id, authorization())
+    } catch {
+      toast.error(
+        t(msg("Couldn't start the {{appName}} sign-in."), {
+          appName: props.action.app.name,
+        })
+      )
+    }
+  }
+  return (
+    <Button
+      variant="outline"
+      class="min-h-11 gap-2"
+      aria-busy={busy() ? "true" : undefined}
+      disabled={busy()}
+      onClick={() => void start()}
+    >
+      <Show when={busy()} fallback={<Plug size={14} aria-hidden="true" />}>
+        <Loader2
+          size={14}
+          class="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+      </Show>
+      {native.isChecking(
+        props.action.app.slug,
+        props.action.app.provider,
+        authorization()
+      )
+        ? t(msg("Check connection"))
+        : props.label}
+    </Button>
+  )
+}
+
+/**
+ * Starts this person's own OAuth for the MCP server row connect_mcp_server
+ * created or reused for them (DITTO-2575), the same way the official-app chat
+ * link does: the window opens inside the click, the backend returns the
+ * authorization URL (DCR + PKCE + state stay on the backend), and the card
+ * shows the result once the server list reports the server connected.
+ *
+ * "Connected" is about this card's own row, for every action. An add_account
+ * card never points at the person's already-connected row: the backend makes
+ * or reuses a separate, unfinished row for the second account
+ * (TestConnectMCPServerLifecyclePG). So that row reading connected means this
+ * card's sign-in finished, and the card must say so after a reload too.
+ */
+function McpServerSignInButton(props: {
+  serverId: string
+  appName: string
+  label: string
+}) {
+  const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
+  const servers = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
+  const [busy, setBusy] = createSignal(false)
+  const server = () =>
+    queryData(servers)?.servers.find((each) => each.id === props.serverId)
+  const connected = () => server()?.oauth_status === "connected"
+  let stopWatch: (() => void) | undefined
+  onCleanup(() => stopWatch?.())
+
+  const start = async () => {
+    if (busy()) return
+    // Popup blockers allow a window only inside the click.
+    const popup =
+      openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+        onOpenFailed: () => {
+          stopWatch?.()
+          stopWatch = undefined
+          toast.error(
+            t(msg("Couldn't open your browser or sign-in window. Try again."))
+          )
+        },
+      }) ?? undefined
+    setBusy(true)
+    try {
+      const result = await startMCPServerOAuthWithRelay(props.serverId)
+      if (result.err || !result.ok) throw result.err ?? new Error("no URL")
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.ok.authorization_url
+      )
+      if (popup && !popup.closed) {
+        popup.location.href = authorizationURL
+        stopWatch?.()
+        stopWatch = watchOAuthCompletion({
+          refresh: () => servers.refetch(),
+          isComplete: connected,
+          onComplete: () => {
+            stopWatch = undefined
+            toast.success(t(msg("{{name}} connected"), { name: props.appName }))
+          },
+        })
+      } else if (!isDesktopExternalSignInPopup(popup)) {
+        window.location.assign(authorizationURL)
+      }
+    } catch (error) {
+      popup?.close()
+      // An unsafe sign-in URL is an expected refusal, not a failure to report.
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
+      else
+        notifyError(error, t, {
+          operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+            appName: props.appName,
+          }),
+        })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Show
+      when={!connected()}
+      fallback={
+        <p
+          class="flex min-h-11 items-center gap-2 text-sm"
+          role="status"
+          data-testid="chat-mcp-connected"
+        >
+          <Check size={14} aria-hidden="true" />
+          {t(msg("{{appName}} is connected"), { appName: props.appName })}
+        </p>
+      }
+    >
+      <Button
+        variant="outline"
+        class="min-h-11 gap-2"
+        aria-busy={busy() ? "true" : undefined}
+        disabled={busy()}
+        onClick={() => void start()}
+      >
+        <Show when={busy()} fallback={<Plug size={14} aria-hidden="true" />}>
+          <Loader2
+            size={14}
+            class="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        </Show>
+        {props.label}
+      </Button>
+    </Show>
+  )
+}

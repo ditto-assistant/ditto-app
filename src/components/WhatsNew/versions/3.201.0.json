@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mention people and agents in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add @mentions to your messages",
+          "description": "Use @agent or @user autocomplete in the composer to mention agents and people. Mentions appear as chips in your message, and replies show who responded."
+        }
+      ]
+    }
+  ]
+}

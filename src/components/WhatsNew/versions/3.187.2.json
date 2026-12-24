@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover when @ mention tools cannot load",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry the tool catalog",
+          "description": "The @ mention picker now explains when its tool catalog fails to load and lets you retry, so a temporary issue does not leave you stuck without the list."
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,12 @@
  * `scenario.reset` see and control it, and every mutation is logged.
  */
 
+import { simulatorScenario } from "../simulatorScenario"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  planQuestionNotificationFrame,
+  seedPlanQuestionChat,
+} from "./workflowQuestions"
 import {
   json,
   route,
@@ -20,6 +26,8 @@ export type SimulatorNotification = {
   body: string
   resourceType: string
   resourceId: string
+  actionable?: boolean
+  stepRunId?: string
   agentId: string
   kgId: string
   readAt: string
@@ -65,6 +73,44 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       kgId: "",
       readAt: "",
       createdAt: at(1),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
+      // A reply in ANOTHER space: opening it from Personal Space must switch
+      // to Research first, or the request waits for a graph never selected.
+      id: "sim-notif-turn-research",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "summarize this week's research notes",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-research",
+      agentId: "main",
+      kgId: "app_sim_research",
+      readAt: "",
+      createdAt: at(1.5),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
+      // A reply preview that quotes TeX: the panel and toast must read it as
+      // text, not show the source (DITTO-1792).
+      id: "sim-notif-turn-math",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "Render this: $$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and inline \\(e^{i\\pi}+1=0\\)",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-2",
+      agentId: "main",
+      kgId: "",
+      readAt: "",
+      createdAt: at(2),
       read: false,
       metadata: {
         kind: "turn_completed",
@@ -152,8 +198,70 @@ const COLLECTION = "notifications"
 const PREFS = "notificationPreferences"
 
 export function seedNotifications({ state }: Pick<SetupContext, "state">) {
-  for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
+  if (simulatorScenario() === "workflow-questions") {
+    seedPlanQuestionChat(SIMULATOR_USER_ID)
+    persistSocketNotification(
+      state,
+      planQuestionNotificationFrame(SIMULATOR_USER_ID)
+    )
+  } else {
+    for (const item of simulatorNotificationSeed())
+      state.insert(COLLECTION, item)
+  }
   state.insert(PREFS, { id: "me", preferences: {} })
+}
+
+/** A synthetic socket frame has the same durable inbox row the real backend
+ * writes before publishing it. Keep simulator refetches faithful to that pair. */
+export function persistSocketNotification(
+  state: SetupContext["state"],
+  frame: Record<string, unknown>
+): void {
+  if (frame.type !== "notification") return
+  const data = frame.data
+  if (!data || typeof data !== "object" || Array.isArray(data)) return
+  const fields = data as Record<string, unknown>
+  if (
+    typeof fields.notificationId !== "string" ||
+    !fields.notificationId ||
+    typeof fields.title !== "string" ||
+    !fields.title
+  )
+    return
+  const id = fields.notificationId
+  const existing = state.get<SimulatorNotification>(COLLECTION, id)
+  const str = (value: unknown) => (typeof value === "string" ? value : "")
+  const kind = str(fields.kind) || str(fields.type) || "system"
+  const metadata = { ...existing?.metadata }
+  const sourceMetadata =
+    fields.metadata &&
+    typeof fields.metadata === "object" &&
+    !Array.isArray(fields.metadata)
+      ? fields.metadata
+      : {}
+  for (const [key, value] of Object.entries(sourceMetadata)) {
+    if (typeof value === "string") metadata[key] = value
+  }
+  metadata.kind = kind
+  metadata.severity = str(fields.severity) || "info"
+  if (typeof fields.href === "string") metadata.href = fields.href
+  state.upsert(COLLECTION, {
+    id,
+    type: str(fields.type) || kind,
+    title: fields.title,
+    body: str(fields.body),
+    resourceType: str(fields.resourceType),
+    resourceId: str(fields.resourceId),
+    actionable: existing?.actionable ?? fields.actionable === true,
+    stepRunId: str(fields.stepRunId) || existing?.stepRunId,
+    agentId: str(fields.agentId),
+    kgId: str(fields.kgId) || str(frame.graphID),
+    readAt: existing?.readAt ?? "",
+    createdAt:
+      str(fields.createdAt) || str(frame.createdAt) || new Date().toISOString(),
+    read: existing?.read ?? false,
+    metadata,
+  } satisfies SimulatorNotification)
 }
 
 const list = (ctx: { state: SetupContext["state"] }) =>

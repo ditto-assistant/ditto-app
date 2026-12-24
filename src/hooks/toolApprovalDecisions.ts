@@ -1,16 +1,49 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
   approveToolApproval,
   rejectToolApproval,
   type ToolApproval,
 } from "@/api/toolApprovals"
+import {
+  DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { isNativePlatform } from "@/lib/platform"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+
+const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
+  "Approve this purchase on heyditto.ai or in Ditto Desktop."
+
+function isPasskeyRequiredError(error: unknown): boolean {
+  return (
+    getErrorCode(error) === "passkey_required" || getErrorStatus(error) === 428
+  )
+}
+
+function passkeyErrorText(error: unknown): string {
+  const code = getErrorCode(error)
+  if (code === "passkey_origin_rejected") {
+    return isBundledDesktopPasskeyUnsupported()
+      ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+      : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+  }
+  if (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "NotAllowedError")
+  ) {
+    return "Passkey verification was cancelled."
+  }
+  return errorText(error, "Passkey verification failed.")
+}
 
 /**
  * Decide one gated tool call.
  *
  * Plain async functions rather than mutation hooks, for the reason
- * `dismissV2Notification` already documents next door: the notification panel
+ * `dismissInboxNotification` already documents next door: the notification panel
  * renders standalone — in tests, and inside surfaces that are not wrapped in a
  * QueryClientProvider — and a hook here would make a provider a hard
  * requirement of a presentational component. The caller owns the in-flight
@@ -18,7 +51,8 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * invalidate, and `refreshNotificationInbox` does the invalidate through the
  * module-level client.
  *
- * Neither function throws. A decision that failed has already been reported to
+ * Both return whether the server accepted the decision and never throw.
+ * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
  */
@@ -34,26 +68,103 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * The server claims the row before executing, so a second click cannot send the
  * side effect twice — it answers 409 instead.
  */
-export async function allowToolApproval(id: string): Promise<void> {
+export async function allowToolApproval(
+  id: string,
+  options?: {
+    requiresPasskey?: boolean
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  }
+): Promise<boolean> {
+  const revision = getNotificationScopeRevision()
+  const approveWithPasskey = async (): Promise<ToolApproval | null> => {
+    if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
+      if (revision === getNotificationScopeRevision()) {
+        toast.error(
+          isBundledDesktopPasskeyUnsupported()
+            ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
+            : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+        )
+      }
+      return null
+    }
+    const proof = await requestPasskeyApprovalProof(id)
+    if (revision !== getNotificationScopeRevision()) return null
+    if (proof.err || !proof.ok) {
+      toast.error(passkeyErrorText(proof.err))
+      return null
+    }
+    const approveOpts: {
+      passkeyProof?: string
+      grantDurationMinutes?: number
+      fromNotification?: boolean
+    } = { passkeyProof: proof.ok }
+    if (options?.grantDurationMinutes !== undefined) {
+      approveOpts.grantDurationMinutes = options.grantDurationMinutes
+    }
+    if (options?.fromNotification !== undefined) {
+      approveOpts.fromNotification = options.fromNotification
+    }
+    return approveToolApproval(id, approveOpts)
+  }
   try {
-    const approval = await approveToolApproval(id)
+    let approval: ToolApproval | null
+    if (options?.requiresPasskey) {
+      approval = await approveWithPasskey()
+      if (!approval) return false
+    } else {
+      const approveOpts: {
+        grantDurationMinutes?: number
+        fromNotification?: boolean
+      } = {}
+      if (options?.grantDurationMinutes !== undefined) {
+        approveOpts.grantDurationMinutes = options.grantDurationMinutes
+      }
+      if (options?.fromNotification !== undefined) {
+        approveOpts.fromNotification = options.fromNotification
+      }
+      try {
+        approval =
+          Object.keys(approveOpts).length > 0
+            ? await approveToolApproval(id, approveOpts)
+            : await approveToolApproval(id)
+      } catch (error) {
+        if (!isPasskeyRequiredError(error)) throw error
+        approval = await approveWithPasskey()
+        if (!approval) return false
+      }
+    }
+    if (revision !== getNotificationScopeRevision()) return false
     reportDecision(approval)
+    return true
   } catch (error) {
-    toast.error(errorText(error, "Could not run that tool"))
+    if (revision === getNotificationScopeRevision())
+      toast.error(
+        isPasskeyRequiredError(error) ||
+          getErrorCode(error) === "passkey_origin_rejected"
+          ? passkeyErrorText(error)
+          : errorText(error, "Could not run that tool")
+      )
+    return false
   } finally {
-    refreshNotificationInbox()
+    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
   }
 }
 
 /** Decline: the tool never runs. */
-export async function declineToolApproval(id: string): Promise<void> {
+export async function declineToolApproval(id: string): Promise<boolean> {
+  const revision = getNotificationScopeRevision()
   try {
     const approval = await rejectToolApproval(id)
+    if (revision !== getNotificationScopeRevision()) return false
     toast.success(`${label(approval)} was not run`)
+    return true
   } catch (error) {
-    toast.error(errorText(error, "Could not decline that tool"))
+    if (revision === getNotificationScopeRevision())
+      toast.error(errorText(error, "Could not decline that tool"))
+    return false
   } finally {
-    refreshNotificationInbox()
+    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
   }
 }
 

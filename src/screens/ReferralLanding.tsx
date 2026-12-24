@@ -17,12 +17,14 @@ export default function ReferralLanding() {
 
   // An invalid code is dropped silently; the visitor still lands somewhere
   // useful instead of an error page.
-  storeReferralCode(params.code)
-
-  createEffect(() => {
-    if (isLoading()) return
-    navigate(user() ? "/" : referralSignupPath(), { replace: true })
-  })
+  createEffect(
+    () => ({ code: params.code, loading: isLoading(), signedIn: !!user() }),
+    ({ code, loading, signedIn }) => {
+      storeReferralCode(code)
+      if (loading) return
+      navigate(signedIn ? "/" : referralSignupPath(), { replace: true })
+    }
+  )
 
   return <PageLoader />
 }

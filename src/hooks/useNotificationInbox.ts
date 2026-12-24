@@ -1,34 +1,44 @@
-import { createEffect, createMemo, onCleanup } from "solid-js"
-import { createMutation, useQuery } from "@tanstack/solid-query"
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
   getNotificationPreferences,
+  type InboxRow,
+  InboxRowSchema,
   listNotifications,
   markAllRead,
   markNotificationRead,
   normalizeInboxRow,
   putNotificationPreferences,
 } from "@/api/notifications"
-import { listDecidableToolApprovals } from "@/api/toolApprovals"
-import { FLAG_NOTIFICATIONS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import {
+  listDecidableToolApprovals,
+  type ToolApproval,
+} from "@/api/toolApprovals"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
+import { notificationGraphId } from "@/lib/notificationPresence"
+import { queryData } from "@/lib/queryData"
 import { queryClient } from "@/lib/queryClient"
+import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
+  canDismissNotification,
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
-  removeV2Notification,
-  replaceV2ServerNotifications,
-  setV2NotificationReadSync,
-  v2KindFromServerKind,
-  type V2Notification,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  kindFromServerKind,
+  type Notification,
+  removeNotification,
+  replaceServerNotifications,
+  setNotificationReadSync,
+} from "@/components/notifications/notificationList"
 
 /**
  * The durable half of the v2 notification center.
  *
- * The center's store (v2Notifications.ts) is an in-memory feed fed by Gen UI
+ * The center's store (notificationList.ts) is an in-memory feed fed by Gen UI
  * cards and live socket frames. That is fine for something you are looking at,
  * and useless for the case this feature exists for: an agent finished, a friend
  * asked to connect, a merge is waiting — and you were not in the app. This hook
@@ -48,12 +58,49 @@ export const notificationInboxKey = ["notifications", "inbox"] as const
 export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
+/**
+ * Retired preference keys that may still exist in stored backend rows from
+ * older clients. Ignored on read and never treated as enabled.
+ */
+export const RETIRED_NOTIFICATION_PREFERENCE_KINDS: ReadonlySet<string> =
+  new Set(["app_updates"])
+
+/**
+ * Strip retired preference keys so stored rows from older releases never leak
+ * into client state or break settings rendering.
+ */
+export function normalizeNotificationPreferences(
+  preferences: Record<string, boolean> | undefined
+): Record<string, boolean> {
+  if (!preferences) return {}
+  const cleaned: Record<string, boolean> = {}
+  for (const [kind, value] of Object.entries(preferences)) {
+    if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) continue
+    cleaned[kind] = value
+  }
+  return cleaned
+}
+
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
+  {
+    kind: "connector_reconnect_required",
+    label: "App reconnections",
+    hint: "When an app needs you to reconnect.",
+  },
   {
     kind: "turn_completed",
     label: "Replies",
     hint: "When a message finishes while you're somewhere else.",
+  },
+  {
+    // An OPT-IN preference rather than a kind: the backend reads it with an
+    // absent-row default of OFF, so a workflow started from a chat that stops
+    // on a question only notifies (as workflow_needs_you) once this is on.
+    kind: "workflow_needs_you_in_chat",
+    label: "Workflow questions in chats",
+    hint: "When a workflow you started in a chat stops to ask you something. Off unless you turn it on.",
+    defaultEnabled: false,
   },
   {
     kind: "agent_job_awaiting_approval",
@@ -126,6 +173,11 @@ export const NOTIFICATION_KINDS = [
     hint: "Someone offered you ownership of an agent.",
   },
   {
+    kind: "feedback_status_changed",
+    label: "Feedback updates",
+    hint: "When the Ditto team starts on or fixes something you reported.",
+  },
+  {
     kind: "error",
     label: "Errors",
     hint: "Problems Ditto ran into, kept so you can look at them later.",
@@ -150,23 +202,60 @@ export function isDecidableApproval(
 }
 
 /**
- * Turn a durable row into a store entry. `done` carries the server's read
+ * Turn a durable row into a store entry. `read` carries the server's read
  * state, which is what keeps the badge honest across devices: a row read on
- * another device arrives already `done` and never lights the bell here.
+ * another device arrives already `read` and never lights the bell here.
  */
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
   userId: string,
-  decidable: ReadonlySet<string> | null
-): V2Notification {
+  decidable: ReadonlySet<string> | null,
+  decidableById?: ReadonlyMap<string, ToolApproval> | null
+): Notification {
+  const approval = isDecidableApproval(row, decidable)
+  const workflowQuestion =
+    row.kind === "workflow_needs_you" &&
+    row.actionable &&
+    row.resourceType === "recipe_run" &&
+    row.resourceId &&
+    row.stepRunId &&
+    typeof row.metadata.recipeId === "string" &&
+    row.metadata.recipeId
+      ? {
+          recipeId: row.metadata.recipeId,
+          runId: row.resourceId,
+          stepRunId: row.stepRunId,
+          pairId:
+            typeof row.metadata.pairId === "string"
+              ? row.metadata.pairId
+              : undefined,
+        }
+      : undefined
   return {
     id: `srv:${row.notificationId}`,
+    workflowQuestion,
+    actionable:
+      row.resourceType === "tool_approval"
+        ? decidable === null
+          ? undefined
+          : approval
+        : (row.actionable ??
+          (row.kind === "workflow_needs_you" ? false : undefined)),
     serverId: row.notificationId,
     serverKind: row.kind || row.type,
-    kind: v2KindFromServerKind(row.kind || row.type),
+    kind: kindFromServerKind(row.kind || row.type),
     title: row.title || "Notification",
     body: row.body,
-    href: row.href || undefined,
+    // Old alerts can still carry a /chat/... link to a moved or deleted
+    // conversation. The only safe chat destination is the live thread below.
+    href:
+      row.kind === "workflow_needs_you" &&
+      row.resourceType === "recipe_run" &&
+      row.resourceId &&
+      typeof row.metadata.recipeId === "string" &&
+      row.metadata.recipeId
+        ? `/ai/workflows?r=${encodeURIComponent(row.metadata.recipeId)}&run=${encodeURIComponent(row.resourceId)}`
+        : workflowCompletionHref(row) || row.href || undefined,
     taskTarget:
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
@@ -192,22 +281,49 @@ function toStoreEntry(
     // answerable" rather than "answerable": a button that appears and then
     // 409s is worse than one that appears a moment later, and both queries
     // settle together anyway.
-    approvalId: isDecidableApproval(row, decidable)
-      ? row.resourceId
-      : undefined,
+    approvalId: approval ? row.resourceId : undefined,
     approvalTool:
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
+    approvalRequiresPasskey:
+      approval && decidableById?.get(row.resourceId)?.requiresPasskey
+        ? true
+        : undefined,
+    approvalCanGrantScoped:
+      approval && decidableById?.get(row.resourceId)?.canGrantScoped
+        ? true
+        : undefined,
+    approvalComputerName:
+      decidableById?.get(row.resourceId)?.computerName ||
+      (row.metadata?.computerName as string | undefined) ||
+      undefined,
+    approvalActionClass:
+      decidableById?.get(row.resourceId)?.computerActionClass ||
+      (row.metadata?.actionClass as string | undefined) ||
+      undefined,
+    approvalTargetApp:
+      decidableById?.get(row.resourceId)?.computerTargetApp ||
+      (row.metadata?.targetApp as string | undefined) ||
+      undefined,
+    approvalTargetOrigin:
+      decidableById?.get(row.resourceId)?.computerTargetOrigin ||
+      (row.metadata?.targetOrigin as string | undefined) ||
+      undefined,
     threadKey:
-      row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+      row.agentId || row.kgId
+        ? `${notificationGraphId(row.kgId, userId)}:${row.agentId}`
+        : undefined,
     // A turn notification is ABOUT a conversation, so the row should open it.
     // Only set when there is a session to open — a file share carries an
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
-      row.kind === "turn_completed" && row.agentId
-        ? { graphId: row.kgId, sessionId: row.agentId }
+      (row.kind === "turn_completed" || workflowQuestion?.pairId) && row.agentId
+        ? {
+            graphId: notificationGraphId(row.kgId, userId),
+            sessionId: row.agentId,
+          }
         : undefined,
     // An error entry opens its own detail — what went wrong, where, and the
     // reference — rather than navigating anywhere.
@@ -218,33 +334,92 @@ function toStoreEntry(
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),
-    done: row.read,
+    read: row.read,
   }
 }
+
+/** Join durable alerts to the caller's live approval queue. The server page
+ * contains recent alerts plus open decisions, but a person may have muted
+ * alerts entirely. Project those approvals through the same action guards. */
+export function inboxEntries(
+  rows: InboxRow[],
+  uid: string,
+  approvals: ToolApproval[] | undefined,
+  t: ReturnType<typeof useT>
+): Notification[] {
+  // The endpoint also lists already-approved calls awaiting a separate
+  // confirmation. Those must never get a second Allow button here.
+  const openById = approvals
+    ? new Map(
+        approvals
+          .filter((approval) => approval.status === "pending")
+          .map((approval) => [approval.id, approval])
+      )
+    : null
+  const open = openById ? new Set(openById.keys()) : null
+  const result: Notification[] = []
+  for (const row of rows) {
+    const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
+    if (entry.approvalId) open?.delete(entry.approvalId)
+    result.push(entry)
+  }
+  for (const id of open ?? []) {
+    const approval = openById?.get(id)
+    if (!approval) continue
+    const row = InboxRowSchema.parse({
+      id: `pending:approval:${id}`,
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId: id,
+      read: true,
+      title: t(msg("Review {{tool}}"), {
+        tool: approval.toolTitle || approval.toolName,
+      }),
+      body: approval.summary || approval.computerName || approval.toolName,
+      createdAt: approval.createdAt,
+      metadata: { toolName: approval.toolName, severity: "warning" },
+    })
+    result.push(toStoreEntry(normalizeInboxRow(row), uid, open, openById))
+  }
+  return result
+}
+
+// The shell owns the queries. The list can still render without a provider
+// and must not announce "caught up" while either queue is unavailable.
+const [inboxStatus, setInboxStatus] = createSignal<
+  "pending" | "ready" | "error"
+>("ready")
+export { inboxStatus }
 
 /**
  * Loads the durable feed into the notification store and installs the
  * read-sync the store calls when entries are marked seen.
  *
  * Mount this ONCE, high in the authenticated shell. It is a side-effecting
- * hook, not a data accessor: it never reads `.data` during render (it consumes
- * the query inside a `createEffect`), so it cannot suspend the app-wide
+ * hook, not a data accessor: it consumes cache snapshots inside a `createEffect`
+ * without reading the query's async data proxy, so it cannot suspend the app-wide
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
+  const t = useT()
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
-    queryFn: () => listNotifications(50),
-    // Off entirely when the flag is off: no request, no cache entry, nothing.
-    enabled: enabled() && !!authUser()?.uid,
-    // The socket delivers new rows instantly; this poll is the backstop for a
-    // dropped frame and the rehydrate after a reload, so it can be lazy.
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    // `requestedAt` lets the store keep rows that reached it (a socket frame,
+    // a just-filed error) after this request left, which this list cannot
+    // contain yet (DITTO-3823).
+    queryFn: async () => {
+      const requestedAt = Date.now()
+      return { ...(await listNotifications(50)), requestedAt }
+    },
+    enabled: !!authUser()?.uid,
+    // Decisions can expire or be answered elsewhere without another alert.
+    staleTime: 0,
+    refetchInterval: (q) =>
+      q.state.data?.items.some((row) => row.actionable) ? 15_000 : 60_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
 
   // Which held calls are still open. Deliberately its own query rather than a
@@ -255,13 +430,26 @@ export function useNotificationInbox() {
   const decidable = useQuery(() => ({
     queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
     queryFn: () => listDecidableToolApprovals(),
-    enabled: enabled() && !!authUser()?.uid,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    enabled: !!authUser()?.uid,
+    staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.length ? 15_000 : 60_000),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   }))
 
-  const markRead = createMutation(() => ({
+  createEffect(
+    () =>
+      query.isError || decidable.isError
+        ? "error"
+        : query.isPending || decidable.isPending
+          ? "pending"
+          : "ready",
+    (state) => {
+      setInboxStatus(state)
+    }
+  )
+
+  const markRead = useMutation(() => ({
     mutationFn: async (serverIds: string[]) => {
       // read-all is one request instead of N; worth the branch because opening
       // the bell on a busy account otherwise fires a dozen POSTs at once.
@@ -284,56 +472,116 @@ export function useNotificationInbox() {
     },
   }))
 
-  createEffect(() => {
-    if (!enabled()) {
-      setV2NotificationReadSync(null)
-      return
-    }
-    setV2NotificationReadSync((serverIds) => markRead.mutate(serverIds))
-    onCleanup(() => setV2NotificationReadSync(null))
+  // Cache rows retain snapshot identity; Solid Query's reconciled data proxy
+  // does not. Subscribe and read from the same source so socket refreshes cannot
+  // be skipped or compared against an observer that has not caught up yet.
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
   })
-
-  // Errors the app toasts are filed into the durable inbox only while the
-  // rollout is on for this account. Off, they stay in this session's drawer.
-  createEffect(() => {
-    const uid = authUser()?.uid ?? ""
-    if (!enabled() || !uid) {
-      setErrorInboxSink(null)
-      return
-    }
-    setErrorInboxSink({
-      toEntry: (row) => toStoreEntry(normalizeInboxRow(row), uid, null),
-      refresh: refreshNotificationInbox,
+  onCleanup(
+    queryClient.getQueryCache().subscribe((event) => {
+      const key = event.query.queryKey
+      if (
+        (key[0] === notificationInboxKey[0] &&
+          key[1] === notificationInboxKey[1]) ||
+        (key[0] === decidableApprovalsKey[0] &&
+          key[1] === decidableApprovalsKey[1])
+      ) {
+        setRevision((value) => value + 1)
+      }
     })
-    onCleanup(() => setErrorInboxSink(null))
-  })
+  )
+  let appliedRows: typeof query.data | undefined
+  let appliedDecidable: typeof decidable.data | undefined
+  let appliedUid = ""
+  // Installed by an effect (not during setup) so the store write lands outside
+  // an owned scope, and only while signed in: a signed-out session must not
+  // send read requests for rows still in the store.
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setNotificationReadSync(null)
+        return
+      }
+      setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
+      return () => {
+        setNotificationReadSync(null)
+      }
+    }
+  )
 
-  createEffect(() => {
-    // `.data` is read inside an effect, never during render — effects don't
-    // participate in suspense, so this cannot blank the shell.
-    if (!enabled() || !query.isSuccess) return
-    const rows = query.data?.items ?? []
-    // null until the approvals query has EVER resolved, which keeps a settled
-    // approval from rendering answerable for the moment before it does. Both
-    // queries are enabled together, so this window is one request long.
-    //
-    // Keyed on `.data`, not `.isSuccess`: `isSuccess` means "the last fetch
-    // succeeded", and TanStack keeps the previous data while flipping status to
-    // "error". So a single failed background poll would flip this to null and
-    // strip Allow / "Don't run" off approvals that are genuinely pending, with
-    // no error shown, until the next successful refetch up to five minutes
-    // later. Keeping the last known answer is both the honest reading and what
-    // this repo's stability contract asks for — settled content stays mounted
-    // when a background refresh fails (docs/ui-stability-ci.md).
-    const open = decidable.data
-      ? new Set(decidable.data.map((approval) => approval.id))
-      : null
-    replaceV2ServerNotifications(
-      rows.map((row) =>
-        toStoreEntry(normalizeInboxRow(row), authUser()?.uid ?? "", open)
+  // Errors the app toasts are filed into the durable inbox for the signed-in
+  // account.
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (!uid) {
+        setErrorInboxSink(null)
+        return
+      }
+      setErrorInboxSink({
+        toEntry: (row) => toStoreEntry(normalizeInboxRow(row), uid, null),
+        refresh: refreshNotificationInbox,
+      })
+      return () => {
+        setErrorInboxSink(null)
+      }
+    }
+  )
+
+  createEffect(
+    () => {
+      revision()
+      const uid = authUser()?.uid ?? ""
+      const inboxKey = [...notificationInboxKey, uid]
+      return {
+        success: queryClient.getQueryState(inboxKey)?.status === "success",
+        uid,
+        inboxData: queryClient.getQueryData<typeof query.data>(inboxKey),
+        decidableData: queryClient.getQueryData<typeof decidable.data>([
+          ...decidableApprovalsKey,
+          uid,
+        ]),
+      }
+    },
+    ({ success, uid, inboxData, decidableData }) => {
+      if (!success) return
+      // Invalidating either query can re-run this effect with the same settled
+      // snapshot. Reapplying that old list would erase a socket row and its peek
+      // while the post-frame refetch is still in flight.
+      if (
+        inboxData === appliedRows &&
+        decidableData === appliedDecidable &&
+        uid === appliedUid
       )
-    )
-  })
+        return
+      appliedRows = inboxData
+      appliedDecidable = decidableData
+      appliedUid = uid
+      const rows = inboxData?.items ?? []
+      // null until the approvals query has EVER resolved, which keeps a settled
+      // approval from rendering answerable for the moment before it does. Both
+      // queries are enabled together, so this window is one request long.
+      //
+      // Keyed on `.data`, not `.isSuccess`: `isSuccess` means "the last fetch
+      // succeeded", and TanStack keeps the previous data while flipping status to
+      // "error". So a single failed background poll would flip this to null and
+      // strip Allow / "Don't run" off approvals that are genuinely pending, with
+      // no error shown, until the next successful refetch up to five minutes
+      // later. Keeping the last known answer is both the honest reading and what
+      // this repo's stability contract asks for — settled content stays mounted
+      // when a background refresh fails (docs/ui-stability-ci.md).
+      replaceServerNotifications(
+        inboxEntries(rows, uid, decidableData, t),
+        // A snapshot persisted before requestedAt existed is of unknown age:
+        // treat it as older than anything that arrived since (0).
+        { requestedAt: inboxData?.requestedAt ?? 0 }
+      )
+    }
+  )
 
   return query
 }
@@ -342,7 +590,7 @@ export function useNotificationInbox() {
  * Pull the durable list again. Call this when a realtime `notification` frame
  * lands: the frame puts the row in the store immediately, but a refetch that
  * was ALREADY IN FLIGHT when the row was written resolves without it, and
- * `replaceV2ServerNotifications` would then wipe it back out — a notification
+ * `replaceServerNotifications` would then wipe it back out — a notification
  * that appears and then vanishes for up to a poll interval. Re-fetching after
  * the write closes that window.
  */
@@ -352,6 +600,10 @@ export function refreshNotificationInbox(): void {
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
   void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+  // And the agent pane's "needs you" counts: a park or a decision moves them,
+  // and the agent that parked a call is the one that was just active, so the
+  // directory's first page is enough.
+  void refreshAgentDirectoryHeads(queryClient)
 }
 
 /**
@@ -363,8 +615,19 @@ export function refreshNotificationInbox(): void {
  * which is otherwise a presentational component that renders standalone in
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
-export function dismissV2Notification(serverId: string): void {
-  removeV2Notification(`srv:${serverId}`)
+export function dismissInboxNotification(rendered: Notification): void {
+  const { serverId, id } = rendered
+  if (
+    !serverId ||
+    id !== `srv:${serverId}` ||
+    !canDismissNotification(rendered)
+  )
+    return
+  // The same-account click can outlive its page of history. Honor that
+  // dismissal unless a newer row now protects a live decision.
+  const current = getNotification(id)
+  if (current && !canDismissNotification(current)) return
+  removeNotification(id)
   void dismissNotification(serverId)
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next
@@ -378,18 +641,34 @@ export function dismissV2Notification(serverId: string): void {
 }
 
 /**
+ * Whether a notification preference is on. The server returns only explicit
+ * rows, so an absent one takes the kind's default: on for the per-kind mutes,
+ * off for an opt-in (`defaultEnabled: false`), matching how the backend reads
+ * each.
+ */
+export function resolveNotificationPreference(
+  preferences: Record<string, boolean>,
+  kind: string
+): boolean {
+  if (RETIRED_NOTIFICATION_PREFERENCE_KINDS.has(kind)) return false
+  const explicit = preferences[kind]
+  if (explicit !== undefined) return explicit
+  const entry = NOTIFICATION_KINDS.find((item) => item.kind === kind)
+  return !(entry && "defaultEnabled" in entry && entry.defaultEnabled === false)
+}
+
+/**
  * Per-kind mutes. The server returns ONLY explicit rows, so `isEnabled`
- * resolves the documented default (absent = enabled) here rather than
- * expecting the server to enumerate every kind.
+ * resolves the documented default (absent = enabled, or off for an opt-in)
+ * here rather than expecting the server to enumerate every kind.
  */
 export function useNotificationPreferences() {
-  const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
     queryKey: [...notificationPreferencesKey, authUser()?.uid ?? ""],
     queryFn: () => getNotificationPreferences(),
-    enabled: enabled() && !!authUser()?.uid,
+    enabled: !!authUser()?.uid,
     staleTime: 60_000,
   }))
 
@@ -397,12 +676,13 @@ export function useNotificationPreferences() {
   // CONSUMER's call site, inheriting whatever boundary it sits under. Guarding
   // here means every consumer is safe without knowing to be.
   const preferences = createMemo<Record<string, boolean>>(() =>
-    query.isSuccess ? (query.data?.preferences ?? {}) : {}
+    normalizeNotificationPreferences(queryData(query)?.preferences)
   )
 
-  const isEnabled = (kind: string): boolean => preferences()[kind] !== false
+  const isEnabled = (kind: string): boolean =>
+    resolveNotificationPreference(preferences(), kind)
 
-  const update = createMutation(() => ({
+  const update = useMutation(() => ({
     mutationFn: (next: Record<string, boolean>) =>
       putNotificationPreferences(next),
     onSettled: () => {

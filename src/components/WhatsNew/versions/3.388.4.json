@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep away summaries easy to navigate",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep summary controls steady between approvals",
+          "description": "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions."
+        }
+      ]
+    }
+  ]
+}

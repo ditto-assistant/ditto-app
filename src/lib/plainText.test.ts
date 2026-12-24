@@ -60,4 +60,36 @@ describe("plainText", () => {
     expect(cut.length).toBeLessThanOrEqual(41)
     expect(cut.endsWith("…")).toBe(true)
   })
+  it("reads display and inline math as text, not TeX source (DITTO-1792)", () => {
+    expect(
+      plainText(
+        "Render this: $$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and inline \\(e^{i\\pi}+1=0\\)"
+      )
+    ).toBe("Render this: ∫₀¹ x² dx = 1/3 and inline e^(iπ)+1=0")
+    expect(plainText("Area is $\\pi r^2$ and \\[a_1 * b_2\\]")).toBe(
+      "Area is π r² and a₁ * b₂"
+    )
+  })
+
+  it("leaves prices written with dollar signs alone", () => {
+    expect(plainText("It costs $5 and $10, or $5-$10 in bulk.")).toBe(
+      "It costs $5 and $10, or $5-$10 in bulk."
+    )
+  })
+  it("keeps literal private-use characters, inline code and escaped brackets", () => {
+    expect(plainText("a \uE0000\uE001 b")).toBe("a \uE0000\uE001 b")
+    expect(plainText("a \uE0000\uE001 and $x^2$")).toBe(
+      "a \uE0000\uE001 and x²"
+    )
+    expect(plainText("Use `$x_1$` here")).toBe("Use $x_1$ here")
+    expect(plainText("see \\[note\\] here")).toBe("see \\[note\\] here")
+    expect(plainText("\\[x = 1\\]")).toBe("x = 1")
+  })
+  it("leaves text holding every private-use character unchanged rather than guessing a marker", () => {
+    let every = ""
+    for (let code = 0xe000; code <= 0xf8ff; code++)
+      every += String.fromCharCode(code)
+    const input = `${every} \u00000\u0000 $x$`
+    expect(plainText(input, 100_000)).toBe(input)
+  })
 })

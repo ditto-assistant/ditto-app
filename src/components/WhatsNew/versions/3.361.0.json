@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "See how chat uses tools and memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Inspect tool groups and verified memories",
+          "description": "Chat details can show which tool groups handled a request and when an answer was verified across multiple memories, with a compact view you can expand for more context."
+        }
+      ]
+    },
+    {
+      "title": "Personalize your Crew setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Carry quiz results into a tailored plan",
+          "description": "Crew suggestions can now use your quiz selections to personalize the plan carried from sign-up into chat."
+        }
+      ]
+    }
+  ]
+}

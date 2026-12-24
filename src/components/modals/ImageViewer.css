@@ -881,9 +881,10 @@ button.media-gallery-loading {
   }
 
   .image-viewer-shell:has(.image-viewer-info) > .media-viewer-container,
-  .image-viewer-shell:has(.image-viewer-info) > .media-viewer-container *,
-  .image-viewer-shell:has(.image-viewer-info) > .image-viewer-filmstrip,
-  .image-viewer-shell:has(.image-viewer-info) > .image-viewer-filmstrip * {
+  .image-viewer-shell:has(.image-viewer-info)
+    > .media-viewer-container
+    .media-viewer-content,
+  .image-viewer-shell:has(.image-viewer-info) > .image-viewer-filmstrip {
     visibility: hidden !important;
   }
 }

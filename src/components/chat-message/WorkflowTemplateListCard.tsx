@@ -1,45 +1,14 @@
+import { queryData } from "@/lib/queryData"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
-import {
-  TemplateEnhancementSchema,
-  TemplateRequirementSchema,
-  type WorkflowTemplateOffer,
-} from "@/api/workflowTemplates"
+import { type WorkflowTemplateOffer } from "@/api/workflowTemplates"
 import { Button } from "@/components/ui/button"
-import { ChevronRight, Loader2, Sparkles } from "@/components/v2/V2AppIcons"
+import { ChevronRight, Loader2, Sparkles } from "@/components/shell/AppIcons"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Plural, T } from "@/i18n"
-import {
-  RecipeApprovalCard,
-  type RecipeApprovalProposal,
-} from "./RecipeApprovalCard"
-
-/**
- * WorkflowTemplateListSchema mirrors the backend list_workflow_templates result
- * (pkg/api/v2/chatv2-workflow-templates.go): a short list of starter
- * workflows, each marked ready or with the apps it still needs.
- */
-export const WorkflowTemplateListSchema = z.object({
-  kind: z.literal("workflow_template_list"),
-  query: z.string().nullish(),
-  templates: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      description: z.string(),
-      category: z.string(),
-      apps: z.array(z.string()).nullish(),
-      steps: z.number().default(0),
-      schedule: z.string().nullish(),
-      ready: z.boolean(),
-      missing: z.array(TemplateRequirementSchema).nullish(),
-      enhancements: z.array(TemplateEnhancementSchema).nullish(),
-    })
-  ),
-  total: z.number().default(0),
-})
-export type WorkflowTemplateList = z.infer<typeof WorkflowTemplateListSchema>
+import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import { type RecipeApprovalProposal } from "./recipeApprovalCardProtocol"
+import { type WorkflowTemplateList } from "./workflowTemplateListCardProtocol"
 
 const browserTimezone = () => {
   try {
@@ -82,10 +51,7 @@ export const WorkflowTemplateListCard: Component<{
   // Live readiness beats the snapshot in the tool result: the person may have
   // connected an app since.
   const offers = createMemo(
-    () =>
-      new Map(
-        (offersQ.isSuccess ? offersQ.data.templates : []).map((o) => [o.id, o])
-      )
+    () => new Map((queryData(offersQ)?.templates ?? []).map((o) => [o.id, o]))
   )
   const [openId, setOpenId] = createSignal("")
 
@@ -113,12 +79,14 @@ export const WorkflowTemplateListCard: Component<{
                       <For each={item.apps ?? []}>
                         {(app) => (
                           <span
-                            class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                            classList={{
-                              "bg-primary/10 text-primary": ready(),
-                              "bg-amber-500/10 text-amber-700 dark:text-amber-300":
-                                !ready(),
-                            }}
+                            class={[
+                              "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                              {
+                                "bg-primary/10 text-primary": ready(),
+                                "bg-amber-500/10 text-amber-700 dark:text-amber-300":
+                                  !ready(),
+                              },
+                            ]}
                           >
                             {app}
                           </span>
@@ -154,8 +122,10 @@ export const WorkflowTemplateListCard: Component<{
                       </Show>
                       <ChevronRight
                         size={14}
-                        class="transition-transform"
-                        classList={{ "rotate-90": isOpen() }}
+                        class={[
+                          "transition-transform",
+                          { "rotate-90": isOpen() },
+                        ]}
                       />
                     </Button>
                   </div>

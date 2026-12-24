@@ -26,3 +26,9 @@ describe("workflowRunFromHref", () => {
     ).toBeUndefined()
   })
 })
+
+it("opens a standalone automation run in place", () => {
+  expect(
+    workflowRunFromHref(at("/settings/workflows?a=auto&run=run-9"))
+  ).toEqual({ automationId: "auto", runId: "run-9" })
+})

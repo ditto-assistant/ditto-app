@@ -38,14 +38,6 @@ const insightTest = "src/hooks/useInsightReport.query-reset.test.tsx"
 const passport = settings + "PassportWorkspaceSafety.test.tsx"
 const mutations: Mutation[] = [
   {
-    id: "keyed-owner-does-not-reset-draft",
-    file: settings + "InferenceEndpointsSection.tsx",
-    test: settings + "InferenceEndpointsSection.query-reset.test.tsx",
-    assertion:
-      "discards an endpoint draft when a different account has the same shared endpoint",
-    edits: [["{(_uid) => (", "{() => ("]],
-  },
-  {
     id: "metadata-refresh-restarts-request",
     file: settings + "PassportTabContent.tsx",
     test: passport,
@@ -53,19 +45,6 @@ const mutations: Mutation[] = [
       "keeps a resolved export estimate through equivalent graph metadata refreshes",
     edits: [
       ["const graph = untrack(activeGraph)", "const graph = activeGraph()"],
-    ],
-  },
-  {
-    id: "pending-authority-enables-writes",
-    file: settings + "AdminTabContent.tsx",
-    test: settings + "AdminTabContent.test.tsx",
-    assertion:
-      "disables the toggle and fires zero mutations while the link query is pending",
-    edits: [
-      [
-        "const settled = () => linkQuery.isSuccess",
-        "const settled = () => true",
-      ],
     ],
   },
   {

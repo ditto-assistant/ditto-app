@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Discord on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover when the Discord directory needs attention",
+          "description": "The desktop Discord directory now shows a clear error and Retry action if it cannot load. Session and directory updates are also handled more reliably, so your sidebar can recover without losing track of your accounts."
+        }
+      ]
+    }
+  ]
+}

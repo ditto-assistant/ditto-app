@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
   checkHandleAvailability,
@@ -16,6 +16,7 @@ import {
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
 import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { isPaymentRequiredError } from "@/types/errors"
@@ -88,7 +89,7 @@ export function useUserPreferences() {
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
-    mutationFn: updateUserPreferences,
+    mutationFn: (preferences) => updateUserPreferences(preferences),
     onSuccess: (updatedUser) => {
       toast.success(t(msg("Preferences updated successfully")))
       // Directly update user data in cache instead of invalidating
@@ -105,6 +106,35 @@ export function useUserPreferences() {
 
       // Generic error handling
       toast.error(error.message || t(msg("An unknown error occurred")))
+    },
+  }))
+}
+
+/**
+ * Turns on Ditto-billed fallback for the person's own API keys (all keys, the
+ * stored or default monthly limit). Call it only from the person's explicit
+ * tap: it lets Ditto spend their credits when a key fails.
+ */
+export function useEnableDittoFallback() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation<User, Error, void>(() => ({
+    mutationFn: () =>
+      updateUserPreferences({ byokFallback: { enabled: true } }),
+    onSuccess: (updatedUser) => {
+      toast.success(t(msg("Ditto Fallback is on")))
+      queryClient.setQueryData(
+        ["user", user()?.uid],
+        normalizeUserHandle(updatedUser)
+      )
+    },
+    onError: (error) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't turn on Ditto Fallback")),
+        where: "Chat › failed message",
+      })
     },
   }))
 }

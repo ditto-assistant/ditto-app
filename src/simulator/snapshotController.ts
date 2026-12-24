@@ -1,3 +1,5 @@
+import type { Owner } from "solid-js"
+import { installSimulatorFeedbackReview } from "./feedbackReview"
 import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   normalizeMemoriesTab,
@@ -8,9 +10,10 @@ import {
   requestNewChat,
   requestSettings,
   setMemoriesTab,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
+import { getUpdateState, UPDATE_READY } from "@/lib/updateService"
 
 function markSnapshotReady() {
   requestAnimationFrame(() => {
@@ -24,14 +27,37 @@ type ThreadsContext = ReturnType<typeof useThreads>
 
 const defaultFilesSnapshotArtifactId = "sim-artifact-markdown"
 
-export function installSimulatorSnapshotController(threads: ThreadsContext) {
+export function installSimulatorSnapshotController(
+  threads: ThreadsContext,
+  // The component owner that review views render under. Solid 2 forbids
+  // creating a root inside an onSettled owner, which is where this installs.
+  owner?: Owner | null
+) {
   if (typeof window === "undefined") return
 
   const params = new URL(window.location.href).searchParams
+  // Passed through as given: undefined (omitted) lets the review harness use
+  // getOwner(), and an explicit null is kept as "no owner".
+  installSimulatorFeedbackReview(params.get("feedback"), owner)
   const snapshot = params.get("snapshot")
   if (!snapshot) return
 
   try {
+    // Visual update-state review without depending on service-worker timing.
+    // Keep this fixture simulator-only; it exercises the real update listener,
+    // notification store, bell badge, and drawer.
+    if (import.meta.env.VITE_SIMULATOR && params.get("update") === "ready") {
+      const state = getUpdateState()
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: { ...state, status: "update-ready", needsRefresh: true },
+          })
+        )
+        toggleNotificationsPopover(true)
+      }, 300)
+    }
+
     if (snapshot === "files" || snapshot === "mobile-files") {
       threads.setActiveThreadId(null, { invalidateConversations: false })
       requestFiles()
@@ -67,8 +93,7 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
       const tab = normalizeSettingsSurfaceTab(
         snapshot.slice("settings:".length)
       )
-      if (tab) setSettingsSurfaceTab(tab)
-      requestSettings()
+      requestSettings(tab ?? undefined)
       window.setTimeout(markSnapshotReady, 800)
       return
     }

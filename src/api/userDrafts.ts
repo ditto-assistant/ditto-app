@@ -1,4 +1,9 @@
 import { z } from "zod"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
 /**
@@ -18,17 +23,34 @@ const DraftMetadataSchema = z.object({
         name: z.string(),
         size: z.number().optional().default(0),
         type: z.string().optional().default(""),
+        sha256: z.string().optional(),
       })
     )
     .optional(),
   replyTo: z
     .object({
       messageId: z.string(),
+      role: z.enum(["user", "assistant"]).optional(),
+      available: z.boolean().optional(),
       preview: z.string().optional().default(""),
       author: z.string().optional(),
+      authorUID: z.string().optional(),
     })
     .optional(),
   editingMessageId: z.string().optional(),
+  // Local editor context for an owned target outside the currently loaded page.
+  // Keep only identity/ownership/time; never persist attachment URLs or bodies.
+  editingMessage: z
+    .object({
+      id: z.string(),
+      messageId: z.string(),
+      isFromSelf: z.literal(true),
+      sentAt: z.string(),
+      senderId: z.string(),
+      senderName: z.string(),
+      editedAt: z.string(),
+    })
+    .optional(),
   mentions: z
     .array(z.object({ userId: z.string(), label: z.string() }))
     .optional(),
@@ -41,6 +63,17 @@ const DraftMetadataSchema = z.object({
    * that posts to that chat — so the mode is part of the draft.
    */
   composerMode: z.enum(["thread", "ditto"]).optional(),
+  // Written before a connector send starts, so a lost response or reload
+  // retries the original operation rather than posting another message.
+  connectorSend: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
+  // A changed composer no longer belongs to the send, but may return to its
+  // exact payload before the receipt is known. Keep its retry identity apart
+  // from the ownership marker above.
+  connectorRetry: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
 })
 
 export const AgentDraftSchema = z.object({
@@ -76,21 +109,38 @@ export type AgentDraftMetadata = z.infer<typeof DraftMetadataSchema>
  * connection's graph rather than whatever graph the app has active, so they
  * must omit it.
  */
-export const agentDraftPath = (agentID: string, kgID: string | null) =>
-  kgID === null
-    ? `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
-    : `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
+export const agentDraftPath = (agentID: string, kgID: string | null) => {
+  const base = `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
+  if (kgID === null) return base
+  if (!kgID) {
+    const sharedOwner = getSharedAgentForThread(agentID)?.ownerUid
+    if (sharedOwner) {
+      return `${base}?agentOwner=${encodeURIComponent(sharedOwner)}`
+    }
+  }
+  return `${base}?kg=${encodeURIComponent(kgID)}`
+}
 
 /** Persist a composer's draft (PATCH). */
-export function saveAgentDraft(
+export async function saveAgentDraft(
   agentID: string,
   kgID: string | null,
   prompt: string,
-  metadata?: AgentDraftMetadata
+  metadata: AgentDraftMetadata | undefined,
+  expectedUserID: string
 ) {
+  if (
+    kgID === "" &&
+    agentID !== "main" &&
+    !getSharedAgentForThread(agentID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
     body: metadata ? { prompt, metadata } : { prompt },
+    expectedUserID,
     // The unload flush issues this while the document is going away; without
     // keepalive the browser cancels it and the server copy stays stale.
     keepalive: true,
@@ -98,9 +148,52 @@ export function saveAgentDraft(
 }
 
 /** Clear a composer's draft (DELETE) — used when the composer is emptied/sent. */
-export function deleteAgentDraft(agentID: string, kgID: string | null) {
+export async function deleteAgentDraft(
+  agentID: string,
+  kgID: string | null,
+  expectedUserID: string
+) {
+  if (
+    kgID === "" &&
+    agentID !== "main" &&
+    !getSharedAgentForThread(agentID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
     method: "DELETE",
+    expectedUserID,
     keepalive: true,
+  })
+}
+
+export const AgentDraftEmoteSchema = z.object({
+  mood: z.string().optional().default(""),
+  phase: z.string().optional().default("draft"),
+  motion: z.string().optional().default(""),
+  confidence: z.number().optional(),
+  decided: z.boolean().optional().default(false),
+})
+export type AgentDraftEmote = z.infer<typeof AgentDraftEmoteSchema>
+
+export const agentDraftEmotePath = (agentID: string) =>
+  `/api/v5/agents/${encodeURIComponent(agentID || "main")}/draft/emote`
+
+/**
+ * REST fallback for live draft sentiment classification when the agent-chat
+ * WebSocket is not open. Never persists or modifies the stored draft.
+ */
+export function classifyAgentDraftEmote(
+  agentID: string,
+  prompt: string,
+  expectedUserID: string,
+  signal?: AbortSignal
+) {
+  return fetchDittoAPI(agentDraftEmotePath(agentID), AgentDraftEmoteSchema, {
+    method: "POST",
+    body: { prompt },
+    expectedUserID,
+    signal,
   })
 }

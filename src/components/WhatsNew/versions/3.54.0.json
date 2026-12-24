@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "More useful answers from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get answers grounded in your memories",
+          "description": "Home can find relevant memories and include matching excerpts when answering your questions. It can also route questions to live data when that is a better fit, and make uncertainty clear when the available information is incomplete."
+        }
+      ]
+    },
+    {
+      "title": "Connect your apps",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect HighLevel with OAuth",
+          "description": "Connect HighLevel from Connectors by signing in to HighLevel, choosing your sub-accounts, and approving access. You can authorize the connection without setting up a private integration token."
+        }
+      ]
+    }
+  ]
+}

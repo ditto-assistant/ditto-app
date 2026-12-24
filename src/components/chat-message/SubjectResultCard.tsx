@@ -1,4 +1,4 @@
-import { Eye, Hash } from "@/components/v2/V2AppIcons"
+import { Eye, Hash } from "@/components/shell/AppIcons"
 import { Show } from "solid-js"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
@@ -43,7 +43,7 @@ export function SubjectResultCard(props: SubjectResultCardProps) {
         <button
           onClick={handleViewSubject}
           disabled={!props.result.id}
-          class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+          class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
           aria-label={t(msg("View subject {{name}}"), { name: name() })}
         >
           <Eye size={14} />

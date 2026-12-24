@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch spaces reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Switch spaces while access is refreshing",
+          "description": "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session."
+        }
+      ]
+    }
+  ]
+}

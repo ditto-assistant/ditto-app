@@ -22,7 +22,7 @@ vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mocks.queryClient,
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 

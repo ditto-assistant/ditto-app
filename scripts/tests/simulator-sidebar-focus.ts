@@ -46,7 +46,7 @@ for (const engine of [webkit, chromium]) {
         )
         await panel.waitFor()
         await page.waitForFunction(
-          () => document.activeElement?.closest("#v2-mobile-sidebar") !== null
+          () => document.activeElement?.closest("#mobile-sidebar") !== null
         )
         assert(
           await panel.evaluate((node) => document.activeElement === node),
@@ -93,7 +93,7 @@ for (const engine of [webkit, chromium]) {
         await trigger.tap()
         await panel.waitFor()
         await page.waitForFunction(
-          () => document.activeElement?.id === "v2-mobile-sidebar"
+          () => document.activeElement?.id === "mobile-sidebar"
         )
         assert.equal(
           await logo.evaluate((node) => getComputedStyle(node).boxShadow),

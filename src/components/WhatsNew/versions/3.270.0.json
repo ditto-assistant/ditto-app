@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share links to apps and messaging pages",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open app pages from their URLs",
+          "description": "When shareable app and messaging links are available, copy or open a page URL to return to that app directly. The page stays in sync as you navigate, so browser Back and Forward take you between the views you visited."
+        }
+      ]
+    }
+  ]
+}

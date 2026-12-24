@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 
 /**
  * A thread the user asked for but that does not exist yet.
@@ -20,18 +20,64 @@ export interface PendingAgentThread {
    * `useMainDraftWritesMain`.
    */
   main?: boolean
+  /**
+   * Opened from the Ditto row in the agents pane: the person picked Ditto
+   * itself, so the send continues Ditto's one Main conversation. Never placed
+   * into another chat and never a new thread (DITTO-1753).
+   */
+  continueMain?: boolean
 }
 
 const [pendingAgentThread, setPendingAgentThreadSignal] =
   createSignal<PendingAgentThread | null>(null)
+const [pendingAgentThreadResetSeq, setPendingAgentThreadResetSeq] =
+  createSignal(0)
 
-export function startNewAgentThread(target: PendingAgentThread) {
+export function startNewAgentThread(
+  target: PendingAgentThread,
+  options?: { fresh?: boolean }
+) {
+  const current = untrack(pendingAgentThread)
+  const isExplicitNewThread = !target.main && !target.continueMain
+  const restartingSameExplicitNewThread =
+    isExplicitNewThread &&
+    !!current &&
+    !current.main &&
+    !current.continueMain &&
+    current.agentId === target.agentId
   setPendingAgentThreadSignal(target)
+  if (
+    isExplicitNewThread &&
+    (options?.fresh || restartingSameExplicitNewThread)
+  ) {
+    setPendingAgentThreadResetSeq((seq) => seq + 1)
+  }
 }
 
 export function clearPendingAgentThread() {
   setPendingAgentThreadSignal(null)
 }
+
+/**
+ * Draft identity of the explicit New Thread on screen, or null when the
+ * composer writes for a chat that exists. No thread exists yet, so its text
+ * cannot be kept under a thread id, and "main" is Main's own draft (FB-120).
+ * An explicit New Thread on Main itself counts too: its send creates a thread.
+ * Not a server thread id: these drafts live in the local mirror only. A Main
+ * draft (Home) sends into Main and keeps sharing Main's draft.
+ */
+export const NEW_THREAD_DRAFT_PREFIX = "__new_thread__:"
+
+export const newThreadDraftAgentID = (
+  pending: PendingAgentThread | null = pendingAgentThread()
+): string | null =>
+  pending && !pending.main && !pending.continueMain
+    ? `${NEW_THREAD_DRAFT_PREFIX}${pending.agentId}`
+    : null
+
+export const isNewThreadDraftAgentID = (
+  id: string | null | undefined
+): boolean => typeof id === "string" && id.startsWith(NEW_THREAD_DRAFT_PREFIX)
 
 /**
  * Personal Main's feed has settled with no pairs. ConversationProvider already
@@ -42,4 +88,9 @@ export function clearPendingAgentThread() {
  */
 const [personalMainIsEmpty, setPersonalMainIsEmpty] = createSignal(false)
 
-export { pendingAgentThread, personalMainIsEmpty, setPersonalMainIsEmpty }
+export {
+  pendingAgentThread,
+  pendingAgentThreadResetSeq,
+  personalMainIsEmpty,
+  setPersonalMainIsEmpty,
+}

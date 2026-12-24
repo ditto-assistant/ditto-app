@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { GenUISettingControl, settingPatchFor } from "./GenUISettingControl"
@@ -39,6 +40,9 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 describe("GenUISettingControl", () => {
   it("maps only registered values to typed preference patches", () => {
+    expect(settingPatchFor("reasoning_effort", "auto")).toEqual({
+      reasoningEffort: "",
+    })
     expect(settingPatchFor("reasoning_effort", "high")).toEqual({
       reasoningEffort: "high",
     })
@@ -49,7 +53,7 @@ describe("GenUISettingControl", () => {
   })
 
   it("updates a non-appearance setting inline and morphs into a receipt", async () => {
-    mocks.mutate.mockImplementation((_patch, options) => options.onSuccess())
+    mocks.mutate.mockResolvedValue(undefined)
     const view = render(() => (
       <GenUISettingControl
         control={{
@@ -65,15 +69,11 @@ describe("GenUISettingControl", () => {
     ))
 
     await fireEvent.click(view.getByRole("radio", { name: "High" }))
+    flush()
     await fireEvent.click(view.getByRole("button", { name: "Apply" }))
+    flush()
 
-    expect(mocks.mutate).toHaveBeenCalledWith(
-      { reasoningEffort: "high" },
-      expect.objectContaining({
-        onSuccess: expect.any(Function),
-        onError: expect.any(Function),
-      })
-    )
+    expect(mocks.mutate).toHaveBeenCalledWith({ reasoningEffort: "high" })
     await waitFor(() =>
       expect(view.getByRole("status")).toHaveTextContent(
         "Reasoning effort updated"
@@ -99,7 +99,9 @@ describe("GenUISettingControl", () => {
     ))
 
     await fireEvent.click(view.getByRole("radio", { name: "Dark" }))
+    flush()
     await fireEvent.click(view.getByRole("button", { name: "Apply" }))
+    flush()
 
     expect(mocks.setAppearance).toHaveBeenCalledWith({ theme: "dark" })
     expect(mocks.mutate).not.toHaveBeenCalled()

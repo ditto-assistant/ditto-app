@@ -10,10 +10,13 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 import { ModelDetails } from "./ModelDetails"
 
-export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
+export const SelectedModel: Component<{
+  compact?: boolean
+  manualModelsAllowed?: boolean
+}> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels()
+  const fusion = useFusionModels(undefined, () => false)
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   let detailsTrigger: HTMLButtonElement | undefined
   const selectedModelId = createMemo(
@@ -31,7 +34,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
       aria-label={t(msg("Current model"))}
     >
       <Show
-        when={!fusion.enabled()}
+        when={!fusion.enabled() || props.manualModelsAllowed === false}
         fallback={
           <div class="flex min-w-0 items-center gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted">
@@ -68,7 +71,12 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
             >
               {(model) => (
                 <span class="size-6">
-                  {getModelIcon(model().displayName, provider())}
+                  {getModelIcon(
+                    model().displayName,
+                    provider(),
+                    undefined,
+                    selectedModelId()
+                  )}
                 </span>
               )}
             </Show>
@@ -91,8 +99,10 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
               </p>
             </Show>
             <div
-              class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-              classList={{ hidden: !!props.compact && !modelPrefs.isPending }}
+              class={[
+                "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+                { hidden: !!props.compact && !modelPrefs.isPending },
+              ]}
             >
               <Show when={(selectedModel()?.attachableImageCount ?? 0) > 0}>
                 <span

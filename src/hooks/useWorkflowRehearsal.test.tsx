@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -59,9 +60,13 @@ describe("useWorkflowRehearsal", () => {
       .mockResolvedValueOnce({ id: "r1", status: "running" })
       .mockResolvedValue({ id: "r1", status: "passed", summary: "Found all 4" })
     renderProbe()
+    flush()
     expect(out()).toBe("idle|")
+    flush()
     expect(state.start).not.toHaveBeenCalled()
     hook.start({ spec }, "key-1")
+    flush()
+    flush()
     expect(hook.triedKey()).toBe("key-1")
     await waitFor(() => expect(out()).toBe("trying|"))
     const [url, , options] = state.start.mock.calls[0] as [
@@ -69,20 +74,26 @@ describe("useWorkflowRehearsal", () => {
       unknown,
       { method: string; body: { spec: unknown; initiatedBy: string } },
     ]
+    flush()
     expect(url).toBe("/api/v2/users/u1/recipes/rehearse")
+    flush()
     expect(options.method).toBe("POST")
+    flush()
     expect(options.body.spec).toEqual(spec)
     // The backend refuses a try that doesn't say the person asked for it.
+    flush()
     expect(options.body.initiatedBy).toBe("user")
     await waitFor(() => expect(out()).toBe("done|Found all 4"), {
       timeout: 4_000,
     })
+    flush()
     expect(state.poll.mock.calls[0][0]).toBe(
       "/api/v2/users/u1/recipe-rehearsals/r1"
     )
     const calls = state.poll.mock.calls.length
     await new Promise((resolve) => setTimeout(resolve, 1_800))
     // Settled: no more polling.
+    flush()
     expect(state.poll.mock.calls.length).toBe(calls)
   })
 
@@ -94,9 +105,12 @@ describe("useWorkflowRehearsal", () => {
     })
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("unavailable|"))
     // And stays so: a later try isn't attempted.
     hook.start({ spec }, "key-2")
+    flush()
+    flush()
     expect(state.start).toHaveBeenCalledTimes(1)
   })
 
@@ -104,6 +118,7 @@ describe("useWorkflowRehearsal", () => {
     state.start.mockResolvedValue({ err: new DittoHTTPError(500, "oops") })
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("error|"))
   })
 
@@ -115,6 +130,7 @@ describe("useWorkflowRehearsal", () => {
     })
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("limit|"))
     state.start.mockResolvedValueOnce({
       err: new DittoHTTPError(429, "busy", {
@@ -122,11 +138,14 @@ describe("useWorkflowRehearsal", () => {
       }),
     })
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("busy|"))
     // Neither is "switched off": a later tap still reaches the backend.
     state.poll.mockResolvedValue({ id: "r1", status: "passed", summary: "ok" })
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("done|ok"), { timeout: 4_000 })
+    flush()
     expect(state.start).toHaveBeenCalledTimes(3)
   })
 
@@ -134,15 +153,20 @@ describe("useWorkflowRehearsal", () => {
     state.poll.mockResolvedValue({ id: "r1", status: "running" })
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(state.poll).toHaveBeenCalled(), {
       timeout: 4_000,
     })
     hook.cancel()
+    flush()
     await waitFor(() => expect(out()).toBe("idle|"))
+    flush()
     expect(hook.triedKey()).toBeNull()
     const polls = state.poll.mock.calls.length
     await new Promise((resolve) => setTimeout(resolve, 1_800))
+    flush()
     expect(state.poll.mock.calls.length).toBe(polls)
+    flush()
     expect(out()).toBe("idle|")
   })
 
@@ -155,12 +179,16 @@ describe("useWorkflowRehearsal", () => {
     )
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await waitFor(() => expect(out()).toBe("trying|"))
     hook.cancel()
+    flush()
     await waitFor(() => expect(out()).toBe("idle|"))
     answer({ ok: { rehearsalId: "late" } })
     await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
     expect(out()).toBe("idle|")
+    flush()
     expect(state.poll).not.toHaveBeenCalled()
   })
 
@@ -169,20 +197,27 @@ describe("useWorkflowRehearsal", () => {
     state.poll.mockResolvedValue({ id: "r1", status: "running" })
     renderProbe()
     hook.start({ spec }, "key-1")
+    flush()
     await vi.advanceTimersByTimeAsync(REHEARSAL_TIMEOUT_MS - 1_000)
+    flush()
     expect(out()).toBe("trying|")
     await vi.advanceTimersByTimeAsync(1_000)
+    flush()
     expect(out()).toBe("timeout|")
     // It stopped asking.
     const polls = state.poll.mock.calls.length
     await vi.advanceTimersByTimeAsync(10_000)
+    flush()
     expect(state.poll.mock.calls.length).toBe(polls)
     // A try that settles in time is never timed out afterwards.
     state.poll.mockResolvedValue({ id: "r1", status: "passed", summary: "ok" })
     hook.start({ spec }, "key-2")
+    flush()
     await vi.advanceTimersByTimeAsync(5_000)
+    flush()
     expect(out()).toBe("done|ok")
     await vi.advanceTimersByTimeAsync(REHEARSAL_TIMEOUT_MS)
+    flush()
     expect(out()).toBe("done|ok")
   })
 })

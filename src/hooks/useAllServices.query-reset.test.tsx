@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, For, Suspense } from "solid-js"
+import { createSignal, flush, For, Loading, onSettled } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import { useAllServices } from "./useAllServices"
@@ -137,10 +137,12 @@ describe("useAllServices query resets", () => {
           openRouterOnly: mode === "catalog-only",
           fallbackPromptCatalog: mode === "catalog-only",
         })
-        services.setPromptFilters({
-          ...services.promptFilters(),
-          search: "alpha",
-          catalogProvider: catalog,
+        onSettled(() => {
+          services.setPromptFilters({
+            ...services.promptFilters(),
+            search: "alpha",
+            catalogProvider: catalog,
+          })
         })
         return (
           <For each={services.filteredPromptModels()}>
@@ -150,9 +152,9 @@ describe("useAllServices query resets", () => {
       }
       render(() => (
         <QueryClientProvider client={client}>
-          <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+          <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
             <Harness />
-          </Suspense>
+          </Loading>
         </QueryClientProvider>
       ))
 
@@ -196,6 +198,7 @@ describe("useAllServices query resets", () => {
       await waitFor(() => expect(services.filteredPromptModels()).toEqual([]))
 
       setAuthUID("other-user")
+      flush()
       expect(services.promptModels()).toEqual([])
     }
   )

@@ -1,8 +1,10 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation } from "@tanstack/solid-query"
 import {
   type Accessor,
   createMemo,
   createSignal,
+  flush,
   onCleanup,
   untrack,
 } from "solid-js"
@@ -141,7 +143,7 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     if (!rehearsalId() || owner() !== user()?.uid) return undefined
     void poll.dataUpdatedAt
     if (!poll.isSuccess) return undefined
-    const data = untrack(() => poll.data)
+    const data = untrack(() => queryData(poll))
     return data && data.id === rehearsalId() ? data : undefined
   })
 
@@ -182,31 +184,29 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
       stopFollowing()
       setStartFailed("timeout")
     }, REHEARSAL_TIMEOUT_MS)
-    startMutation.mutate(
-      { uid, req },
-      {
-        onSuccess: (ok) => {
-          if (disposed || mine !== attempt) return
-          // The start has answered whoever is signed in now, so nothing is
-          // left "starting" for the account that asked to come back to.
-          setStarting(false)
-          if (user()?.uid !== uid) return
-          setRehearsalId(ok.rehearsalId)
-        },
-        onError: (err) => {
-          if (disposed || mine !== attempt) return
-          clearDeadline()
-          setStarting(false)
-          setStartFailed(
-            isRehearsalDailyLimit(err)
-              ? "limit"
-              : isRehearsalBusy(err)
-                ? "busy"
-                : isRehearsalUnavailable(err)
-                  ? "unavailable"
-                  : "error"
-          )
-        },
+    flush()
+    void startMutation.mutate({ uid, req }).then(
+      (ok) => {
+        if (disposed || mine !== attempt) return
+        // The start has answered whoever is signed in now, so nothing is
+        // left "starting" for the account that asked to come back to.
+        setStarting(false)
+        if (user()?.uid !== uid) return
+        setRehearsalId(ok.rehearsalId)
+      },
+      (err: unknown) => {
+        if (disposed || mine !== attempt) return
+        clearDeadline()
+        setStarting(false)
+        setStartFailed(
+          isRehearsalDailyLimit(err)
+            ? "limit"
+            : isRehearsalBusy(err)
+              ? "busy"
+              : isRehearsalUnavailable(err)
+                ? "unavailable"
+                : "error"
+        )
       }
     )
   }

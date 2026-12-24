@@ -1,61 +1,71 @@
-import { toast } from "sonner-solid"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
+import {
+  AboutTabContent,
+  AccountTabContent,
+  AgentsSurface,
+  AppsTabContent,
+  ArchivedTabContent,
+  ConsolesTabContent,
+  DevTabContent,
+  DittoCodeTabContent,
+  EmailSequencesTabContent,
+  FeedbackTabContent,
+  FriendsTabContent,
+  ImportTabContent,
+  InstructionExtensionsSection,
+  KeyboardShortcutsTabContent,
+  KnowledgeGraphsTabContent,
+  LocalComputerTabContent,
+  MCPKeysTabContent,
+  MCPServersTabContent,
+  MergeSettingsGroups,
+  ModelPreferencesModal,
+  NotificationsTabContent,
+  PassportTabContent,
+  PreferencesTabContent,
+  ReceiptsTabContent,
+  ReferralsTabContent,
+  SecretsTabContent,
+  SecurityKeysTabContent,
+  SkillsTabContent,
+  SovereignMemorySection,
+  StandingApprovalsTabContent,
+  StorageTabContent,
+  TeleportTabContent,
+  UsageTabContent,
+  VaultSecrets,
+  VoiceSettingsContent,
+  WorkflowsSurface,
+} from "./settingsPages"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   type Accessor,
   createEffect,
   createMemo,
   For,
-  JSX,
+  Loading,
   Match,
-  on,
   onCleanup,
+  onSettled,
   Show,
-  Suspense,
   Switch,
   untrack,
   useContext,
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
-import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
-import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
-import V2AgentsSurface from "@/components/v2/V2AgentsSurface"
-import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
-import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
-import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
-import DevTabContent from "@/components/modals/Settings/DevTabContent"
-import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
-import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
-import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
-import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
-import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
-import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
-import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
-import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
-import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
-import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
-import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
-import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
-import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
-import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
-import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
-import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
-import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
-import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
-import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
-import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
-import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import {
   requestSettings,
   settingsSurfaceTab,
@@ -63,31 +73,34 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
   MobileSettingsSectionOwnerContext,
   SettingsSectionSelector,
 } from "./MobileSettingsSections"
 import {
-  visibleNavigationSpaceItems,
+  settingsPageIdForTab,
   visibleSettingsNavItems,
+  visibleSettingsTabItems,
 } from "./settingsNav"
-import {
-  getSettingsTabSpace,
-  type NavigationSpace,
-  navigationSpaceTitle,
-} from "@/lib/navigationSpaces"
-import "./V2SettingsMobileCraft.css"
-import V2StudioSettingsLayout from "@/components/v2/V2StudioSettingsLayout"
+import SettingsPageTabs, { settingsStripTab } from "./SettingsPageTabs"
+import { DEFAULT_SETTINGS_TAB, settingsTabLayout } from "@/lib/navigationSpaces"
+// Shared by the search fields on several pages, so it loads with the frame.
+import "@/components/shell/StudioDirectories.css"
+import "./SettingsMobileCraft.css"
+import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
+import type { JSX } from "@solidjs/web"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
@@ -114,6 +127,7 @@ function useSettingsContent(
   showPageTitle: () => boolean,
   accountOnly: () => boolean = () => false
 ) {
+  const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
@@ -176,22 +190,17 @@ function useSettingsContent(
     })
   }
 
-  // Create the tab content for the danger zone
-  const dangerTabContent = (
-    <V2SettingsPage>
-      <V2SettingsGroup title={<T>Privacy</T>}>
-        <V2SettingsRow
-          title={<T>Memory sharing</T>}
-          description={
-            <T>Review who can access your memories and shared graphs.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("groups")}>
-              <T>Manage sharing</T>
-            </ModalButton>
-          }
-        />
-        <V2SettingsRow
+  // The danger zone, built when its tab opens: the merge groups read merge
+  // requests and Spaces, which no other tab needs.
+  const dangerTabContent = () => (
+    <SettingsPage>
+      {/* Merging accounts or Spaces deletes what is merged away, so it sits
+          with Delete account (DITTO-2669, DITTO-2670). */}
+      <MergeSettingsGroups />
+      {/* Opened from the Account page (DITTO-2597). Sharing and sign-in have
+          their own pages; only the export a person may want first stays. */}
+      <SettingsGroup title={<T>Before you delete</T>}>
+        <SettingsRow
           title={<T>Export & backup</T>}
           description={<T>Keep a copy of your conversations and memory.</T>}
           action={
@@ -200,20 +209,9 @@ function useSettingsContent(
             </ModalButton>
           }
         />
-        <V2SettingsRow
-          title={<T>Account security</T>}
-          description={
-            <T>Manage sign-in methods and account access from your profile.</T>
-          }
-          action={
-            <ModalButton onClick={() => onTabChange("general")}>
-              <T>Open account settings</T>
-            </ModalButton>
-          }
-        />
-      </V2SettingsGroup>
-      <V2SettingsGroup title={<T>Delete account</T>}>
-        <V2SettingsRow
+      </SettingsGroup>
+      <SettingsGroup title={<T>Delete account</T>}>
+        <SettingsRow
           title={<T>Delete account</T>}
           description={
             <T>
@@ -226,14 +224,14 @@ function useSettingsContent(
               variant="destructive"
               onClick={openDeleteDialog}
               fixedWidth
-              class="v2-danger-delete-action"
+              class="danger-delete-action"
             >
               <T>Delete account</T>
             </ModalButton>
           }
         />
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 
   const tabContent = (tabId: string) => {
@@ -252,10 +250,12 @@ function useSettingsContent(
         return <PreferencesTabContent onTabChange={onTabChange} />
       case "instructions":
         return (
-          <V2SettingsPage class="v2-instructions-page">
+          <SettingsPage class="instructions-page">
             <InstructionExtensionsSection />
-          </V2SettingsPage>
+          </SettingsPage>
         )
+      case "skills":
+        return <SkillsTabContent />
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "notifications":
@@ -263,56 +263,123 @@ function useSettingsContent(
       case "friends":
         return <FriendsTabContent />
       case "groups":
-        return <KnowledgeGraphsTabContent />
+        return (
+          <KnowledgeGraphsTabContent
+            onOpenEncryption={() => onTabChange("security")}
+          />
+        )
       case "usage":
         return <UsageTabContent />
+      case "receipts":
+        return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
+      case "email-sequences":
+        return <EmailSequencesTabContent />
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
-        return <AppsTabContent showTitle={showPageTitle()} />
+        // The Settings layout names the Connectors page above its tab strip.
+        return <AppsTabContent showTitle={false} />
       case "agents":
-        return <V2AgentsSurface />
+        return <AgentsSurface />
       case "workflows":
         return <WorkflowsSurface />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":
         return <DittoCodeTabContent />
+      case "local-computer":
+        return (
+          <LocalComputerTabContent onOpenImport={() => onTabChange("import")} />
+        )
       case "models":
         return <ModelPreferencesModal />
       case "voice":
         return <VoiceSettingsContent />
       case "storage":
         return <StorageTabContent />
-      case "teleport":
-        return <TeleportTabContent />
       case "mcp":
         return (
-          <V2SettingsPage class="v2-settings-mcp-page">
-            <MCPKeysTabContent />
+          <SettingsPage class="settings-mcp-page">
             <MCPServersTabContent />
-          </V2SettingsPage>
+          </SettingsPage>
         )
-      case "endpoints":
-        return <InferenceEndpointsSection />
+      case "ditto-mcp":
+        return (
+          <SettingsPage class="settings-mcp-page">
+            <MCPKeysTabContent />
+            {/* Agents that write into Ditto are part of using Ditto from
+                other software, so they open from here (DITTO-2597). */}
+            <SettingsGroup title={<T>Agents</T>}>
+              <SettingsRow
+                title={<T>Agents that use your memory</T>}
+                description={
+                  <T>
+                    See which agents can read and write your Ditto memory, and
+                    pause or revoke them.
+                  </T>
+                }
+                action={
+                  <ModalButton onClick={() => onTabChange("agents")}>
+                    <T>Manage agents</T>
+                  </ModalButton>
+                }
+              />
+            </SettingsGroup>
+          </SettingsPage>
+        )
+      case "security":
+        return (
+          <div class="space-y-6">
+            <div class="space-y-1">
+              <h2 class="text-base font-semibold">
+                <T>Memory privacy</T>
+              </h2>
+              <p class="text-sm text-muted-foreground">
+                <T>Ditto encrypts saved memories at rest automatically.</T>
+              </p>
+            </div>
+            <SovereignMemorySection />
+            <details
+              data-space-protection=""
+              class="rounded-xl border border-border p-4"
+            >
+              <summary class="cursor-pointer font-medium">
+                <T>Existing cloud memories by Space</T>
+              </summary>
+              <KnowledgeGraphsTabContent
+                view="encryption"
+                sovereignPersonal={sovereign()}
+                onOpenSharing={() => onTabChange("groups")}
+              />
+            </details>
+          </div>
+        )
+      case "approvals":
+        return <StandingApprovalsTabContent />
+      case "security-keys":
+        return <SecurityKeysTabContent />
       case "secrets":
-        return <SecretsTabContent />
-      case "developer":
-        return <AdminTabContent />
-      case "companies":
-        return <CompaniesTabContent />
+        return (
+          <VaultSecrets onSecurity={() => onTabChange("security")}>
+            <SecretsTabContent />
+          </VaultSecrets>
+        )
+      case "consoles":
+        return <ConsolesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
+      case "teleport":
+        return <TeleportTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
         return <AboutTabContent />
       case "danger":
-        return dangerTabContent
+        return dangerTabContent()
       default:
         return null
     }
@@ -328,10 +395,9 @@ export function SettingsSurfaceContent(props: {
   onTabChange?: (tab: SettingsSurfaceTab) => void
   showDesktopSidebar?: boolean
   studioNavigation?: boolean
-  space?: NavigationSpace
 }) {
   const t = useT()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const hasSectionOwner = useContext(MobileSettingsSectionOwnerContext)
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
@@ -346,8 +412,8 @@ export function SettingsSurfaceContent(props: {
     () => hasSectionOwner
   )
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
-  // user (the backend also 403s the create actions). Staff bypass is built into
-  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  // user (the backend also 403s the create actions). Staff get no implicit
+  // flags: a flag is on only where Backroom granted it (user, company, domain).
   const features = useFeatures()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -364,24 +430,16 @@ export function SettingsSurfaceContent(props: {
       ])?.features[flag] === true
     )
   }
-  const space = () => props.space ?? getSettingsTabSpace(activeTab())
-  const spaceTitle = () => t(navigationSpaceTitle(space()))
+  // Every configuration page is a Settings tab (DITTO-2472).
+  const spaceTitle = () => t(msg("Settings"))
   const allVisibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
-  const visibleNavItems = createMemo(() =>
-    visibleNavigationSpaceItems(space(), featureOn)
-  )
-  // Agents & AI and Connections share the sidebar's Customize entry, so the
-  // compact mobile picker offers both halves (grouped by their section).
-  const customizePickerItems = createMemo(() =>
-    space() === "settings"
-      ? undefined
-      : [
-          ...visibleNavigationSpaceItems("ai", featureOn),
-          ...visibleNavigationSpaceItems("connections", featureOn),
-        ]
-  )
+  const visibleNavItems = createMemo(() => visibleSettingsTabItems(featureOn))
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
+  // The navigation lists pages; the active tab may be any tab on one.
+  const stripTab = () => settingsStripTab(visibleNavItems(), activeTab())
+  const activeNavId = (): SettingsSurfaceTab =>
+    settingsPageIdForTab(activeTab(), visibleNavItems()) ?? activeTab()
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -399,7 +457,7 @@ export function SettingsSurfaceContent(props: {
   onCleanup(() => settingsScrollPositions.dispose())
   onCleanup(() => nestedSettingsScrollPositions.dispose())
 
-  createEffect(() => {
+  onSettled(() => {
     const element = settingsScrollRef
     if (!element) return
     const guards = installSettingsScrollResetGuards(element, {
@@ -417,30 +475,36 @@ export function SettingsSurfaceContent(props: {
     })
     settingsScrollGuards = guards
     guards.restoreRootScroll(settingsScrollPositions.get(untrack(activeTab)))
-    onCleanup(() => {
+    return () => {
       guards.dispose()
       settingsScrollGuards = undefined
-    })
+    }
+  })
+
+  createEffect(activeTab, (tab, previous) => {
+    if (previous !== undefined) {
+      settingsScrollGuards?.restoreRootScroll(settingsScrollPositions.get(tab))
+    }
   })
 
   createEffect(
-    on(
-      activeTab,
-      (tab) => {
-        settingsScrollGuards?.restoreRootScroll(
-          settingsScrollPositions.get(tab)
-        )
-      },
-      { defer: true }
-    )
+    () => ({
+      tab: activeTab(),
+      pending: features.isPending,
+      visible: activeTabIsVisible(),
+      // A hidden or unknown tab lands on Profile when it can, as before the
+      // pages were grouped; the first page now opens on Appearance.
+      fallback: allVisibleItems().some(
+        (item) => item.id === DEFAULT_SETTINGS_TAB
+      )
+        ? DEFAULT_SETTINGS_TAB
+        : visibleNavItems()[0]?.id,
+    }),
+    ({ tab, pending, visible, fallback }) => {
+      if (!pending && !visible && fallback && tab !== fallback)
+        selectTab(fallback)
+    }
   )
-
-  createEffect(() => {
-    const tab = activeTab()
-    if (features.isLoading || features.isPending || activeTabIsVisible()) return
-    const fallback = visibleNavItems()[0]?.id
-    if (fallback && tab !== fallback) selectTab(fallback)
-  })
 
   const focusSettingsTab = (tabId: string) => {
     queueMicrotask(() => document.getElementById(settingsTabId(tabId))?.focus())
@@ -448,7 +512,7 @@ export function SettingsSurfaceContent(props: {
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
     const items = visibleNavItems()
-    const currentIndex = items.findIndex((item) => item.id === activeTab())
+    const currentIndex = items.findIndex((item) => item.id === activeNavId())
     if (currentIndex < 0) return
 
     let nextIndex: number | null = null
@@ -478,15 +542,13 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <V2StudioSettingsLayout
+    <StudioSettingsLayout
       enabled={!!props.studioNavigation && !hasSectionOwner}
-      space={space()}
       activeTab={activeTab()}
       items={visibleNavItems()}
-      pickerItems={customizePickerItems()}
       onSelect={selectTab}
     >
-      <div class="settings-surface-content v2-settings-panel-system flex h-full min-h-0 bg-background text-foreground">
+      <div class="settings-surface-content settings-panel-system flex h-full min-h-0 bg-background text-foreground">
         <ShowDesktopSettingsSidebar
           when={!props.studioNavigation && props.showDesktopSidebar !== false}
           label={t(msg("{{space}} sections"), { space: spaceTitle() })}
@@ -509,12 +571,12 @@ export function SettingsSurfaceContent(props: {
                   type="button"
                   role="tab"
                   onClick={() => selectTab(item.id)}
-                  aria-selected={activeTab() === item.id}
+                  aria-selected={activeNavId() === item.id ? "true" : "false"}
                   aria-controls={SETTINGS_SURFACE_PANEL_ID}
-                  tabIndex={activeTab() === item.id ? 0 : -1}
+                  tabindex={activeNavId() === item.id ? 0 : -1}
                   class={cn(
                     "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
-                    activeTab() === item.id
+                    activeNavId() === item.id
                       ? "bg-muted text-foreground ring-1 ring-border/70"
                       : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     item.customClass === "danger" && "text-destructive"
@@ -538,7 +600,7 @@ export function SettingsSurfaceContent(props: {
             }
           >
             <SettingsSectionSelector
-              asPageTitle={space() === "ai" && activeTab() === "models"}
+              asPageTitle={activeTab() === "models"}
               contextLabel={spaceTitle()}
               label={t(msg("{{space}} section"), { space: spaceTitle() })}
               items={visibleNavItems()}
@@ -546,34 +608,49 @@ export function SettingsSurfaceContent(props: {
               onSelect={selectTab}
             />
           </Show>
+          <SettingsPageTabs
+            items={visibleNavItems()}
+            activeTab={activeTab()}
+            onSelect={selectTab}
+            showTitle={!!props.studioNavigation}
+            panelId={SETTINGS_SURFACE_PANEL_ID}
+          />
           <div
             id={SETTINGS_SURFACE_PANEL_ID}
             ref={(element) => {
               settingsScrollRef = element
             }}
-            role={props.showDesktopSidebar === false ? undefined : "tabpanel"}
+            // A tabpanel for whichever tab list controls it: the page's strip
+            // when it has one (named by its current tab), else the rail.
+            role={
+              stripTab() || props.showDesktopSidebar !== false
+                ? "tabpanel"
+                : undefined
+            }
             aria-labelledby={
-              props.showDesktopSidebar === false
-                ? undefined
-                : settingsTabId(activeTab())
+              stripTab()
+                ? `settings-page-tab-${stripTab()}`
+                : props.showDesktopSidebar === false
+                  ? undefined
+                  : settingsTabId(activeNavId())
             }
             data-settings-tab={activeTab()}
-            data-navigation-space={space()}
+            data-navigation-space={settingsTabLayout(activeTab())}
             class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
           >
-            <div class="v2-settings-route">
-              <Suspense fallback={<SettingsSkeleton />}>
+            <div class="settings-route">
+              <Loading on={activeTab()} fallback={<SettingsSkeleton />}>
                 <Show
                   when={activeTabIsVisible()}
                   fallback={
-                    <div class="v2-settings-state" role="status">
+                    <div class="settings-state" role="status">
                       <T>Loading…</T>
                     </div>
                   }
                 >
                   <Switch
                     fallback={
-                      <div class="v2-settings-state" role="status">
+                      <div class="settings-state" role="status">
                         <T>This page is not available.</T>
                       </div>
                     }
@@ -586,6 +663,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "instructions"}>
                       {content.tabContent("instructions")}
+                    </Match>
+                    <Match when={activeTab() === "skills"}>
+                      {content.tabContent("skills")}
                     </Match>
                     <Match when={activeTab() === "keyboard"}>
                       {content.tabContent("keyboard")}
@@ -605,8 +685,14 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "usage"}>
                       {content.tabContent("usage")}
                     </Match>
+                    <Match when={activeTab() === "receipts"}>
+                      {content.tabContent("receipts")}
+                    </Match>
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}
+                    </Match>
+                    <Match when={activeTab() === "email-sequences"}>
+                      {content.tabContent("email-sequences")}
                     </Match>
                     <Match when={activeTab() === "feedback"}>
                       {content.tabContent("feedback")}
@@ -626,6 +712,15 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "ditto-code"}>
                       {content.tabContent("ditto-code")}
                     </Match>
+                    <Match
+                      when={
+                        activeTab() === "local-computer" &&
+                        (isLocalComputerSettingsVisible() ||
+                          featureOn(FLAG_LOCAL_COMPUTERS))
+                      }
+                    >
+                      {content.tabContent("local-computer")}
+                    </Match>
                     <Match when={activeTab() === "models"}>
                       {content.tabContent("models")}
                     </Match>
@@ -635,33 +730,35 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "storage"}>
                       {content.tabContent("storage")}
                     </Match>
-                    <Match when={activeTab() === "teleport"}>
-                      {content.tabContent("teleport")}
-                    </Match>
                     <Match when={activeTab() === "mcp"}>
                       {content.tabContent("mcp")}
+                    </Match>
+                    <Match when={activeTab() === "ditto-mcp"}>
+                      {content.tabContent("ditto-mcp")}
+                    </Match>
+                    <Match when={activeTab() === "security"}>
+                      {content.tabContent("security")}
+                    </Match>
+                    <Match when={activeTab() === "approvals"}>
+                      {content.tabContent("approvals")}
+                    </Match>
+                    <Match when={activeTab() === "security-keys"}>
+                      {content.tabContent("security-keys")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}
                     </Match>
-                    {/* settingsNav registers this tab as "Router" and tabContent()
-                    renders InferenceEndpointsSection for it, but without an arm
-                    here the Switch fell through to its "not available" state —
-                    a nav entry a user can reach that renders nothing. */}
-                    <Match when={activeTab() === "endpoints"}>
-                      {content.tabContent("endpoints")}
-                    </Match>
-                    <Match when={activeTab() === "developer"}>
-                      {content.tabContent("developer")}
-                    </Match>
-                    <Match when={activeTab() === "companies"}>
-                      {content.tabContent("companies")}
+                    <Match when={activeTab() === "consoles"}>
+                      {content.tabContent("consoles")}
                     </Match>
                     <Match when={activeTab() === "import"}>
                       {content.tabContent("import")}
                     </Match>
                     <Match when={activeTab() === "passport"}>
                       {content.tabContent("passport")}
+                    </Match>
+                    <Match when={activeTab() === "teleport"}>
+                      {content.tabContent("teleport")}
                     </Match>
                     <Match
                       when={activeTab() === "dev" && isDevSettingsTabVisible()}
@@ -676,12 +773,12 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                   </Switch>
                 </Show>
-              </Suspense>
+              </Loading>
             </div>
           </div>
         </div>
       </div>
-    </V2StudioSettingsLayout>
+    </StudioSettingsLayout>
   )
 }
 

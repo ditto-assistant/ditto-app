@@ -26,7 +26,7 @@ vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string) => text,
 }))
-vi.mock("sonner-solid", () => ({ toast: { info: mocks.toastInfo } }))
+vi.mock("@/lib/toast", () => ({ toast: { info: mocks.toastInfo } }))
 
 import { startGuidePrompt, useStartGuide } from "./startGuide"
 

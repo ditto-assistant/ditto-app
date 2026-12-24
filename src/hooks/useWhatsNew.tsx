@@ -1,115 +1,89 @@
-import { createEffect, createSignal, onCleanup } from "solid-js"
-import { track } from "@/lib/analytics"
+import { queryData } from "@/lib/queryData"
+import {
+  openWhatsNewVersion,
+  selectedWhatsNewVersion,
+} from "@/components/WhatsNew/whatsNewState"
+import { markNotificationSeen } from "@/components/notifications/notificationList"
 import { getUpdateState } from "@/lib/updateService"
-import { ModalId, useModal } from "./useModal"
 import {
   useSaveWhatsNewDismissedVersions,
   useWhatsNewDismissedVersions,
 } from "./useWhatsNewPreferences"
 
-interface UseWhatsNewReturn {
-  openWhatsNew: (version?: string, force?: boolean) => void
-  currentVersion: string | null
-}
+export {
+  closeWhatsNew,
+  openWhatsNewVersion,
+  selectedWhatsNewVersion,
+} from "@/components/WhatsNew/whatsNewState"
 
 const STORAGE_KEY = "whats-new-dismissed-versions"
 
-/**
- * Hook to manage What's New dialog visibility
- *
- * Features:
- * - Automatically shows What's New when app is updated
- * - Can manually trigger showing What's New for any version
- * - Only shows What's New once per version using Firebase or localStorage
- */
-export default function useWhatsNew(): UseWhatsNewReturn {
-  const { createOpenHandler } = useModal()
-  const openWhatsNewModal = createOpenHandler(ModalId.whatsNew)
-  const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
+function readLocalVersions(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]")
+    return Array.isArray(saved)
+      ? saved.filter(
+          (version): version is string => typeof version === "string"
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** User-initiated release notes. Update announcements are owned by the inbox. */
+export default function useWhatsNew() {
   const dismissedVersionsQuery = useWhatsNewDismissedVersions()
-  // Access data reactively - don't destructure query result in SolidJS.
-  // Guard with isPending so a consumer reading this during render doesn't suspend
-  // the app-wide boundary while the (persist-rehydrated) query is idle-pending.
-  const dismissedVersions = () =>
-    dismissedVersionsQuery.isLoading || dismissedVersionsQuery.isPending
-      ? []
-      : (dismissedVersionsQuery.data ?? [])
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
+  const dismissedVersions = (): string[] => [
+    ...new Set([
+      ...readLocalVersions(),
+      ...(dismissedVersionsQuery.isPending || dismissedVersionsQuery.isLoading
+        ? []
+        : (queryData(dismissedVersionsQuery) ?? [])),
+    ]),
+  ]
 
-  // Get dismissed versions from API or localStorage fallback
-  const getDismissedVersions = async () => {
-    // Use API data if available
+  const acknowledgeVersion = async (version: string): Promise<void> => {
+    markNotificationSeen(`app-updated:${version}`)
     const versions = dismissedVersions()
-    if (versions.length > 0) {
-      return versions
-    }
+    if (versions.includes(version)) return
 
-    // Fall back to localStorage
-    const savedVersions = localStorage.getItem(STORAGE_KEY)
-    return savedVersions ? JSON.parse(savedVersions) : []
-  }
-
-  // Save dismissed version to API and localStorage
-  const saveDismissedVersion = async (version: string) => {
+    const next = [...versions, version]
     try {
-      const currentVersions = await getDismissedVersions()
-      if (currentVersions.includes(version)) return
-
-      const newDismissedVersions = [...currentVersions, version]
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
-      await saveDismissedVersions.mutateAsync(newDismissedVersions)
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // The server can acknowledge the note even when local storage is blocked.
+    }
+    try {
+      // This endpoint replaces the full list. A note opened before preferences
+      // load must merge server history before writing, including other devices.
+      const saved =
+        dismissedVersionsQuery.isPending || dismissedVersionsQuery.isError
+          ? (await dismissedVersionsQuery.refetch({ throwOnError: true })).data
+          : queryData(dismissedVersionsQuery)
+      const merged = [
+        ...new Set([...(saved ?? []), ...next, ...readLocalVersions()]),
+      ]
+      await saveDismissedVersions.mutate(merged)
     } catch (error) {
-      console.error("Error saving dismissed version:", error)
+      // Acknowledgement must not prevent the user from reading release notes.
+      console.warn("Could not sync release note acknowledgement", error)
     }
   }
 
-  // Check if we should show the modal for a specific version
-  const shouldShowForVersion = async (version: string) => {
-    const currentVersions = await getDismissedVersions()
-    return !currentVersions.includes(version)
-  }
-
-  // Open What's New modal
-  const openWhatsNew = async (version?: string, force: boolean = false) => {
-    const versionToShow = version || getUpdateState().currentVersion
-
-    // Always open if force=true, otherwise check if it has been dismissed
-    if (force || (await shouldShowForVersion(versionToShow))) {
-      setCurrentVersion(versionToShow)
-      track("whats_new", { action: "view", entry: "nav" })
-      openWhatsNewModal()
-
-      // Mark this version as seen if not forced
-      if (!force) {
-        await saveDismissedVersion(versionToShow)
-      }
+  const openWhatsNew = (version?: string, force = false): void => {
+    const versionToShow = version ?? getUpdateState().currentVersion
+    if (force || !dismissedVersions().includes(versionToShow)) {
+      openWhatsNewVersion(versionToShow)
     }
   }
-
-  // Check on mount if we should show What's New
-  createEffect(() => {
-    const updateState = getUpdateState()
-    if (!updateState.justUpdated) return
-
-    // Wait a moment before showing What's New
-    const timer = setTimeout(async () => {
-      // Only show if user hasn't seen this version yet
-      if (await shouldShowForVersion(updateState.currentVersion)) {
-        setCurrentVersion(updateState.currentVersion)
-        track("whats_new", { action: "view", entry: "auto" })
-        openWhatsNewModal()
-        await saveDismissedVersion(updateState.currentVersion)
-      }
-    }, 1500)
-
-    onCleanup(() => clearTimeout(timer))
-  })
 
   return {
     openWhatsNew,
-    // Use getter to preserve reactivity - don't return currentVersion() directly
+    acknowledgeVersion,
     get currentVersion() {
-      return currentVersion()
+      return selectedWhatsNewVersion()
     },
   }
 }

@@ -35,12 +35,30 @@ describe("provider catalog visibility", () => {
     expect(providerCatalogEnabled(baseKeys, "gm")).toBe(true)
   })
 
+  it("shows Instant only to users with their own enabled Instant key", () => {
+    // Ditto holds no platform Instant key, so there is nothing to browse or
+    // route without the user's own.
+    expect(providerCatalogEnabled(undefined, "instant")).toBe(false)
+    expect(providerCatalogEnabled(baseKeys, "instant")).toBe(false)
+    expect(providerCatalogEnabled([key("instant")], "instant")).toBe(true)
+    expect(
+      providerCatalogEnabled([{ ...key("instant"), enabled: false }], "instant")
+    ).toBe(false)
+    expect(
+      providerCatalogEnabled(
+        [{ ...key("instant"), configured: false }],
+        "instant"
+      )
+    ).toBe(false)
+  })
+
   it("lists OpenRouter first, then specialty providers, then the rest", () => {
     const catalogs = userEnabledProviderCatalogs(undefined)
 
     expect(catalogs).toEqual([
       { id: "openrouter", label: "OpenRouter", enabled: true },
       { id: "engy", label: "Engy", enabled: true },
+      { id: "instant", label: "Instant", enabled: false },
       { id: "gm", label: "GM", enabled: true },
       { id: "chutes", label: "Chutes", enabled: true },
       { id: "openai", label: "OpenAI", enabled: true },

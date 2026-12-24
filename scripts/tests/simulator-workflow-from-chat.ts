@@ -369,23 +369,25 @@ const stepCard = (page: Page, n: number) =>
 
 /** "Jump to latest" is not offered: nothing below the newest turn. */
 async function assertNoJumpToLatest(page: Page, where: string) {
-  // The streaming buffer collapses ~1.4s after the turn ends.
   await page.waitForTimeout(1_800)
+  // Jump to latest is an overlay on the feed (DITTO-2108). The old check read
+  // a composer deck panel that no longer exists, so it could not fail.
   const state = await page.evaluate(() => {
-    const panel = document.querySelector(".v2-composer-scroll-panel")
+    const jump = document.querySelector<HTMLElement>(
+      '.messages-container [data-testid="chat-jump-to-latest"]'
+    )
     const scroller = document.querySelector<HTMLElement>(
       ".messages-scroll-view"
     )
     return {
-      active: panel?.getAttribute("data-active") ?? null,
-      below: scroller
-        ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-        : null,
+      shown: !!jump && jump.getClientRects().length > 0,
+      // Column-reverse: native scrollTop is 0 at the latest message.
+      below: scroller ? Math.max(0, -scroller.scrollTop) : null,
     }
   })
-  assert.notEqual(
-    state.active,
-    "true",
+  assert.equal(
+    state.shown,
+    false,
     `${where}: "Jump to latest" shows with the newest turn in view (${JSON.stringify(state)})`
   )
 }
@@ -1890,6 +1892,46 @@ async function proposalCard(
   )
   assert.equal(await card.locator("[data-implications]").count(), 0)
   assert.equal(await card.getByText(/destructive/i).count(), 0)
+  // DITTO-2635: only the closing prose is in a chat bubble. The card is not
+  // inside it, nor inside any other filled frame, and sits above it.
+  const frame = await page
+    .locator('[data-message-id="sim-workflow-proposal-long-card"]')
+    .first()
+    .evaluate((turn) => {
+      const bubbles = [...turn.querySelectorAll(".chat-answer-bubble")]
+      const proposal = turn.querySelector("[data-recipe-proposal-card]")!
+      const bubble = bubbles[0]
+      const style = bubble ? getComputedStyle(bubble) : undefined
+      const replyCard = proposal.closest(".chat-message-card")
+      return {
+        bubbles: bubbles.length,
+        text: bubble?.textContent?.trim() ?? "",
+        cardInBubble: !!bubble?.contains(proposal),
+        cardAbove: bubble
+          ? proposal.getBoundingClientRect().bottom <=
+            bubble.getBoundingClientRect().top
+          : false,
+        bubbleFill: style?.backgroundColor ?? "",
+        bubbleRadius: parseFloat(style?.borderTopLeftRadius ?? "0"),
+        replyCardFill: replyCard
+          ? getComputedStyle(replyCard).backgroundColor
+          : "",
+      }
+    })
+  assert.equal(frame.bubbles, 1, `${label}: exactly one bubble in the turn`)
+  assert.match(frame.text, /^I built a workflow/, `${label}: bubble = reply`)
+  assert.equal(frame.cardInBubble, false, `${label}: card outside the bubble`)
+  assert(frame.cardAbove, `${label}: card above the bubble`)
+  assert(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(frame.bubbleFill) &&
+      frame.bubbleRadius >= 12,
+    `${label}: the answer is a filled, rounded bubble (${frame.bubbleFill}, ${frame.bubbleRadius}px)`
+  )
+  assert.match(
+    frame.replyCardFill,
+    /rgba\(0, 0, 0, 0\)|transparent/,
+    `${label}: the turn itself is unframed`
+  )
   await shot(page, `${label}-01-proposal`)
   const before = await card.evaluate((el) => el.getBoundingClientRect().top)
   await card.getByRole("button", { name: "Save workflow" }).click()
@@ -2108,8 +2150,8 @@ async function failedRun(
 
 /**
  * Suggested workflows: opening a draft doesn't use the suggestion up (it is
- * accepted when the workflow is created), a deleted source chat says so, the
- * starter prompt can be closed for good, and the flag hides all of it.
+ * accepted when the workflow is created), a deleted source chat says so, and
+ * the flag hides all of it.
  */
 async function recommendations(
   viewport: { width: number; height: number },
@@ -2137,47 +2179,6 @@ async function recommendations(
   await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
     timeout: 30_000,
   })
-
-  // The empty chat's starter, with a small × that closes it for good.
-  const starter = page.locator("[data-workflow-starter]")
-  // Boot settles on a thread; ask for a new chat once it has (on desktop the
-  // sidebar's own New chat is what lands on the empty state).
-  const newChat = async () => {
-    await page.waitForTimeout(1_500)
-    await page.evaluate(() =>
-      (
-        window.__dittoSimulator as unknown as { openNewChat: () => void }
-      ).openNewChat()
-    )
-    await page.waitForTimeout(500)
-    if (
-      viewport.width >= 768 &&
-      !(await page.locator(".v2-chat-starters").count())
-    )
-      await page.getByRole("button", { name: "New chat" }).first().click()
-    await page.locator(".v2-chat-starters").waitFor({ timeout: 20_000 })
-  }
-  await newChat()
-  await starter.waitFor({ timeout: 20_000 })
-  const dismiss = page.locator("[data-workflow-starter-dismiss]")
-  const box = await dismiss.boundingBox()
-  assert(
-    box && box.width >= 40 && box.height >= 40,
-    `${label}: the × is a full-size target (${JSON.stringify(box)})`
-  )
-  await starter.scrollIntoViewIfNeeded()
-  await shot(page, `${label}-01-starter`)
-  await dismiss.click()
-  await starter.waitFor({ state: "detached", timeout: 5_000 })
-  // Three everyday starters again, and it stays closed after a reload.
-  assert.equal(await page.locator(".v2-chat-starters > button").count(), 3)
-  await page.reload({ waitUntil: "domcontentloaded" })
-  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
-    timeout: 30_000,
-  })
-  await newChat()
-  await page.waitForTimeout(1_500)
-  assert.equal(await starter.count(), 0, `${label}: the starter stays closed`)
 
   // Workflows: Create opens the review; cancelling leaves the suggestion.
   await simCall(page, "openSettingsTab", "workflows")

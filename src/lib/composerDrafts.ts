@@ -31,9 +31,24 @@ import {
   saveAgentDraft,
 } from "@/api/userDrafts"
 import { registerDraftFlush } from "@/lib/draftFlushRegistry"
+import {
+  clearTransitionInputs,
+  DRAFT_KEY_PREFIX,
+  isActiveDraftOwner,
+  retainedDirtyDrafts,
+  retainedDraftKey,
+  setActiveDraftOwner,
+} from "@/lib/draftSessionRetention"
 
-/** Namespace for every mirrored draft. Bump on an incompatible shape change. */
-const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
+/** Local-only backups of admitted remote turns, including unknown/live turns. */
+export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
+/** Pre-delivery uncertainty records; only a receipt or explicit retry retires them. */
+export const REMOTE_SUBMISSION_DRAFT_PREFIX = "remote-submission:"
+const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
+const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
+const CONFIRMED_SWEEP_BUDGET = 64
+const confirmedIntents = new Map<string, number>()
+let confirmationSweepCursor = 0
 
 /** How long a keystroke waits before it becomes a network write. */
 const DRAFT_SYNC_DEBOUNCE_MS = 300
@@ -154,6 +169,47 @@ const storage = (): Storage | null => {
   }
 }
 
+/** Read only identities from this account/graph's mirror namespace. A sender
+ * can snapshot recovery identities before POST without touching newer writes
+ * from another tab while that request is in flight.
+ */
+export function localDraftAgentIDs(
+  scope: Pick<DraftScope, "uid" | "accountVersion" | "kgID">,
+  { requireReadable = false }: { requireReadable?: boolean } = {}
+): string[] {
+  const store = storage()
+  if (!store) {
+    if (requireReadable) throw new Error("Draft storage unavailable")
+    return []
+  }
+  const ids: string[] = []
+  try {
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index)
+      if (!key?.startsWith(DRAFT_KEY_PREFIX)) continue
+      try {
+        const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+        if (
+          Array.isArray(parts) &&
+          parts.length === 4 &&
+          parts[0] === scope.accountVersion &&
+          parts[1] === scope.uid &&
+          typeof parts[2] === "string" &&
+          parts[3] === (scope.kgID ?? "")
+        )
+          ids.push(parts[2])
+      } catch {
+        // Malformed/unrelated mirror keys are not deletion authority.
+      }
+    }
+  } catch {
+    // Most callers can hydrate from memory. Submission fencing instead needs
+    // a complete inventory: unreadable storage is never an empty intent list.
+    if (requireReadable) throw new Error("Draft storage unavailable")
+  }
+  return ids
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
 
@@ -187,12 +243,21 @@ const parseDraftRecord = (raw: string | null): DraftRecord | null => {
 
 export const readLocalDraft = (scope: DraftScope): DraftRecord | null => {
   const store = storage()
-  if (!store) return null
-  let record: DraftRecord | null = null
+  const retained = isActiveDraftOwner(scope)
+    ? (retainedDirtyDrafts.get(retainedDraftKey(scope)) ?? null)
+    : null
+  let record: DraftRecord | null = retained
   try {
-    record = parseDraftRecord(store.getItem(draftStorageKey(scope)))
+    const stored = store
+      ? parseDraftRecord(store.getItem(draftStorageKey(scope)))
+      : null
+    if (
+      stored &&
+      (!retained || (stored.dirty && stored.updatedAt >= retained.updatedAt))
+    )
+      record = stored
   } catch {
-    return null
+    // An inaccessible store does not erase a session copy.
   }
   if (!record) return null
   // An expired tombstone is indistinguishable from "no draft here": its only
@@ -218,10 +283,32 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index)
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === keepKey) continue
-    entries.push({
-      key,
-      updatedAt: parseDraftRecord(store.getItem(key))?.updatedAt ?? 0,
-    })
+    // Live ACK backups predate the terminal marker. Protect their reserved
+    // identity too, so an ordinary draft write cannot evict the only retry copy.
+    try {
+      const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+      if (
+        Array.isArray(parts) &&
+        parts.length === 4 &&
+        typeof parts[2] === "string" &&
+        (parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX) ||
+          parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX))
+      )
+        continue
+    } catch {
+      // An unrelated malformed key is still an ordinary eviction candidate.
+    }
+    const record = parseDraftRecord(store.getItem(key))
+    // These markers may be the only proof of an uncertain provider operation.
+    // Even malformed marker values are not evidence that it is safe to resend.
+    if (
+      record?.meta &&
+      (Object.hasOwn(record.meta, "connectorSend") ||
+        Object.hasOwn(record.meta, "connectorRetry") ||
+        Object.hasOwn(record.meta, "remoteRecoveryTerminal"))
+    )
+      continue
+    entries.push({ key, updatedAt: record?.updatedAt ?? 0 })
   }
   if (entries.length === 0) return false
   entries.sort((a, b) => a.updatedAt - b.updatedAt)
@@ -237,7 +324,8 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
  */
 export const writeLocalDraft = (
   scope: DraftScope,
-  record: DraftRecord
+  record: DraftRecord,
+  { evictOnQuota = true }: { evictOnQuota?: boolean } = {}
 ): boolean => {
   const store = storage()
   if (!store) return false
@@ -245,12 +333,16 @@ export const writeLocalDraft = (
   const payload = JSON.stringify(record)
   try {
     store.setItem(key, payload)
+    retainedDirtyDrafts.delete(retainedDraftKey(scope))
     return true
   } catch {
+    // A recovery copy must never evict the person's current unsent input.
+    if (!evictOnQuota) return false
     // Quota: make room once, then give up rather than loop.
     try {
       if (!evictOldestDrafts(store, key)) return false
       store.setItem(key, payload)
+      retainedDirtyDrafts.delete(retainedDraftKey(scope))
       return true
     } catch {
       return false
@@ -259,6 +351,7 @@ export const writeLocalDraft = (
 }
 
 export const clearLocalDraft = (scope: DraftScope): void => {
+  retainedDirtyDrafts.delete(retainedDraftKey(scope))
   const store = storage()
   if (!store) return
   try {
@@ -279,6 +372,7 @@ export const pruneDraftsOutsideAccount = (keep: {
   accountVersion: number
   uid: string
 }): number => {
+  setActiveDraftOwner(keep)
   const store = storage()
   if (!store) return 0
   const prefix =
@@ -289,9 +383,78 @@ export const pruneDraftsOutsideAccount = (keep: {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key || !key.startsWith(DRAFT_KEY_PREFIX)) continue
-      if (!key.startsWith(prefix)) doomed.push(key)
+      if (!key.startsWith(prefix)) {
+        // An unresolved operation belongs to the same UID across page-local
+        // account generation changes. Still remove it when another UID signs in.
+        try {
+          const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+          if (
+            Array.isArray(parts) &&
+            parts.length === 4 &&
+            parts[0] === 0 &&
+            parts[1] === keep.uid &&
+            typeof parts[2] === "string" &&
+            parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX)
+          )
+            continue
+        } catch {
+          /* An unrelated malformed mirror remains an ordinary prune candidate. */
+        }
+        doomed.push(key)
+      }
     }
-    for (const key of doomed) store.removeItem(key)
+    for (const key of doomed) {
+      const record = parseDraftRecord(store.getItem(key))
+      try {
+        const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+        if (
+          record?.dirty &&
+          Array.isArray(parts) &&
+          parts.length === 4 &&
+          typeof parts[1] === "string" &&
+          typeof parts[2] === "string" &&
+          typeof parts[3] === "string"
+        ) {
+          const retainedKey = JSON.stringify([parts[1], parts[2], parts[3]])
+          const previous = retainedDirtyDrafts.get(retainedKey)
+          if (!previous || previous.updatedAt <= record.updatedAt)
+            retainedDirtyDrafts.set(retainedKey, record)
+        }
+      } catch {
+        // Do not retain a record with an unknown owner.
+      }
+      store.removeItem(key)
+    }
+    // Once the owner is active again, make its unsynced session drafts durable
+    // under the current version. Failed storage writes stay in memory.
+    for (const [key, record] of retainedDirtyDrafts) {
+      const [uid, agentID, kgID] = JSON.parse(key) as [string, string, string]
+      if (uid !== keep.uid) continue
+      const target = { accountVersion: keep.accountVersion, uid, agentID, kgID }
+      // Storage keys do not record `localOnly`, and receipts are qualified by
+      // it. Operation IDs are unique, so a receipt under either scope proves
+      // the retained edit was already sent.
+      const reconciled = reconcileConfirmedConnectorDraft(
+        { ...target, localOnly: true },
+        reconcileConfirmedConnectorDraft(target, record)
+      )
+      if (
+        record.meta?.connectorSend &&
+        !reconciled.meta?.connectorSend &&
+        !reconciled.prompt &&
+        !hasRestorableMeta(reconciled.meta) &&
+        !reconciled.meta?.connectorRetry
+      ) {
+        retainedDirtyDrafts.delete(key)
+        continue
+      }
+      const current = parseDraftRecord(store.getItem(draftStorageKey(target)))
+      if (current?.dirty && current.updatedAt > reconciled.updatedAt) {
+        retainedDirtyDrafts.delete(key)
+        continue
+      }
+      writeLocalDraft(target, reconciled, { evictOnQuota: false })
+    }
   } catch {
     return 0
   }
@@ -306,19 +469,226 @@ export const pruneDraftsOutsideAccount = (keep: {
  * composer into whatever opens that thread next.
  */
 export const clearAllLocalDrafts = (): number => {
+  retainedDirtyDrafts.clear()
+  clearTransitionInputs()
+  setActiveDraftOwner(null)
+  confirmedIntents.clear()
+  confirmationSweepCursor = 0
   const store = storage()
   if (!store) return 0
   const doomed: string[] = []
   try {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
-      if (key?.startsWith(DRAFT_KEY_PREFIX)) doomed.push(key)
+      if (
+        key?.startsWith(DRAFT_KEY_PREFIX) ||
+        key?.startsWith(CONFIRMED_KEY_PREFIX) ||
+        key === CONFIRMED_SWEEP_KEY
+      )
+        doomed.push(key)
     }
     for (const key of doomed) store.removeItem(key)
   } catch {
     return 0
   }
   return doomed.length
+}
+
+// Receipts contain only an account-qualified operation ID, never draft text.
+// Unlike draft mirrors, they must outlive an account-version change: a request
+// can succeed while its owner's account is inactive, then meet an old server
+// draft when that account returns. No network request runs while switched away.
+const confirmationKey = (scope: DraftScope, actionId: string) =>
+  CONFIRMED_KEY_PREFIX +
+  JSON.stringify([
+    scope.uid,
+    scope.agentID,
+    scope.kgID ?? "",
+    !!scope.localOnly,
+    actionId,
+  ])
+
+const sweepConfirmedIntents = (store: Storage, now: number): void => {
+  // Advance a persisted cursor so a large shared profile and repeated reloads
+  // cannot strand old receipts behind unrelated keys. Bound each send's work.
+  const cursor = store.getItem(CONFIRMED_SWEEP_KEY)
+  const persisted = Number(cursor)
+  if (cursor !== null && Number.isSafeInteger(persisted) && persisted >= 0)
+    confirmationSweepCursor = persisted
+  const budget = Math.min(store.length, CONFIRMED_SWEEP_BUDGET)
+  for (let inspected = 0; inspected < budget && store.length; inspected++) {
+    confirmationSweepCursor %= store.length
+    const key = store.key(confirmationSweepCursor)
+    if (key?.startsWith(CONFIRMED_KEY_PREFIX)) {
+      const timestamp = Number(store.getItem(key))
+      if (
+        !Number.isFinite(timestamp) ||
+        timestamp <= 0 ||
+        now - timestamp > DRAFT_TOMBSTONE_TTL_MS
+      ) {
+        store.removeItem(key)
+        confirmedIntents.delete(key)
+        continue
+      }
+    }
+    confirmationSweepCursor++
+  }
+  store.setItem(CONFIRMED_SWEEP_KEY, String(confirmationSweepCursor))
+}
+
+export const rememberConfirmedConnectorIntent = (
+  scope: DraftScope,
+  actionId: string
+): void => {
+  const key = confirmationKey(scope, actionId)
+  const now = Date.now()
+  // The memory cache is a bounded fallback; durable receipts remain readable
+  // from storage until their normal expiry, including after cache eviction.
+  for (const [cachedKey, timestamp] of confirmedIntents) {
+    if (now - timestamp > DRAFT_TOMBSTONE_TTL_MS)
+      confirmedIntents.delete(cachedKey)
+  }
+  const store = storage()
+  if (store) {
+    try {
+      sweepConfirmedIntents(store, now)
+    } catch {
+      /* still attempt the new write */
+    }
+  }
+  confirmedIntents.set(key, now)
+  if (confirmedIntents.size > 1024)
+    confirmedIntents.delete(confirmedIntents.keys().next().value!)
+  try {
+    store?.setItem(key, String(now))
+  } catch {
+    /* memory still protects this page */
+  }
+}
+
+export const reconcileConfirmedConnectorDraft = <
+  T extends {
+    prompt: string
+    meta?: DraftMeta
+    updatedAt: number
+  },
+>(
+  scope: DraftScope,
+  record: T
+): T => {
+  const confirmed = (actionId?: string): boolean => {
+    if (!actionId) return false
+    const key = confirmationKey(scope, actionId)
+    let timestamp = confirmedIntents.get(key)
+    try {
+      timestamp ??= Number(storage()?.getItem(key)) || undefined
+    } catch {
+      /* use memory */
+    }
+    if (!timestamp) return false
+    if (
+      !Number.isFinite(timestamp) ||
+      timestamp <= 0 ||
+      Date.now() - timestamp > DRAFT_TOMBSTONE_TTL_MS
+    ) {
+      confirmedIntents.delete(key)
+      try {
+        storage()?.removeItem(key)
+      } catch {
+        /* best effort */
+      }
+      return false
+    }
+    return true
+  }
+  if (confirmed(record.meta?.connectorSend?.actionId)) {
+    const { connectorSend, ...meta } = record.meta!
+    if (meta.connectorRetry?.actionId === connectorSend!.actionId)
+      delete meta.connectorRetry
+    let prompt = record.prompt
+    let payload: unknown
+    try {
+      payload = JSON.parse(connectorSend!.payload)
+    } catch {
+      /* older opaque intent */
+    }
+    if (meta.composerMode !== "ditto" && Array.isArray(payload)) {
+      if (
+        payload.length === 4 &&
+        typeof payload[0] === "string" &&
+        typeof payload[1] === "string" &&
+        Array.isArray(payload[2]) &&
+        Array.isArray(payload[3])
+      ) {
+        const [text, reply, mentions, attachments] = payload
+        if (prompt.trim() === text) prompt = ""
+        if (meta.replyTo?.messageId === reply) delete meta.replyTo
+        if (meta.mentions) {
+          meta.mentions = meta.mentions.filter(
+            (mention) =>
+              !mentions.some(
+                (sent) =>
+                  isRecord(sent) &&
+                  sent.userId === mention.userId &&
+                  sent.label === mention.label
+              )
+          )
+          if (!meta.mentions.length) delete meta.mentions
+        }
+        if (meta.attachments) {
+          meta.attachments = meta.attachments.filter(
+            (ref) =>
+              !ref.sha256 ||
+              !attachments.some(
+                (sent) =>
+                  Array.isArray(sent) &&
+                  sent.length === 4 &&
+                  sent[0] === ref.name &&
+                  sent[1] === ref.type &&
+                  sent[2] === ref.size &&
+                  sent[3] === ref.sha256
+              )
+          )
+          if (!meta.attachments.length) delete meta.attachments
+        }
+      } else if (
+        scope.localOnly &&
+        payload.length === 2 &&
+        typeof payload[0] === "string" &&
+        typeof payload[1] === "string" &&
+        meta.editingMessageId === payload[0] &&
+        prompt.trim() === payload[1]
+      ) {
+        prompt = ""
+        delete meta.editingMessageId
+        delete meta.editingMessage
+      }
+    } else if (
+      meta.composerMode !== "ditto" &&
+      !hasRestorableMeta(meta) &&
+      !meta.connectorRetry
+    ) {
+      // An opaque legacy marker alone still owns its original draft. Sibling
+      // input cannot be attributed to that payload, so retain it conservatively.
+      prompt = ""
+    }
+    return {
+      ...record,
+      prompt,
+      meta:
+        hasRestorableMeta(meta) ||
+        meta.connectorRetry ||
+        meta.composerMode === "ditto"
+          ? meta
+          : undefined,
+      updatedAt: Date.now(),
+    }
+  }
+  if (confirmed(record.meta?.connectorRetry?.actionId)) {
+    const { connectorRetry: _receipt, ...meta } = record.meta!
+    return { ...record, meta, updatedAt: Date.now() }
+  }
+  return record
 }
 
 type DraftHydrationSource = "local" | "server" | "none"
@@ -347,6 +717,30 @@ export interface DraftHydration {
  * older non-empty server draft. "I cleared this" is an edit, and a DELETE
  * that failed offline must not resurrect the text on the next load.
  */
+const mergeHydratedReplyMeta = (
+  localMeta: DraftMeta | undefined,
+  serverMeta: DraftMeta | undefined
+): DraftMeta | undefined => {
+  const localReply = localMeta?.replyTo
+  const serverReply = serverMeta?.replyTo
+  if (
+    !localMeta ||
+    !localReply?.role ||
+    !serverReply?.role ||
+    localReply.messageId !== serverReply.messageId ||
+    localReply.role !== serverReply.role
+  ) {
+    return localMeta
+  }
+  if (serverReply.available === undefined && !serverReply.preview) {
+    return localMeta
+  }
+  return {
+    ...localMeta,
+    replyTo: serverReply,
+  }
+}
+
 export const resolveDraftHydration = (
   local: DraftRecord | null,
   server: ServerDraft | undefined
@@ -380,11 +774,19 @@ export const resolveDraftHydration = (
   //
   // Destination and reply changes are edits even when the text is identical.
   // Resolve dirty metadata first so an older server copy cannot undo a toggle
-  // or restore a reply target the user just dismissed.
+  // or restore a reply target the user just dismissed. When both copies point
+  // to the same message-reply target, still carry the server's live preview
+  // and availability hydration onto the pointer-only local record.
+  const localMetaWithReplyHydration = mergeHydratedReplyMeta(
+    localRecord.meta,
+    serverDraft.meta
+  )
   if (localRecord.dirty) {
     return {
       prompt: localRecord.prompt,
-      ...(localRecord.meta ? { meta: localRecord.meta } : {}),
+      ...(localMetaWithReplyHydration
+        ? { meta: localMetaWithReplyHydration }
+        : {}),
       source: "local",
       updatedAt: localRecord.updatedAt,
     }
@@ -424,7 +826,9 @@ export const resolveDraftHydration = (
   }
   return {
     prompt: localRecord.prompt,
-    ...(localRecord.meta ? { meta: localRecord.meta } : {}),
+    ...(localMetaWithReplyHydration
+      ? { meta: localMetaWithReplyHydration }
+      : {}),
     source: "local",
     updatedAt: localRecord.updatedAt,
   }
@@ -436,6 +840,8 @@ interface PendingWrite {
   scope: DraftScope
   record: DraftRecord
   saver: DebouncedReturn<[], void>
+  onSynced?: (record: DraftRecord) => void
+  canSync?: () => boolean
 }
 
 /**
@@ -504,12 +910,17 @@ const runWrite = (key: string): Promise<void> => {
   })
 }
 
-const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
+const sendWrite = async ({
+  scope,
+  record,
+  onSynced,
+  canSync,
+}: PendingWrite): Promise<void> => {
   // A debounced write belongs to the account that typed it. If auth moved on
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
   if (record.prompt === "" && !hasRestorableMeta(record.meta)) {
-    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (deleted.err) {
       // The local mirror already holds this text, so a failed write is
       // recoverable rather than lost. Surface it and leave the mirror alone —
@@ -526,7 +937,8 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
     scope.agentID,
     scope.kgID,
     record.prompt,
-    record.meta
+    record.meta,
+    scope.uid
   )
   if (result.err) {
     console.error("Error saving draft:", result.err)
@@ -542,6 +954,7 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   // Only if the mirror still holds exactly what was sent. A keystroke that
   // landed while this request was in flight is newer than the response, and
   // overwriting it here would be the very race this file exists to prevent.
+  if (canSync && !canSync()) return
   const current = readLocalDraft(scope)
   if (!current || current.prompt !== record.prompt) return
   if (
@@ -549,12 +962,15 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   ) {
     return
   }
-  writeLocalDraft(scope, {
+  const synced = {
     prompt: record.prompt,
     ...(record.meta ? { meta: record.meta } : {}),
     updatedAt: serverAt,
     dirty: false,
-  })
+  }
+  // Only a persisted, still-owned acknowledgement may release the dirty
+  // mirror fence and replace reads captured before this write landed.
+  if (writeLocalDraft(scope, synced)) onSynced?.(synced)
 }
 
 /**
@@ -563,20 +979,37 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
  * Returns false when the local mirror could not be written, which is the only
  * case where the text is genuinely at risk.
  */
-export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
+export const saveDraft = (
+  scope: DraftScope,
+  record: DraftRecord,
+  options: {
+    requireLocalMirror?: boolean
+    onSynced?: (record: DraftRecord) => void
+    canSync?: () => boolean
+  } = {}
+): boolean => {
   // Every local write is unsynced until a server write confirms it. Set here
   // rather than at each call site so no caller can forget.
   const mirrored = writeLocalDraft(scope, { ...record, dirty: true })
+  if (!mirrored && options.requireLocalMirror) return false
   if (scope.localOnly) return mirrored
   const key = draftStorageKey(scope)
   const existing = pending.get(key)
   if (existing) {
     existing.record = record
+    existing.onSynced = options.onSynced
+    existing.canSync = options.canSync
     void existing.saver()
     return mirrored
   }
   const saver = debounce(() => runWrite(key), DRAFT_SYNC_DEBOUNCE_MS)
-  pending.set(key, { scope, record, saver })
+  pending.set(key, {
+    scope,
+    record,
+    saver,
+    onSynced: options.onSynced,
+    canSync: options.canSync,
+  })
   void saver()
   return mirrored
 }
@@ -595,23 +1028,36 @@ export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
  * clear. A local-only draft has no server copy to outlive, so it is simply
  * removed.
  */
-export const discardDraft = (scope: DraftScope): void => {
+export const discardDraft = (scope: DraftScope): boolean => {
   const key = draftStorageKey(scope)
   pending.get(key)?.saver.cancel()
   pending.delete(key)
   if (scope.localOnly) {
-    clearLocalDraft(scope)
-    return
+    // A retained unsynced copy would otherwise be read back or rematerialized.
+    retainedDirtyDrafts.delete(retainedDraftKey(scope))
+    const store = storage()
+    if (!store) return false
+    try {
+      store.removeItem(key)
+      return store.getItem(key) === null
+    } catch {
+      return false
+    }
   }
   discardGenerations.set(key, (discardGenerations.get(key) ?? 0) + 1)
-  writeLocalDraft(scope, { prompt: "", updatedAt: Date.now(), dirty: true })
+  const mirrored = writeLocalDraft(scope, {
+    prompt: "",
+    updatedAt: Date.now(),
+    dirty: true,
+  })
   // Behind any write already in flight, so the DELETE is the last thing the
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
     if (writeGuard && !writeGuard(scope)) return
-    const result = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const result = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
+  return mirrored
 }
 
 /** Cancels pending writes for an account that is going away. */

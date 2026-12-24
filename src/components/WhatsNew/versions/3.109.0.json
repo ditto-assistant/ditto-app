@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Leadpoet",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use Leadpoet from Ditto",
+          "description": "Connect Leadpoet from the Connectors catalog and sign in through Leadpoet. Choose whether the connection can read, edit, or send, based on the options Leadpoet presents."
+        }
+      ]
+    }
+  ]
+}

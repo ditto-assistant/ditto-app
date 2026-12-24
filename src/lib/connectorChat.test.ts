@@ -20,6 +20,7 @@ import {
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorFileRejectionMessage,
   connectorMentionQuery,
   connectorMessageActions,
   connectorMessageAttachments,
@@ -27,11 +28,13 @@ import {
   connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
+  connectorPrivateHistoryMessages,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
+  connectorTimeLabel,
   connectorVisibleReactions,
   filterConnectorParticipants,
   flattenConnectorPages,
@@ -40,6 +43,44 @@ import {
   rememberConnectorLocalAttachments,
   resetConnectorLocalAttachments,
 } from "./connectorChat"
+
+describe("server-filtered connector private projection", () => {
+  it("preserves quoted headers and genuine private/agent/attachment turns", () => {
+    const quoted = {
+      id: "quoted",
+      source: "",
+      input: [
+        {
+          type: "text",
+          content: 'GroupMe Conversation="literal quoted text" 2026-10-23',
+        },
+      ],
+    }
+    const privateTurn = { id: "private", source: "connector_private" }
+    const agentTurn = { id: "agent", source: "agent" }
+    const attachment = {
+      id: "attachment",
+      source: "",
+      input: [{ type: "image", content: "private.png" }],
+    }
+    expect(
+      connectorPrivateHistoryMessages([
+        quoted,
+        privateTurn,
+        agentTurn,
+        attachment,
+      ])
+    ).toEqual([quoted, privateTurn, agentTurn, attachment])
+  })
+  it("does not reintroduce authoritative imported rows from cache or realtime writes", () => {
+    expect(
+      connectorPrivateHistoryMessages([
+        { source: "chat:groupme:group" },
+        { source: "chat:telegram" },
+      ])
+    ).toEqual([])
+  })
+})
 
 let seq = 0
 const message = (
@@ -274,31 +315,8 @@ describe("connectorComposerState gating matrix", () => {
     },
   }
 
-  it("flag off wins over everything", () => {
-    const state = connectorComposerState({
-      connectorsEnabled: false,
-      sendEnabled: true,
-      connection: sendable,
-    })
-    expect(state.enabled).toBe(false)
-    expect(state.reason).toBe("flag-off")
-  })
-
-  it("send flag off shows the sending-not-enabled state", () => {
-    const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: false,
-      connection: sendable,
-    })
-    expect(state.enabled).toBe(false)
-    expect(state.reason).toBe("send-flag-off")
-    expect(state.hint).toBe("Sending not enabled")
-  })
-
   it("canSend=false disables with the connection's sendHint", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: readOnly,
     })
     expect(state.enabled).toBe(false)
@@ -308,8 +326,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("missing capabilities reads as read-only with a default hint", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: { capabilities: undefined },
     })
     expect(state.enabled).toBe(false)
@@ -319,8 +335,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("no matching connection disables", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: null,
     })
     expect(state.enabled).toBe(false)
@@ -329,8 +343,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("everything on enables", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: sendable,
     })
     expect(state).toEqual({ enabled: true, reason: "ready", hint: "" })
@@ -459,6 +471,15 @@ describe("misc helpers", () => {
     expect(connectorPlatformForProvider("Slack")).toBe("slack")
     expect(connectorPlatformForProvider("discord")).toBe("discord")
     expect(connectorPlatformForProvider("whatsapp")).toBe("whatsapp")
+    expect(connectorPlatformForProvider("googlemessages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("google-messages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("Google_Messages")).toBe(
+      "googlemessages"
+    )
     expect(connectorPlatformForProvider(undefined)).toBe("unknown")
   })
 
@@ -931,7 +952,7 @@ describe("outbound attachments", () => {
       limits
     )
     expect(overCount.files.map((f) => f.name)).toEqual(["a.png", "b.png"])
-    expect(overCount.rejection).toContain("up to 2 files")
+    expect(overCount.rejection).toBe("too-many")
 
     const overSize = addConnectorFiles(
       [],
@@ -939,8 +960,30 @@ describe("outbound attachments", () => {
       limits
     )
     expect(overSize.files).toHaveLength(0)
-    expect(overSize.rejection).toContain("too large")
+    expect(overSize.rejection).toBe("too-large")
   })
+  it.each([7.5, 25])(
+    "keeps the configured %s MB cap in translated size feedback",
+    (maxMB) => {
+      const limits = { maxFiles: 2, maxBytes: maxMB * 1024 * 1024 }
+      const oversized = file("big.bin", "application/octet-stream", 1)
+      Object.defineProperty(oversized, "size", { value: limits.maxBytes + 1 })
+      const selected = addConnectorFiles([], [oversized], limits)
+      // Keep the admitted limit even if a caller later changes its config object.
+      limits.maxBytes = 1
+      expect(selected.limits).toEqual({
+        maxFiles: 2,
+        maxBytes: maxMB * 1024 * 1024,
+      })
+      const t = (key: string, params?: Record<string, string | number>) =>
+        key === "max {{value}}"
+          ? `max. ${params?.value}`
+          : "Dateien sind zu groß."
+      expect(connectorFileRejectionMessage(selected, t)).toBe(
+        `Dateien sind zu groß. (max. ${maxMB} MB)`
+      )
+    }
+  )
 
   it("keeps the sender's own preview for a message the platform has not mirrored yet", () => {
     const createObjectURL = vi
@@ -1038,6 +1081,28 @@ describe("replies", () => {
 })
 
 describe("message actions", () => {
+  it.each(["groupme", "GroupMe", " GROUPME "])(
+    "offers supported %s actions within the edit window",
+    (provider) => {
+      expect(
+        connectorMessageActions(
+          message({
+            messageId: "owned",
+            isFromSelf: true,
+            text: "Synthetic",
+            sentAt: new Date().toISOString(),
+          }),
+          provider
+        )
+      ).toEqual({
+        canReply: true,
+        canReact: true,
+        canEdit: true,
+        canDelete: false,
+        canDeleteForEveryone: true,
+      })
+    }
+  )
   it("offers only what the platform will actually allow", () => {
     const mine = connectorMessageActions(
       message({ messageId: "500", isFromSelf: true, text: "mine" })
@@ -1097,24 +1162,44 @@ describe("reactions", () => {
     expect(pills.map((pill) => pill.emoji)).toEqual(["👍", "🔥", "😂"])
   })
 
-  it("labels a custom emoji it cannot render", () => {
-    expect(
-      connectorReactionLabel({
-        emoji: "",
-        customEmojiId: "42",
-        count: 1,
-        byMe: false,
-      })
-    ).toBe("⭐")
-    expect(
-      connectorReactionLabel({
-        emoji: "🎉",
-        customEmojiId: "",
-        count: 1,
-        byMe: false,
-      })
-    ).toBe("🎉")
-  })
+  it.each([
+    "groupme:emoji:6:0",
+    "groupme:emoji:1:84",
+    "groupme:emoji:1000000:4095",
+    "groupme:emoji:1:53",
+  ])(
+    "uses a translated human fallback rather than pack numbers for %s",
+    (customEmojiId) => {
+      expect(
+        connectorReactionLabel(
+          { emoji: "", customEmojiId, count: 1, byMe: false },
+          (key) => (key === "GroupMe emoji" ? "GroupMe-Emoji" : key)
+        )
+      ).toBe("GroupMe-Emoji")
+    }
+  )
+
+  it.each(["42", "opaque-id"])(
+    "does not expose the opaque %s custom emoji ID in its fallback label",
+    (customEmojiId) => {
+      expect(
+        connectorReactionLabel({
+          emoji: "",
+          customEmojiId,
+          count: 1,
+          byMe: false,
+        })
+      ).toBe("⭐")
+      expect(
+        connectorReactionLabel({
+          emoji: "🎉",
+          customEmojiId: "",
+          count: 1,
+          byMe: false,
+        })
+      ).toBe("🎉")
+    }
+  )
 })
 
 describe("@mentions", () => {
@@ -1222,4 +1307,126 @@ describe("@mentions", () => {
     // Only one survives if only one is still in the text.
     expect(activeConnectorMentions("@maya once", tracked)).toHaveLength(1)
   })
+})
+
+it("allows GroupMe DM sending through the same connection gate", () => {
+  expect(
+    connectorComposerState({
+      provider: "groupme",
+      threadKind: "dm",
+      connection: {
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
+    })
+  ).toMatchObject({ enabled: true })
+})
+
+it("limits GroupMe edits to owned text within fifteen minutes", () => {
+  const now = Date.parse("2026-10-23T12:00:00Z")
+  const owned = message({
+    messageId: "owned",
+    isFromSelf: true,
+    text: "Synthetic",
+    sentAt: "2026-10-23T11:45:00Z",
+  })
+  expect(connectorMessageActions(owned, "groupme", now).canEdit).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:45:01Z" },
+      "groupme",
+      now
+    ).canEdit
+  ).toBe(true)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T12:01:00Z" },
+      "groupme",
+      now
+    ).canEdit
+  ).toBe(false)
+  expect(
+    connectorMessageActions({ ...owned, isFromSelf: false }, "groupme", now)
+      .canDeleteForEveryone
+  ).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:59:00Z" },
+      "groupme",
+      now,
+      "dm"
+    ).canEdit
+  ).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:59:00Z" },
+      "groupme",
+      now,
+      "group"
+    ).canEdit
+  ).toBe(true)
+})
+
+it("enables full reply, reaction, edit, and delete actions for local Discord messages only", () => {
+  const selfDiscord = message({
+    messageId: "desktop-local:discord:12345:message:999",
+    isFromSelf: true,
+    text: "hello",
+  })
+  const peerDiscord = message({
+    messageId: "desktop-local:discord:12345:message:998",
+    isFromSelf: false,
+    text: "hi there",
+  })
+  const localTelegram = message({
+    messageId: "desktop-local:telegram:12345:message:997",
+    isFromSelf: true,
+    text: "telegram local",
+  })
+
+  expect(connectorMessageActions(selfDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: true,
+    canDelete: false,
+    canDeleteForEveryone: true,
+  })
+  // Local Discord messages remain editable well past 15 minutes.
+  expect(
+    connectorMessageActions(
+      { ...selfDiscord, sentAt: "2026-08-29T10:00:00Z" },
+      "discord",
+      Date.parse("2026-08-29T18:00:00Z")
+    ).canEdit
+  ).toBe(true)
+  expect(connectorMessageActions(peerDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+  expect(connectorMessageActions(localTelegram, "telegram")).toEqual({
+    canReply: false,
+    canReact: false,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+})
+
+it("does not display or group missing times as the epoch", () => {
+  const items = buildConnectorChatItems([
+    message({ id: "a", sentAt: "" }),
+    message({ id: "b", sentAt: "" }),
+  ])
+  expect(
+    items.map((item) => [
+      connectorTimeLabel(item.sentAt),
+      item.daySeparator,
+      item.continuation,
+    ])
+  ).toEqual([
+    ["", null, false],
+    ["", null, false],
+  ])
 })

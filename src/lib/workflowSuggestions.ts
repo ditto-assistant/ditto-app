@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/solid-query"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import type {
   WorkflowSuggestion,
   WorkflowSuggestionEvent,
@@ -128,6 +128,7 @@ export function detailsRowSaveSource(
 // Tools that manage workflows, look up what Ditto can do, or only explain or
 // ask: calling one is not work a workflow would repeat.
 const NOT_REPEATABLE_TOOLS = new Set([
+  "import_skill",
   "create_workflow",
   "update_workflow",
   "run_workflow",
@@ -150,12 +151,23 @@ const NOT_REPEATABLE_TOOLS = new Set([
  * one tool that is not about workflows themselves.
  */
 export function turnDidRepeatableWork(output: Memory["output"]): boolean {
+  // Code Mode emits code:<parent call id>:<sequence> for each inner
+  // result. A trusted import excludes its own run_code call only.
+  const imports = new Set<string>()
+  for (const part of output ?? []) {
+    const result = part.toolCallResponse
+    if (result?.originToolName !== "import_skill") continue
+    const parent = /^code:(.+):[1-9]\d*$/.exec(result.id)?.[1]
+    if (parent) imports.add(parent)
+  }
   return (output ?? []).some((part) => {
-    const name = part.toolCall?.name
+    const call = part.toolCall
+    if (!call?.name) return false
+    if (call.name === "run_code" && imports.has(call.id)) return false
     // A question to the person is recorded under either name, by where the
     // turn ran: `ask_user` in chat, the harness's own in a coding session.
     return (
-      !!name && !NOT_REPEATABLE_TOOLS.has(name) && !isAskUserQuestionTool(name)
+      !NOT_REPEATABLE_TOOLS.has(call.name) && !isAskUserQuestionTool(call.name)
     )
   })
 }
@@ -166,7 +178,10 @@ const [asked, setAsked] = createStore<Record<string, true>>({})
 
 /** The chip for this pair is on screen. */
 export function markWorkflowSuggestionAsked(pairId: string): void {
-  if (!asked[pairId]) setAsked(pairId, true)
+  if (!asked[pairId])
+    setAsked((state) => {
+      state[pairId] = true
+    })
 }
 
 // Chips already reported seen, so a remount (a thread switch, a refetch)
@@ -260,7 +275,9 @@ export function applyWorkflowSuggestion(
   queryClient: QueryClient | undefined,
   { pairId, suggestion }: WorkflowSuggestionEvent
 ): void {
-  setSuggestions(pairId, reconcile(suggestion))
+  setSuggestions((state) => {
+    state[pairId] = suggestion
+  })
   rememberAnswer(pairId, suggestion.status)
   queryClient?.setQueriesData<unknown>(
     { queryKey: ["conversations"] },

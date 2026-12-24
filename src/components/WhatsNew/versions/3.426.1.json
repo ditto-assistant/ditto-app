@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search more accessibly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear search results as you navigate",
+          "description": "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections."
+        }
+      ]
+    }
+  ]
+}

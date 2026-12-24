@@ -1,5 +1,12 @@
+import { snapshot } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
-import type { InputParam, Recipe, RecipeWriteSpec } from "@/api/recipes"
+import type {
+  InputParam,
+  Recipe,
+  RecipeWriteSpec,
+  WorkflowOutputRouting,
+  WorkflowOwner,
+} from "@/api/recipes"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
 
@@ -10,10 +17,12 @@ import type { WorkflowBacking } from "./workflowSavePlan"
  */
 
 export type EditorSchedule = {
-  runMode: "manual" | "once" | "cron"
+  runMode: "manual" | "once" | "cron" | "event"
   cronExpr?: string
   runAt?: string
   timezone?: string
+  maxRuns?: number
+  expiresAt?: string
   // Prefilled from what the chat said ("Mondays at 9:00").
   suggestedNote?: string
 }
@@ -33,8 +42,13 @@ export interface WorkflowEditSeed {
   advancedSpec?: RecipeWriteSpec
   // The workflow is a guide: it runs as a conversation in a chat.
   runsInChat?: boolean
+  owner?: WorkflowOwner | null
+  outputRouting?: WorkflowOutputRouting | null
   schedule: EditorSchedule
-  existing: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  existing: WorkflowBacking & {
+    kgId?: string
+    keepAutomation?: AutomationWriteSpec
+  }
 }
 
 // A live recipe's full graph → a write spec the editor's inline graph editor
@@ -64,6 +78,7 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     control: s.control,
     condition: s.condition,
     onError: s.onError,
+    ...keptStepLimits(s),
   })),
   edges: r.edges.map((e) => ({
     from: e.fromStepId,
@@ -74,6 +89,10 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
     maxIterations: e.maxIterations,
   })),
   inputSchema: r.inputSchema,
+  ...(r.owner?.agentId
+    ? { ownerAgentId: r.owner.agentId, owner: r.owner }
+    : {}),
+  ...(r.outputRouting ? { outputRouting: r.outputRouting } : {}),
 })
 
 // The existing schedule row's full spec, so a simple-editor save preserves its
@@ -81,6 +100,7 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
 export const automationToSpec = (a: Automation): AutomationWriteSpec => ({
   name: a.name,
   description: a.description,
+  kgId: a.kgId,
   triggerType: a.triggerType,
   cronExpr: a.cronExpr,
   timezone: a.timezone,
@@ -113,9 +133,21 @@ export const toLocalInput = (iso?: string | null): string => {
 }
 
 export const automationSchedule = (a: Automation): EditorSchedule =>
-  a.triggerType === "cron"
-    ? { runMode: "cron", cronExpr: a.cronExpr, timezone: a.timezone }
-    : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
+  a.triggerType === "event"
+    ? {
+        runMode: "event",
+        ...(a.maxRuns > 0 ? { maxRuns: a.maxRuns } : {}),
+        ...(a.expiresAt ? { expiresAt: toLocalInput(a.expiresAt) } : {}),
+      }
+    : a.triggerType === "cron"
+      ? {
+          runMode: "cron",
+          cronExpr: a.cronExpr,
+          timezone: a.timezone,
+          ...(a.maxRuns > 0 ? { maxRuns: a.maxRuns } : {}),
+          ...(a.expiresAt ? { expiresAt: toLocalInput(a.expiresAt) } : {}),
+        }
+      : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
 /**
  * A saved workflow's steps as the simple editor takes them, or undefined when
@@ -159,18 +191,33 @@ export function simpleSeedSteps(recipe: Recipe): SimpleSeedStep[] | undefined {
  * a step that only runs when a condition holds is still part of that list.
  */
 export function workflowEditSeed(
-  recipe: Recipe,
-  automation?: Automation
+  rawRecipe: Recipe,
+  rawAutomation?: Automation
 ): WorkflowEditSeed {
+  const recipe = snapshot(rawRecipe)
+  const automation = rawAutomation ? snapshot(rawAutomation) : undefined
+  const authorKind = recipe.author?.kind?.trim()
+  const authorAgentId = recipe.author?.agentId?.trim()
+  const effectiveOwner: WorkflowOwner | undefined =
+    recipe.owner ??
+    ((!authorKind || authorKind === "agent") && authorAgentId
+      ? {
+          agentId: authorAgentId,
+          agentUserId: recipe.author?.agentUserId ?? "",
+        }
+      : undefined)
   const base = {
     name: automation?.name || recipe.name,
     runsInChat: recipe.runsInChat === true,
+    owner: effectiveOwner,
+    outputRouting: recipe.outputRouting ?? undefined,
     schedule: automation
       ? automationSchedule(automation)
       : ({ runMode: "manual" } as EditorSchedule),
     existing: {
       recipeId: recipe.id,
       automationId: automation?.id,
+      kgId: recipe.kgId,
       keepAutomation: automation && automationToSpec(automation),
     },
   }

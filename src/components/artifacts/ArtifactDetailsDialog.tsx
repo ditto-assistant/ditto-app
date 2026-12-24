@@ -87,7 +87,7 @@ export const ArtifactDetailsDialog: Component<{
                         href={field.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="break-all text-primary underline-offset-2 hover:underline"
+                        class="break-all text-primary underline-offset-2 underline hover:decoration-2"
                       >
                         {field.value}
                       </a>

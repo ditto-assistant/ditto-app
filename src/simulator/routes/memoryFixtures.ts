@@ -14,6 +14,7 @@ import {
   renameSimulatorContextSubject,
   simulatorTopSubjects as simulatorContextSubjects,
   simulatorConversationsBySession,
+  simulatorSeedMemories,
 } from "../mockChatState"
 import {
   simulatorTopSubjects as simulatorGraphSubjects,
@@ -22,6 +23,23 @@ import {
   simulatorTopSubjectDetails,
   simulatorTopSubjectMemories,
 } from "../mockFetchDittoAPI"
+
+import {
+  LARGE_SPACE_20K_SCENARIO,
+  LARGE_SPACE_50K_SCENARIO,
+  largeSpaceMemoryById,
+  largeSpaceMemoryPage,
+  largeSpaceSubject,
+  largeSpaceSubjectForMemory,
+} from "../scenarios/largeSpace"
+import { simulatorScenario } from "../simulatorScenario"
+import { oaxacaTripMemories } from "../scenarios/oaxacaTripFixtures"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaMemories,
+  demoPersonaPairDetails,
+  demoPersonaSubjects,
+} from "../demoMemoryPersona"
 
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
   timestamp: Date | string
@@ -33,6 +51,38 @@ export type SimulatorSubjectRecord = {
   description: string
   pairCount: number
   isKeySubject: boolean
+}
+
+const benchmarkScenario = () => {
+  const scenario = simulatorScenario()
+  return scenario === LARGE_SPACE_20K_SCENARIO ||
+    scenario === LARGE_SPACE_50K_SCENARIO
+    ? scenario
+    : undefined
+}
+export function applySimulatorSubjectEdits<
+  T extends { id: string; title: string; description: string },
+>(node: T): T {
+  const edit = subjectEdits.get(node.id)
+  return edit
+    ? {
+        ...node,
+        title: edit.subjectText ?? node.title,
+        description: edit.description ?? node.description,
+      }
+    : node
+}
+const subjectRecord = (
+  node: NonNullable<ReturnType<typeof largeSpaceSubject>>
+) => {
+  const edited = applySimulatorSubjectEdits(node)
+  return {
+    id: edited.id,
+    subjectText: edited.title,
+    description: edited.description,
+    pairCount: edited.pairCount,
+    isKeySubject: false,
+  }
 }
 
 // Subjects the context picker offers (Hiring, Market research, Customer
@@ -92,8 +142,13 @@ export const markSimulatorPairDeleted = (pairID: string) => {
   deletedPairIDs.add(pairID)
 }
 
+export const isSimulatorPairDeleted = (pairID: string) =>
+  deletedPairIDs.has(pairID)
+
 const pairDetailsByID = () =>
-  simulatorTopSubjectDetails as Record<
+  (demoMemoryPersonaActive()
+    ? { ...simulatorTopSubjectDetails, ...demoPersonaPairDetails() }
+    : simulatorTopSubjectDetails) as Record<
     string,
     {
       id: string
@@ -110,6 +165,26 @@ const pairDetailsByID = () =>
     }
   >
 
+// The memories a simulated reply recalls (`seed.memories`), so tapping one
+// of its pills opens that conversation rather than a synthesized stand-in.
+const recalledMemoryResponses: Record<string, string> = {
+  "sim-memory-garden":
+    "Two 4×8 cedar beds along the south fence get the most sun. Start peas and lettuce in early April, then move peppers and squash in after the last frost in mid-May.",
+  "sim-memory-allergy":
+    "Noted. I'll flag tomato plants in garden plans and suggest gloves for anything in the nightshade family.",
+  "sim-memory-recipes":
+    "Saved your three favorite sauces: the slow-roasted marinara, the brown-butter sage and the vodka sauce, each with your notes on what to change next time.",
+}
+const recalledMemories = (): Memory[] =>
+  simulatorSeedMemories.map((memory) =>
+    makeSimulatorMemory(
+      memory.pairID,
+      memory.preview.replace(/^User:\s*/, ""),
+      recalledMemoryResponses[memory.pairID] ?? "",
+      memory.timestamp
+    )
+  )
+
 function knownMemories(): SimulatorMemoryRecord[] {
   const conversations = [...simulatorConversationsBySession.values()].flat()
   return [
@@ -117,6 +192,9 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorTopSubjectMemories,
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
+    ...recalledMemories(),
+    ...(demoMemoryPersonaActive() ? demoPersonaMemories() : []),
+    ...oaxacaTripMemories(),
   ]
 }
 
@@ -150,6 +228,7 @@ export function findSimulatorMemory(
 ): SimulatorMemoryRecord | null {
   if (deletedPairIDs.has(pairID)) return null
   return (
+    largeSpaceMemoryById(pairID) ??
     knownMemories().find((memory) => memory.id === pairID) ??
     synthesizeMemory(pairID)
   )
@@ -190,6 +269,9 @@ function subjectCatalog(): Map<string, SimulatorSubjectRecord> {
     }
     catalog.set(subject.id, { ...subject })
   }
+  if (demoMemoryPersonaActive())
+    for (const subject of demoPersonaSubjects(isSimulatorPairDeleted))
+      add(subject)
   for (const node of simulatorGraphSubjects) {
     add({
       id: node.id,
@@ -226,6 +308,14 @@ function subjectCatalog(): Map<string, SimulatorSubjectRecord> {
 export function findSimulatorSubject(
   subjectID: string
 ): SimulatorSubjectRecord {
+  const scenario = benchmarkScenario()
+  if (scenario && /^sim-ls-subject-\d+$/.test(subjectID)) {
+    const node = largeSpaceSubject(
+      scenario,
+      Number(subjectID.slice("sim-ls-subject-".length))
+    )
+    if (node) return subjectRecord(node)
+  }
   const known = subjectCatalog().get(subjectID)
   if (known) return known
   const edit = subjectEdits.get(subjectID)
@@ -269,6 +359,15 @@ export function editSimulatorSubject(
 }
 
 export function simulatorPairIDsForSubject(subjectID: string): string[] {
+  const scenario = benchmarkScenario()
+  if (scenario && /^sim-ls-subject-\d+$/.test(subjectID)) {
+    const index = Number(subjectID.slice("sim-ls-subject-".length))
+    const subject = largeSpaceSubject(scenario, index)
+    if (subject)
+      return largeSpaceMemoryPage(scenario, index * 10, subject.pairCount)
+        .items.map((memory) => memory.id)
+        .filter((id) => !deletedPairIDs.has(id))
+  }
   const ids: string[] = []
   for (const [pairID, detail] of Object.entries(pairDetailsByID())) {
     if (detail.subjects.some((subject) => subject.id === subjectID))
@@ -279,6 +378,11 @@ export function simulatorPairIDsForSubject(subjectID: string): string[] {
 }
 
 function subjectsForPair(pairID: string): SimulatorSubjectRecord[] {
+  const scenario = benchmarkScenario()
+  const largeSubject = scenario
+    ? largeSpaceSubjectForMemory(scenario, pairID)
+    : undefined
+  if (largeSubject) return [subjectRecord(largeSubject)]
   const catalog = subjectCatalog()
   const ids = new Set<string>()
   for (const subject of pairDetailsByID()[pairID]?.subjects ?? [])

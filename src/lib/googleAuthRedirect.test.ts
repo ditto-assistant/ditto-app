@@ -138,6 +138,18 @@ describe("Google redirect auth", () => {
     expect(hasPendingGoogleRedirect()).toBe(true)
   })
 
+  it("rejects an unsupported host without remembering a return destination", async () => {
+    await expect(
+      beginGoogleRedirectSignIn(
+        { providerId: "google.com" } as never,
+        "/settings/apps",
+        "localhost"
+      )
+    ).rejects.toThrow()
+    expect(mocks.setPendingRedirect).not.toHaveBeenCalled()
+    expect(mocks.signInWithRedirect).not.toHaveBeenCalled()
+  })
+
   it("bridges the redirect credential into the active auth instance", async () => {
     mocks.signInWithRedirect.mockResolvedValue(undefined)
     await beginGoogleRedirectSignIn({} as never, "/", PREVIEW_HOST)

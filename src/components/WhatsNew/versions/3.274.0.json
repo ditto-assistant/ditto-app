@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Video Studio on your Mac",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage Video Studio projects and setup",
+          "description": "When Video Studio is available, its settings show the project folders you added, whether each includes simulator setup, and which local tools are missing. Copy an install command or remove a project from the same place."
+        }
+      ]
+    }
+  ]
+}

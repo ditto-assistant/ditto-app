@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your MCP server connection details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the server URL before setup guides",
+          "description": "The MCP settings page now puts your server URL front and center, making it easier to find the connection address before following setup instructions for your provider."
+        }
+      ]
+    }
+  ]
+}

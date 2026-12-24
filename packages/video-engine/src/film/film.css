@@ -1,0 +1,118 @@
+/* Stage for launch films (see film.js). Colours come from the brand kit's
+   --ditto-* roles, and the type from its fonts, so mount the kit at /brand/ and
+   put data-ditto-theme and data-ditto-mode on each scene. */
+@font-face {
+  font-family: "Ditto Display";
+  src: url("/brand/fonts/DittoBrandLocal-Regular.woff2") format("woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Ditto Display";
+  src: url("/brand/fonts/DittoBrandLocal-Medium.woff2") format("woff2");
+  font-weight: 600;
+}
+@font-face {
+  font-family: "Ditto Display";
+  src: url("/brand/fonts/DittoBrandLocal-Bold.woff2") format("woff2");
+  font-weight: 800;
+}
+html,
+body {
+  margin: 0;
+  background: #000;
+}
+#film {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  font-family: "Ditto Display", sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+[data-scene] {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+}
+.film-drift {
+  position: absolute;
+  inset: 0;
+}
+[data-scene] h1 {
+  position: absolute;
+  margin: 0;
+  font-size: 124px;
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+[data-scene] h1 .film-line {
+  display: block;
+}
+[data-scene] p {
+  position: absolute;
+  margin: 0;
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ditto-muted);
+}
+.film-lift {
+  position: absolute;
+  overflow: hidden;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.08),
+    0 40px 90px -20px rgb(0 0 0 / 0.32);
+}
+.film-lift img {
+  position: absolute;
+  display: block;
+  max-width: none;
+}
+.film-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+}
+.film-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 999;
+  pointer-events: none;
+}
+.film-cursor svg {
+  display: block;
+  width: 58px;
+  height: 58px;
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.3));
+}
+.film-cursor b {
+  position: absolute;
+  left: 44px;
+  top: 48px;
+  padding: 8px 20px 9px;
+  border-radius: 99px;
+  background: var(--film-cursor, #0e7490);
+  color: #fff;
+  font-size: 28px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.film-ring {
+  position: absolute;
+  left: -50px;
+  top: -50px;
+  width: 100px;
+  height: 100px;
+  box-sizing: border-box;
+  border: 6px solid var(--film-cursor, #0e7490);
+  border-radius: 50%;
+}

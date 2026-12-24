@@ -1,0 +1,305 @@
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  lazy,
+  Loading,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  type OnboardingStepResolution,
+  patchOnboardingProfile,
+} from "@/api/onboardingProfile"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { forgetLanding, readLanding } from "@/lib/landingNote"
+import { onboardingStage } from "@/lib/onboardingStage"
+import { clearOnboardingReturn } from "@/lib/onboardingReturn"
+import { onPromptSent } from "@/lib/promptSent"
+import { finishProviderKeysReveal } from "@/lib/providerKeys"
+import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
+import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
+import {
+  claimSetupSteps,
+  clearSetupSteps,
+  publishSetupSteps,
+  setConversationalOnboarding,
+  useProviderKeysInSetup,
+  welcomeOnScreen,
+} from "./conversationalOnboardingState"
+import {
+  GOOGLE_CONNECTED_STEPS,
+  inboxFirstSetupAnswered,
+} from "./inboxFirstSteps"
+import { useInboxFirstSetup, useSetupAssignmentPending } from "./setupVariant"
+
+// Reads the Google catalog, which the startup bundle leaves out.
+const LateGoogleConnection = lazy(() => import("./LateGoogleConnection"))
+
+/** Waits between tries to send the landing context. */
+const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
+
+/**
+ * Runs conversational onboarding for the account OnboardingGate met in
+ * Ditto's chat (DITTO-2676). Shows nothing itself.
+ *
+ * - Opens Ditto's own chat, where the welcome and the consent card live.
+ * - Publishes the stage (src/lib/onboardingStage.ts): `consent` until both
+ *   the Terms and the AI-processing consent are on record, then one stage
+ *   per group of setup steps resolved, until setup is completed or dismissed
+ *   (here or on another device). Both writes come from the card, so
+ *   waiting for the second keeps the composer locked, and the shell's own
+ *   AI-consent dialog away, while it is still saving.
+ * - Inbox-first setup ends at the email/calendar decision.
+ * - A first accepted chat message also finishes either flow.
+ *
+ * `reconsent` (an account owing a newer Terms version) is the consent card
+ * alone, in a new chat so it is the first thing on screen whatever the
+ * account's history; it ends once both consents are on record.
+ */
+export default function ConversationalOnboardingController(props: {
+  uid: string
+  mode: "onboarding" | "reconsent"
+  termsAccepted: Accessor<boolean>
+  setupFinished: Accessor<boolean>
+  steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
+  onReady?: (uid: string) => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const patch = usePatchOnboardingProfile()
+  const aiConsent = useAIDataConsent()
+  // The setup chat (and its keys card) ships behind its flag.
+  // inbox_first_setup, or the account's holdout arm once the gate answered.
+  const inboxFirst = useInboxFirstSetup()
+  // Until the flags are current and the holdout gate (when on) has
+  // answered, inbox-first setup's answers may not end setup.
+  const assignmentPending = useSetupAssignmentPending()
+
+  // Fixed for this mount: the gate decides once.
+  const reconsent = untrack(() => props.mode) === "reconsent"
+
+  // While consent is owed, a new Main chat: its empty state is where the
+  // card is, whatever the account's Main holds. An existing Main can land on
+  // Home's dashboard instead (desktop), which has no card.
+  onSettled(() => {
+    if (reconsent || !untrack(props.termsAccepted)) surfaces.openNewChat()
+    else surfaces.openMainAgent()
+  })
+
+  // Settings stays shut during setup (DITTO-2778), and setup never sends
+  // anyone there: apps connect in the chat's cards. A request for the
+  // provider keys (the model picker's "Add a provider key") opens them as a
+  // card in the setup chat. Anything else that still asks for Settings (a
+  // shortcut, say) is told when it opens, once; the way out of setup stays
+  // Skip setup in the chat, which is not a way into Settings.
+  const heldNotice = "onboarding:settings-held"
+  const keysInSetup = useProviderKeysInSetup()
+  const stopAnswering = answerHeldSettingsRequests((tab) => {
+    // Only the setup chat after consent, on screen, draws the keys card;
+    // otherwise (its flag off, before consent, a re-acceptance, another
+    // view) the request gets the notice like any other. The model picker
+    // reads the same condition, so it offers the keys only when this would
+    // show them.
+    if (
+      tab === "models" &&
+      !untrack(assignmentPending) &&
+      untrack(inboxFirst) &&
+      untrack(keysInSetup)
+    ) {
+      // The keys are on screen in the chat: no reveal is left for a later
+      // visit to Settings.
+      openSetupAside("provider-keys", finishProviderKeysReveal())
+      return
+    }
+    toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
+  })
+  onCleanup(() => {
+    stopAnswering()
+    toast.dismiss(heldNotice)
+    // Sign-out or an account switch: a trip this account started must not
+    // bring the next account's sign-in back to the setup chat.
+    clearOnboardingReturn()
+    closeSetupAside()
+  })
+
+  // The setup chat's own steps read the same record the stage does.
+  const stepsOwner = claimSetupSteps()
+  createEffect(
+    () => props.steps(),
+    (steps) => publishSetupSteps(stepsOwner, { uid: props.uid, steps })
+  )
+  onCleanup(() => clearSetupSteps(stepsOwner))
+
+  createEffect(
+    () => {
+      // Unknown AI status reads as given once the Terms are, so a returning
+      // account never flashes the card while that status loads.
+      const consented =
+        props.termsAccepted() &&
+        (aiConsent.isLoading() || aiConsent.hasAccepted())
+      if (reconsent)
+        return consented ? null : { uid: props.uid, reconsent: true as const }
+      const stage = onboardingStage({
+        inOnboarding: true,
+        consented,
+        steps: props.steps(),
+        finished:
+          props.setupFinished() ||
+          (consented &&
+            !assignmentPending() &&
+            inboxFirst() &&
+            inboxFirstSetupAnswered(props.steps())),
+      })
+      return stage === "complete" ? null : { uid: props.uid, stage }
+    },
+    (next) => {
+      setConversationalOnboarding(next)
+      if (next === null) {
+        toast.dismiss(heldNotice)
+        // A sign-in trip abandoned during setup must not bring a later one,
+        // after setup, back to the setup chat instead of Settings.
+        clearOnboardingReturn()
+        closeSetupAside()
+      }
+    }
+  )
+  // Unmounting (sign-out, account switch) is not setup ending.
+  onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
+
+  // Registered after both the chat-surface navigation and stage publication
+  // effects above so HomeScreen releases its shell hold only once the shell's
+  // very first paint will land directly on the onboarding consent view.
+  onSettled(() => {
+    props.onReady?.(untrack(() => props.uid))
+  })
+
+  // The landing context this account signed up from, noted by /onboarding
+  // (DITTO-3132): sent once both consents are on record. Not through the
+  // profile mutation, whose response would replace the cached record and
+  // could undo a step written at the same moment. A failed send is retried
+  // a few times while setup is open, and keeps the note for the next visit.
+  let landingSent = false
+  let landingRetry: ReturnType<typeof setTimeout> | undefined
+  let landingMounted = true
+  onCleanup(() => {
+    landingMounted = false
+    clearTimeout(landingRetry)
+  })
+  const sendLanding = (
+    uid: string,
+    landing: Record<string, string>,
+    delays: readonly number[]
+  ) => {
+    void patchOnboardingProfile({ acquisition: landing }, uid)
+      .then(() => forgetLanding(uid))
+      .catch(() => {
+        const [delay, ...rest] = delays
+        if (delay === undefined || !landingMounted) return
+        landingRetry = setTimeout(() => sendLanding(uid, landing, rest), delay)
+      })
+  }
+  createEffect(
+    () =>
+      !reconsent &&
+      props.termsAccepted() &&
+      !aiConsent.isLoading() &&
+      aiConsent.hasAccepted(),
+    (agreed) => {
+      if (!agreed || landingSent) return
+      const uid = untrack(() => props.uid)
+      const landing = readLanding(uid)
+      if (!landing) return
+      landingSent = true
+      sendLanding(uid, landing, LANDING_RETRY_MS)
+    }
+  )
+
+  // Same rule as the phase. The notice only fires once the server has the
+  // turn, which it accepts only from an account with both consents.
+  // An accepted chat turn also ends guided setup when the connector
+  // question was left unanswered. Name and email inputs are local steps.
+  createEffect(
+    () =>
+      !reconsent &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()),
+    (agreed) => {
+      if (!agreed) return
+      const stop = onPromptSent(() => {
+        stop()
+        // Optimistic: the local mirror records it first, so setup ends in
+        // this browser even when the write fails and is retried nowhere.
+        void patch.mutate({ completed: true }).catch(() => undefined)
+      })
+      return stop
+    }
+  )
+
+  // Recover accounts that recorded a decision before completion was atomic.
+  // Effects rerun on every change, so a plain flag keeps it to one write per
+  // mount.
+  let finishing = false
+  createEffect(
+    () =>
+      !reconsent &&
+      !assignmentPending() &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      inboxFirstSetupAnswered(props.steps()),
+    (answered) => {
+      if (!answered || finishing) return
+      finishing = true
+      // Optimistic, like the first-message rule above.
+      void patch.mutate({ completed: true }).catch(() => undefined)
+    }
+  )
+
+  // Connecting Google answers the inbox question even when the setup chat is
+  // gone by the time the connection shows. The backend queues Ditto's
+  // "Connected ..." turn in Main as the connection completes, and Main's first
+  // message replaces its empty state (the setup chat) with the message list,
+  // often before the catalog refresh lands. The picker then never records
+  // `inbox` and setup stays open. This controller outlives that swap. While
+  // the setup chat is on screen its picker answers, and also opens Main.
+  const watchingGoogle = createMemo(
+    () =>
+      !reconsent &&
+      !assignmentPending() &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      !inboxFirstSetupAnswered(props.steps()) &&
+      !welcomeOnScreen()
+  )
+  let connected = false
+  const finishConnected = () => {
+    if (connected) return
+    connected = true
+    // The same write as the picker's, optimistic like the rules above.
+    void patch
+      .mutate({ completed: true, steps: GOOGLE_CONNECTED_STEPS })
+      .catch(() => undefined)
+  }
+
+  return (
+    <Show when={watchingGoogle()}>
+      <OptionalLazyBoundary name="LateGoogleConnection">
+        <Loading fallback={null}>
+          <LateGoogleConnection onConnected={finishConnected} />
+        </Loading>
+      </OptionalLazyBoundary>
+    </Show>
+  )
+}

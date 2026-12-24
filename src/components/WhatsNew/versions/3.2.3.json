@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable feedback",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Action confirmations appear reliably",
+          "description": "Success and error notifications now display reliably after actions such as setting up your recovery kit."
+        }
+      ]
+    }
+  ]
+}

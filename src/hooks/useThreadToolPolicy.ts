@@ -1,9 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import { type Accessor, untrack } from "solid-js"
 import { SessionSchema } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 
 /**
  * A thread's tool allow-list (`metadata.allowed_tools`), read from the thread
@@ -30,7 +32,12 @@ export function useThreadToolPolicy(
       kgID() ?? "",
       threadId() ?? "",
     ] as const,
-    enabled: enabled() && !!user()?.uid && !!threadId() && kgID() !== undefined,
+    enabled:
+      enabled() &&
+      !!user()?.uid &&
+      !!threadId() &&
+      !isOptimisticAgentId(threadId()) &&
+      kgID() !== undefined,
     queryFn: async ({ queryKey }) => {
       const [, uid, kg, id] = queryKey
       const params = kg ? `?kg=${encodeURIComponent(kg)}` : ""
@@ -54,7 +61,7 @@ export function useThreadToolPolicy(
     void query.dataUpdatedAt
     if (query.status === "error") return { status: "failed" }
     if (query.status !== "success") return { status: "pending" }
-    const tools = untrack(() => query.data)
+    const tools = untrack(() => queryData(query))
     return { status: "known", tools: Array.isArray(tools) ? tools : null }
   }
   return Object.assign(policy, { refetch: () => query.refetch() })

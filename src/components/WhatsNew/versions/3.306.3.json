@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay focused on a draft when chat refreshes",
+          "description": "Refreshing a chat message no longer replaces an unchanged approval card. Your draft stays focused while you edit, instead of losing focus and closing the mobile keyboard."
+        }
+      ]
+    }
+  ]
+}

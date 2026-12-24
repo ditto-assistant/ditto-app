@@ -79,7 +79,19 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
-      expect(result.preferences.reasoningEffort).toBe("medium")
+      expect(result.preferences.reasoningEffort).toBe("")
+    })
+
+    it("preserves explicit Auto reasoning and defaults missing reasoning to Auto", () => {
+      for (const effort of [undefined, ""]) {
+        const data = validUserData()
+        expect(
+          UserSchema.parse({
+            ...data,
+            preferences: { ...data.preferences, reasoningEffort: effort },
+          }).preferences.reasoningEffort
+        ).toBe("")
+      }
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {

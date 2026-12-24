@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Explore partner storefronts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Discover agents through richer examples",
+          "description": "Partner storefronts can now showcase real agents, connector branding, interactive examples, and customer quotes to help you see what each agent can do."
+        },
+        {
+          "type": "new",
+          "title": "Set up a personal Flex plan",
+          "description": "Choose personal Flex setup with optional capped refills, alongside the team Pro option, when a partner offers it in their storefront."
+        }
+      ]
+    }
+  ]
+}

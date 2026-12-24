@@ -3,13 +3,17 @@ import {
   createSignal,
   createUniqueId,
   For,
-  JSX,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
-import { createAgentJob } from "@/api/agentJobs"
+import { notifyError } from "@/lib/errors"
+import { toast } from "@/lib/toast"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import {
   type AgentWorkflow,
   approveAgentWorkflow,
@@ -35,7 +39,8 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { createStartTimeoutGuard } from "@/components/code/startTimeoutGuard"
+import type { JSX } from "@solidjs/web"
 
 // Three starter templates per mode. Small set: enough to teach the
 // distinction (write code vs orchestrate parallel work) without burying
@@ -86,7 +91,7 @@ export function NewAgentModal() {
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
   const close = () => {
-    withScrollPreservationSync(rawClose, { durationMs: 1800 })
+    rawClose()
   }
 
   return (
@@ -141,8 +146,23 @@ export function SingleAgentTab(props: {
   const graphBlockedReason = () =>
     activeGraphWriteBlockedReason(activeGraph(), t)
 
+  // The start that timed out may exist already, so Run stays off for that
+  // exact prompt in that workspace; editing either is a new request.
+  const startTimeout = createStartTimeoutGuard()
+  const [startTimeoutVersion, setStartTimeoutVersion] = createSignal(0)
+  const timedOut = () => {
+    startTimeoutVersion()
+    const target = writableActiveGraphTarget(activeGraph())
+    return (
+      !!target && startTimeout.holds(props.userId ?? "", target.kgID, prompt())
+    )
+  }
+
   const canSubmit = () =>
-    prompt().trim().length > 0 && !!props.userId && !graphBlockedReason()
+    prompt().trim().length > 0 &&
+    !timedOut() &&
+    !!props.userId &&
+    !graphBlockedReason()
 
   const onSubmit = async () => {
     if (!canSubmit() || submitting()) return
@@ -158,12 +178,16 @@ export function SingleAgentTab(props: {
       return
     }
     try {
-      const job = await createAgentJob(props.userId!, {
-        prompt: prompt().trim(),
-        billingMode: billingMode(),
-        repoUrl: repo || undefined,
-        kgID: target.kgID,
-      })
+      const job = await createAgentJob(
+        props.userId!,
+        {
+          prompt: prompt().trim(),
+          billingMode: billingMode(),
+          repoUrl: repo || undefined,
+          kgID: target.kgID,
+        },
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
+      )
       if (repo) {
         addRecentRepo(
           {
@@ -195,11 +219,25 @@ export function SingleAgentTab(props: {
         kgID: target.kgID,
       })
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to start agent task"))
-      )
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already; another Run could start it twice.
+        startTimeout.hold(props.userId!, target.kgID, prompt())
+        setStartTimeoutVersion((v) => v + 1)
+        invalidateAgentJobScope(props.userId!, target.kgID)
+        setErrorMsg(
+          t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before running it again."
+            )
+          )
+        )
+        return
+      }
+      const ue = notifyError(err, t, {
+        operation: t(msg("Couldn't start the task")),
+        where: "New task",
+      })
+      setErrorMsg(ue.message)
     } finally {
       setSubmitting(false)
     }
@@ -245,14 +283,17 @@ export function SingleAgentTab(props: {
       <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
       <Show when={errorMsg()}>
-        <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+        <div role="alert" class="feedback-callout">
           {errorMsg()}
         </div>
       </Show>
 
       <WorkspaceWriteState reason={graphBlockedReason()} />
 
-      <div class="mt-auto flex items-center justify-end gap-2 pt-2">
+      <div
+        data-slot="dialog-footer"
+        class="mt-auto flex items-center gap-2 pt-2"
+      >
         <Button
           variant="outline"
           class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -437,14 +478,17 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
           <Show when={errorMsg()}>
-            <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+            <div role="alert" class="feedback-callout">
               {errorMsg()}
             </div>
           </Show>
 
           <WorkspaceWriteState reason={graphBlockedReason()} />
 
-          <div class="mt-auto flex items-center justify-end gap-2 pt-2">
+          <div
+            data-slot="dialog-footer"
+            class="mt-auto flex items-center gap-2 pt-2"
+          >
             <Button
               variant="outline"
               class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -483,12 +527,15 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           </Show>
 
           <Show when={errorMsg()}>
-            <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
+            <div role="alert" class="feedback-callout">
               {errorMsg()}
             </div>
           </Show>
 
-          <div class="mt-auto flex items-center justify-between gap-2 pt-2">
+          <div
+            data-slot="dialog-footer"
+            class="mt-auto flex items-center gap-2 pt-2"
+          >
             <Button
               variant="outline"
               class="max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
@@ -562,8 +609,8 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
 
   return (
     <>
-      <div class="rounded-md border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/20">
-        <div class="text-xs font-medium text-blue-700 dark:text-blue-300">
+      <div role="status" class="feedback-callout">
+        <div class="text-xs font-medium text-muted-foreground">
           <T>Planned:</T>{" "}
           <Plural
             n={subtasks().length}
@@ -690,7 +737,7 @@ function BillingPill(props: {
   return (
     <button
       type="button"
-      aria-pressed={props.current === props.value}
+      aria-pressed={props.current === props.value ? "true" : "false"}
       onClick={() => props.onPick(props.value)}
       class="group inline-flex items-center rounded-md outline-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
     >

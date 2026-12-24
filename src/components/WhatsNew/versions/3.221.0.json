@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Approve recurring actions with confidence",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set standing approvals",
+          "description": "For supported actions, choose Always approve on an approval card to let future matching actions proceed without asking each time. Review and revoke your standing approvals in Settings."
+        },
+        {
+          "type": "improved",
+          "title": "Reply faster on desktop",
+          "description": "When you reply to a message on desktop, the message composer now focuses automatically so you can start typing right away."
+        }
+      ]
+    }
+  ]
+}

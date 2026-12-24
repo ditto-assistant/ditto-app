@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Build workflows with decisions",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask a question and branch on the answer",
+          "description": "Add a decision step to a workflow, define the answer fields, and direct later steps along branches based on those answers. Workflow runs now explain when a decision found nothing to do, and show warnings when a workflow needs attention."
+        }
+      ]
+    }
+  ]
+}

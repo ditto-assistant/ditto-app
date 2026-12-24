@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -19,6 +20,7 @@ describe("DittoSwitch", () => {
     const el = screen.getByRole("switch", { name: "Enabled" })
     expect(el.getAttribute("aria-checked")).toBe("false")
     fireEvent.click(el)
+    flush()
     expect(el.getAttribute("aria-checked")).toBe("true")
   })
 
@@ -66,6 +68,7 @@ describe("DittoWorkspacePill", () => {
       />
     ))
     fireEvent.click(screen.getByRole("radio", { name: "Work" }))
+    flush()
     expect(picked).toBe("work")
   })
 })

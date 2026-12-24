@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
 import {
+  lastRunDecision,
   lastRunFoundNothing,
   needsApproval,
   runStateForAutomation,
@@ -164,6 +165,41 @@ describe("lastRunFoundNothing", () => {
 
   it("reads the recipe's lastRunOutcome through both row kinds", () => {
     const r = recipe({ lastRunStatus: "completed", lastRunOutcome: "empty" })
+    expect(lastRunFoundNothing(runStateForRecipe(r))).toBe(true)
+  })
+})
+
+// A last run whose decision step is why it shows nothing is worded by what the
+// decision did, not as "found nothing" (DITTO-3804).
+describe("lastRunDecision", () => {
+  it("reads the recipe's lastRunOutcomeReason through both row kinds", () => {
+    const unusable = recipe({
+      lastRunStatus: "completed",
+      lastRunOutcome: "empty",
+      lastRunOutcomeReason: "decision_unusable",
+    })
+    expect(lastRunDecision(runStateForRecipe(unusable))).toBe("unusable")
+    expect(lastRunFoundNothing(runStateForRecipe(unusable))).toBe(false)
+    const quiet = recipe({
+      lastRunStatus: "completed",
+      lastRunOutcome: "empty",
+      lastRunOutcomeReason: "decision_no_action",
+    })
+    const scheduled = runStateForAutomation(
+      auto({ executionMode: "recipe", recipeId: "r1" }),
+      quiet
+    )
+    expect(lastRunDecision(scheduled)).toBe("no_action")
+    expect(lastRunFoundNothing(scheduled)).toBe(false)
+  })
+
+  it("leaves found nothing alone without a decision reason", () => {
+    const r = recipe({
+      lastRunStatus: "completed",
+      lastRunOutcome: "empty",
+      lastRunOutcomeReason: "final_step_skipped",
+    })
+    expect(lastRunDecision(runStateForRecipe(r))).toBeNull()
     expect(lastRunFoundNothing(runStateForRecipe(r))).toBe(true)
   })
 })

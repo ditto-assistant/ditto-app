@@ -1,5 +1,69 @@
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 
+/** Preserve custom titles; make legacy prompt/worker-label fallbacks plain. */
+export function codeTaskTitle(
+  job: AgentJob,
+  fallback = "Untitled task"
+): string {
+  if (job.title?.trim()) return job.title.trim()
+  const first =
+    (job.subjobLabel?.trim() || job.prompt)
+      .split(/\r?\n/)
+      .find((line) => line.trim()) ?? ""
+  return (
+    first
+      .trim()
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*+]\s+/, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .slice(0, 80) || fallback
+  )
+}
+
+export type CodeTaskEntry =
+  | { kind: "task"; job: AgentJob }
+  | {
+      kind: "workflow"
+      key: string
+      name: string
+      recipeId?: string
+      tasks: AgentJob[]
+    }
+
+/** Only persisted provenance joins different runs of a recurring workflow. */
+export function groupWorkflowTasks(jobs: readonly AgentJob[]): CodeTaskEntry[] {
+  const out: CodeTaskEntry[] = []
+  const workflows = new Map<
+    string,
+    Extract<CodeTaskEntry, { kind: "workflow" }>
+  >()
+  for (const job of sortCodeTasks(jobs)) {
+    if (!job.workflowId && !job.workflowSource) {
+      out.push({ kind: "task", job })
+      continue
+    }
+    const source = job.workflowSource
+    const key = source?.recipeId
+      ? `recipe:${source.recipeId}`
+      : `run:${job.workflowId}`
+    let group = workflows.get(key)
+    if (!group) {
+      group = {
+        kind: "workflow",
+        key,
+        name: source?.recipeName || "",
+        recipeId: source?.recipeId,
+        tasks: [],
+      }
+      workflows.set(key, group)
+      out.push(group)
+    }
+    group.tasks.push(job)
+  }
+  return out
+}
+
 /**
  * Pure model for Code mode's task list: which jobs are code tasks, how they
  * group by repository, and how groups and rows sort. Kept free of Solid and
@@ -92,6 +156,51 @@ const ACTIVE_STATUSES: ReadonlySet<AgentJobStatus> = new Set([
 
 export function isActiveCodeTask(job: Pick<AgentJob, "status">): boolean {
   return ACTIVE_STATUSES.has(job.status)
+}
+
+export type CodeTaskFilter = "all" | "active" | "attention" | "failed"
+
+export function codeTaskNeedsAttention(
+  job: Pick<AgentJob, "status" | "canResume">
+): boolean {
+  return (
+    job.status === "awaiting_approval" ||
+    (job.status === "failed" && Boolean(job.canResume))
+  )
+}
+
+export function filterCodeTasks(
+  tasks: readonly AgentJob[],
+  query: string,
+  filter: CodeTaskFilter,
+  projects?: ReadonlyMap<string, CodeProjectRef>
+): AgentJob[] {
+  const q = query.trim().toLowerCase()
+  return tasks.filter((job) => {
+    if (filter === "active" && !isActiveCodeTask(job)) return false
+    if (filter === "attention" && !codeTaskNeedsAttention(job)) return false
+    if (filter === "failed" && job.status !== "failed") return false
+    if (!q) return true
+    const title = codeTaskTitle(job, "").toLowerCase()
+    const prompt = (job.prompt ?? "").toLowerCase()
+    const repo = [...(job.repoUrls ?? []), job.repoUrl]
+      .filter((url): url is string => Boolean(url))
+      .map((url) => repoRefFromUrl(url).fullName.toLowerCase())
+      .join(" ")
+    const project =
+      (job.projectId
+        ? projects?.get(job.projectId)?.name
+        : ""
+      )?.toLowerCase() ?? ""
+    const harness = (job.harness ?? "").toLowerCase()
+    return (
+      title.includes(q) ||
+      prompt.includes(q) ||
+      repo.includes(q) ||
+      project.includes(q) ||
+      harness.includes(q)
+    )
+  })
 }
 
 /**
@@ -299,12 +408,14 @@ export function groupCodeTasksByRepo(
 export function moveRepoInOrder(
   visible: readonly string[],
   key: string,
-  direction: -1 | 1
+  direction: -1 | 1,
+  rendered: readonly string[] = visible
 ): string[] {
   const next = visible.filter((entry) => entry !== NO_REPO_KEY)
   const index = next.indexOf(key)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= next.length) return next
+  const from = rendered.indexOf(key)
+  const target = next.indexOf(rendered[from + direction] ?? NO_REPO_KEY)
+  if (from < 0 || index < 0 || target < 0) return next
   ;[next[index], next[target]] = [next[target], next[index]]
   return next
 }

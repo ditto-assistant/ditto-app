@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type {
   Recipe,
   RecipeProposedAction,
+  RecipeRun,
   RecipeRunEvent,
   RecipeStepRun,
 } from "@/api/recipes"
@@ -17,12 +18,15 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
+  runDecision,
   runFailure,
   runInputs,
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  sortRuns,
   stepToolNames,
   stoppedAtLine,
   toolLabel,
@@ -786,5 +790,198 @@ describe("a failed run", () => {
     expect(runInputs({ context: { merged: [] } })).toBeUndefined()
     expect(runInputs({ context: undefined })).toBeUndefined()
     expect(runInputs({ context: "inputs" })).toBeUndefined()
+  })
+
+  describe("reconnectTarget", () => {
+    // The backend's stored text, wrapped by the runner (DITTO-1968).
+    const stored = (target: string) =>
+      `step 1 (Send the digest) failed: app_reconnect_required[${target}]: Gmail didn't allow this. (reference req_abc123)`
+
+    it("opens the Composio app's own panel", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("composio:gmail:send"),
+          failureCode: "app_reconnect_required",
+          failureReason: "Gmail didn't allow this.",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/settings/apps?connect=gmail&connectSource=composio",
+        app: "Gmail",
+      })
+      expect(runAgainFixes(f)).toBe(false)
+    })
+
+    it("opens the Google account panel for the native connection", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("google:gmail:send"),
+          failureCode: "app_reconnect_required",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/settings/apps?connect=google&connectSource=ditto",
+        app: "Google",
+      })
+    })
+
+    it("falls back to Apps & services when the app can't be read", () => {
+      expect(
+        reconnectTarget({ code: "app_reconnect_required", detail: "boom" })
+      ).toEqual({ href: "/settings/apps", app: "" })
+      expect(
+        reconnectTarget({
+          code: "app_reconnect_required",
+          detail: "app_reconnect_required[composio:notion:]: x (reference r)",
+        })
+      ).toEqual({
+        href: "/settings/apps?connect=notion&connectSource=composio",
+        app: "",
+      })
+    })
+
+    it("is only offered for a reconnect failure", () => {
+      expect(
+        reconnectTarget({
+          code: "output_format",
+          detail: "app_reconnect_required[composio:gmail:send]: x",
+        })
+      ).toBeUndefined()
+      expect(reconnectTarget({ code: "", detail: "" })).toBeUndefined()
+    })
+  })
+})
+
+describe("sortRuns", () => {
+  const r = (
+    id: string,
+    status: RecipeRun["status"],
+    at: string,
+    started?: string | null
+  ) =>
+    ({ id, status, createdAt: at, startedAt: started }) as Pick<
+      RecipeRun,
+      "id" | "status" | "startedAt" | "createdAt"
+    >
+  const runs = [
+    r("a", "completed", "2026-10-01T00:00:00Z"),
+    r("b", "failed", "2026-10-03T00:00:00Z"),
+    // Queued first but started last: when it started is when it ran.
+    r("c", "running", "2026-09-30T00:00:00Z", "2026-10-04T00:00:00Z"),
+    r("d", "awaiting_input", "2026-10-02T00:00:00Z"),
+  ]
+  const ids = (xs: { id: string }[]) => xs.map((x) => x.id)
+
+  it("orders newest first by start time", () => {
+    expect(ids(sortRuns(runs, "newest"))).toEqual(["c", "b", "d", "a"])
+  })
+  it("orders oldest first", () => {
+    expect(ids(sortRuns(runs, "oldest"))).toEqual(["a", "d", "b", "c"])
+  })
+  it("orders by status, then newest first", () => {
+    const more = [...runs, r("e", "failed", "2026-10-05T00:00:00Z")]
+    expect(ids(sortRuns(more, "status"))).toEqual(["d", "e", "b", "c", "a"])
+  })
+  it("leaves the list it was given alone", () => {
+    const copy = [...runs]
+    sortRuns(runs, "newest")
+    expect(runs).toEqual(copy)
+  })
+})
+
+// A decision step can leave a completed run with nothing to show in two ways
+// that mean different things: it had no usable answer, or it answered that
+// nothing needed doing. Neither is "found nothing".
+describe("runDecision", () => {
+  const decided = step({
+    id: "d",
+    kind: "decision",
+    name: "Triage",
+    output: { worth_acting: false, reason: "duplicate" },
+  })
+  const failed = step({
+    id: "d",
+    kind: "decision",
+    name: "Triage",
+    status: "failed",
+    failureCode: "decision_invalid",
+    failureReason: "Ditto couldn't get a clear decision from this step.",
+  })
+  const skipped = step({ id: "f", name: "File it", status: "skipped" })
+  const done = (over: Partial<RecipeRun> = {}) =>
+    ({ status: "completed", outcome: "empty", ...over }) as RecipeRun
+
+  it("reads the reason the backend recorded", () => {
+    expect(
+      runDecision(done({ outcomeReason: "decision_unusable" }), [])
+    ).toEqual({ outcome: "unusable", step: null, reason: "" })
+    expect(
+      runDecision(done({ outcomeReason: "decision_no_action" }), [])?.outcome
+    ).toBe("no_action")
+  })
+
+  it("says why a decision had no usable answer, from its step", () => {
+    expect(runDecision(done(), [step({}), failed, skipped])).toEqual({
+      outcome: "unusable",
+      step: failed,
+      reason: "Ditto couldn't get a clear decision from this step.",
+    })
+  })
+
+  it("reads a decision that ran last as having decided nothing needed doing", () => {
+    expect(runDecision(done(), [step({}), decided, skipped])).toMatchObject({
+      outcome: "no_action",
+      step: decided,
+    })
+  })
+
+  it("leaves a run alone when its decision chose a path that ran", () => {
+    expect(
+      runDecision(done({ outcome: "ok" }), [
+        decided,
+        step({ id: "f", output: "filed" }),
+      ])
+    ).toBeNull()
+    // An empty run whose last step was not the decision found nothing.
+    expect(
+      runDecision(done(), [decided, step({ id: "f", output: "" })])
+    ).toBeNull()
+    // A failed decision on one path doesn't explain another path's result.
+    expect(
+      runDecision(done({ outcome: "ok" }), [
+        failed,
+        step({ id: "f", output: "the digest" }),
+      ])
+    ).toBeNull()
+  })
+
+  it("says nothing about a run that has not completed", () => {
+    expect(
+      runDecision(
+        { status: "failed", outcome: null, outcomeReason: "decision_unusable" },
+        [failed]
+      )
+    ).toBeNull()
+  })
+
+  it("makes running it again the remedy for no usable decision", () => {
+    expect(runAgainFixes({ code: "decision_invalid" })).toBe(true)
+  })
+
+  it("passes over a decision that took a branch when picking the result", () => {
+    expect(
+      selectFinalOutput([
+        step({ id: "a", output: "the report" }),
+        step({
+          id: "d",
+          kind: "decision",
+          output: { ok: true },
+          edgeTaken: "e1",
+        }),
+        step({ id: "f", status: "skipped" }),
+      ])?.id
+    ).toBe("a")
   })
 })

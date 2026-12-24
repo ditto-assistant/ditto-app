@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { deviceFunnelLabel } from "./deviceFunnel"
+import { deviceFunnelIntent, deviceFunnelLabel } from "./deviceFunnel"
 
 describe("deviceFunnelLabel", () => {
   it("names the harness from the /device destination's intent", () => {
@@ -30,5 +30,13 @@ describe("deviceFunnelLabel", () => {
     expect(deviceFunnelLabel("")).toBe("")
     expect(deviceFunnelLabel("/companies/join/abc")).toBe("")
     expect(deviceFunnelLabel("/mcp/newkey?intent=claude")).toBe("")
+  })
+
+  it("leaves MCP account links to their own copy", () => {
+    const link = "/device?code=ABCD-1234&intent=mcp_link&client=ditto-mcp"
+    expect(deviceFunnelLabel(link)).toBe("")
+    expect(deviceFunnelLabel(encodeURIComponent(link))).toBe("")
+    expect(deviceFunnelIntent(encodeURIComponent(link))).toBe("mcp_link")
+    expect(deviceFunnelIntent("/companies/join/abc")).toBeUndefined()
   })
 })

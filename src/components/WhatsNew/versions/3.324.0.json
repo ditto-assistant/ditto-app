@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm actions as you work",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm sensitive actions inline",
+          "description": "Sensitive actions can now ask for confirmation right where you selected them, without an extra dialog. Archiving a conversation takes effect immediately, with clearer feedback as it happens."
+        }
+      ]
+    }
+  ]
+}

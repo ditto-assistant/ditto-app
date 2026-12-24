@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep connected app mentions accurate",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep mentions current when connections change",
+          "description": "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable space switching",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Switch spaces without chat access errors",
+          "description": "Changing spaces no longer triggers stale chat state that can interrupt access checks or approval cards. Chat and space permissions now refresh more safely as you move between spaces."
+        }
+      ]
+    }
+  ]
+}

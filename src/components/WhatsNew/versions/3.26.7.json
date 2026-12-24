@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your reading position around day dividers",
+          "description": "Loading older messages in a chat with day dividers no longer jumps your reading position to another part of the conversation."
+        }
+      ]
+    }
+  ]
+}

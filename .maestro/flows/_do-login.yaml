@@ -4,8 +4,8 @@
 appId: com.apple.mobilesafari
 
 env:
-  DITTO_TEST_EMAIL: futuretreesmusic@gmail.com
-  DITTO_TEST_PASSWORD: djedjegordon
+  DITTO_TEST_EMAIL: ${DITTO_TEST_EMAIL}
+  DITTO_TEST_PASSWORD: ${DITTO_TEST_PASSWORD}
 
 ---
 # Tap on Email field

@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const ACTION_CODE_SETTINGS = { url: "https://app.heyditto.ai/login" }
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: mocks.sendEmailVerification,
+}))
+
 const mocks = vi.hoisted(() => {
   const state = {
     isNativePlatform: false,
@@ -14,6 +18,7 @@ const mocks = vi.hoisted(() => {
     verifyBeforeUpdateEmail: vi.fn(async () => {}),
     updatePassword: vi.fn(async () => {}),
     linkWithCredential: vi.fn(async () => ({})),
+    unlink: vi.fn(async (_user: unknown, _provider: string) => ({})),
     reauthenticateWithCredential: vi.fn(async () => ({})),
     reauthenticateWithPopup: vi.fn(
       async (_user: unknown, _provider: unknown) => ({})
@@ -37,7 +42,48 @@ const mocks = vi.hoisted(() => {
       })
     ),
     nativeSignOut: vi.fn(async () => {}),
+    signInWithMicrosoft: vi.fn(async () => ({})),
+    nativeGetIdToken: vi.fn(async () => ({ token: "native-ms-id" })),
+    exchangeMicrosoftSignIn: vi.fn(async (_idToken: string) => ({
+      userID: "uid-1",
+      customToken: "custom-ms",
+    })),
+    signInWithCustomToken: vi.fn(
+      async (_auth: unknown, _token: string) => ({})
+    ),
     remintActiveSession: vi.fn(async () => true),
+    listBittensorIdentities: vi.fn(
+      async (): Promise<
+        Array<{
+          id: string
+          address: string
+          publicKey: string
+          cryptoType: string
+          kind: string
+          createdAt: string
+        }>
+      > => []
+    ),
+    createBittensorChallenge: vi.fn(async () => ({
+      challengeId: "ch-1",
+      message: "sign-this",
+      expiresAt: "2026-12-01T00:00:00Z",
+    })),
+    verifyBittensorChallenge: vi.fn(async () => ({
+      userID: "uid-1",
+      customToken: "custom-tao-token",
+    })),
+    connectWallets: vi.fn(
+      async (): Promise<
+        Array<{
+          address: string
+          name: string
+          source: string
+          cryptoType: "sr25519" | "ed25519"
+        }>
+      > => []
+    ),
+    signWithWallet: vi.fn(async () => "0xsig"),
   }
 })
 
@@ -51,6 +97,8 @@ vi.mock("@capacitor/core", () => ({
 vi.mock("@capacitor-firebase/authentication", () => ({
   FirebaseAuthentication: {
     signInWithGoogle: mocks.signInWithGoogle,
+    signInWithMicrosoft: mocks.signInWithMicrosoft,
+    getIdToken: mocks.nativeGetIdToken,
     signOut: mocks.nativeSignOut,
   },
 }))
@@ -68,21 +116,31 @@ vi.mock("firebase/auth", () => ({
     }
   },
   linkWithCredential: mocks.linkWithCredential,
+  unlink: mocks.unlink,
   reauthenticateWithCredential: mocks.reauthenticateWithCredential,
   reauthenticateWithPopup: mocks.reauthenticateWithPopup,
   sendEmailVerification: mocks.sendEmailVerification,
   sendPasswordResetEmail: mocks.sendPasswordResetEmail,
+  signInWithCustomToken: mocks.signInWithCustomToken,
   updatePassword: mocks.updatePassword,
   verifyBeforeUpdateEmail: mocks.verifyBeforeUpdateEmail,
 }))
 
-vi.mock("@/lib/firebase", () => ({
-  getActiveAuth: () => ({
+vi.mock("@/lib/firebase", () => {
+  const activeAuth = {
     get currentUser() {
       return mocks.state.currentUser
     },
-  }),
-  getActiveAccountID: () => mocks.state.accountID,
+  }
+  return {
+    getActiveAuth: () => activeAuth,
+    getActiveAccountID: () => mocks.state.accountID,
+  }
+})
+
+vi.mock("@/lib/microsoftSignIn", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/microsoftSignIn")>()),
+  exchangeMicrosoftSignIn: mocks.exchangeMicrosoftSignIn,
 }))
 
 vi.mock("@/lib/sharedSession", () => ({
@@ -95,8 +153,21 @@ vi.mock("@/lib/authActionCodeSettings", () => ({
   ) => send(ACTION_CODE_SETTINGS),
 }))
 
+vi.mock("@/api/bittensorAuth", () => ({
+  listBittensorIdentities: mocks.listBittensorIdentities,
+  createBittensorChallenge: mocks.createBittensorChallenge,
+  verifyBittensorChallenge: mocks.verifyBittensorChallenge,
+}))
+
+vi.mock("@/lib/bittensorWallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/bittensorWallet")>()),
+  connectWallets: mocks.connectWallets,
+  signWithWallet: mocks.signWithWallet,
+}))
+
 import {
   ActiveAccountChangedError,
+  canUnlinkSignInProvider,
   changeEmail,
   changePassword,
   createPassword,
@@ -105,6 +176,7 @@ import {
   mapCredentialError,
   ReauthCancelledError,
   sendPasswordResetToSelf,
+  unlinkSignInProvider,
   withReauth,
 } from "./authCredentials"
 
@@ -152,14 +224,114 @@ const withGoogle = async (): Promise<{
   providerID: "google.com"
 }> => ({ kind: "oauth", providerID: "google.com" })
 
+const withMicrosoft = async (): Promise<{
+  kind: "oauth"
+  providerID: "microsoft.com"
+}> => ({ kind: "oauth", providerID: "microsoft.com" })
+
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.unlink.mockReset().mockResolvedValue({})
   mocks.state.isNativePlatform = false
   mocks.state.platform = "web"
   mocks.state.accountID = "default"
   mocks.state.currentUser = null
   mocks.signInWithGoogle.mockResolvedValue({
     credential: { idToken: "native-id-token" },
+  })
+})
+
+describe("unlinkSignInProvider", () => {
+  it("removes the chosen method after refreshing the same account", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    await unlinkSignInProvider("microsoft.com", {
+      uid: user.uid,
+      accountID: "default",
+    })
+    expect(user.reload).toHaveBeenCalledOnce()
+    expect(mocks.unlink).toHaveBeenCalledWith(user, "microsoft.com")
+    expect(mocks.remintActiveSession).toHaveBeenCalledExactlyOnceWith(user)
+  })
+
+  it("does not refresh the shared session if unlink fails", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    mocks.unlink.mockRejectedValueOnce(
+      codedError("auth/network-request-failed")
+    )
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toThrow()
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+  })
+
+  it("does not reactivate an account switched during unlink", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    mocks.unlink.mockImplementationOnce(async () => {
+      mocks.state.currentUser = fakeUser({ uid: "other" })
+      mocks.state.accountID = "other-account"
+      return {}
+    })
+    await unlinkSignInProvider("microsoft.com", {
+      uid: user.uid,
+      accountID: "default",
+    })
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+  })
+
+  it("refuses to remove the last usable method after refreshing", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    user.reload.mockImplementation(async () => {
+      user.providerData = [{ providerId: "microsoft.com" }]
+    })
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toMatchObject({ code: "auth/last-sign-in-method" })
+    expect(mocks.unlink).not.toHaveBeenCalled()
+  })
+
+  it("refuses to act if the user switches accounts while refreshing", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    user.reload.mockImplementation(async () => {
+      mocks.state.accountID = "another-account"
+    })
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toBeInstanceOf(ActiveAccountChangedError)
+    expect(mocks.unlink).not.toHaveBeenCalled()
+  })
+
+  it("does not count an unverified password or unsupported provider as a way back in", () => {
+    const user = fakeUser({
+      providers: ["microsoft.com", "password", "unknown.example"],
+      emailVerified: false,
+    })
+    expect(canUnlinkSignInProvider(user as never, "microsoft.com")).toBe(false)
+  })
+
+  it("counts Microsoft as a remaining method only when the desktop shell supports it", () => {
+    const user = fakeUser({ providers: ["google.com", "microsoft.com"] })
+    window.dittoDesktop = {
+      auth: { browserSignIn: vi.fn(), browserSignInProviders: ["google"] },
+    } as unknown as typeof window.dittoDesktop
+    try {
+      expect(canUnlinkSignInProvider(user as never, "google.com")).toBe(false)
+      window.dittoDesktop!.auth!.browserSignInProviders = [
+        "google",
+        "microsoft",
+      ]
+      expect(canUnlinkSignInProvider(user as never, "google.com")).toBe(true)
+    } finally {
+      delete window.dittoDesktop
+    }
   })
 })
 
@@ -170,6 +342,7 @@ describe("describeProviders", () => {
       hasPassword: true,
       federated: [],
       canSetPassword: false,
+      isCustomAuthOnly: false,
     })
   })
 
@@ -200,6 +373,7 @@ describe("describeProviders", () => {
       hasPassword: false,
       federated: [],
       canSetPassword: false,
+      isCustomAuthOnly: false,
     })
   })
 })
@@ -378,6 +552,69 @@ describe("withReauth", () => {
     // Once before acquiring the credential and once after, so no other
     // account's native session is left behind.
     expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
+  })
+
+  it("re-authenticates a native Microsoft account by signing it in again", async () => {
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "ios"
+    signIn({ providers: ["microsoft.com"] })
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+      .mockResolvedValueOnce("done")
+
+    await expect(withReauth(op, withMicrosoft)).resolves.toBe("done")
+    expect(mocks.signInWithMicrosoft).toHaveBeenCalledOnce()
+    expect(mocks.exchangeMicrosoftSignIn).toHaveBeenCalledExactlyOnceWith(
+      "native-ms-id"
+    )
+    expect(mocks.signInWithCustomToken).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      "custom-ms"
+    )
+    // Firebase has no native Microsoft credential to re-authenticate with.
+    expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
+    expect(op).toHaveBeenCalledTimes(2)
+    expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
+  })
+
+  it("refuses a native Microsoft account that belongs to another user", async () => {
+    mocks.state.isNativePlatform = true
+    signIn({ providers: ["microsoft.com"] })
+    mocks.exchangeMicrosoftSignIn.mockResolvedValueOnce({
+      userID: "someone-else",
+      customToken: "custom-other",
+    })
+    const op = vi
+      .fn()
+      .mockRejectedValue(codedError("auth/requires-recent-login"))
+
+    await expect(withReauth(op, withMicrosoft)).rejects.toMatchObject({
+      code: "auth/user-mismatch",
+    })
+    expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+    expect(op).toHaveBeenCalledOnce()
+    expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not sign a native Microsoft reauth into an account switched to meanwhile", async () => {
+    mocks.state.isNativePlatform = true
+    signIn({ providers: ["microsoft.com"] })
+    mocks.exchangeMicrosoftSignIn.mockImplementationOnce(async () => {
+      // The person switches Ditto accounts while the exchange is in flight.
+      mocks.state.accountID = "second"
+      signIn({ uid: "uid-2", providers: ["google.com"] })
+      return { userID: "uid-1", customToken: "custom-ms" }
+    })
+    const op = vi
+      .fn()
+      .mockRejectedValue(codedError("auth/requires-recent-login"))
+
+    await expect(withReauth(op, withMicrosoft)).rejects.toBeInstanceOf(
+      ActiveAccountChangedError
+    )
+    expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+    expect(op).toHaveBeenCalledOnce()
   })
 
   it("resets the native session even when the provider flow fails", async () => {
@@ -718,6 +955,93 @@ describe("credential lifecycle", () => {
     expect(mocks.reauthenticateWithCredential).toHaveBeenCalledOnce()
     expect(mocks.updatePassword).toHaveBeenCalledOnce()
   })
+
+  it("fails closed when listing Bittensor identities fails during wallet re-auth", async () => {
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockRejectedValueOnce(new Error("offline"))
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+    await expect(
+      withReauth(op, async () => ({ kind: "bittensor" }))
+    ).rejects.toThrow("offline")
+
+    expect(mocks.connectWallets).not.toHaveBeenCalled()
+    expect(mocks.createBittensorChallenge).not.toHaveBeenCalled()
+  })
+
+  it("refuses wallet re-auth when the account has no sign-in Bittensor identity", async () => {
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockResolvedValueOnce([
+      {
+        id: "dep-1",
+        address: "5DepositOnlyKey",
+        publicKey: "0x01",
+        cryptoType: "sr25519",
+        kind: "deposit-key",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+    await expect(
+      withReauth(op, async () => ({ kind: "bittensor" }))
+    ).rejects.toMatchObject({ code: "auth/user-mismatch" })
+
+    expect(mocks.connectWallets).not.toHaveBeenCalled()
+    expect(mocks.createBittensorChallenge).not.toHaveBeenCalled()
+  })
+
+  it("re-authenticates only with a wallet matching a linked sign-in identity", async () => {
+    const ownedKey = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    const unrelatedKey = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockResolvedValueOnce([
+      {
+        id: "id-1",
+        address: ownedKey,
+        publicKey: "0x02",
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    mocks.connectWallets.mockResolvedValueOnce([
+      {
+        address: unrelatedKey,
+        name: "Other",
+        source: "crucible-wallet",
+        cryptoType: "sr25519",
+      },
+      {
+        address: ownedKey,
+        name: "Main",
+        source: "crucible-wallet",
+        cryptoType: "sr25519",
+      },
+    ])
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+      .mockResolvedValueOnce("ok")
+
+    const result = await withReauth(op, async () => ({ kind: "bittensor" }))
+
+    expect(result).toBe("ok")
+    expect(mocks.createBittensorChallenge).toHaveBeenCalledWith({
+      address: ownedKey,
+      cryptoType: "sr25519",
+      purpose: "sign-in",
+    })
+    expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+      expect.anything(),
+      "custom-tao-token"
+    )
+  })
 })
 
 describe("mapCredentialError", () => {
@@ -730,7 +1054,7 @@ describe("mapCredentialError", () => {
     ["auth/weak-password", "Please use at least 6 characters."],
     [
       "auth/provider-already-linked",
-      "This account already has a password. Use Change password instead.",
+      "This sign-in method is already linked to your account.",
     ],
     [
       "auth/credential-already-in-use",

@@ -1,12 +1,16 @@
-import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
-import { getAllTabbableIn, isElementVisible } from "@kobalte/utils"
-import { getInteractiveOverlayRoot } from "./interactive-overlay-root"
+import { ariaHideOutside } from "@/lib/ariaHideOutside"
+import { getAllTabbableIn, isElementVisible } from "@/lib/tabbable"
+import {
+  getInteractiveOverlayRoot,
+  isInteractiveOverlayRoot,
+} from "./interactive-overlay-root"
 
 /** Isolate a focused document without making the app inert or moving its scroll. */
 export function containFocusedDocument(
   root: HTMLElement,
   returnFocusTo: HTMLElement | null,
-  returnFocusScope: HTMLElement | null
+  returnFocusScope: HTMLElement | null,
+  options?: { restoreFocusOnClose?: boolean }
 ): () => void {
   const overlays = [
     getInteractiveOverlayRoot(),
@@ -23,10 +27,17 @@ export function containFocusedDocument(
     while (branch.parentElement) {
       const parent = branch.parentElement
       for (const sibling of parent.children) {
+        // Every interactive overlay root stays reachable. The top drawer's
+        // dialog root outlives the dialog that created it, so a preview opened
+        // later must not hide the next dialog portaled into it.
         if (
           sibling === branch ||
           !(sibling instanceof HTMLElement) ||
-          overlays.some((overlay) => sibling.contains(overlay))
+          overlays.some((overlay) => sibling.contains(overlay)) ||
+          isInteractiveOverlayRoot(sibling) ||
+          sibling.querySelector(
+            "[data-modal-interactive-overlay-root='true']"
+          ) !== null
         )
           continue
         restoreBackground.push(ariaHideOutside([], sibling))
@@ -83,6 +94,7 @@ export function containFocusedDocument(
     disposed = true
     window.removeEventListener("keydown", onKeyDown)
     restoreBackground.reverse().forEach((restore) => restore())
+    if (options?.restoreFocusOnClose === false) return
     // Toggling back to the inline layout keeps focus on its fullscreen button.
     // Closing removes the preview; restore after the Files list has remounted.
     queueMicrotask(() => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat replies clear and in the right place",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show tool-only turns without a missing-reply warning",
+          "description": "When a turn completes useful work through tools without a written reply, chat no longer flags it as a missing reply. Sent messages also settle into their saved position after a reconnect, even if the device missed the original update."
+        }
+      ]
+    }
+  ]
+}

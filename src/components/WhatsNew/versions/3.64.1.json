@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Find everything in one Settings destination",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Customize is now part of Settings",
+          "description": "Instructions & style, Spaces & sharing, Models, Workflows, Ditto Code, Agents, Connectors, and MCP servers & tools now live as tabs in Settings. Older links and bookmarks still take you to the right place."
+        },
+        {
+          "type": "improved",
+          "title": "Return to the chat you came from",
+          "description": "Opening Settings adds one step to your history, and switching tabs doesn't add more. Use browser, device, or in-app Back to return to the chat where you opened Settings."
+        }
+      ]
+    }
+  ]
+}

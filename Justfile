@@ -126,8 +126,12 @@ check-gcloud:
 	echo "✅ Project: $FIREBASE_PROJECT_ID"
 
 # Pull Firebase config and create .env.development.local for local development
-setup-dev-env: check-gcloud
+setup-dev-env:
 	./scripts/setup-firebase-dev.sh
+
+# Pull the dedicated local-QA Firebase key with your Omniaura gcloud login
+setup-local-qa:
+	./scripts/setup-local-qa.sh
 
 # Show current Firebase configuration
 show-firebase-config: check-gcloud
@@ -165,7 +169,7 @@ cleanup-auth-domains-dev: check-gcloud
 	./scripts/cleanup-auth-domains.sh dev
 
 # Complete setup for new developers
-dev-setup: check-gcloud setup-dev-env
+dev-setup: setup-dev-env
 	#!/usr/bin/env bash
 	echo ""
 	echo "🎉 Development environment ready!"

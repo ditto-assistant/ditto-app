@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose who pays for Course Coach chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set billing rules for student chat",
+          "description": "Organization owners and admins can choose whether the organization, student, or both pay for Course Coach chats, and set a monthly per-student limit. Course Spaces can override the organization’s rule, while students see who pays before sending a message."
+        }
+      ]
+    }
+  ]
+}

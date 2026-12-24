@@ -1,13 +1,13 @@
 import { App } from "@capacitor/app"
-import { BookOpen, ExternalLink, Sparkles } from "@/components/v2/V2AppIcons"
+import { BookOpen, ExternalLink } from "@/components/shell/AppIcons"
 import {
   Component,
   createSignal,
   For,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js"
 import {
   ALL_VERSIONS_NEWEST_FIRST,
@@ -16,23 +16,24 @@ import {
 import "@/components/WhatsNew/WhatsNew.css"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import Spinner from "@/components/ui/Spinner"
-import useWhatsNew from "@/hooks/useWhatsNew"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
-import { version as appVersion } from "../../../../package.json"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
+
+import { DesktopUpdatesSection } from "./DesktopUpdatesSection"
 
 const DOCS_URL = "https://heyditto.ai/docs"
-const INITIAL_RELEASE_NOTES = 8
+const RELEASE_PAGE_SIZE = 20
 
 const VersionRow: Component<{
   entry: VersionEntry
@@ -58,7 +59,7 @@ const VersionRow: Component<{
       }}
     >
       <CollapsibleTrigger
-        class="v2-settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
+        class="settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
         aria-label={t(msg("Release notes for v{{version}}"), {
           version: props.entry.version,
         })}
@@ -78,8 +79,8 @@ const VersionRow: Component<{
           {open() ? "−" : "+"}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent class="v2-settings-release-content border-t border-border px-4 pb-4 pt-1">
-        <Suspense
+      <CollapsibleContent class="settings-release-content border-t border-border px-4 pb-4 pt-1">
+        <Loading
           fallback={
             <div class="flex items-center justify-center py-6">
               <Spinner size="sm" />
@@ -87,25 +88,24 @@ const VersionRow: Component<{
           }
         >
           <LazyComp />
-        </Suspense>
+        </Loading>
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
 const AboutTabContent: Component = () => {
-  const { openWhatsNew } = useWhatsNew()
   const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
     null
   )
-  const [showAllVersions, setShowAllVersions] = createSignal(false)
+  const [start, setStart] = createSignal(0)
+  const total = ALL_VERSIONS_NEWEST_FIRST.length
+  const end = () => Math.min(start() + RELEASE_PAGE_SIZE, total)
   const visibleVersionEntries = () =>
-    showAllVersions()
-      ? ALL_VERSIONS_NEWEST_FIRST
-      : ALL_VERSIONS_NEWEST_FIRST.slice(0, INITIAL_RELEASE_NOTES)
+    ALL_VERSIONS_NEWEST_FIRST.slice(start(), end())
   let disposed = false
 
-  onMount(() => {
+  onSettled(() => {
     if (!isNativePlatform()) return
 
     void App.getInfo()
@@ -127,36 +127,26 @@ const AboutTabContent: Component = () => {
     track("settings", { action: "navigate", context: "about_docs" })
   }
 
-  const handleWhatsNewClick = () => {
-    openWhatsNew(appVersion, true)
-  }
-
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup title={<T>Ditto</T>}>
-        <div class="v2-settings-row">
-          <span class="v2-settings-row-copy">
-            <span class="v2-settings-row-title">
+    <SettingsPage>
+      <SettingsGroup title={<T>Ditto</T>}>
+        <div class="settings-row">
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
               <T>Ditto version</T>
             </span>
-            <span class="v2-settings-row-description">v{appVersion}</span>
-          </span>
-          <span class="v2-settings-row-action">
-            <Button variant="outline" size="sm" onClick={handleWhatsNewClick}>
-              <Sparkles class="size-4" />
-              <T>What's new</T>
-            </Button>
+            <span class="settings-row-description">v{appVersion}</span>
           </span>
         </div>
 
         <Show when={nativeAppVersion()}>
           {(version) => (
-            <div class="v2-settings-row">
-              <span class="v2-settings-row-copy">
-                <span class="v2-settings-row-title">
+            <div class="settings-row">
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
                   <T>App version</T>
                 </span>
-                <span class="v2-settings-row-description">v{version()}</span>
+                <span class="settings-row-description">v{version()}</span>
               </span>
             </div>
           )}
@@ -167,23 +157,30 @@ const AboutTabContent: Component = () => {
           target="_blank"
           rel="noopener noreferrer"
           onClick={handleDocsClick}
-          class="v2-settings-row group text-sm transition-colors hover:bg-muted/50"
+          class="settings-row group text-sm transition-colors hover:bg-muted/50"
         >
-          <span class="v2-settings-row-icon">
+          <span class="settings-row-icon">
             <BookOpen class="size-4" />
           </span>
-          <span class="v2-settings-row-copy">
-            <span class="v2-settings-row-title">
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
               <T>Documentation</T>
             </span>
-            <span class="v2-settings-row-description">heyditto.ai/docs</span>
+            <span class="settings-row-description">heyditto.ai/docs</span>
           </span>
           <ExternalLink class="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
         </a>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <DesktopUpdatesSection />
+      <SettingsGroup
         title={<T>Release notes</T>}
+        description={
+          <T>
+            Notes cover user-facing changes and may appear after an update. Some
+            builds have no separate notes.
+          </T>
+        }
         action={
           <span class="text-xs text-muted-foreground">
             <T>
@@ -192,33 +189,39 @@ const AboutTabContent: Component = () => {
           </span>
         }
       >
-        <div class="v2-settings-release-list">
+        <Show when={total > RELEASE_PAGE_SIZE}>
+          <div class="flex flex-wrap items-center gap-3 py-2">
+            <Button
+              variant="outline"
+              disabled={start() === 0}
+              onClick={() =>
+                setStart((value) => Math.max(0, value - RELEASE_PAGE_SIZE))
+              }
+            >
+              <T>Newer versions</T>
+            </Button>
+            <span role="status" class="text-sm text-muted-foreground">
+              <T>
+                <Var>{start() + 1}</Var>–<Var>{end()}</Var> of{" "}
+                <Var>{total}</Var>
+              </T>
+            </span>
+            <Button
+              variant="outline"
+              disabled={end() >= total}
+              onClick={() => setStart(end())}
+            >
+              <T>Older versions</T>
+            </Button>
+          </div>
+        </Show>
+        <div class="settings-release-list">
           <For each={visibleVersionEntries()}>
             {(entry, i) => <VersionRow entry={entry} defaultOpen={i() === 0} />}
           </For>
-          <Show when={ALL_VERSIONS_NEWEST_FIRST.length > INITIAL_RELEASE_NOTES}>
-            <Button
-              variant="outline"
-              class="mt-4 min-h-11 w-full sm:w-auto"
-              aria-expanded={showAllVersions()}
-              onClick={() => setShowAllVersions((value) => !value)}
-            >
-              <Show
-                when={showAllVersions()}
-                fallback={
-                  <T>
-                    Show all <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var>{" "}
-                    versions
-                  </T>
-                }
-              >
-                <T>Show recent versions</T>
-              </Show>
-            </Button>
-          </Show>
         </div>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

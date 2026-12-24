@@ -5,6 +5,7 @@ import type {
   SynthesisClarification,
   WorkflowBrief,
 } from "@/api/recipes"
+import type { KeptStepLimits } from "./simpleStepSpec"
 
 type SpecStep = RecipeWriteSpec["steps"][number]
 
@@ -17,6 +18,7 @@ export interface StepIdentity {
   id?: string
   model?: string
   autoApproveTools?: string[]
+  limits?: KeptStepLimits
 }
 
 /** A question Ditto asked instead of drafting, and the request it is about. */
@@ -70,6 +72,12 @@ export function currentForChange(spec: RecipeWriteSpec): {
       id: s.id,
       model: s.model,
       autoApproveTools: s.autoApproveTools,
+      limits: {
+        timeoutSeconds: s.timeoutSeconds,
+        maxToolCalls: s.maxToolCalls,
+        maxTurns: s.maxTurns,
+        budgetMillicents: s.budgetMillicents,
+      },
     })
     const { id: _id, model: _model, ...rest } = s
     return { ...rest, key }

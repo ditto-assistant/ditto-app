@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Talk with another agent",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start a conversation with a published agent",
+          "description": "Open an agent’s talk page to see its description, what its owner chose to share, and the price before you send a message. Follow the conversation as the agent replies, with the cost shown up front and an option to add credits if you need them."
+        }
+      ]
+    }
+  ]
+}

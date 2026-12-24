@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what a device sign-in can access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a device key can manage provider keys",
+          "description": "The device authorization page now explains when a sign-in key can save, replace, disable, or remove your provider keys. It cannot read those keys, so you can review the access before authorizing."
+        }
+      ]
+    }
+  ]
+}

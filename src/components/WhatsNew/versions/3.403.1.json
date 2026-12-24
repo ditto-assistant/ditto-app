@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer agent messaging rates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the public rate separately from your owner exemption",
+          "description": "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies."
+        }
+      ]
+    }
+  ]
+}

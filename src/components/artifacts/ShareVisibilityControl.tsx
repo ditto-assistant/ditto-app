@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Globe, Link2, Loader2, Network, UserPlus, Users } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
@@ -30,6 +31,7 @@ import {
 import { useFriends } from "@/hooks/useFriends"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT, Var } from "@/i18n"
+import { handleRefusalMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 
 export interface ShareVisibilityControlProps {
@@ -51,6 +53,11 @@ export interface ShareVisibilityControlProps {
    */
   copyOnTrigger?: boolean
   class?: string
+  /**
+   * Resolves null after reporting a failure itself. When a handle is passed
+   * it rejects with a handle refusal instead, so the identity dialog can say
+   * why next to the field.
+   */
   onPublish: (
     visibility: ShareVisibility,
     handle?: string
@@ -63,6 +70,7 @@ const modeLabel = (props: ShareVisibilityControlProps) => {
   if (!props.published) return msg("Publish")
   if (props.visibility === "friends") return msg("Friends")
   if (props.visibility === "shared") return msg("Specific")
+  if (props.visibility === "unlisted") return msg("Unlisted")
   return msg("Public")
 }
 
@@ -71,6 +79,9 @@ function ModeIcon(props: ShareVisibilityControlProps) {
     cn("h-4 w-4", props.published ? "text-emerald-500" : "text-primary")
   return (
     <Switch fallback={<Globe class={iconClass()} />}>
+      <Match when={props.published && props.visibility === "unlisted"}>
+        <Link2 class={iconClass()} />
+      </Match>
       <Match when={props.published && props.visibility === "friends"}>
         <Users class={iconClass()} />
       </Match>
@@ -98,22 +109,12 @@ function ShareAccessDialog(props: {
   const grantAccess = useGrantShareAccess()
   const revokeAccess = useRevokeShareAccess()
 
-  const friends = createMemo(() =>
-    friendsQuery.isLoading || friendsQuery.isPending
-      ? []
-      : (friendsQuery.data ?? [])
-  )
-  const grants = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : (grantsQuery.data ?? [])
-  )
+  const friends = createMemo(() => queryData(friendsQuery) ?? [])
+  const grants = createMemo(() => queryData(grantsQuery) ?? [])
   const groups = createMemo(() =>
-    groupsQuery.isLoading || groupsQuery.isPending
-      ? []
-      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
-          (group) => !group.isMain && group.appID && group.canWrite
-        )
+    (queryData(groupsQuery)?.knowledgeGraphs ?? []).filter(
+      (group) => !group.isMain && group.appID && group.canWrite
+    )
   )
   const grantForUid = (uid: string) =>
     grants().find((grant) => grant.granted_to_user_id === uid)
@@ -125,12 +126,15 @@ function ShareAccessDialog(props: {
     )
   const accessBusy = () => grantAccess.isPending || revokeAccess.isPending
 
+  // Friends who never claimed a username are granted by uid (FB-153).
   const toggleFriend = (uid: string, username: string) => {
     const grant = grantForUid(uid)
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
-    } else {
+    } else if (username) {
       grantAccess.mutate({ shareId: props.shareId, username })
+    } else {
+      grantAccess.mutate({ shareId: props.shareId, userId: uid })
     }
   }
   const toggleGroup = (appID: string, kgID: string) => {
@@ -191,10 +195,15 @@ function ShareAccessDialog(props: {
                               type="checkbox"
                               class="h-4 w-4 accent-primary"
                               checked={!!grantForUid(user().uid)}
-                              disabled={accessBusy() || !user().username}
-                              onChange={() =>
+                              disabled={accessBusy()}
+                              onChange={(event) => {
+                                // The grants list owns this box: undo the
+                                // browser's toggle until the server answers.
+                                event.currentTarget.checked = !!grantForUid(
+                                  user().uid
+                                )
                                 toggleFriend(user().uid, user().username ?? "")
-                              }
+                              }}
                             />
                             <span class="min-w-0 flex-1 truncate">
                               {friendDisplayName(user())}
@@ -233,7 +242,13 @@ function ShareAccessDialog(props: {
                         class="h-4 w-4 accent-primary"
                         checked={!!grantForGroup(group.appID, group.kgID)}
                         disabled={accessBusy()}
-                        onChange={() => toggleGroup(group.appID, group.kgID)}
+                        onChange={(event) => {
+                          event.currentTarget.checked = !!grantForGroup(
+                            group.appID,
+                            group.kgID
+                          )
+                          toggleGroup(group.appID, group.kgID)
+                        }}
                       />
                       <span
                         class="min-w-0 flex-1 truncate"
@@ -254,7 +269,7 @@ function ShareAccessDialog(props: {
         <Show when={props.publicUrl}>
           <div class="flex min-w-0 items-center gap-2">
             <input
-              readOnly
+              readonly
               value={props.publicUrl}
               aria-label={t(msg("Share link"))}
               class="h-9 min-w-0 flex-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground"
@@ -289,14 +304,23 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   const [identityVisibility, setIdentityVisibility] =
     createSignal<ShareVisibility>("public")
   const [identitySaving, setIdentitySaving] = createSignal(false)
+  // Why the backend refused the last handle, shown under the field.
+  const [identityError, setIdentityError] = createSignal("")
 
   const activeShareId = () => dialogShareId() || props.shareId
   const isDittoShare = () =>
     props.ownerType === "ditto" && !!props.canonicalHandle
+  // An approved copy has no editable Space identity. The handle API
+  // republishes the live file and cannot preserve unlisted access.
+  const canEditIdentity = () =>
+    isDittoShare() &&
+    props.canManagePublicHandle &&
+    props.visibility !== "unlisted"
 
   const openIdentityDialog = (visibility: ShareVisibility) => {
     setIdentityVisibility(visibility)
     setIdentityHandle(props.customHandle || props.canonicalHandle || "")
+    setIdentityError("")
     setIdentityDialogOpen(true)
   }
 
@@ -321,13 +345,19 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   }
 
   const confirmIdentity = async () => {
+    if (props.visibility === "unlisted") return
     setIdentitySaving(true)
+    setIdentityError("")
     try {
       const share = await finishPublish(
         identityVisibility(),
         identityHandle().trim()
       )
       if (share) setIdentityDialogOpen(false)
+    } catch (error) {
+      const refusal = handleRefusalMessage(error, t)
+      if (!refusal) throw error
+      setIdentityError(refusal)
     } finally {
       setIdentitySaving(false)
     }
@@ -362,7 +392,11 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             class={triggerClass()}
             disabled={!props.canPublish || props.busy}
             onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label={t(msg("Copy public link"))}
+            aria-label={
+              props.visibility === "unlisted"
+                ? t(msg("Copy unlisted link"))
+                : t(msg("Copy share link"))
+            }
           >
             {triggerContent()}
           </Button>
@@ -388,7 +422,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => void publishAs("public")}>
               <Globe class="h-4 w-4" />
-              <T>Public</T>
+              <Show
+                when={props.visibility === "unlisted"}
+                fallback={<T>Public</T>}
+              >
+                <T>Publish on my profile</T>
+              </Show>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("friends")}>
               <Users class="h-4 w-4" />
@@ -400,7 +439,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             </DropdownMenuItem>
             <Show when={props.published}>
               <DropdownMenuSeparator />
-              <Show when={isDittoShare() && props.canManagePublicHandle}>
+              <Show when={canEditIdentity()}>
                 <DropdownMenuItem
                   onSelect={() =>
                     openIdentityDialog(
@@ -425,7 +464,10 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       </Show>
-      <Dialog open={identityDialogOpen()} onOpenChange={setIdentityDialogOpen}>
+      <Dialog
+        open={identityDialogOpen() && props.visibility !== "unlisted"}
+        onOpenChange={setIdentityDialogOpen}
+      >
         <DialogContent class="w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -457,14 +499,32 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                 <Input
                   class="h-11 pl-7"
                   value={identityHandle()}
-                  readOnly={!props.canManagePublicHandle}
-                  aria-describedby="ditto-public-handle-help"
-                  onInput={(event) =>
-                    setIdentityHandle(event.currentTarget.value)
+                  readonly={!props.canManagePublicHandle}
+                  aria-invalid={identityError() ? "true" : undefined}
+                  aria-describedby={
+                    identityError()
+                      ? "ditto-public-handle-error"
+                      : "ditto-public-handle-help"
                   }
+                  onInput={(event) => {
+                    setIdentityHandle(event.currentTarget.value)
+                    setIdentityError("")
+                  }}
                 />
               </div>
             </label>
+            <Show when={identityError()}>
+              {(message) => (
+                <p
+                  id="ditto-public-handle-error"
+                  role="alert"
+                  class="text-xs text-destructive"
+                  data-testid="ditto-public-handle-error"
+                >
+                  {message()}
+                </p>
+              )}
+            </Show>
             <p
               id="ditto-public-handle-help"
               class="text-xs leading-5 text-muted-foreground"

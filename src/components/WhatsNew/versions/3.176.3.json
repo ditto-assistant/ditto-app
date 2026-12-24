@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Restore saved data more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep dates valid after reopening Ditto",
+          "description": "Dates in saved app data now remain usable after Ditto restores its local cache. This prevents screens that rely on dates from failing during a fresh launch."
+        }
+      ]
+    }
+  ]
+}

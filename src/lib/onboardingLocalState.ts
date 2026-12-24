@@ -22,6 +22,7 @@ import type {
 type LocalOnboardingState = {
   role: string
   roleDetail: string
+  pendingEmail: string
   steps: Record<string, OnboardingStepResolution>
   completed: boolean
   dismissed: boolean
@@ -31,13 +32,21 @@ type LocalOnboardingState = {
 const EMPTY: LocalOnboardingState = {
   role: "",
   roleDetail: "",
+  pendingEmail: "",
   steps: {},
   completed: false,
   dismissed: false,
   touched: false,
 }
 
-const storageKey = (uid: string) => `ditto.onboarding.v3.${uid}`
+// A Firebase preview URL and Google UID can outlive the isolated database.
+export function onboardingBrowserKey(key: string): string {
+  const generation = import.meta.env.VITE_PREVIEW_GENERATION
+  return generation ? `preview:${generation}:${key}` : key
+}
+
+const storageKey = (uid: string) =>
+  onboardingBrowserKey(`ditto.onboarding.v3.${uid}`)
 
 const [revision, setRevision] = createSignal(0)
 
@@ -63,6 +72,8 @@ export function readLocalOnboarding(uid: string): LocalOnboardingState {
     return {
       role: typeof value.role === "string" ? value.role : "",
       roleDetail: typeof value.roleDetail === "string" ? value.roleDetail : "",
+      pendingEmail:
+        typeof value.pendingEmail === "string" ? value.pendingEmail : "",
       steps,
       completed: value.completed === true,
       dismissed: value.dismissed === true,
@@ -82,6 +93,7 @@ export function rememberOnboardingPatch(
   const next: LocalOnboardingState = {
     role: patch.role ?? current.role,
     roleDetail: patch.roleDetail ?? current.roleDetail,
+    pendingEmail: current.pendingEmail,
     steps: { ...current.steps, ...(patch.steps ?? {}) },
     completed: patch.completed ?? current.completed,
     dismissed: patch.dismissed ?? current.dismissed,
@@ -93,6 +105,28 @@ export function rememberOnboardingPatch(
     // Storage can be unavailable (private mode); the server copy still wins.
   }
   setRevision((n) => n + 1)
+}
+
+export function rememberOnboardingEmail(uid: string, email: string): void {
+  if (!uid || typeof window === "undefined") return
+  const trimmed = email.trim().toLowerCase()
+  const current = readLocalOnboarding(uid)
+  const next: LocalOnboardingState = {
+    ...current,
+    pendingEmail: trimmed,
+    touched: true,
+  }
+  try {
+    window.localStorage.setItem(storageKey(uid), JSON.stringify(next))
+  } catch {
+    // Storage can be unavailable (private mode).
+  }
+  setRevision((n) => n + 1)
+}
+
+export function readOnboardingEmail(uid: string): string {
+  onboardingLocalRevision()
+  return readLocalOnboarding(uid).pendingEmail
 }
 
 /**

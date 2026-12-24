@@ -1,4 +1,4 @@
-import { Check, Search } from "@/components/v2/V2AppIcons"
+import { Check, Search } from "@/components/shell/AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { MCPTool } from "@/api/mcpTools"
 import { Input } from "@/components/ui/input"
@@ -107,7 +107,7 @@ const ToolPicker: Component<{
                   <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <button
                       type="button"
-                      class="hover:text-foreground hover:underline"
+                      class="min-h-11 min-w-11 cursor-pointer underline hover:text-foreground hover:decoration-2"
                       onClick={() => setGroup(group.tools(), true)}
                     >
                       <T>All</T>
@@ -115,7 +115,7 @@ const ToolPicker: Component<{
                     <span>·</span>
                     <button
                       type="button"
-                      class="hover:text-foreground hover:underline"
+                      class="min-h-11 min-w-11 cursor-pointer underline hover:text-foreground hover:decoration-2"
                       onClick={() => setGroup(group.tools(), false)}
                     >
                       <T>None</T>
@@ -128,7 +128,9 @@ const ToolPicker: Component<{
                       <button
                         type="button"
                         onClick={() => props.onToggle(tool.name)}
-                        aria-pressed={props.selected(tool.name)}
+                        aria-pressed={
+                          props.selected(tool.name) ? "true" : "false"
+                        }
                         title={tool.description}
                         class={cn(
                           "flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors",

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createEffect, type VoidComponent } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { normalizeUserHandle, type User } from "@/api/getUser"
@@ -15,36 +16,36 @@ export function useTimezoneSync(): void {
   const queryClient = useQueryClient()
   const attemptedUIDs = new Set<string>()
 
-  createEffect(() => {
-    const uid = user()?.uid
-    const observedProfile = userQuery.data
-    if (
-      !uid ||
-      !observedProfile ||
-      userQuery.isPlaceholderData ||
-      attemptedUIDs.has(uid)
-    ) {
-      return
+  createEffect(
+    () => ({
+      uid: user()?.uid,
+      observedProfile: queryData(userQuery),
+      placeholder: userQuery.isPlaceholderData,
+    }),
+    ({ uid, observedProfile, placeholder }) => {
+      if (!uid || !observedProfile || placeholder || attemptedUIDs.has(uid)) {
+        return
+      }
+      const profile = queryClient.getQueryData<User>(userQueryKey(uid))
+      if (!profile) return
+
+      const browser = resolveBrowserTimezone()
+      const stored = profile.preferences?.timezone?.trim() ?? ""
+      if (!browser || browser === stored) return
+
+      attemptedUIDs.add(uid)
+      void updateUserPreferences({ timezone: browser })
+        .then((updated) => {
+          queryClient.setQueryData(
+            userQueryKey(uid),
+            normalizeUserHandle(updated)
+          )
+        })
+        .catch(() => {
+          // Background sync is retried next session.
+        })
     }
-    const profile = queryClient.getQueryData<User>(userQueryKey(uid))
-    if (!profile) return
-
-    const browser = resolveBrowserTimezone()
-    const stored = profile.preferences?.timezone?.trim() ?? ""
-    if (!browser || browser === stored) return
-
-    attemptedUIDs.add(uid)
-    void updateUserPreferences({ timezone: browser })
-      .then((updated) => {
-        queryClient.setQueryData(
-          userQueryKey(uid),
-          normalizeUserHandle(updated)
-        )
-      })
-      .catch(() => {
-        // Background sync is retried next session.
-      })
-  })
+  )
 }
 
 export const TimezoneSync: VoidComponent = () => {

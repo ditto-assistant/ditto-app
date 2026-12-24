@@ -1,0 +1,319 @@
+// Throwaway cross-implementation harness for ditto-app#5524 (never committed).
+//
+//	go run ./.tmp/sovvec gen   > vectors.json   Go reference -> TS golden vectors
+//	go run ./.tmp/sovvec check < client.json    TS client output -> Go relay checks
+package main
+
+import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/sha256"
+	"encoding/binary"
+	"crypto/sha512"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/ditto-assistant/backend/pkg/services/mpcbroker"
+	"github.com/ditto-assistant/backend/pkg/services/sovereignsync"
+	"github.com/ditto-assistant/backend/pkg/services/sovereignsync/dse1"
+	"github.com/ditto-assistant/backend/pkg/services/sovereignsync/sovereigncrypto"
+)
+
+func fill(b byte, n int) []byte { return bytes.Repeat([]byte{b}, n) }
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func main() {
+	switch os.Args[1] {
+	case "gen":
+		gen()
+	case "check":
+		check()
+	case "wire":
+		wireShapes()
+	}
+}
+
+func gen() {
+	uid := "uid_vector_1"
+	lfrk := make([]byte, 32)
+	for i := range lfrk {
+		lfrk[i] = byte(i + 1)
+	}
+	code := "ditto_rec_" + hex.EncodeToString(fill(0xaa, 32))
+	identity := sovereigncrypto.IdentityKey(lfrk, uid)
+	kg := "user_memories_" + uid
+	ns := sovereigncrypto.NamespaceID(lfrk, uid, kg)
+	signSK := ed25519.NewKeyFromSeed(fill(0x11, 32))
+	kemSK := must(ecdh.X25519().NewPrivateKey(fill(0x22, 32)))
+	devRaw := fill(0x33, 16)
+	devID := sovereigncrypto.DeviceIDFromBytes(devRaw)
+	ek := fill(0x44, 32)
+	recKEK := sovereigncrypto.RecoveryKEK(code)
+	wrappedRecovery := must(sovereigncrypto.WrapRoot(recKEK, lfrk, uid, sovereigncrypto.FactorRecovery, 1))
+	prf := fill(0x66, 32)
+	wrappedPRF := must(sovereigncrypto.WrapRoot(prf, lfrk, uid, sovereigncrypto.FactorPasskeyPRF, 1))
+	info := sovereigncrypto.EpochKeybagInfo(uid, ns, 1, devID)
+	enc, ct, err := sovereigncrypto.SealTo(kemSK.PublicKey().Bytes(), info, nil, ek)
+	if err != nil {
+		panic(err)
+	}
+
+	genesis := sovereigncrypto.RosterEntry{
+		EntrySeq: 0, PrevHash: make([]byte, 32), DeviceID: devID, Action: sovereigncrypto.ActionAdd,
+		DeviceSignPub: signSK.Public().(ed25519.PublicKey), DeviceKEMPub: kemSK.PublicKey().Bytes(),
+	}
+	genesis.Sign(uid, identity)
+	dev2Sign := ed25519.NewKeyFromSeed(fill(0x77, 32))
+	dev2Kem := must(ecdh.X25519().NewPrivateKey(fill(0x88, 32)))
+	add2 := sovereigncrypto.RosterEntry{
+		EntrySeq: 1, PrevHash: genesis.Hash(uid), DeviceID: sovereigncrypto.DeviceIDFromBytes(fill(0x99, 16)),
+		Action: sovereigncrypto.ActionAdd, DeviceSignPub: dev2Sign.Public().(ed25519.PublicKey), DeviceKEMPub: dev2Kem.PublicKey().Bytes(),
+	}
+	add2.Sign(uid, signSK)
+	revoke := sovereigncrypto.RosterEntry{
+		EntrySeq: 2, PrevHash: add2.Hash(uid), DeviceID: add2.DeviceID, Action: sovereigncrypto.ActionRevoke,
+		DeviceSignPub: add2.DeviceSignPub, DeviceKEMPub: add2.DeviceKEMPub,
+	}
+	revoke.Sign(uid, identity)
+	roster := must(sovereigncrypto.VerifyRoster(uid, identity.Public().(ed25519.PublicKey), []sovereigncrypto.RosterEntry{genesis, add2, revoke}))
+
+	h := dse1.Header{UserID: uid, Table: "memory_pairs", NamespaceID: ns, DeviceID: devRaw, Seq: 2, Epoch: 1, OpKind: dse1.OpDeltaBatch, Suite: 1}
+	env := must(dse1.Seal(ek, signSK, h, []byte(`{"hello":"sovereign"}`)))
+	mk0 := must(dse1.MessageKey(ek, dse1.Header{UserID: uid, NamespaceID: ns, DeviceID: devRaw, Seq: 0, Epoch: 1}))
+	mk3 := must(dse1.MessageKey(ek, dse1.Header{UserID: uid, NamespaceID: ns, DeviceID: devRaw, Seq: 3, Epoch: 1}))
+
+	brokerSK := must(ecdh.X25519().NewPrivateKey(fill(0x55, 32)))
+	measure := sha512.Sum384([]byte("ditto-sovereign-enclave vector"))
+	shares := must(mpcbroker.Split(ek, 2, 3))
+	shareInfo := sovereigncrypto.MPCShareInfo(uid, ns, 1, "broker-a", 2, 3, measure[:], identity.Public().(ed25519.PublicKey))
+	senc, sct, err := sovereigncrypto.SealTo(brokerSK.PublicKey().Bytes(), shareInfo, nil, shares[0])
+	if err != nil {
+		panic(err)
+	}
+
+	gjson := func(e sovereigncrypto.RosterEntry) sovereignsync.RosterEntryJSON { return sovereignsync.RosterEntryToJSON(e) }
+	out := map[string]any{
+		"uid": uid, "lfrk": lfrk, "recoveryCode": code, "recoveryKek": recKEK, "wrappedRecovery": wrappedRecovery,
+		"prf": prf, "wrappedPasskeyPrf": wrappedPRF,
+		"identityPub": identity.Public().(ed25519.PublicKey), "kgId": kg, "namespaceId": ns,
+		"deviceSignSeed": fill(0x11, 32), "deviceKemPriv": fill(0x22, 32), "deviceKemPub": kemSK.PublicKey().Bytes(),
+		"deviceId": devID, "epochKey": ek, "keybagHpkeEnc": enc, "keybagHpkeCt": ct,
+		"roster":            []sovereignsync.RosterEntryJSON{gjson(genesis), gjson(add2), gjson(revoke)},
+		"rosterHashes":      [][]byte{genesis.Hash(uid), add2.Hash(uid), revoke.Hash(uid)},
+		"rosterHead":        roster.HeadHash,
+		"envelope":          env,
+		"envelopeAad":       dse1.AAD(h),
+		"messageKey0":       mk0,
+		"messageKey3":       mk3,
+		"brokerPriv":        fill(0x55, 32),
+		"brokerPub":         brokerSK.PublicKey().Bytes(),
+		"pinnedMeasure":     measure[:],
+		"share0":            []byte(shares[0]),
+		"share1":            []byte(shares[1]),
+		"shareHpkeEnc":      senc,
+		"shareHpkeCt":       sct,
+		"keybagCommitment":  sovereignsync.KeybagCommitment(uid, 1, identity.Public().(ed25519.PublicKey), wrappedPRF, fill(0x67, 16), nil, nil, wrappedRecovery, nil, nil),
+		"passkeyPrfSalt":    fill(0x67, 16),
+	}
+	b := must(json.MarshalIndent(out, "", "  "))
+	fmt.Println(string(b))
+}
+
+// wireShapes marshals the relay's real response types, including the zero
+// values a fresh account produces (nil slices, omitempty fields), so the
+// client's schemas are checked against Go's encoding rather than a guess.
+func wireShapes() {
+	ns := fill(0xab, 32)
+	ts := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	entry := sovereignsync.RosterEntryJSON{DeviceID: "dev_" + hex.EncodeToString(fill(0x33, 16)), Action: "ADD",
+		PrevHash: make([]byte, 32), DeviceSignPub: fill(1, 32), DeviceKEMPub: fill(2, 32), SignerPub: fill(3, 32), Signature: fill(4, 64)}
+	out := map[string]any{
+		"statusFresh": sovereignsync.Status{Namespaces: []sovereignsync.NamespaceStatus{}, MPCBrokers: []mpcbroker.BrokerInfo{}, LegacyServerWrapPresent: true},
+		"statusEnrolled": sovereignsync.Status{ServerRecoveryDestroyedAt: &ts, RosterHead: hex.EncodeToString(fill(5, 32)), Enrolled: true,
+			Namespaces: []sovereignsync.NamespaceStatus{{NamespaceID: hex.EncodeToString(ns), Epoch: 2}},
+			MPCBrokers: []mpcbroker.BrokerInfo{{ID: "broker-a", Zone: "gcp-us-east1", PublicKey: fill(6, 32)}},
+			Envelopes: 3, MPCQuorums: 1, ActiveDevices: 2, RootVersion: 1, MPCAvailable: true},
+		"receipt": sovereignsync.Receipt{ServerRecoveryDestroyedAt: ts, IssuedAt: ts, Version: sovereignsync.ReceiptVersion, UserID: "u",
+			KeybagCommitment: hex.EncodeToString(fill(7, 32)), RosterHead: hex.EncodeToString(fill(8, 32)), NamespaceID: hex.EncodeToString(ns),
+			RootVersion: 1, Epoch: 1, LegacyServerWrapRemoved: true},
+		"keybag": sovereignsync.KeybagResponse{KDFParams: json.RawMessage(`{"v":1}`), RootIdentityPub: fill(9, 32), WrappedRecovery: fill(10, 60),
+			Roster: []sovereignsync.RosterEntryJSON{entry}, RootVersion: 1,
+			EpochKeybags: []sovereignsync.EpochKeybagRow{{NamespaceID: ns, Epoch: 1, EpochKeybagJSON: sovereignsync.EpochKeybagJSON{
+				TargetDeviceID: entry.DeviceID, HPKEEnc: fill(11, 32), HPKECT: fill(12, 48), RecoveryWrappedEK: fill(13, 80)}}}},
+		"append":  sovereignsync.AppendResult{HeadHash: hex.EncodeToString(fill(14, 32)), EntrySeq: 1},
+		"push":    map[string]any{"results": []sovereignsync.PushResult{{RelayCursor: 1}, {RelayCursor: 1, Duplicate: true}}},
+		"pullEmpty": sovereignsync.PullResult{Envelopes: []sovereignsync.PulledEnvelope{}, NextCursor: 0, CurrentEpoch: 1},
+		"pull": sovereignsync.PullResult{Envelopes: []sovereignsync.PulledEnvelope{{DeviceID: entry.DeviceID, Table: "memory_pairs",
+			Envelope: fill(15, 300), RelayCursor: 7, Seq: 0, Epoch: 1, OpKind: 1}}, NextCursor: 7, CurrentEpoch: 1},
+		"rotate":   sovereignsync.RotateResult{RosterHead: hex.EncodeToString(fill(16, 32)), DeletedEpochKeybags: 2, Epoch: 2},
+		"shred":    sovereignsync.ShredResult{},
+		"mpcEnroll": sovereignsync.MPCEnrollResult{Brokers: []mpcbroker.BrokerInfo{{ID: "broker-a", Zone: "z", PublicKey: fill(6, 32)}}, Epoch: 1, Threshold: 2, Total: 3},
+		"hybrid":   must(sovereignsync.HybridInferencePolicy{Model: "m", ZDR: true, DataCollection: "deny"}, nil),
+	}
+	b := must(json.MarshalIndent(out, "", "  "))
+	fmt.Println(string(b))
+}
+
+// clientOutput is what the TS client produced (std base64 []byte like the wire).
+type clientOutput struct {
+	UID           string                          `json:"uid"`
+	RecoveryCode  string                          `json:"recoveryCode"`
+	Enroll        sovereignsync.EnrollRequest     `json:"enroll"`
+	Appends       []sovereignsync.RosterEntryJSON `json:"appends"`
+	Envelopes     [][]byte                        `json:"envelopes"`
+	EpochKeys     map[string][]byte               `json:"epochKeys"`
+	ExtraKeybag   sovereignsync.EpochKeybagJSON   `json:"extraKeybag"`
+	ExtraKemSeed  []byte                          `json:"extraKemSeed"`
+	MPC           *sovereignsync.MPCEnrollRequest `json:"mpc"`
+	BrokerSeeds   map[string][]byte               `json:"brokerSeeds"`
+	Rotate        *sovereignsync.RotateRequest    `json:"rotate"`
+}
+
+// recoveryKem is this client's recovery X25519 key: HKDF(lfrk) with its own
+// label. Opening every recoveryWrappedEk with it shows a second client can
+// restore from the recovery code alone.
+func recoveryKem(lfrk []byte, uid string) *ecdh.PrivateKey {
+	seed := must(hkdf.Key(sha256.New, lfrk, []byte("ditto-e2ee-root-derive-v1"), "ditto-sovereign-epoch-recovery-kem-v1|"+uid, 32))
+	return must(ecdh.X25519().NewPrivateKey(seed))
+}
+
+func check() {
+	all := must(io.ReadAll(os.Stdin))
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(all, &raw)
+	ok := 0
+	pass := func(name string) { ok++; fmt.Println("PASS", name) }
+	fail := func(name string, err any) { fmt.Println("FAIL", name, err); os.Exit(1) }
+	strict := func(name string, v any) {
+		if raw[name] == nil || string(raw[name]) == "null" {
+			return
+		}
+		dec := json.NewDecoder(bytes.NewReader(raw[name]))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(v); err != nil {
+			fail("strict decode "+name, err)
+		}
+		pass("strict decode (DisallowUnknownFields) " + name)
+	}
+	strict("enroll", &sovereignsync.EnrollRequest{})
+	strict("mpc", &sovereignsync.MPCEnrollRequest{})
+	strict("rotate", &sovereignsync.RotateRequest{})
+	var c clientOutput
+	if err := json.Unmarshal(all, &c); err != nil {
+		fail("decode", err)
+	}
+	req := c.Enroll
+	lfrk, err := sovereigncrypto.UnwrapRoot(sovereigncrypto.RecoveryKEK(c.RecoveryCode), req.WrappedRecovery, c.UID, sovereigncrypto.FactorRecovery, req.RootVersion)
+	if err != nil {
+		fail("unwrap recovery", err)
+	}
+	pass("wrappedRecovery opens under the relay's RecoveryKEK(code)")
+	if !bytes.Equal(sovereigncrypto.IdentityKey(lfrk, c.UID).Public().(ed25519.PublicKey), req.RootIdentityPub) {
+		fail("identity", "mismatch")
+	}
+	pass("rootIdentityPub == sovereigncrypto.IdentityKey(lfrk)")
+	if !bytes.Equal(sovereigncrypto.NamespaceID(lfrk, c.UID, "user_memories_"+c.UID), req.NamespaceID) {
+		fail("namespace", "mismatch")
+	}
+	pass("namespaceId == sovereigncrypto.NamespaceID(lfrk, user_memories_<uid>)")
+	entries := []sovereigncrypto.RosterEntry{req.Genesis.ToEntry()}
+	for _, a := range c.Appends {
+		entries = append(entries, a.ToEntry())
+	}
+	if c.Rotate != nil && c.Rotate.Revoke != nil {
+		entries = append(entries, c.Rotate.Revoke.ToEntry())
+	}
+	roster, err := sovereigncrypto.VerifyRoster(c.UID, req.RootIdentityPub, entries)
+	if err != nil {
+		fail("roster", err)
+	}
+	pass(fmt.Sprintf("sovereigncrypto.VerifyRoster over %d client entries (active=%d)", len(entries), len(roster.Active)))
+	rk := recoveryKem(lfrk, c.UID)
+	openRecovery := func(kb sovereignsync.EpochKeybagJSON, ns []byte, epoch int32) []byte {
+		enc, ct := kb.RecoveryWrappedEK[:32], kb.RecoveryWrappedEK[32:]
+		info := sovereigncrypto.Bind("ditto-sovereign-ek-recovery-v1", []byte(c.UID), ns, binary.BigEndian.AppendUint32(nil, uint32(epoch)))
+		return must(sovereigncrypto.OpenWith(rk, enc, ct, info, nil))
+	}
+	for _, kb := range req.EpochKeybags {
+		if !bytes.Equal(openRecovery(kb, req.NamespaceID, 1), c.EpochKeys["1"]) {
+			fail("enroll recovery wrap", "mismatch")
+		}
+	}
+	pass(fmt.Sprintf("%d enroll keybag recovery wrap(s) open to epoch 1's key", len(req.EpochKeybags)))
+	kem := must(ecdh.X25519().NewPrivateKey(c.ExtraKemSeed))
+	ek, err := sovereigncrypto.OpenWith(kem, c.ExtraKeybag.HPKEEnc, c.ExtraKeybag.HPKECT,
+		sovereigncrypto.EpochKeybagInfo(c.UID, req.NamespaceID, 1, c.ExtraKeybag.TargetDeviceID), nil)
+	if err != nil || !bytes.Equal(ek, c.EpochKeys["1"]) {
+		fail("keybag hpke", err)
+	}
+	pass("client-sealed keybag opens with sovereigncrypto.OpenWith(EpochKeybagInfo)")
+	signPubs := map[string][]byte{}
+	for _, en := range entries {
+		signPubs[en.DeviceID] = en.DeviceSignPub
+	}
+	tables := map[string]int{}
+	for i, rawEnv := range c.Envelopes {
+		e, err := dse1.Parse(rawEnv)
+		if err != nil {
+			fail("dse1.Parse", err)
+		}
+		if !e.VerifyDeviceSignature(signPubs[e.DeviceIDString()]) {
+			fail("VerifyDeviceSignature", i)
+		}
+		key := c.EpochKeys[fmt.Sprint(e.Epoch)]
+		_, pt, err := dse1.Open(key, rawEnv)
+		if err != nil {
+			fail("dse1.Open", err)
+		}
+		var inner struct{ Ops []struct{ ID string `json:"id"` } `json:"ops"` }
+		if err := json.Unmarshal(pt, &inner); err != nil || len(inner.Ops) == 0 {
+			fail("inner payload", string(pt))
+		}
+		if e.UserID != c.UID || !bytes.Equal(e.NamespaceID, req.NamespaceID) {
+			fail("header", "mismatch")
+		}
+		tables[fmt.Sprintf("%s/epoch%d", e.Table, e.Epoch)]++
+	}
+	pass(fmt.Sprintf("%d envelope(s): dse1.Parse + VerifyDeviceSignature + dse1.Open %v", len(c.Envelopes), tables))
+	if c.MPC != nil {
+		var shares []mpcbroker.Share
+		for _, sh := range c.MPC.Shares {
+			priv := must(ecdh.X25519().NewPrivateKey(c.BrokerSeeds[sh.BrokerID]))
+			info := sovereigncrypto.MPCShareInfo(c.UID, c.MPC.NamespaceID, c.MPC.Epoch, sh.BrokerID, c.MPC.Threshold, c.MPC.TotalNodes, c.MPC.PinnedLaunchMeasure, req.RootIdentityPub)
+			pt, err := sovereigncrypto.OpenWith(priv, sh.HPKEEnc, sh.HPKECT, info, nil)
+			if err != nil {
+				fail("share open", err)
+			}
+			shares = append(shares, mpcbroker.Share(pt))
+		}
+		sec, err := mpcbroker.Combine(shares[:c.MPC.Threshold])
+		if err != nil || !bytes.Equal(sec, c.EpochKeys[fmt.Sprint(c.MPC.Epoch)]) {
+			fail("combine", err)
+		}
+		pass(fmt.Sprintf("MPC: %d shares open under MPCShareInfo; mpcbroker.Combine(t=%d) == epoch key", len(shares), c.MPC.Threshold))
+	}
+	if c.Rotate != nil {
+		for _, kb := range c.Rotate.Keybags {
+			if !roster.IsActive(kb.TargetDeviceID) {
+				fail("rotate keybag target", kb.TargetDeviceID)
+			}
+			if !bytes.Equal(openRecovery(kb, c.Rotate.NamespaceID, c.Rotate.NewEpoch), c.EpochKeys[fmt.Sprint(c.Rotate.NewEpoch)]) {
+				fail("rotate recovery wrap", "mismatch")
+			}
+		}
+		pass(fmt.Sprintf("rotate: REVOKE verifies, %d keybag(s) only for active devices, recovery wraps open at epoch %d", len(c.Rotate.Keybags), c.Rotate.NewEpoch))
+	}
+	fmt.Printf("checks passed: %d\n", ok)
+}

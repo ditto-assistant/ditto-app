@@ -1,5 +1,5 @@
 import { getApps, initializeApp } from "firebase/app"
-import type { Auth, AuthProvider, User } from "firebase/auth"
+import type { Auth, AuthProvider, OAuthCredential, User } from "firebase/auth"
 import {
   getAuth,
   getRedirectResult,
@@ -136,8 +136,20 @@ export async function beginGoogleRedirectSignIn(
   returnTo: string,
   hostname = currentHostname()
 ): Promise<void> {
-  const redirectAuth = getGoogleRedirectAuth(hostname)
+  // Reject an unsupported host before remembering where to return.
+  getGoogleRedirectAuth(hostname)
   setPendingRedirect(returnTo)
+  await startGoogleRedirect(provider, hostname)
+}
+
+/**
+ * Starts the secondary-app Google redirect.
+ */
+async function startGoogleRedirect(
+  provider: AuthProvider,
+  hostname = currentHostname()
+): Promise<void> {
+  const redirectAuth = getGoogleRedirectAuth(hostname)
   markPendingGoogleRedirect()
 
   try {
@@ -149,15 +161,13 @@ export async function beginGoogleRedirectSignIn(
 }
 
 /**
- * Completes the secondary-app redirect, then bridges its short-lived Google
- * credential into the active Ditto auth instance. Account switching therefore
- * continues to use the same main Auth object as popup, password, and native
- * sign-in flows.
+ * Recovers the Google OAuth credential from a finished secondary-app redirect
+ * and signs the secondary app out again, so no Firebase session is left in
+ * this browser. Returns null when no redirect is pending.
  */
-export async function completeGoogleRedirectSignIn(
-  mainAuth: Auth,
+async function takeGoogleRedirectCredential(
   hostname = currentHostname()
-): Promise<User | null> {
+): Promise<OAuthCredential | null> {
   if (!hasPendingGoogleRedirect()) return null
 
   const redirectAuth = getGoogleRedirectAuth(hostname)
@@ -171,14 +181,26 @@ export async function completeGoogleRedirectSignIn(
     if (!credential) {
       throw new Error("Google sign-in returned without an OAuth credential.")
     }
-
-    const bridged = await signInWithCredential(mainAuth, credential)
-    return bridged.user
+    return credential
   } finally {
-    // The secondary app exists only to recover the redirect credential. Never
-    // leave its independently persisted Firebase session behind, including
-    // when bridging into the main app fails.
     await redirectAuth.signOut().catch(() => undefined)
     clearPendingGoogleRedirect()
   }
+}
+
+/**
+ * Completes the secondary-app redirect, then bridges its short-lived Google
+ * credential into the active Ditto auth instance. Account switching therefore
+ * continues to use the same main Auth object as popup, password, and native
+ * sign-in flows.
+ */
+export async function completeGoogleRedirectSignIn(
+  mainAuth: Auth,
+  hostname = currentHostname()
+): Promise<User | null> {
+  const credential = await takeGoogleRedirectCredential(hostname)
+  if (!credential) return null
+
+  const bridged = await signInWithCredential(mainAuth, credential)
+  return bridged.user
 }

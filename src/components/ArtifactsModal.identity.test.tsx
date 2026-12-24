@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -109,6 +109,7 @@ describe("artifact list identity", () => {
 
     const row = screen.getByRole("button", { name: /First/ })
     setItems([item("file-1", "Updated", 2)])
+    flush()
 
     const updatedRow = screen.getByRole("button", { name: /Updated/ })
     expect(updatedRow).toBe(row)
@@ -127,6 +128,7 @@ describe("artifact list identity", () => {
     ))
 
     setItems([])
+    flush()
     expect(screen.queryByRole("button", { name: /First/ })).toBeNull()
   })
 
@@ -163,6 +165,7 @@ describe("artifact list identity", () => {
     expect(folderRow).not.toBe(fileRow)
 
     setNodes(makeTree(2))
+    flush()
 
     const updatedFolderRow = screen.getByRole("button", {
       name: /Folder updated/,

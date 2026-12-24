@@ -1,5 +1,5 @@
 import { registerPlugin } from "@capacitor/core"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { isNativePlatform } from "@/lib/platform"
 
 interface DittoAppSettingsPlugin {

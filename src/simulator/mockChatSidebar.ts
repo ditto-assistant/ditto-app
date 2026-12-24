@@ -1,11 +1,19 @@
+import { FLAG_DISCORD } from "@/api/features"
+import { isNativeAppVisible } from "@/components/apps/nativeAppVisibility"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isPublishALinkScenario } from "./simulatorScenario"
+import { simulatorFlagOn } from "./simulatorFlags"
+import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
+import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
+  simulatorConversationsBySession,
   simulatorSessionAgentId,
   simulatorSessions,
   simulatorTimestamp,
+  simulatorUnreadSeeds,
 } from "./mockChatState"
 
 export type MockChatSidebarResult = {
@@ -41,12 +49,15 @@ const BACKEND_PROVIDERS = new Set([
   "whatsapp",
   "slack",
   "discord",
+  "groupme",
 ])
 /**
  * Legacy mixed search retains its fixed page size. The agent directory has
  * its own bounded agentLimit and never returns a recent/pinned chat page.
  */
 export const MOCK_SIDEBAR_AGENT_SEARCH_LIMIT = 100
+/** Backend `sidebarDirectoryAgentLimit`: the directory's larger page cap. */
+const MOCK_DIRECTORY_AGENT_LIMIT = 500
 const MAIN_KG_SCOPES = new Set(["", "user_memories_simulator"])
 const KNOWN_KG_SCOPES = new Set([
   "",
@@ -58,13 +69,31 @@ const KNOWN_KG_SCOPES = new Set([
   "app_sim_research",
   "app_sim_writing",
 ])
+export function isKnownSimulatorSpaceScope(kgID: string): boolean {
+  return KNOWN_KG_SCOPES.has(kgID) || isLiveSimulatorSpaceKG(kgID)
+}
 
 const readStates = new Map<string, SidebarReadState>()
 const sidebarRequests: Array<{ path: string; method: string }> = []
 
 export const simulatorSidebarRequests = () => [...sidebarRequests]
 
+/**
+ * Tool calls each agent has parked and that still wait for a decision, by
+ * agent id. The simulator parks none on its own; QA sets them through
+ * `__dittoSimulator.setAgentPendingApprovals` to exercise the "needs you" row.
+ */
+const pendingApprovalsByAgent = new Map<string, number>()
+export function setSimulatorAgentPendingApprovals(
+  agentId: string,
+  count: number
+): void {
+  if (count > 0) pendingApprovalsByAgent.set(agentId, count)
+  else pendingApprovalsByAgent.delete(agentId)
+}
+
 export function resetMockChatSidebarState() {
+  pendingApprovalsByAgent.clear()
   readStates.clear()
   sidebarRequests.length = 0
 }
@@ -88,7 +117,7 @@ export function handleMockChatSidebar(
 
   const suffix = match[2] ?? ""
   const kgID = url.searchParams.get("kg") ?? ""
-  if (!KNOWN_KG_SCOPES.has(kgID)) {
+  if (!isKnownSimulatorSpaceScope(kgID)) {
     return { handled: true, status: 404, body: { error: "unknown graph" } }
   }
 
@@ -98,6 +127,10 @@ export function handleMockChatSidebar(
 
   if (method === "GET" && suffix === "unread") {
     return withCursorErrors(() => sidebarUnread(userId, kgID, url.searchParams))
+  }
+
+  if (method === "POST" && suffix === "read-all") {
+    return markAllRead(userId, kgID, options)
   }
 
   const itemMatch = suffix.match(/^items\/([^/]+)(?:\/(read))?$/)
@@ -146,10 +179,14 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
 
 export function simulatorSessionsForGraph(kgID: string) {
   const scope = MAIN_KG_SCOPES.has(kgID) ? "" : kgID
+  // The fixture arrays can change during a session, so build this index for
+  // each request. Preserve Array.find's first-match behavior for duplicate IDs.
+  const agentsById = new Map<string, (typeof simulatorChatAgentRows)[number]>()
+  for (const agent of simulatorChatAgentRows) {
+    if (!agentsById.has(agent.id)) agentsById.set(agent.id, agent)
+  }
   return simulatorSessions.filter((session) => {
-    const row = simulatorChatAgentRows.find(
-      (agent) => agent.id === simulatorSessionAgentId(session)
-    )
+    const row = agentsById.get(simulatorSessionAgentId(session))
     return (
       String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
       scope
@@ -157,10 +194,52 @@ export function simulatorSessionsForGraph(kgID: string) {
   })
 }
 
-function scopedSessions(_userId: string, kgID: string) {
+type SidebarStatus = "active" | "archived" | "deleted"
+
+function requestStatusParam(raw: string | null): SidebarStatus {
+  const value = (raw ?? "").trim().toLowerCase()
+  if (value === "" || value === "active") return "active"
+  if (value === "archived" || value === "deleted") return value
+  throw new ProviderRequestError({
+    error: "bad_status",
+    message: "unsupported status",
+  })
+}
+
+function scopedSessions(
+  _userId: string,
+  kgID: string,
+  status: SidebarStatus = "active"
+) {
+  // Every sidebar endpoint (list, counts, unread, read and read-all) scopes
+  // through here, so a chat app whose flag is off (discord) has no threads
+  // anywhere, as the app's own gate hides it.
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === "active"
+    (session) =>
+      session.status === status &&
+      chatAppEnabled(session) &&
+      // publish-a-link films a personal account with no chat apps connected.
+      (!isPublishALinkScenario() || providerFor(session) === "ditto")
   )
+}
+
+function isMessagingConnectorSession(session: Session): boolean {
+  return MESSAGING_CONNECTOR_PROVIDERS.has(providerFor(session))
+}
+
+/**
+ * A chat app's threads show exactly when the app's own gate shows the app
+ * (src/components/apps/nativeAppVisibility.ts), so the simulator can't drift
+ * from it: an app with no gate entry (Google Messages) is always visible.
+ */
+const CHAT_APP_GATE_FLAGS = [FLAG_DISCORD] as const
+
+function chatAppEnabled(session: Session): boolean {
+  if (!isMessagingConnectorSession(session)) return true
+  const features = Object.fromEntries(
+    CHAT_APP_GATE_FLAGS.map((flag) => [flag, simulatorFlagOn(flag)])
+  )
+  return isNativeAppVisible(providerFor(session), features)
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
@@ -168,6 +247,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const pinnedLimit = limitParam(params, "pinnedLimit", 10, 50)
   const q = (params.get("q") ?? "").trim().toLowerCase()
   const provider = requestProviderParam(params.get("provider") ?? "")
+  const status = requestStatusParam(params.get("status"))
   const agentId = (params.get("agentId") ?? "").trim()
   const directory = params.get("view") === "agents"
   if (params.has("view") && !directory) {
@@ -191,7 +271,12 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
       message: "agent directory requires agentCursor",
     })
   }
-  const scoped = scopedSessions(userId, kgID)
+  const excludeConnectors = requestExcludeConnectorsParam(
+    params.get("excludeConnectors") ?? "",
+    directory,
+    provider
+  )
+  const scoped = scopedSessions(userId, kgID, status)
   const registry = agentRegistry(userId, kgID)
   const filtered = directory
     ? []
@@ -203,51 +288,79 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const recentPage = pageByCursor(
     recent,
     params.get("cursor") ?? "",
-    cursorScope(userId, kgID, "recent", q, provider, agentId),
+    cursorScope(userId, kgID, "recent", q, provider, agentId, status),
     limit
   )
   const pinnedPage = pageByCursor(
     pinned,
     params.get("pinnedCursor") ?? "",
-    cursorScope(userId, kgID, "pinned", q, provider, agentId),
+    cursorScope(userId, kgID, "pinned", q, provider, agentId, status),
     pinnedLimit
   )
   // Mirrors chatSidebarAgentsForItems: the agents of the rows in THIS response,
   // then — only when searching — one fixed-size page of matching agents across
   // the scope, deduped against those. `agentCursor` pages that search alone.
+  const sortedRegistryAgents = sortAgents([...registry.values()])
   const matchingAgents = filterAgents(
-    sortAgents([...registry.values()]),
+    sortedRegistryAgents,
     q,
-    provider
+    provider,
+    excludeConnectors
   ).filter((agent) => !agentId || agent.id === agentId)
   const agents = agentsForRows(
     [...recentPage.items, ...pinnedPage.items],
     registry
   )
   let agentNextCursor = ""
+  let firstPartyApps: ChatAgent[] | undefined
   if ((q && !agentId) || directory) {
+    const rawAgentCursor = params.get("agentCursor") ?? ""
     const searchPage = pageAgentsByCursor(
       matchingAgents,
-      params.get("agentCursor") ?? "",
+      rawAgentCursor,
       cursorScope(
         userId,
         kgID,
         directory ? "directory" : "agents",
         q,
         provider,
-        agentId
+        agentId,
+        status,
+        excludeConnectors
       ),
       directory
-        ? limitParam(params, "agentLimit", 50)
+        ? limitParam(params, "agentLimit", 50, MOCK_DIRECTORY_AGENT_LIMIT)
         : MOCK_SIDEBAR_AGENT_SEARCH_LIMIT
     )
     const added = new Set(agents.map((agent) => agent.id))
     for (const agent of searchPage.items) {
       if (added.has(agent.id)) continue
       added.add(agent.id)
-      agents.push(agent)
+      agents.push(
+        directory ? withDirectoryActivity(userId, kgID, agent) : agent
+      )
     }
     agentNextCursor = searchPage.nextCursor
+    if (
+      directory &&
+      !rawAgentCursor &&
+      !q &&
+      !provider &&
+      !agentId &&
+      status === "active"
+    ) {
+      const apps = sortedRegistryAgents
+        .filter((agent) => {
+          const sidebarApp = agent.metadata.sidebarApp
+          return (
+            !!sidebarApp &&
+            typeof sidebarApp === "object" &&
+            (sidebarApp as { placement?: unknown }).placement === "apps"
+          )
+        })
+        .map((agent) => withDirectoryActivity(userId, kgID, agent))
+      if (apps.length > 0) firstPartyApps = apps
+    }
   }
 
   return {
@@ -256,6 +369,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
     ),
     nextCursor: recentPage.nextCursor,
     agents,
+    ...(firstPartyApps ? { firstPartyApps } : {}),
     agentsTotal: matchingAgents.length,
     agentNextCursor,
     pinned: {
@@ -391,6 +505,90 @@ function markRead(
   }
 }
 
+const CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+  "groupme",
+])
+
+function markAllRead(
+  userId: string,
+  kgID: string,
+  options: RequestInit
+): MockChatSidebarResult {
+  const body = parseJsonRecord(options.body)
+  const scope =
+    typeof body.scope === "string" ? body.scope.trim().toLowerCase() : ""
+  const rawProvider =
+    typeof body.provider === "string" ? body.provider.trim().toLowerCase() : ""
+  const agentId = typeof body.agentId === "string" ? body.agentId.trim() : ""
+
+  if (!["all", "apps", "provider", "agent"].includes(scope)) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported read-all scope" },
+    }
+  }
+  if (
+    scope === "provider" &&
+    (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))
+  ) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported provider" },
+    }
+  }
+  if (scope === "agent" && !agentId) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "agentId is required" },
+    }
+  }
+
+  let markedChats = 0
+  let markedMessages = 0
+  for (const session of scopedSessions(userId, kgID)) {
+    const provider = providerFor(session).toLowerCase()
+    const sessionAgent = simulatorSessionAgentId(session)
+    const matches =
+      scope === "all" ||
+      (scope === "apps" && CONNECTOR_PROVIDERS.has(provider)) ||
+      (scope === "provider" && provider === rawProvider) ||
+      (scope === "agent" &&
+        (sessionAgent === agentId ||
+          (agentId === "main" &&
+            (session.id === "main" || sessionAgent === "main"))))
+    if (!matches) continue
+    const state = stateFor(userId, kgID, session)
+    if (!state.unread && state.unreadMessages <= 0) continue
+    markedChats += 1
+    markedMessages += state.unreadMessages ?? 0
+    state.unread = false
+    state.unreadMessages = 0
+    state.version += 1
+    readStates.set(stateKey(userId, kgID, session.id), state)
+  }
+
+  return {
+    handled: true,
+    status: 200,
+    body: {
+      scope,
+      provider: rawProvider || undefined,
+      agentId: agentId || undefined,
+      markedChats,
+      markedMessages,
+      readAt: simulatorTimestamp,
+    },
+  }
+}
+
 function toSidebarItem(userId: string, kgID: string, session: Session) {
   const state = stateFor(userId, kgID, session)
   return {
@@ -410,6 +608,9 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
     unread: state.unread,
     unreadMessages: state.unreadMessages,
     readToken: readTokenFor(userId, kgID, session, state),
+    ...(session.type === "external" && session.metadata?.provider
+      ? { memorySaving: session.memorySaving ?? true }
+      : {}),
   }
 }
 
@@ -435,6 +636,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
+  const savedCustomizations = readSimulatorAgentCustomizations()
   const registry = new Map<string, ChatAgent>()
   for (const id of new Set([...threadsByAgent.keys(), ...rowsById.keys()])) {
     const row = rowsById.get(id)
@@ -448,14 +650,18 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     const activity = threads[0]
       ? safeDate(threads[0].updatedAt)
       : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
+    const savedCustom = savedCustomizations[id]
     registry.set(id, {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
-      name: row?.name ?? (profile ? agentNameFor(profile) : id),
+      name:
+        row?.name ??
+        savedCustom?.name ??
+        (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
-      pinned: row?.pinned ?? !!mainThread?.pinned,
+      pinned: row?.pinned ?? savedCustom?.pinned ?? !!mainThread?.pinned,
       // A standalone agent still owns its (unloaded) main thread.
       threadCount: Math.max(threads.length, 1),
       lastActivityAt: activity,
@@ -468,12 +674,74 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
         ...(profile?.metadata ?? {}),
         provider: profile ? providerFor(profile) : "ditto",
         ...row?.metadata,
+        ...(savedCustom?.avatar ? { avatar: savedCustom.avatar } : {}),
       },
       connections:
         row?.connections ?? (profile ? connectionsFor(profile, id) : []),
     })
   }
   return registry
+}
+
+/**
+ * Mirrors backend hydrateChatSidebarAgentActivity: the directory's unread
+ * counts over the agent's threads, and one line from the newest message of
+ * its most recently active thread.
+ */
+function withDirectoryActivity(
+  userId: string,
+  kgID: string,
+  agent: ChatAgent
+): ChatAgent {
+  const threads = sortSessions(
+    scopedSessions(userId, kgID).filter(
+      (session) => simulatorSessionAgentId(session) === agent.id
+    )
+  )
+  let unreadChats = 0
+  let unreadMessages = 0
+  for (const session of threads) {
+    const state = stateFor(userId, kgID, session)
+    if (state.unread || state.unreadMessages > 0) {
+      unreadChats += 1
+      unreadMessages += state.unreadMessages
+    }
+  }
+  const latest = threads[0]
+  const memory = latest
+    ? // Conversations are stored newest first.
+      simulatorConversationsBySession.get(latest.id)?.[0]
+    : undefined
+  const textOf = (parts: unknown): string =>
+    (Array.isArray(parts) ? parts : [])
+      .map((part: { type?: string; content?: unknown }) =>
+        part?.type === "text" && typeof part.content === "string"
+          ? part.content
+          : ""
+      )
+      .join(" ")
+      .replace(/[#*`>_~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 160)
+  const reply = memory ? textOf(memory.output) : ""
+  const prompt = memory ? textOf(memory.input) : ""
+  return {
+    ...agent,
+    unreadChats,
+    unreadMessages,
+    pendingApprovals: pendingApprovalsByAgent.get(agent.id) ?? 0,
+    lastMessage:
+      memory && latest && (reply || prompt)
+        ? {
+            at: memory.timestamp,
+            threadId: latest.id,
+            text: reply || prompt,
+            senderName: "",
+            fromSelf: !reply,
+          }
+        : undefined,
+  }
 }
 
 /** The agents of these rows only: each row's stored `agentId`, never invented. */
@@ -534,14 +802,36 @@ function filterSessions(
   })
 }
 
+const MESSAGING_CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+  "groupme",
+])
+
 function filterAgents(
   agents: readonly ChatAgent[],
   q: string,
-  provider: string
+  provider: string,
+  excludeConnectors = false
 ) {
   return agents.filter((agent) => {
-    const agentProvider = String(agent.metadata.provider ?? "").toLowerCase()
+    const rawProvider =
+      typeof agent.metadata.provider === "string"
+        ? agent.metadata.provider.trim().toLowerCase()
+        : ""
+    const agentProvider =
+      rawProvider || (agent.kind === "inference_endpoint" ? "inference" : "")
     if (provider && agentProvider !== provider) return false
+    if (
+      excludeConnectors &&
+      (agent.kind === "connector" ||
+        MESSAGING_CONNECTOR_PROVIDERS.has(agentProvider))
+    ) {
+      return false
+    }
     if (!q) return true
     // Directory search includes the active connection identity shown in UI.
     return matchesSearch(
@@ -695,10 +985,15 @@ function cursorScope(
   lane: string,
   q = "",
   provider = "",
-  agentId = ""
+  agentId = "",
+  status: SidebarStatus = "active",
+  excludeConnectors = false
 ) {
-  const base = [userId, kgID, lane, q, provider].join(":")
-  return agentId ? `${base}:agent=${agentId}` : base
+  let scope = [userId, kgID, lane, q, provider].join(":")
+  if (agentId) scope = `${scope}:agent=${agentId}`
+  if (status !== "active") scope = `${scope}:status=${status}`
+  if (excludeConnectors) scope = `${scope}:excludeConnectors=1`
+  return scope
 }
 
 function isSessionAfterCursor(
@@ -772,6 +1067,40 @@ function requestProviderParam(value: string) {
   return provider
 }
 
+function requestExcludeConnectorsParam(
+  value: string,
+  directory: boolean,
+  provider: string
+) {
+  const normalized = value.trim().toLowerCase()
+  let exclude = false
+  if (normalized === "1" || normalized === "true") {
+    exclude = true
+  } else if (
+    normalized !== "" &&
+    normalized !== "0" &&
+    normalized !== "false"
+  ) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors must be a boolean",
+    })
+  }
+  if (exclude && !directory) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors requires view=agents",
+    })
+  }
+  if (exclude && provider) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "excludeConnectors cannot be combined with provider",
+    })
+  }
+  return exclude
+}
+
 function normalizeProviderValue(value: string) {
   const provider = value.trim().toLowerCase()
   if (BACKEND_PROVIDERS.has(provider)) return provider
@@ -801,6 +1130,10 @@ function agentKindFor(session: Session) {
 }
 
 function defaultReadState(session: Session): SidebarReadState {
+  // A scenario may seed a thread's unread count (large-space: 99+ rows).
+  const seeded = simulatorUnreadSeeds.get(session.id)
+  if (seeded !== undefined)
+    return { unread: seeded > 0, unreadMessages: seeded, version: 1 }
   const externalIndex = simulatorSessions
     .filter((candidate) => candidate.type === "external")
     .findIndex((candidate) => candidate.id === session.id)
@@ -845,6 +1178,20 @@ function safeIso(value: string | Date | undefined) {
 
 function safeMs(value: string | Date | undefined) {
   return safeDate(value).getTime()
+}
+
+function parseJsonRecord(
+  body: BodyInit | null | undefined
+): Record<string, unknown> {
+  if (!body || typeof body !== "string") return {}
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
 }
 
 function parseBody(body: BodyInit | null | undefined): { readToken?: string } {

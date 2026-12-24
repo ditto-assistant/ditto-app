@@ -54,16 +54,18 @@ export const routes = {
 //
 // For Local Development:
 //   Run `just dev-setup` to automatically pull the Firebase config from gcloud
-//   This creates .env.development.local with a localhost-only API key
+//   This pulls the dedicated local-QA config from Secret Manager for both
+//   development and staging dev-server modes. See docs/local-qa.md.
 //
 // For Production Builds:
 //   GitHub Actions uses repository secrets (VITE_FIREBASE_*)
-//   The production API key is restricted to heyditto.ai domains only
+//   Hosted builds use the existing production browser key and its API policy.
 //
 // Security Note:
-//   - Development key: Only works on localhost (http://localhost:* and http://127.0.0.1:*)
-//   - Production key: Only works on *.heyditto.ai and Firebase hosting domains
-//   - Both keys are protected by Firebase Security Rules on the backend
+//   - Local QA key: concrete localhost ports plus the Firebase OAuth helper
+//   - Legacy development key: concrete localhost ports only
+//   - Key restrictions identify permitted API usage; Firebase Auth and the
+//     application's authorization rules protect user data.
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start coding tasks on your machines",
+      "features": [
+        {
+          "type": "new",
+          "title": "Launch a prompt on your computer",
+          "description": "For accounts with access to remote coding tasks, start a task on one or more of your connected computers and choose a project and coding setup. You can also start on Ditto Cloud, and open each result in its thread."
+        }
+      ]
+    }
+  ]
+}

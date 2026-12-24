@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import type { User } from "firebase/auth"
@@ -25,7 +26,6 @@ import {
   Github,
   Globe,
   Info,
-  Layers,
   Link2,
   ListFilter,
   Loader2,
@@ -33,9 +33,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Paperclip,
-  Pause,
   PencilLine,
-  Play,
   Plus,
   Redo2,
   RefreshCw,
@@ -51,22 +49,26 @@ import {
 } from "lucide-solid"
 import {
   type Accessor,
-  batch,
   type Component,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
+  snapshot,
   Switch,
+  untrack,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { Dynamic } from "@solidjs/web"
+import { toast, type ToastId } from "@/lib/toast"
+import {
+  getNotificationScopeRevision,
+  onNotificationScopeReset,
+} from "@/components/notifications/notificationList"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
@@ -79,7 +81,7 @@ import {
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type {
   HippiusStorageBucket,
   HippiusStorageObject,
@@ -95,6 +97,7 @@ import {
   redeployAgentApp,
 } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
+import { fetchMemoryBySourcePairID } from "@/api/getSingleMemory"
 import {
   type ArtifactPresentedEventData,
   prompt,
@@ -113,7 +116,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
-import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
+import { JobTranscript } from "@/components/agent-tasks/JobTranscript"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -135,6 +138,13 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
+import {
+  isAudioUploadFile,
+  MAX_AUDIO_ARTIFACT_UPLOAD_BYTES,
+  parseSpaceAppIdFromKg,
+} from "@/api/spaceMediaIngest"
+import { SpaceAudioIngestBar } from "@/components/artifacts/SpaceAudioIngestBar"
 import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
@@ -169,6 +179,7 @@ import {
   useRenameAgentArtifact,
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
+  useUploadSpaceAudioArtifact,
 } from "@/hooks/useAgentArtifacts"
 import {
   useAdoptHippiusStorageObject,
@@ -266,6 +277,8 @@ import {
   useAgentJobEvents,
 } from "@/hooks/useAgentJobs"
 import { useFeature } from "@/hooks/useFeatures"
+import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -280,8 +293,8 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   copyDeployedAppLink,
   openDeployedAppInNewTab,
-  watchDeployedAppUrl,
 } from "@/lib/deployedAppUrl"
+import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -296,6 +309,8 @@ import {
   artifactActionCapabilities,
   artifactDisplayKind,
   artifactViewerCapabilities,
+  deployedAppFrameURL,
+  getArtifactKindLabel,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -306,7 +321,7 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
-  getArtifactKindLabel,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -357,7 +372,6 @@ import {
 } from "@/lib/artifactDrop"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { getPlatformInfo } from "@/lib/platform"
-import { formatMediaTime } from "@/lib/time"
 import {
   cn,
   isAudioFile,
@@ -367,8 +381,6 @@ import {
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
-import { CompactionsList } from "@/components/artifacts/CompactionsList"
-import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   DOCX_CONTENT_TYPE,
   getDocxSession,
@@ -376,6 +388,8 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
+import type { JSX } from "@solidjs/web"
 
 export type SavedItem = {
   id: string
@@ -514,7 +528,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
   { id: "bookmark", label: msg("Pinned") },
-  { id: "compactions", label: msg("Compactions") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -543,7 +556,6 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "image_generation",
   "audio",
   "projects",
-  "compactions",
 ])
 
 export const shouldUseFlatArtifactList = (filter: ArtifactFilter) =>
@@ -712,6 +724,7 @@ export function groupArtifactsByProject(
   options: { namespaceByAgent?: boolean } = {}
 ): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
+  const managedRepositories = new Set<string>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
@@ -749,6 +762,8 @@ export function groupArtifactsByProject(
     const groupKey = groupAgentId
       ? scopedArtifactGroupKey(groupAgentId, dir)
       : dir
+    if (meta?.isRepoArchive === true || meta?.isRepoPlaceholder === true)
+      managedRepositories.add(groupKey)
     let group = groups.get(groupKey)
     if (!group) {
       group = {
@@ -799,8 +814,11 @@ export function groupArtifactsByProject(
     }
   }
 
-  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
-  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
+  // A managed repository intentionally has one resource. Keep ordinary
+  // single-file folders out of Projects while retaining those repositories.
+  const result = Array.from(groups.values()).filter(
+    (g) => g.fileCount >= 2 || managedRepositories.has(g.key)
+  )
   return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 
@@ -836,9 +854,6 @@ const safeExternalOpenURL = (value: string) => {
     return ""
   }
 }
-
-const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
-  attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
 
 const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
@@ -985,6 +1000,7 @@ const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "assistantMessage") ||
       metadataString(artifact, "userMessage") ||
+      artifact.title ||
       artifact.path,
     180
   )
@@ -1209,13 +1225,17 @@ export async function runArtifactAssistantSubmission<TContext, TAttachments>({
   captureContext: () => TContext | null
   upload: (context: TContext) => Promise<TAttachments>
   contextStillActive: (context: TContext) => boolean
-  submit: (context: TContext, attachments: TAttachments) => Promise<void>
-}): Promise<"submitted" | "unavailable" | "stale"> {
+  submit: (
+    context: TContext,
+    attachments: TAttachments
+  ) => Promise<boolean | void>
+}): Promise<"submitted" | "unavailable" | "stale" | "failed"> {
   const context = captureContext()
   if (!context) return "unavailable"
   const attachments = await upload(context)
   if (!contextStillActive(context)) return "stale"
-  await submit(context, attachments)
+  const result = await submit(context, attachments)
+  if (result === false) return "failed"
   return "submitted"
 }
 
@@ -1240,7 +1260,7 @@ const ArtifactChatBox: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -1259,24 +1279,6 @@ const ArtifactChatBox: Component<{
   const audioInputId = `${inputIdPrefix}-audio`
   const imagePreviewUrls = createMemo(() =>
     images().map((file) => URL.createObjectURL(file))
-  )
-
-  createEffect(() => {
-    const urls = imagePreviewUrls()
-    onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
-  })
-
-  createEffect(
-    on(
-      () => props.writeScopeKey,
-      () => {
-        activeUploadController?.abort(
-          new DOMException("Ditto changed during upload", "AbortError")
-        )
-        activeUploadController = null
-      },
-      { defer: true }
-    )
   )
   onCleanup(() => {
     activeUploadController?.abort(
@@ -1504,6 +1506,25 @@ const ArtifactChatBox: Component<{
     const files = event.dataTransfer?.files
     if (files?.length) void addFiles(files)
   }
+
+  createEffect(
+    () => imagePreviewUrls(),
+    () => {
+      const urls = imagePreviewUrls()
+      return () => urls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  )
+
+  createEffect(
+    () => props.writeScopeKey,
+    () => {
+      activeUploadController?.abort(
+        new DOMException("Ditto changed during upload", "AbortError")
+      )
+      activeUploadController = null
+    },
+    { defer: true }
+  )
 
   return (
     <form
@@ -1921,11 +1942,12 @@ const ArtifactAssistantPanel: Component<{
   <div class="w-full overflow-auto p-1">
     <Show when={props.docxJobId}>
       <div class="mb-3">
-        <AgentEventLog
+        <JobTranscript
+          jobId={props.docxJobId!}
+          prompt=""
+          createdAt={props.docxJobCreatedAt ?? ""}
           events={props.docxEvents}
           isRunning={props.docxJobRunning}
-          jobId={props.docxJobId}
-          jobCreatedAt={props.docxJobCreatedAt}
           executionKind="docx"
         />
       </div>
@@ -1978,7 +2000,7 @@ const ArtifactAssistantPanel: Component<{
   </div>
 )
 
-const ArtifactFloatingAssistant: Component<{
+export const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
@@ -2004,65 +2026,106 @@ const ArtifactFloatingAssistant: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
+  let receiptId: ToastId | undefined
+  let deliveredKey = ""
+  let disposed = false
+  const clearReceipt = () => {
+    if (receiptId !== undefined) toast.dismiss(receiptId)
+    receiptId = undefined
+  }
+  const stopScopeReset = onNotificationScopeReset(() => {
+    clearReceipt()
+    // A parent can rerender before its old account data is cleared. Keep the
+    // delivered key suppressed until a new reply or cleared unread state.
+  })
+  onCleanup(() => {
+    disposed = true
+    stopScopeReset()
+    clearReceipt()
+  })
+
+  createEffect(
+    () =>
+      [
+        props.writeScopeKey,
+        props.hasUnread,
+        props.lastAssistantMessage,
+        Boolean(props.pending),
+      ] as const,
+    ([scope, unread, message, pending]) => {
+      if (!unread || !message || pending) {
+        clearReceipt()
+        if (!unread) deliveredKey = ""
+        return
+      }
+      const key = JSON.stringify([scope, message])
+      if (key === deliveredKey) return
+      clearReceipt()
+      deliveredKey = key
+      const accountRevision = getNotificationScopeRevision()
+      const stillCurrent = () =>
+        !disposed &&
+        accountRevision === getNotificationScopeRevision() &&
+        props.writeScopeKey === scope &&
+        props.lastAssistantMessage === message &&
+        props.hasUnread &&
+        !props.pending
+      receiptId = toast.info("Ditto", {
+        id: `artifact-assistant:${scope}`,
+        description: message,
+        retention: "transient",
+        action: {
+          label: t(msg("Show more")),
+          onClick: () => {
+            if (!stillCurrent()) return
+            props.onDismissUnread()
+            props.onOpenHistory()
+          },
+        },
+        cancel: {
+          label: t(msg("Dismiss")),
+          onClick: () => {
+            if (stillCurrent()) props.onDismissUnread()
+          },
+        },
+        // Expiry only retracts the drawer. The unread indicator remains
+        // until the person explicitly dismisses or opens the reply.
+      })
+    }
+  )
+
   return (
     <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
       <Show
-        when={props.open || props.hasUnread}
+        when={props.open || props.pending || props.isBusy}
         fallback={
           <button
             type="button"
             class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => props.onOpenChange(true)}
-            aria-label={t(msg("Edit this file"))}
+            aria-label={
+              props.hasUnread
+                ? t(msg("Edit this file. Unread assistant reply."))
+                : t(msg("Edit this file"))
+            }
           >
             <PencilLine class="h-4 w-4 text-primary" />
             <span>
               <T>Edit</T>
             </span>
+            <Show when={props.hasUnread}>
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-current"
+                aria-hidden="true"
+              />
+            </Show>
           </button>
         }
       >
         <div class="pointer-events-auto w-full max-w-2xl">
-          <Show
-            when={
-              props.hasUnread && props.lastAssistantMessage && !props.pending
-            }
-          >
-            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-                <img
-                  src={DITTO_AVATAR}
-                  alt="Ditto"
-                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
-                />
-                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                  {props.lastAssistantMessage}
-                </p>
-              </div>
-              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  onClick={() => props.onDismissUnread()}
-                >
-                  <T>Dismiss</T>
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  onClick={() => {
-                    props.onDismissUnread()
-                    props.onOpenHistory()
-                  }}
-                >
-                  <T>Show more</T>
-                </button>
-              </div>
-            </div>
-          </Show>
           <Show when={props.pending}>
             {(pending) => (
               <div class="mb-2">
@@ -2241,13 +2304,17 @@ export const canBeginHippiusPublish = (options: {
 export type LoadableQueryData<T> = {
   isLoading: boolean
   isPending: boolean
+  isError?: boolean
+  isRefetchError?: boolean
   data?: T
 }
 
 export const loadedQueryDataOrNull = <T,>(
   query: LoadableQueryData<T>
 ): T | null =>
-  query.isLoading || query.isPending ? null : (query.data ?? null)
+  query.isLoading || query.isPending || (query.isError && !query.isRefetchError)
+    ? null
+    : (query.data ?? null)
 
 const normalizeHippiusFolderPrefix = (prefix: string) => {
   const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
@@ -2558,7 +2625,7 @@ const HippiusBucketObjectRow: Component<{
       style={{
         "padding-left": `${0.5 + depth() * 0.75}rem`,
       }}
-      aria-expanded={props.expanded}
+      aria-expanded={props.expanded ? "true" : "false"}
       onClick={() => props.onToggle(props.item.prefix)}
       title={objectPath()}
     >
@@ -2622,19 +2689,21 @@ const HippiusBucketFolderChildren: Component<
     () => props.bucketBrowserEnabled
   )
   const [showChildLoading, setShowChildLoading] = createSignal(false)
-  const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
-    const list = loadedQueryDataOrNull(childObjectsQuery)
-    return hippiusBucketItemsForRender(
-      list,
-      props.prefix,
-      {
-        isLoading: childObjectsQuery.isLoading,
-        isPending: childObjectsQuery.isPending,
-        isFetching: childObjectsQuery.isFetching,
-      },
-      previous
-    )
-  }, null)
+  const childItems = createMemo<HippiusStorageObject[] | null>(
+    (previous = null) => {
+      const list = loadedQueryDataOrNull(childObjectsQuery)
+      return hippiusBucketItemsForRender(
+        list,
+        props.prefix,
+        {
+          isLoading: childObjectsQuery.isLoading,
+          isPending: childObjectsQuery.isPending,
+          isFetching: childObjectsQuery.isFetching,
+        },
+        previous
+      )
+    }
+  )
   const visibleChildItems = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
     const items = childItems() ?? []
@@ -2649,21 +2718,28 @@ const HippiusBucketFolderChildren: Component<
   })
   const depth = () => props.depth ?? 0
 
-  createEffect(() => {
-    if (
-      childItems() ||
-      (!childObjectsQuery.isLoading && !childObjectsQuery.isPending)
-    ) {
-      setShowChildLoading(false)
-      return
+  createEffect(
+    () => [
+      childItems(),
+      childObjectsQuery.isLoading,
+      childObjectsQuery.isPending,
+    ],
+    () => {
+      if (
+        childItems() ||
+        (!childObjectsQuery.isLoading && !childObjectsQuery.isPending)
+      ) {
+        setShowChildLoading(false)
+        return
+      }
+
+      const timeout = window.setTimeout(() => {
+        setShowChildLoading(true)
+      }, 180)
+
+      return () => window.clearTimeout(timeout)
     }
-
-    const timeout = window.setTimeout(() => {
-      setShowChildLoading(true)
-    }, 180)
-
-    onCleanup(() => window.clearTimeout(timeout))
-  })
+  )
 
   return (
     <Switch>
@@ -2812,7 +2888,7 @@ export const hippiusBucketViewerRead = (
   }
 }
 
-const HippiusBucketArtifactViewer: Component<{
+export const HippiusBucketArtifactViewer: Component<{
   bucket: HippiusStorageBucket
   artifact: AgentArtifact | null
   nativeArtifact: AgentArtifact | null
@@ -2830,6 +2906,7 @@ const HippiusBucketArtifactViewer: Component<{
   onRetry: () => void
   onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const updateContent = useUpdateAgentArtifactContent()
@@ -2849,6 +2926,18 @@ const HippiusBucketArtifactViewer: Component<{
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const audioKgID = useActiveGraphKgID()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => [props.artifact?.id, props.artifact?.agentId, audioKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? props.canDownloadAudio === true
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
     props.read?.revision ??
@@ -2856,43 +2945,6 @@ const HippiusBucketArtifactViewer: Component<{
     props.artifact?.revision ??
     0
   let viewedArtifactId = ""
-
-  createEffect(() => {
-    const artifact = props.artifact
-    if (!artifact) {
-      setDraftContent("")
-      setLoadedSignature("")
-      setViewMode("preview")
-      viewedArtifactId = ""
-      return
-    }
-    if (artifact.id !== viewedArtifactId) {
-      viewedArtifactId = artifact.id
-      setViewMode("preview")
-      if (props.loading && savedContent() === "" && draftContent() !== "") {
-        setLoadedSignature(`${artifact.id}:${currentRevision()}:pending`)
-        return
-      }
-    }
-    const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
-    if (signature !== loadedSignature() && !updateContent.isPending) {
-      setDraftContent(savedContent())
-      setLoadedSignature(signature)
-    }
-  })
-
-  createEffect(() => {
-    if (!props.loading) {
-      setShowBodyLoading(false)
-      return
-    }
-
-    const timeout = window.setTimeout(() => {
-      setShowBodyLoading(true)
-    }, 180)
-
-    onCleanup(() => window.clearTimeout(timeout))
-  })
 
   const shouldAutoEditArtifact = (artifact: AgentArtifact) =>
     artifact.editable &&
@@ -2934,7 +2986,7 @@ const HippiusBucketArtifactViewer: Component<{
       return
     }
     try {
-      const updated = await updateContent.mutateAsync({
+      const updated = await updateContent.mutate({
         agentId: artifact.agentId,
         artifactId: artifact.id,
         content: draftContent(),
@@ -2971,31 +3023,7 @@ const HippiusBucketArtifactViewer: Component<{
     void save({ auto: true })
   }
 
-  createEffect(() => {
-    if (
-      !isDirty() ||
-      isSaving() ||
-      props.loading ||
-      props.read?.truncated ||
-      !actionArtifact()?.editable
-    ) {
-      return
-    }
-
-    let cancelIdleSave = () => {}
-    const timeout = window.setTimeout(() => {
-      cancelIdleSave = scheduleIdleTask(() => {
-        void save({ auto: true })
-      })
-    }, artifactAutosaveDelayMs)
-
-    onCleanup(() => {
-      window.clearTimeout(timeout)
-      cancelIdleSave()
-    })
-  })
-
-  createEffect(() => {
+  onSettled(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
       return
     }
@@ -3012,11 +3040,11 @@ const HippiusBucketArtifactViewer: Component<{
     window.addEventListener("pagehide", handlePageHide)
     document.addEventListener("visibilitychange", handleVisibilityChange)
 
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload)
       window.removeEventListener("pagehide", handlePageHide)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
-    })
+    }
   })
 
   const downloadMarkdown = (artifact: AgentArtifact) => {
@@ -3087,7 +3115,7 @@ const HippiusBucketArtifactViewer: Component<{
     const artifact = existingArtifact ?? (await props.onEnsureArtifact())
     if (!artifact) return null
     try {
-      const state = await publishShare.mutateAsync({
+      const state = await publishShare.mutate({
         agentId: artifact.agentId,
         artifactId: artifact.id,
         visibility,
@@ -3102,8 +3130,12 @@ const HippiusBucketArtifactViewer: Component<{
       }
       return state
     } catch (error) {
-      console.error("Failed to publish Hippius artifact:", error)
-      toast.error(getErrorMessage(error))
+      // A refused handle goes back to the identity dialog to show inline.
+      if (handle && handleRefusalMessage(error)) throw error
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish")),
+        where: "Artifacts › Publish",
+      })
       return null
     }
   }
@@ -3112,16 +3144,100 @@ const HippiusBucketArtifactViewer: Component<{
     const artifact = actionArtifact()
     if (!artifact) return
     try {
-      await unpublishShare.mutateAsync({
+      await unpublishShare.mutate({
         agentId: artifact.agentId,
         artifactId: artifact.id,
       })
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
     } catch (error) {
       console.error("Failed to unpublish Hippius artifact:", error)
       toast.error(getErrorMessage(error))
     }
   }
+
+  createEffect(
+    () => [
+      props.artifact,
+      props.loading,
+      savedContent(),
+      draftContent(),
+      loadedSignature(),
+      currentRevision(),
+      updateContent.isPending,
+    ],
+    () => {
+      const artifact = props.artifact
+      if (!artifact) {
+        setDraftContent("")
+        setLoadedSignature("")
+        setViewMode("preview")
+        viewedArtifactId = ""
+        return
+      }
+      if (artifact.id !== viewedArtifactId) {
+        viewedArtifactId = artifact.id
+        setViewMode("preview")
+        if (props.loading && savedContent() === "" && draftContent() !== "") {
+          setLoadedSignature(`${artifact.id}:${currentRevision()}:pending`)
+          return
+        }
+      }
+      const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
+      if (signature !== loadedSignature() && !updateContent.isPending) {
+        setDraftContent(savedContent())
+        setLoadedSignature(signature)
+      }
+    }
+  )
+
+  createEffect(
+    () => props.loading,
+    () => {
+      if (!props.loading) {
+        setShowBodyLoading(false)
+        return
+      }
+
+      const timeout = window.setTimeout(() => {
+        setShowBodyLoading(true)
+      }, 180)
+
+      return () => window.clearTimeout(timeout)
+    }
+  )
+
+  createEffect(
+    () => [
+      isDirty(),
+      isSaving(),
+      props.loading,
+      props.read?.truncated,
+      actionArtifact()?.editable,
+    ],
+    () => {
+      if (
+        !isDirty() ||
+        isSaving() ||
+        props.loading ||
+        props.read?.truncated ||
+        !actionArtifact()?.editable
+      ) {
+        return
+      }
+
+      let cancelIdleSave = () => {}
+      const timeout = window.setTimeout(() => {
+        cancelIdleSave = scheduleIdleTask(() => {
+          void save({ auto: true })
+        })
+      }, artifactAutosaveDelayMs)
+
+      return () => {
+        window.clearTimeout(timeout)
+        cancelIdleSave()
+      }
+    }
+  )
 
   return (
     <section class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -3172,7 +3288,7 @@ const HippiusBucketArtifactViewer: Component<{
                     </p>
                   </div>
                   <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                    {getArtifactKindLabel(artifact())}
+                    {getArtifactKindLabel(artifact(), props.read?.attachment)}
                   </span>
                 </div>
                 <Show when={canEdit() && isDirty()}>
@@ -3243,23 +3359,28 @@ const HippiusBucketArtifactViewer: Component<{
                     <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
                 </Show>
-                <Show
-                  when={
-                    // Loose bucket objects carry a synthetic `hippius:` id the
-                    // content route cannot serve; adopted rows are real artifacts.
-                    !artifact().id.startsWith("hippius:") &&
-                    canDownloadArtifactFile(artifact(), draftContent())
-                  }
-                >
-                  <ArtifactHeaderAction
-                    label={t(msg("Download file"))}
-                    onClick={() => void fileDownload.download(artifact())}
-                    disabled={
-                      props.loading || fileDownload.downloading(artifact().id)
-                    }
-                  >
-                    <Download class="h-4 w-4" />
-                  </ArtifactHeaderAction>
+                {/* The displayed row keeps a synthetic `hippius:` id the content
+                    route cannot serve; only its saved artifact downloads. */}
+                <Show when={actionArtifact()}>
+                  {(source) => (
+                    <Show
+                      when={
+                        canDownloadArtifactFile(source(), draftContent()) &&
+                        (!isAudioArtifact(artifact()) ||
+                          effectiveCanDownloadAudio())
+                      }
+                    >
+                      <ArtifactHeaderAction
+                        label={t(msg("Download file"))}
+                        onClick={() => void fileDownload.download(source())}
+                        disabled={
+                          props.loading || fileDownload.downloading(source().id)
+                        }
+                      >
+                        <Download class="h-4 w-4" />
+                      </ArtifactHeaderAction>
+                    </Show>
+                  )}
                 </Show>
                 <Show
                   when={
@@ -3293,7 +3414,14 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={props.showOpenAction && openURL()}>
+                <Show
+                  when={
+                    props.showOpenAction &&
+                    openURL() &&
+                    (!isAudioArtifact(artifact()) ||
+                      effectiveCanDownloadAudio())
+                  }
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -3385,6 +3513,7 @@ const HippiusBucketArtifactViewer: Component<{
                   <Match when={true}>
                     <ArtifactBody
                       artifact={artifact()}
+                      contentArtifact={actionArtifact()}
                       readLoading={bodyLoading() && !draftContent()}
                       readError={props.error}
                       viewMode={activeViewMode(artifact())}
@@ -3397,6 +3526,13 @@ const HippiusBucketArtifactViewer: Component<{
                       editorFocusToken={0}
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
+                      }
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={props.canDownloadAudio === true}
+                      onAudioCanDownloadChange={(canDownload) =>
+                        setServerAudioCanDownload(
+                          actionArtifact() ? canDownload : null
+                        )
                       }
                       twoPane
                       readerMode={false}
@@ -3418,6 +3554,7 @@ const HippiusBucketWorkspace: Component<{
   onSearchQueryChange: (value: string) => void
   hideSearchInput?: boolean
   browserPaneWidth?: string
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const [bucketPrefix, setBucketPrefix] = createSignal("")
@@ -3470,7 +3607,7 @@ const HippiusBucketWorkspace: Component<{
     loadedQueryDataOrNull(bucketObjectsQuery)
   )
   const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
-    (previous) => {
+    (previous = null) => {
       const list = bucketObjectList()
       return hippiusBucketItemsForRender(
         list,
@@ -3482,8 +3619,7 @@ const HippiusBucketWorkspace: Component<{
         },
         previous
       )
-    },
-    null
+    }
   )
   const bucketBreadcrumbs = createMemo(() => {
     const normalized = bucketPrefix().replace(/\/+$/, "")
@@ -3624,7 +3760,7 @@ const HippiusBucketWorkspace: Component<{
     setSelectedObjectError(null)
     let readFailed: Error | null = null
     try {
-      const read = await readObjectMutation.mutateAsync({
+      const read = await readObjectMutation.mutate({
         key: item.key,
         bucketID: props.bucket.id,
         startLine: 1,
@@ -3639,12 +3775,12 @@ const HippiusBucketWorkspace: Component<{
         totalBytes: read.totalBytes,
         contentType: read.contentType,
       })
-      batch(() => {
-        setSelectedObjectRead(read)
-        setSelectedObjectURL(read.downloadURL)
-        setSelectedObjectContent(read.content ?? "")
-      })
-      return read.downloadURL || selectedObjectURL()
+
+      setSelectedObjectRead(read)
+      setSelectedObjectURL(read.downloadURL)
+      setSelectedObjectContent(read.content ?? "")
+
+      return read.downloadURL || ""
     } catch (error) {
       readFailed =
         error instanceof Error ? error : new Error("Failed to read file")
@@ -3674,7 +3810,7 @@ const HippiusBucketWorkspace: Component<{
       const itemKey = item.key
       const requestID = loadSequence
       adoptPromise = adoptObjectMutation
-        .mutateAsync({
+        .mutate({
           key: itemKey,
           bucketID: props.bucket.id,
         })
@@ -3692,15 +3828,15 @@ const HippiusBucketWorkspace: Component<{
             totalBytes: artifact.sizeBytes || cached.totalBytes,
             contentType: artifact.contentType || cached.contentType,
           })
-          batch(() => {
-            setSelectedAdoptedArtifact(artifact)
-            if (!selectedObjectURL()) {
-              setSelectedObjectURL(openURL || cached.downloadURL || "")
-            }
-            if (!selectedObjectContent()) {
-              setSelectedObjectContent(artifact.content || cached.content || "")
-            }
-          })
+
+          setSelectedAdoptedArtifact(artifact)
+          if (!selectedObjectURL()) {
+            setSelectedObjectURL(openURL || cached.downloadURL || "")
+          }
+          if (!selectedObjectContent()) {
+            setSelectedObjectContent(artifact.content || cached.content || "")
+          }
+
           return artifact
         })
         .catch((error) => {
@@ -3716,74 +3852,49 @@ const HippiusBucketWorkspace: Component<{
       return adoptPromise
     }
 
-  createEffect(() => {
-    const read = selectedRead()
-    if (!read) return
-    const artifact = read.artifact
-    const key = selectedObjectKey()
-    const openURL =
-      getArtifactOpenURL(artifact) || getAttachmentOpenURL(read.attachment)
-    mergeObjectArtifactOptions(key, {
-      artifact,
-      downloadURL: openURL || undefined,
-      content: read.content,
-      totalLines: read.totalLines,
-      totalBytes: read.totalBytes,
-      contentType: artifact.contentType,
-    })
-    batch(() => {
-      if (selectedObjectContent() !== read.content) {
-        setSelectedObjectContent(read.content)
-      }
-      if (openURL && selectedObjectURL() !== openURL) {
-        setSelectedObjectURL(openURL)
-      }
-    })
-  })
-
   const selectBucketObject = (item: HippiusStorageObject) => {
     if (item.kind === "folder") {
       toggleBucketFolder(item.prefix)
       return
     }
     if (!item.key) return
-    const sameObject = item.key === selectedObjectKey()
+    const detachedItem = snapshot(item)
+    const sameObject = detachedItem.key === selectedObjectKey()
     let nativeArtifact: AgentArtifact | null =
-      objectArtifactOptions()[item.key]?.artifact ??
-      item.artifact ??
+      objectArtifactOptions()[detachedItem.key]?.artifact ??
+      detachedItem.artifact ??
       (sameObject ? selectedAdoptedArtifact() : null)
-    batch(() => {
-      setConfirmDeleteObjectKey("")
-      setSelectedObjectItem(item)
-      if (!sameObject) {
-        const cached = objectArtifactOptions()[item.key] ?? {}
-        setSelectedObjectKey(item.key)
-        nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
-        if (nativeArtifact) {
-          mergeObjectArtifactOptions(item.key, {
-            artifact: nativeArtifact,
-            content: nativeArtifact.content || cached.content,
-            totalLines: nativeArtifact.totalLines || cached.totalLines,
-            totalBytes: nativeArtifact.sizeBytes || cached.totalBytes,
-            contentType: nativeArtifact.contentType || cached.contentType,
-            downloadURL:
-              getArtifactOpenURL(nativeArtifact) || cached.downloadURL,
-          })
-        }
-        setSelectedObjectURL(
-          cached.downloadURL ||
-            (nativeArtifact ? getArtifactOpenURL(nativeArtifact) : "")
-        )
-        setSelectedObjectContent(
-          cached.content ?? nativeArtifact?.content ?? ""
-        )
-        setSelectedObjectRead(cached.read ?? null)
-        setSelectedAdoptedArtifact(nativeArtifact)
-        setSelectedObjectError(null)
+
+    setConfirmDeleteObjectKey("")
+    setSelectedObjectItem(detachedItem)
+    if (!sameObject) {
+      const cached = objectArtifactOptions()[detachedItem.key] ?? {}
+      setSelectedObjectKey(detachedItem.key)
+      nativeArtifact =
+        cached.artifact ?? detachedItem.artifact ?? nativeArtifact
+      if (nativeArtifact) {
+        nativeArtifact = snapshot(nativeArtifact)
+        mergeObjectArtifactOptions(detachedItem.key, {
+          artifact: nativeArtifact,
+          content: nativeArtifact.content || cached.content,
+          totalLines: nativeArtifact.totalLines || cached.totalLines,
+          totalBytes: nativeArtifact.sizeBytes || cached.totalBytes,
+          contentType: nativeArtifact.contentType || cached.contentType,
+          downloadURL: getArtifactOpenURL(nativeArtifact) || cached.downloadURL,
+        })
       }
-    })
+      setSelectedObjectURL(
+        cached.downloadURL ||
+          (nativeArtifact ? getArtifactOpenURL(nativeArtifact) : "")
+      )
+      setSelectedObjectContent(cached.content ?? nativeArtifact?.content ?? "")
+      setSelectedObjectRead(cached.read ?? null)
+      setSelectedAdoptedArtifact(nativeArtifact)
+      setSelectedObjectError(null)
+    }
+
     if (!nativeArtifact) {
-      void loadSelectedObject(item)
+      void loadSelectedObject(detachedItem)
     }
   }
 
@@ -3824,12 +3935,12 @@ const HippiusBucketWorkspace: Component<{
     try {
       const artifact = selectedAdoptedArtifact()
       if (artifact) {
-        await deleteArtifactMutation.mutateAsync({
+        await deleteArtifactMutation.mutate({
           agentId: artifact.agentId,
           artifactId: artifact.id,
         })
       } else {
-        await deleteObjectMutation.mutateAsync({
+        await deleteObjectMutation.mutate({
           key: item.key,
           bucketID: props.bucket.id,
         })
@@ -3862,53 +3973,94 @@ const HippiusBucketWorkspace: Component<{
       contentType: artifact.contentType,
       downloadURL: getArtifactOpenURL(artifact) || selectedObjectURL(),
     })
-    batch(() => {
-      setSelectedAdoptedArtifact(artifact)
-      setSelectedObjectContent(content)
-      setSelectedObjectRead((current) =>
-        current
-          ? {
-              ...current,
-              content,
-              totalLines,
-              totalBytes: new TextEncoder().encode(content).length,
-              truncated: false,
-            }
-          : current
-      )
-    })
+
+    setSelectedAdoptedArtifact(artifact)
+    setSelectedObjectContent(content)
+    setSelectedObjectRead((current) =>
+      current
+        ? {
+            ...current,
+            content,
+            totalLines,
+            totalBytes: new TextEncoder().encode(content).length,
+            truncated: false,
+          }
+        : current
+    )
   }
 
   let lastBucketID = ""
-  createEffect(() => {
-    const nextBucketID = props.bucket.id
-    if (nextBucketID === lastBucketID) return
-    lastBucketID = nextBucketID
-    setObjectArtifactOptions({})
-    navigateToPrefix("")
-  })
 
-  createEffect(() => {
-    if (
-      !bucketBrowserEnabled() ||
-      (!bucketObjectItems() &&
-        (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending))
-    )
-      return
-    const items = visibleObjects()
-    const selectedKey = selectedObjectKey()
-    if (selectedObject()) {
-      return
+  createEffect(
+    () => [selectedRead(), selectedObjectKey()],
+    () => {
+      const read = selectedRead()
+      if (!read) return
+      const artifact = read.artifact
+      const key = selectedObjectKey()
+      const openURL =
+        getArtifactOpenURL(artifact) || getAttachmentOpenURL(read.attachment)
+      mergeObjectArtifactOptions(key, {
+        artifact,
+        downloadURL: openURL || undefined,
+        content: read.content,
+        totalLines: read.totalLines,
+        totalBytes: read.totalBytes,
+        contentType: artifact.contentType,
+      })
+
+      if (selectedObjectContent() !== read.content) {
+        setSelectedObjectContent(read.content)
+      }
+      if (openURL && selectedObjectURL() !== openURL) {
+        setSelectedObjectURL(openURL)
+      }
     }
-    const firstFile = items.find((item) => item.kind === "file" && item.key)
-    if (firstFile) {
-      selectBucketObject(firstFile)
-      return
+  )
+
+  createEffect(
+    () => props.bucket.id,
+    () => {
+      const nextBucketID = props.bucket.id
+      if (nextBucketID === lastBucketID) return
+      lastBucketID = nextBucketID
+      setObjectArtifactOptions({})
+      navigateToPrefix("")
     }
-    if (selectedKey) {
-      resetSelectedObject()
+  )
+
+  createEffect(
+    () => [
+      bucketBrowserEnabled(),
+      bucketObjectItems(),
+      bucketObjectsQuery.isLoading,
+      bucketObjectsQuery.isPending,
+      visibleObjects(),
+      selectedObjectKey(),
+      selectedObject(),
+    ],
+    () => {
+      if (
+        !bucketBrowserEnabled() ||
+        (!bucketObjectItems() &&
+          (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending))
+      )
+        return
+      const items = visibleObjects()
+      const selectedKey = selectedObjectKey()
+      if (selectedObject()) {
+        return
+      }
+      const firstFile = items.find((item) => item.kind === "file" && item.key)
+      if (firstFile) {
+        selectBucketObject(firstFile)
+        return
+      }
+      if (selectedKey) {
+        resetSelectedObject()
+      }
     }
-  })
+  )
 
   return (
     <section class="flex h-full min-h-0 overflow-hidden bg-background">
@@ -4099,6 +4251,7 @@ const HippiusBucketWorkspace: Component<{
           onRetry={() => void loadSelectedObject()}
           onEnsureArtifact={ensureSelectedAdoptedArtifact}
           onSaved={handleObjectSaved}
+          canDownloadAudio={props.canDownloadAudio === true}
         />
       </div>
     </section>
@@ -4131,6 +4284,11 @@ export const ArtifactsWorkspace: Component<{
   const activeKgID = useActiveGraphKgID()
   const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? activeGraph().canAdminister === true
   const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
@@ -4233,6 +4391,16 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
+  createEffect(
+    () => [
+      selectedArtifactId(),
+      workspaceState().selectedArtifactAgentId,
+      activeKgID(),
+    ],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
   const selectedArtifactStoredAgentId = () =>
     workspaceState().selectedArtifactAgentId
   const setSelectedArtifactId = (
@@ -4354,6 +4522,8 @@ export const ArtifactsWorkspace: Component<{
     createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
+  let artifactAssistantScrollRef: HTMLDivElement | undefined
+
   const [artifactAssistantDocxJobId, setArtifactAssistantDocxJobId] =
     createSignal<string>()
   const [artifactAssistantDocxJobKgID, setArtifactAssistantDocxJobKgID] =
@@ -4393,14 +4563,16 @@ export const ArtifactsWorkspace: Component<{
     createSignal(0)
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
-  const shouldOpenArtifactAssistantComposer = requestedEditWithDitto()
+  const shouldOpenArtifactAssistantComposer = untrack(requestedEditWithDitto)
   const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
   const [artifactAssistantHasUnread, setArtifactAssistantHasUnread] =
     createSignal(false)
   const [artifactAssistantComposerOpen, setArtifactAssistantComposerOpen] =
     createSignal(shouldOpenArtifactAssistantComposer)
   // Consume the flag so it doesn't persist across navigations
-  if (shouldOpenArtifactAssistantComposer) setRequestedEditWithDitto(false)
+  onSettled(() => {
+    if (shouldOpenArtifactAssistantComposer) setRequestedEditWithDitto(false)
+  })
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -4429,28 +4601,20 @@ export const ArtifactsWorkspace: Component<{
   let isApplyingEditHistory = false
 
   const usesTreeView = () => !shouldUseFlatArtifactList(filter())
-  // Compactions are per thread: the active thread, or the main thread.
-  const compactionsThreadId = () => activeThreadId() ?? MAIN_SESSION_ID
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        // The Docs tree needs every path to build the folder hierarchy but
-        // renders no previews, so fetch compact (no presigning) — that lets the
-        // whole corpus, including a 1000-file project, load in one request.
-        return { compact: true }
+        // Keep every Docs path for the folder tree while filtering out other
+        // categories before the server cuts each page.
+        return { surface: "documents", compact: true }
       case "image_generation":
-        // Server-side media filter so the Images grid loads only images (with
-        // presigned thumbnails) instead of scanning the whole corpus.
-        return { kind: "image" }
+        return { surface: "images" }
       case "audio":
-        return { kind: "audio" }
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark", compact: true }
+        return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
-      case "compactions":
-        // Rendered from the thread compaction history, not file artifacts.
-        return { compact: true }
     }
   }
   const artifactPageSize = () => {
@@ -4469,10 +4633,7 @@ export const ArtifactsWorkspace: Component<{
       // The Projects view renders from the aggregated projectsQuery below, so we
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
-      enabled: () =>
-        filter() !== "projects" &&
-        filter() !== "compactions" &&
-        !isHippiusWorkspace(),
+      enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
     }
   )
   const isAllConversationsList = () =>
@@ -4617,12 +4778,6 @@ export const ArtifactsWorkspace: Component<{
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
-  createEffect(() => {
-    const artifact = selectedRead()?.artifact
-    if (!artifact || artifact.id !== selectedArtifactId()) return
-    if (artifact.agentId === selectedArtifactStoredAgentId()) return
-    setSelectedArtifactId(artifact.id, artifact.agentId)
-  })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     const read = selectedRead()
@@ -4634,55 +4789,6 @@ export const ArtifactsWorkspace: Component<{
     return listArtifact
   })
   let handledDocxCompletion = ""
-  createEffect(
-    on(
-      () => [selectedArtifactId(), selectedArtifact()] as const,
-      ([selectedID, artifact], previous) => {
-        const selectionChanged = previous?.[0] !== selectedID
-        const jobID = selectedDocxTaskID(selectedID, artifact)
-
-        // A job is the durable conversation for exactly one Word document.
-        // Clear the previous document's task immediately while the next
-        // artifact hydrates, then bind only the task carried by that artifact.
-        // Otherwise a fast A -> B switch leaves A's job in this signal and B's
-        // first edit is proposed as another turn in A's history.
-        setArtifactAssistantDocxJobId(jobID)
-        setArtifactAssistantDocxJobKgID(
-          jobID && artifact ? activeGraph().kgID : undefined
-        )
-
-        if (selectionChanged) {
-          handledDocxCompletion = ""
-          setArtifactAssistantSelectedText("")
-          setArtifactAssistantMessages([])
-          setPendingArtifactAssistantEdit(null)
-        }
-      }
-    )
-  )
-
-  createEffect(() => {
-    const artifact = selectedArtifact()
-    const completed = [...artifactAssistantDocxEvents.events()]
-      .reverse()
-      .find((event) => event.eventType === "docx_completed")
-    if (!artifact || !isDocxArtifact(artifact) || !completed) return
-    const payload = completed.payload as Record<string, unknown>
-    if (
-      typeof payload.artifactId === "string" &&
-      payload.artifactId !== artifact.id
-    ) {
-      return
-    }
-    const completionKey = `${artifactAssistantDocxJobId()}:${completed.id}`
-    if (completionKey === handledDocxCompletion) return
-    handledDocxCompletion = completionKey
-    void (async () => {
-      await queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-      await readQuery.refetch()
-      await artifactsQuery.refetch()
-    })()
-  })
   const captureArtifactAssistantSubmissionContext =
     (): ArtifactAssistantSubmissionContext | null => {
       const user = authUser()
@@ -4773,16 +4879,6 @@ export const ArtifactsWorkspace: Component<{
         )
       })
   })
-  createEffect(
-    on(
-      () => [selectedArtifactId(), selectedArtifact()] as const,
-      ([selectedId, artifact]) => {
-        setImageEditVersions((versions) =>
-          nextImageEditVersionsForSelection(versions, selectedId, artifact)
-        )
-      }
-    )
-  )
   const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
     const parsed = parseDittoLink(href)
     if (!parsed || parsed.kind !== "artifact") return undefined
@@ -4879,44 +4975,6 @@ export const ArtifactsWorkspace: Component<{
 
     return changed ? { ...plan, operations } : plan
   }
-  createEffect(
-    on(
-      () => draftContent(),
-      (content) => {
-        const links = artifactImageLinksFromMarkdown(content)
-        for (const link of links) {
-          if (
-            presentedArtifactImages()[link.id] ||
-            linkedArtifactImages()[link.id] ||
-            loadedArtifacts().some((artifact) => artifact.id === link.id)
-          ) {
-            continue
-          }
-
-          void fetchLinkedArtifactImage(link)
-        }
-      }
-    )
-  )
-  createEffect(
-    on(
-      () => selectedArtifact()?.id ?? "",
-      (currentId, previousId) => {
-        if (!currentId || currentId === previousId) return
-        setPendingArtifactAssistantEdit(null)
-        setArtifactAssistantMessages([])
-        setArtifactAssistantSelectedText("")
-        const artifact = selectedArtifact()
-        setArtifactAssistantDocxJobId(
-          artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
-        )
-        setArtifactAssistantDocxJobKgID(
-          artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
-        )
-      },
-      { defer: true }
-    )
-  )
   const selectedArtifactMountAnchor = createMemo<AgentArtifact | null>(
     (previous) => {
       const artifact = selectedArtifact()
@@ -4941,35 +4999,12 @@ export const ArtifactsWorkspace: Component<{
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
-  createEffect(() => {
-    const bucket = selectedHippiusBucket()
-    if (bucket) {
-      setFilesSurfaceSelection({
-        title: hippiusBucketLabel(bucket),
-        kind: t(msg("Hippius bucket")),
-      })
-      return
-    }
-
-    const artifact = selectedArtifactMountAnchor()
-    const title =
-      props.hideBrowserTitle &&
-      usesSinglePaneFlow() &&
-      workspaceScreen() === "viewer" &&
-      artifact
-        ? artifact.title || artifact.path
-        : ""
-    setFilesSurfaceSelection({
-      title,
-      kind: title && artifact ? getArtifactKindLabel(artifact) : "",
-    })
-  })
-
   onCleanup(() => {
     setFilesSurfaceSelection({ title: "", kind: "" })
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const uploadAudioArtifact = useUploadSpaceAudioArtifact()
   const [fileDropActive, setFileDropActive] = createSignal(false)
   const [fileDropUploading, setFileDropUploading] = createSignal(false)
   const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
@@ -4996,10 +5031,6 @@ export const ArtifactsWorkspace: Component<{
   const isGraphWritable = useSelectedKgWritable()
   const projectActionAvailability = () =>
     artifactProjectActionAvailability(activeGraph())
-  createEffect(() => {
-    if (projectActionAvailability().rename) return
-    setEditingArtifactPath(false)
-  })
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
 
@@ -5159,19 +5190,19 @@ export const ArtifactsWorkspace: Component<{
     setNewDocumentPromptOpen(true)
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return
     const handleOpenNewDocument = () => openNewDocumentPrompt()
     window.addEventListener(
       "ditto:open-new-artifact-document",
       handleOpenNewDocument
     )
-    onCleanup(() => {
+    return () => {
       window.removeEventListener(
         "ditto:open-new-artifact-document",
         handleOpenNewDocument
       )
-    })
+    }
   })
 
   const cancelNewDocumentPrompt = () => {
@@ -5202,7 +5233,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    const artifact = await createArtifact.mutateAsync({
+    const artifact = await createArtifact.mutate({
       agentId: agentId(),
       path,
       title: titleFromPath(path),
@@ -5249,6 +5280,7 @@ export const ArtifactsWorkspace: Component<{
     fileDropController = new AbortController()
     let uploaded = 0
     let skipped = 0
+    let firstError = ""
     try {
       const dropped = await collectDroppedArtifactFiles(transfer)
       if (dropped.length === 0) return
@@ -5259,24 +5291,64 @@ export const ArtifactsWorkspace: Component<{
 
       for (const item of dropped) {
         if (fileDropController.signal.aborted) break
-        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+        const wordFormatError = validateDocxFilename(item.file)
+        if (wordFormatError) {
+          if (!firstError) firstError = wordFormatError
+          skipped += 1
+          continue
+        }
+        const isWordDoc =
+          item.path.toLowerCase().endsWith(".docx") || isDocxFile(item.file)
+        if (isWordDoc && !docxEnabled()) {
+          if (!firstError) {
+            firstError = t(
+              msg("Word (.docx) documents are not enabled on this account.")
+            )
+          }
+          skipped += 1
+          continue
+        }
+        const isAudioDoc = !isWordDoc && isAudioUploadFile(item.file)
+        const maxSize = isAudioDoc
+          ? MAX_AUDIO_ARTIFACT_UPLOAD_BYTES
+          : 25 * 1024 * 1024
+        if (item.file.size > maxSize || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
-          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+          if (isAudioDoc) {
+            const currentKg = activeKgID()
+            await uploadAudioArtifact.mutate({
+              agentId: newDocumentWriteAgentId(),
+              kg: currentKg,
+              file: item.file,
+              title: titleFromPath(item.path),
+              path: item.path,
+              ingestToGraph: Boolean(parseSpaceAppIdFromKg(currentKg)),
+              signal: fileDropController.signal,
+              suppressErrorToast: true,
+            })
+            uploaded += 1
+            continue
+          }
+          const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
                 fileDropController.signal
               )
             : await fileToBase64(item.file, fileDropController.signal)
-          await createArtifact.mutateAsync({
+          await createArtifact.mutate({
             agentId: newDocumentWriteAgentId(),
             path: item.path,
             title: titleFromPath(item.path),
             artifactType: "attachment",
-            fileType: artifactFileType(item.file, item.path),
-            contentType: item.file.type || "application/octet-stream",
+            fileType: isWordDoc
+              ? "docx"
+              : artifactFileType(item.file, item.path),
+            contentType: isWordDoc
+              ? DOCX_CONTENT_TYPE
+              : item.file.type || "application/octet-stream",
             originalFilename: item.file.name,
             contentBase64,
             metadata: {
@@ -5292,6 +5364,7 @@ export const ArtifactsWorkspace: Component<{
             break
           }
           console.error("Failed to upload dropped file:", item.path, error)
+          if (!firstError) firstError = getErrorMessage(error)
           skipped += 1
         }
       }
@@ -5300,8 +5373,14 @@ export const ArtifactsWorkspace: Component<{
         toast.success(
           `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
         )
+        if (skipped > 0 && firstError) {
+          toast.error(firstError)
+        }
       } else if (skipped > 0) {
-        toast.error("No files uploaded. Check size limits and duplicate paths.")
+        toast.error(
+          firstError ||
+            "No files uploaded. Check size limits and duplicate paths."
+        )
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -5378,6 +5457,7 @@ export const ArtifactsWorkspace: Component<{
     if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
       window.clearTimeout(historyCommitTimeout)
     }
+    flush()
     commitEditHistorySnapshot()
   }
 
@@ -5476,8 +5556,6 @@ export const ArtifactsWorkspace: Component<{
         return isAudioArtifact(artifact)
       case "bookmark":
         return isBookmarkArtifact(artifact)
-      case "compactions":
-        return false
     }
   }
   const artifactMatchesSourceFilter = (artifact: AgentArtifact) => {
@@ -5560,16 +5638,6 @@ export const ArtifactsWorkspace: Component<{
             ? t(msg("Try another title, path, or file type."))
             : t(msg("Create a doc or ask Ditto to save Markdown here.")),
         }
-      case "compactions":
-        return {
-          icon: Layers,
-          title: t(msg("No compactions yet")),
-          description: t(
-            msg(
-              "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here."
-            )
-          ),
-        }
       case "projects":
         return {
           icon: Briefcase,
@@ -5642,184 +5710,16 @@ export const ArtifactsWorkspace: Component<{
     if (distanceFromBottom < 240) fetchNextArtifactsPage()
   }
 
-  createEffect(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return
     const mediaQuery = window.matchMedia("(min-width: 768px)")
     const handleChange = () => setIsWideViewport(mediaQuery.matches)
     handleChange()
     mediaQuery.addEventListener("change", handleChange)
-    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+    return () => mediaQuery.removeEventListener("change", handleChange)
   })
 
-  createEffect(
-    on(
-      () => [workspaceScreen(), listScrollKey()] as const,
-      ([screen]) => {
-        if (screen === "browser") scheduleListScrollRestore()
-      }
-    )
-  )
-
-  createEffect(() => {
-    if (usesTreeView()) {
-      fetchNextArtifactsPage()
-      return
-    }
-
-    const element = listScrollRef
-    if (!element || filteredItems().length === 0) return
-    if (element.scrollHeight <= element.clientHeight + 80) {
-      fetchNextArtifactsPage()
-    }
-  })
-
-  createEffect(() => {
-    const initialTarget =
-      modal.getModalState(ModalId.artifacts)?.initialTabId ?? ""
-    if (!initialTarget || initialTarget === handledInitialTarget()) return
-
-    setHandledInitialTarget(initialTarget)
-
-    if (initialTarget === "library" || initialTarget === "bookmarks") {
-      setFilter("bookmark")
-      setWorkspaceScreen("browser")
-      return
-    }
-
-    if (initialTarget === "artifacts") {
-      setFilter("markdown")
-      setWorkspaceScreen("browser")
-      return
-    }
-
-    if (initialTarget.startsWith("artifact:")) {
-      const artifactId = initialTarget.slice("artifact:".length)
-      setFilter("markdown")
-      if (artifactId) {
-        setSelectedArtifactId(artifactId)
-        setViewMode("preview")
-        setWorkspaceScreen("viewer")
-      }
-      return
-    }
-
-    setFilter("markdown")
-  })
-
-  createEffect(
-    on(
-      () => selectedArtifactId(),
-      () => setEditingArtifactPath(false)
-    )
-  )
-
-  createEffect(() => {
-    if (!editingArtifactPath() || typeof window === "undefined") return
-    const frame = window.requestAnimationFrame(() => {
-      artifactPathInputRef?.focus()
-      artifactPathInputRef?.select()
-    })
-    onCleanup(() => window.cancelAnimationFrame(frame))
-  })
-
-  createEffect(() => {
-    if (!newDocumentPromptOpen() || typeof window === "undefined") return
-    const frame = window.requestAnimationFrame(() => {
-      newDocumentPathInputRef?.focus()
-      newDocumentPathInputRef?.select()
-    })
-    onCleanup(() => window.cancelAnimationFrame(frame))
-  })
-
-  createEffect(() => {
-    const suggestions = pathSuggestions()
-    if (selectedPathSuggestionIndex() < suggestions.length) return
-    setSelectedPathSuggestionIndex(0)
-  })
-
-  createEffect(() => {
-    const requestedMode = selectedArtifactWorkspaceMode()
-    if (requestedMode) {
-      setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
-      setWorkspaceScreen("browser")
-      requestArtifactWorkspaceMode(null)
-    }
-  })
-
-  createEffect(() => {
-    const requestedId = selectedArtifactViewerId()
-    if (!requestedId) return
-    setFilter("markdown")
-    setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
-    setViewMode("preview")
-    setWorkspaceScreen("viewer")
-  })
-
-  createEffect(() => {
-    if (isHippiusWorkspace()) return
-
-    const items = filteredItems()
-    const selectedKey = selectedArtifactId() ?? ""
-    const requestedId = selectedArtifactViewerId()
-    if (requestedId) {
-      if (selectedRead()?.artifact.id === requestedId) {
-        clearArtifactViewerRequest()
-        return
-      }
-
-      const requestedItem = items.find((item) => item.id === requestedId)
-      if (!requestedItem) {
-        return
-      }
-      if (selectedArtifactId() !== requestedId) {
-        setSelectedArtifactId(requestedId, requestedItem.artifact.agentId)
-      }
-      setWorkspaceScreen("viewer")
-      clearArtifactViewerRequest()
-      return
-    }
-
-    // The Projects grid renders from the aggregated projectsQuery, not from
-    // filteredItems() — file artifacts are not loaded under this filter, so an
-    // empty/mismatched items list says nothing about the current selection.
-    // Clearing here would immediately wipe the entrypoint a project card just
-    // opened (right pane stuck on "Pick a file to preview").
-    if (filter() === "projects") return
-
-    // A direct file link can select an image while the Docs list is empty.
-    // Keep the independently loaded selection before reconciling list filters.
-    if (
-      selectedKey &&
-      (readQuery.isLoading ||
-        readQuery.isFetching ||
-        readQuery.error ||
-        selectedRead()?.artifact.id === selectedKey)
-    ) {
-      return
-    }
-
-    if (items.length === 0) {
-      if (!listIsLoading()) {
-        setSelectedArtifactId(null)
-      }
-      return
-    }
-
-    const selectionIsVisible =
-      !!selectedKey && items.some((item) => item.id === selectedKey)
-    if (selectionIsVisible) return
-
-    if (!shouldAutoSelectFirstItem()) {
-      if (selectedKey) {
-        setSelectedArtifactId(null)
-      }
-      return
-    }
-
-    selectSavedItem(items[0], false)
-  })
-
-  createEffect(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target
@@ -5839,133 +5739,11 @@ export const ArtifactsWorkspace: Component<{
     }
 
     window.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
-  })
-
-  createEffect(() => {
-    const artifact = selectedArtifact()
-    if (!artifact) {
-      setDraftTitle("")
-      setDraftPath("")
-      setDraftContent("")
-      setDraftSourceArtifactId(null)
-      setDraftSourceSignature("")
-      setLastSavedDraftSignature("")
-      setDraftBaseRevision(0)
-      resetEditHistory(null)
-      return
-    }
-
-    const artifactChanged = draftSourceArtifactId() !== artifact.id
-    if (!canReadArtifactContent(artifact, draftContent())) {
-      const signature = draftSignatureFor(
-        artifact.id,
-        artifact.title,
-        artifact.path,
-        ""
-      )
-      setDraftTitle(artifact.title)
-      setDraftPath(artifact.path)
-      setDraftContent("")
-      setDraftSourceArtifactId(artifact.id)
-      setDraftSourceSignature(signature)
-      setLastSavedDraftSignature(signature)
-      setDraftBaseRevision(artifact.revision)
-      resetEditHistory({
-        artifactId: artifact.id,
-        title: artifact.title,
-        path: artifact.path,
-        content: "",
-      })
-      setViewMode("preview")
-      return
-    }
-
-    const read = selectedRead()
-    if (read?.artifact.id === artifact.id) {
-      const nextSourceSignature = draftSignatureFor(
-        read.artifact.id,
-        read.artifact.title,
-        read.artifact.path,
-        read.content
-      )
-      const currentSignature = currentDraftSignature()
-      const reconciliation = reconcileArtifactEditorRead({
-        artifactChanged,
-        draftSourceSignature: draftSourceSignature(),
-        currentDraftSignature: currentSignature,
-        nextSourceSignature,
-        currentBaseRevision: draftBaseRevision(),
-        nextRevision: read.revision,
-      })
-      if (reconciliation.preserveLocalDraft) return
-      setDraftBaseRevision(reconciliation.baseRevision)
-      if (reconciliation.hasLocalDraftChanges) {
-        setDraftSourceArtifactId(artifact.id)
-        setDraftSourceSignature(nextSourceSignature)
-        setLastSavedDraftSignature(nextSourceSignature)
-        return
-      }
-
-      if (
-        !artifactChanged &&
-        editHistory()?.future.length &&
-        currentSignature === nextSourceSignature
-      ) {
-        setDraftSourceArtifactId(artifact.id)
-        setDraftSourceSignature(nextSourceSignature)
-        setLastSavedDraftSignature(nextSourceSignature)
-        return
-      }
-
-      setDraftTitle(read.artifact.title)
-      setDraftPath(read.artifact.path)
-      setDraftContent(read.content)
-      setDraftSourceArtifactId(artifact.id)
-      setDraftSourceSignature(nextSourceSignature)
-      setLastSavedDraftSignature(nextSourceSignature)
-      if (
-        artifactChanged ||
-        editHistory()?.current.artifactId !== artifact.id
-      ) {
-        resetEditHistory({
-          artifactId: artifact.id,
-          title: read.artifact.title,
-          path: read.artifact.path,
-          content: read.content,
-        })
-      }
-      return
-    }
-
-    if (artifactChanged) {
-      const signature = draftSignatureFor(
-        artifact.id,
-        artifact.title,
-        artifact.path,
-        ""
-      )
-      setDraftTitle(artifact.title)
-      setDraftPath(artifact.path)
-      setDraftContent("")
-      setDraftSourceArtifactId(artifact.id)
-      setDraftSourceSignature(signature)
-      setLastSavedDraftSignature(signature)
-      setDraftBaseRevision(artifact.revision)
-      resetEditHistory({
-        artifactId: artifact.id,
-        title: artifact.title,
-        path: artifact.path,
-        content: "",
-      })
-    }
+    return () => window.removeEventListener("keydown", handleKeyDown)
   })
 
   // Conflicts are per-artifact: switching files clears any pending banner.
   const conflictArtifactKey = createMemo(() => selectedArtifactId())
-  createEffect(
-    on(conflictArtifactKey, () => setSaveConflict(false), { defer: true })
-  )
 
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
@@ -6155,7 +5933,7 @@ export const ArtifactsWorkspace: Component<{
       const baseRevision = options?.baseRevision ?? draftBaseRevision()
       let acknowledgedRevision = baseRevision
       if (shouldSaveContent) {
-        const updated = await updateContent.mutateAsync({
+        const updated = await updateContent.mutate({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
@@ -6169,7 +5947,7 @@ export const ArtifactsWorkspace: Component<{
       }
 
       if (shouldSaveMetadata && !shouldSaveContent) {
-        const updated = await renameArtifact.mutateAsync({
+        const updated = await renameArtifact.mutate({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
@@ -6241,16 +6019,16 @@ export const ArtifactsWorkspace: Component<{
         read.artifact.path,
         read.content
       )
-      batch(() => {
-        setDraftTitle(read.artifact.title)
-        setDraftPath(read.artifact.path)
-        setDraftContent(read.content)
-        setDraftSourceArtifactId(read.artifact.id)
-        setDraftSourceSignature(signature)
-        setLastSavedDraftSignature(signature)
-        setDraftBaseRevision(read.revision)
-        setSaveConflict(false)
-      })
+
+      setDraftTitle(read.artifact.title)
+      setDraftPath(read.artifact.path)
+      setDraftContent(read.content)
+      setDraftSourceArtifactId(read.artifact.id)
+      setDraftSourceSignature(signature)
+      setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(read.revision)
+      setSaveConflict(false)
+
       const authoritative = {
         artifactId: read.artifact.id,
         title: read.artifact.title,
@@ -6258,7 +6036,8 @@ export const ArtifactsWorkspace: Component<{
         content: read.content,
       }
       setEditHistory(
-        recoverableDraft?.artifactId === authoritative.artifactId
+        recoverableDraft &&
+          recoverableDraft.artifactId === authoritative.artifactId
           ? createArtifactConflictReloadHistory(authoritative, recoverableDraft)
           : createArtifactEditHistory(authoritative)
       )
@@ -6673,7 +6452,7 @@ ${instruction}`
     updateDraftContent(nextContent)
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
-    await updateContent.mutateAsync({
+    await updateContent.mutate({
       agentId: artifact.agentId || selectedArtifactAgentId(),
       artifactId: artifact.id,
       content: nextContent,
@@ -6776,11 +6555,11 @@ ${instruction}`
         const current = selectedArtifact()
         const next =
           current && !versions.some((v) => v.id === current.id)
-            ? [...versions, current]
+            ? [...versions, snapshot(current)]
             : versions
         return next.some((v) => v.id === artifact.id)
           ? next
-          : [...next, artifact]
+          : [...next, snapshot(artifact)]
       })
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id, artifact.agentId)
@@ -6867,13 +6646,13 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
-    if (!imageURL || artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!imageURL || artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -6920,16 +6699,18 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
         reply || t(msg("I sent that image edit request."))
       )
       track("artifacts", { action: "assistant_image_edit" })
+      return true
     } catch (error) {
       console.error("Failed to apply image artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
+      return false
     } finally {
       setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
@@ -6942,16 +6723,16 @@ ${instruction}`
     instruction: string,
     _attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error(
         t(msg("The Word document is still opening. Try again in a moment."))
       )
-      return
+      return false
     }
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     const selectedText = artifactAssistantSelectedText().trim()
     const promptWithSelection = selectedText
       ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
@@ -6972,7 +6753,7 @@ ${instruction}`
         baseRevision: session.revision,
         kgID: target.kgID,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       setArtifactAssistantDocxJobId(proposal.jobId)
       setArtifactAssistantDocxJobKgID(target.kgID)
       setArtifactAssistantSelectedText("")
@@ -6989,6 +6770,7 @@ ${instruction}`
       }
       await artifactAssistantDocxJobQuery.refetch()
       track("artifacts", { action: "assistant_docx_edit_dispatched" })
+      return true
     } catch (error) {
       console.error("Failed to start Word artifact edit:", error)
       toast.error(getErrorMessage(error))
@@ -6997,6 +6779,7 @@ ${instruction}`
         t(msg("I couldn't start that Word edit. Please try sending it again.")),
         false
       )
+      return false
     } finally {
       setArtifactAssistantBusy(false)
     }
@@ -7006,30 +6789,28 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean | void> => {
     const { artifact, attachment, target } = context
-    if (artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     if (isImageArtifact(artifact, attachment)) {
-      await submitImageArtifactAssistantInstruction(
+      return await submitImageArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     if (isDocxArtifact(artifact)) {
-      await submitDocxArtifactAssistantInstruction(
+      return await submitDocxArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     const read = selectedRead()
-    if (!read) return
+    if (!read) return false
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
-      return
+      return false
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
@@ -7085,7 +6866,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -7214,33 +6995,7 @@ ${instruction}`
     setWorkspaceScreen("browser")
   }
 
-  createEffect(() => {
-    if (
-      !isDirty() ||
-      isSaving() ||
-      readQuery.error ||
-      selectedIsTruncated() ||
-      saveConflict() ||
-      !selectedArtifact()?.editable ||
-      !selectedRead()
-    ) {
-      return
-    }
-
-    let cancelIdleSave = () => {}
-    const timeout = window.setTimeout(() => {
-      cancelIdleSave = scheduleIdleTask(() => {
-        void handleSave({ auto: true })
-      })
-    }, artifactAutosaveDelayMs)
-
-    onCleanup(() => {
-      window.clearTimeout(timeout)
-      cancelIdleSave()
-    })
-  })
-
-  createEffect(() => {
+  onSettled(() => {
     if (typeof window === "undefined" || typeof document === "undefined") {
       return
     }
@@ -7257,11 +7012,11 @@ ${instruction}`
     window.addEventListener("pagehide", handlePageHide)
     document.addEventListener("visibilitychange", handleVisibilityChange)
 
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload)
       window.removeEventListener("pagehide", handlePageHide)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
-    })
+    }
   })
 
   // Files inside a project folder are managed at the project level; only loose
@@ -7285,7 +7040,7 @@ ${instruction}`
     const target = captureArtifactWriteTarget()
     if (!target) return
     const scrollTop = currentListScrollTop()
-    await deleteArtifact.mutateAsync({
+    await deleteArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
@@ -7359,7 +7114,7 @@ ${instruction}`
     }
     // Invalidate ALL artifact queries to clear paginated caches
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-    track("artifacts", { action: "delete_folder", folder: folderPath })
+    track("artifacts", { action: "delete_folder" })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(
@@ -7415,10 +7170,7 @@ ${instruction}`
       invalidateAllArtifactQueries()
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
-      track("artifacts", {
-        action: "delete_project",
-        project: project.projectDir,
-      })
+      track("artifacts", { action: "delete_project" })
       toast.success(
         res.deleted > 0
           ? res.deleted === 1
@@ -7559,7 +7311,7 @@ ${instruction}`
           toast.error("A file with that name already exists there")
           return
         }
-        await renameArtifact.mutateAsync({
+        await renameArtifact.mutate({
           agentId: artifact.agentId || agentId(),
           artifactId: artifact.id,
           path: destination,
@@ -7637,7 +7389,7 @@ ${instruction}`
       }
 
       for (const move of moves) {
-        await renameArtifact.mutateAsync({
+        await renameArtifact.mutate({
           agentId: move.artifact.agentId || agentId(),
           artifactId: move.artifact.id,
           path: move.path,
@@ -7646,10 +7398,7 @@ ${instruction}`
       }
       if (!artifactWriteTargetStillActive(target)) return
       invalidateAllArtifactQueries()
-      track("artifacts", {
-        action: "move_folder",
-        folder: source.path,
-      })
+      track("artifacts", { action: "move_folder" })
       toast.success(`Moved ${artifactMoveDestinationPath(source.path, "")}`)
     } catch (error) {
       console.error("Failed to move artifact:", error)
@@ -7690,7 +7439,7 @@ ${instruction}`
     let renamed = 0
     for (const artifact of artifacts) {
       try {
-        await renameArtifact.mutateAsync({
+        await renameArtifact.mutate({
           agentId: artifact.agentId || agentId(),
           artifactId: artifact.id,
           path: newPath + artifact.path.slice(oldPath.length),
@@ -7702,7 +7451,7 @@ ${instruction}`
       }
     }
     invalidateAllArtifactQueries()
-    track("artifacts", { action: "rename_folder", folder: oldPath })
+    track("artifacts", { action: "rename_folder" })
     toast.success(t(msg("Renamed folder to {{name}}"), { name: segment }))
     return renamed
   }
@@ -7717,7 +7466,7 @@ ${instruction}`
     const suffix = storedName.slice(stripMdWrapper(storedName).length)
     const newStoredName = newName.trim().replace(/\//g, "-") + suffix
     if (!newStoredName || dir + newStoredName === artifact.path) return
-    await renameArtifact.mutateAsync({
+    await renameArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
       path: dir + newStoredName,
@@ -7756,18 +7505,34 @@ ${instruction}`
   }
 
   const openRenameFile = (artifact: AgentArtifact) => {
+    const detached = snapshot(artifact)
     setRenameState({
       kind: "file",
-      artifact,
-      currentName: stripMdWrapper(artifact.title || artifact.path),
+      artifact: detached,
+      currentName: stripMdWrapper(detached.title || detached.path),
     })
   }
 
   const openFileDetails = (artifact: AgentArtifact) => {
+    const read = selectedRead()
+    const kgID = activeKgID()
+    // The read query is scoped to the current principal and graph. Reuse its
+    // attachment only for the exact row revision it describes.
+    const attachment =
+      read &&
+      read.artifact.id === artifact.id &&
+      read.revision === artifact.revision &&
+      read.artifact.userId === artifact.userId &&
+      read.artifact.agentId === artifact.agentId &&
+      (read.artifact.kgId ?? "") === (artifact.kgId ?? "") &&
+      kgID !== undefined &&
+      (read.artifact.kgId ?? "") === kgID
+        ? read.attachment
+        : undefined
     const fields: ArtifactDetailsData["fields"] = [
       {
         label: t(msg("Type")),
-        value: getArtifactKindLabel(artifact) || t(msg("File")),
+        value: getArtifactKindLabel(artifact, attachment) || t(msg("File")),
       },
       { label: t(msg("Path")), value: artifact.path, mono: true },
     ]
@@ -7822,6 +7587,24 @@ ${instruction}`
     queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
   }
 
+  const appDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
+  const [appDomainsFor, setAppDomainsFor] = createSignal<{
+    target: AppDomainTarget
+    name: string
+  } | null>(null)
+  // Captures the write target when opened, like publishing does, so the
+  // dialog keeps addressing the same app if the active workspace changes.
+  const openAppDomains = (projectDir: string, name = projectDir) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+    setAppDomainsFor({
+      target: { userId: uid, projectDir, kgID: target.kgID },
+      name,
+    })
+  }
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
@@ -7832,13 +7615,29 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(target)) return
       toast.success(t(msg("Published! {{url}}"), { url: result.serviceUrl }))
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
-      console.error("Redeploy failed:", err)
-      toast.error(
-        t(msg("Publish failed: {{error}}"), {
-          error: err instanceof Error ? err.message : t(msg("Unknown error")),
-        })
+      if (
+        authUser()?.uid !== uid ||
+        !activeGraphTargetMatches(target, activeGraph())
       )
+        return
+      notifyError(err, t, {
+        operation: t(msg("Couldn't publish the app")),
+        where: t(msg("Files")),
+        onRetry: () => {
+          if (authUser()?.uid !== uid) {
+            toast.error(t(msg("Account changed. Switch back and try again.")))
+            return false
+          }
+          if (
+            !captureArtifactWriteTarget() ||
+            !artifactWriteTargetStillActive(target)
+          )
+            return false
+          return handleRedeployProject(projectDir)
+        },
+      })
     }
   }
 
@@ -7880,6 +7679,7 @@ ${instruction}`
       })
       // Also invalidate detail queries so current view refreshes
       invalidateAllArtifactQueries()
+      void queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
@@ -7893,8 +7693,7 @@ ${instruction}`
   const currentHandle = createMemo<string>((previous) => {
     const graphHandle = activeShareOwnerHandle(activeGraph(), "")
     if (activeGraph().companyID) return graphHandle
-    const user =
-      userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
+    const user = queryData(userQuery)
     if (!user) return previous ?? ""
     return user.handle.trim()
   })
@@ -7937,7 +7736,7 @@ ${instruction}`
     }
 
     try {
-      const share = await publishShare.mutateAsync({
+      const share = await publishShare.mutate({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
         ...(visibility ? { visibility } : {}),
@@ -7964,13 +7763,17 @@ ${instruction}`
       })
       return share
     } catch (error) {
+      // A refused handle goes back to the identity dialog to show inline.
+      if (options.handle && handleRefusalMessage(error)) throw error
       if (hasErrorStatus(error, 403) && !target.companyID) {
         setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
         return null
       }
-      console.error("Failed to publish artifact:", error)
-      toast.error(getErrorMessage(error))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish")),
+        where: "Files › Publish",
+      })
       return null
     }
   }
@@ -7979,13 +7782,13 @@ ${instruction}`
     const target = captureArtifactWriteTarget()
     if (!target) return
     try {
-      await unpublishShare.mutateAsync({
+      await unpublishShare.mutate({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
       })
       if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
-      toast.success(t(msg("Public link turned off")))
+      toast.success(t(msg("Share link turned off")))
       track("artifacts", {
         action: "unpublish",
         type: artifact.artifactType,
@@ -8004,11 +7807,7 @@ ${instruction}`
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      if (await copyTextToClipboard(meta.serviceUrl as string)) {
-        toast.success(t(msg("App link copied to clipboard")))
-      } else {
-        toast.error(t(msg("Failed to copy app link")))
-      }
+      await copyDeployedAppLink(meta.serviceUrl as string, t)
       return null
     }
     return await publishArtifact(artifact, { visibility, handle })
@@ -8158,7 +7957,7 @@ ${instruction}`
 
             <div class="mt-2 flex min-w-0 items-start">
               <div
-                class="artifact-filter-controls grid w-full min-w-0 grid-cols-3 gap-1.5 sm:grid-cols-6"
+                class="flex w-full min-w-0 flex-wrap gap-1.5"
                 aria-label={t(msg("File filters"))}
               >
                 <For each={filterOptions}>
@@ -8166,15 +7965,17 @@ ${instruction}`
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
-                      aria-pressed={filter() === option.id}
+                      aria-pressed={filter() === option.id ? "true" : "false"}
                       class={cn(
-                        "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex min-h-8 min-w-0 max-w-full items-center justify-center rounded-md border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
                           ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      <span class="min-w-0 truncate">{t(option.label)}</span>
+                      <span class="min-w-0 [overflow-wrap:anywhere]">
+                        {t(option.label)}
+                      </span>
                     </button>
                   )}
                 </For>
@@ -8220,7 +8021,7 @@ ${instruction}`
                   </span>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                    class="inline-flex items-center gap-1 font-medium text-destructive underline hover:decoration-2"
                     onClick={() => {
                       artifactsQuery.refetch()
                     }}
@@ -8232,9 +8033,6 @@ ${instruction}`
               </div>
             </Show>
             <Switch>
-              <Match when={filter() === "compactions"}>
-                <CompactionsList threadId={compactionsThreadId()} />
-              </Match>
               <Match when={filter() === "projects"}>
                 <Switch>
                   <Match when={projectsQuery.isLoading}>
@@ -8271,6 +8069,9 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      onOpenAppDomains={
+                        appDomainsEnabled() ? openAppDomains : undefined
+                      }
                       projectActionsDisabled={
                         !projectActionAvailability().publish
                       }
@@ -8331,7 +8132,10 @@ ${instruction}`
                       }
                       onFolderDetails={openFolderDetails}
                       onRequestDeleteFile={
-                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                        isGraphWritable()
+                          ? (artifact) =>
+                              setDeleteDialogArtifact(snapshot(artifact))
+                          : undefined
                       }
                       onRenameFile={
                         isGraphWritable() ? openRenameFile : undefined
@@ -8579,15 +8383,19 @@ ${instruction}`
                 <AlertCircle class="h-8 w-8 text-destructive" />
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    <T>Artifact did not load</T>
+                    <T>Couldn't open this file</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    <T>
-                      Ditto opened the artifact viewer, but the artifact detail
-                      request failed.
-                    </T>
+                    <T>Choose another file, or try opening this one again.</T>
                   </p>
                 </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void readQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
               </Show>
             </div>
           </Show>
@@ -8685,7 +8493,10 @@ ${instruction}`
                             artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                          {getArtifactKindLabel(artifact)}
+                          {getArtifactKindLabel(
+                            artifact,
+                            selectedRead()?.attachment
+                          )}
                         </span>
                       </Show>
                       <Show
@@ -8882,10 +8693,11 @@ ${instruction}`
                           </Button>
                         </Show>
                         <Show
-                          when={canDownloadArtifactFile(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadArtifactFile(artifact, draftContent()) &&
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio())
+                          }
                         >
                           <Button
                             size="sm"
@@ -8901,7 +8713,13 @@ ${instruction}`
                             </span>
                           </Button>
                         </Show>
-                        <Show when={getArtifactOpenURL(artifact)}>
+                        <Show
+                          when={
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio()) &&
+                            getArtifactOpenURL(artifact)
+                          }
+                        >
                           <Button
                             size="sm"
                             variant="ghost"
@@ -8982,10 +8800,7 @@ ${instruction}`
                                       unpublishArtifact(artifact)
                                     }
                                     onCopyLink={(url) =>
-                                      void handleCopy(
-                                        url,
-                                        t(msg("Public link"))
-                                      )
+                                      void handleCopy(url, t(msg("Share link")))
                                     }
                                   />
                                 </Show>
@@ -9029,18 +8844,7 @@ ${instruction}`
                                           variant="ghost"
                                           class="h-8 min-w-0 px-2 text-xs md:h-7"
                                           onClick={() =>
-                                            void handleCopy(
-                                              url(),
-                                              t(msg("App URL")),
-                                              {
-                                                success: t(
-                                                  msg("App URL copied")
-                                                ),
-                                                failure: t(
-                                                  msg("Could not copy app URL")
-                                                ),
-                                              }
-                                            )
+                                            void copyDeployedAppLink(url(), t)
                                           }
                                         >
                                           <Link2 class="h-4 w-4" />
@@ -9070,6 +8874,18 @@ ${instruction}`
                                               <RefreshCw class="h-4 w-4" />
                                               <T>Publish changes</T>
                                             </DropdownMenuItem>
+                                            <Show when={appDomainsEnabled()}>
+                                              <DropdownMenuItem
+                                                onSelect={() =>
+                                                  openAppDomains(
+                                                    project().projectDir
+                                                  )
+                                                }
+                                              >
+                                                <Globe class="h-4 w-4" />
+                                                <T>Custom domains</T>
+                                              </DropdownMenuItem>
+                                            </Show>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
@@ -9104,7 +8920,7 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                               onClick={() =>
-                                void handleCopy(url(), t(msg("Public link")))
+                                void handleCopy(url(), t(msg("Share link")))
                               }
                               aria-label={t(msg("Copy link"))}
                             >
@@ -9219,7 +9035,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9327,6 +9143,8 @@ ${instruction}`
                                   aria-label={t(msg("Download file"))}
                                   aria-expanded={
                                     downloadMenuArtifactId() === artifact.id
+                                      ? "true"
+                                      : "false"
                                   }
                                   onClick={() => {
                                     setDownloadMenuArtifactId((current) =>
@@ -9513,7 +9331,7 @@ ${instruction}`
                                     unpublishArtifact(artifact)
                                   }
                                   onCopyLink={(url) =>
-                                    void handleCopy(url, t(msg("Public link")))
+                                    void handleCopy(url, t(msg("Share link")))
                                   }
                                 />
                                 <Show when={selectedPublicUrl()}>
@@ -9525,7 +9343,7 @@ ${instruction}`
                                       onClick={() =>
                                         void handleCopy(
                                           url(),
-                                          t(msg("Public link"))
+                                          t(msg("Share link"))
                                         )
                                       }
                                     >
@@ -9577,16 +9395,7 @@ ${instruction}`
                                         variant="ghost"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7"
                                         onClick={() =>
-                                          void handleCopy(
-                                            url(),
-                                            t(msg("App URL")),
-                                            {
-                                              success: t(msg("App URL copied")),
-                                              failure: t(
-                                                msg("Could not copy app URL")
-                                              ),
-                                            }
-                                          )
+                                          void copyDeployedAppLink(url(), t)
                                         }
                                       >
                                         <Link2 class="h-4 w-4" />
@@ -9616,6 +9425,18 @@ ${instruction}`
                                             <RefreshCw class="h-4 w-4" />
                                             <T>Publish changes</T>
                                           </DropdownMenuItem>
+                                          <Show when={appDomainsEnabled()}>
+                                            <DropdownMenuItem
+                                              onSelect={() =>
+                                                openAppDomains(
+                                                  project().projectDir
+                                                )
+                                              }
+                                            >
+                                              <Globe class="h-4 w-4" />
+                                              <T>Custom domains</T>
+                                            </DropdownMenuItem>
+                                          </Show>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
@@ -9662,6 +9483,8 @@ ${instruction}`
                                 aria-label={t(msg("Download file"))}
                                 aria-expanded={
                                   downloadMenuArtifactId() === artifact.id
+                                    ? "true"
+                                    : "false"
                                 }
                                 onClick={() => {
                                   setDownloadMenuArtifactId((current) =>
@@ -9846,7 +9669,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9932,6 +9755,7 @@ ${instruction}`
                         artifact,
                         selectedArtifact()
                       )}
+                      agentId={artifact.agentId || selectedArtifactAgentId()}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
@@ -9953,6 +9777,11 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      canManageSpaceIngest={
+                        activeGraph().canAdminister === true
+                      }
+                      onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
                       imageVersions={selectedImageVersions()}
@@ -10080,15 +9909,7 @@ ${instruction}`
                       </div>
                       <div
                         ref={(el) => {
-                          createEffect(() => {
-                            const _len = artifactAssistantMessages().length
-                            const _pend = pendingArtifactAssistantEdit()
-                            void _len
-                            void _pend
-                            requestAnimationFrame(() => {
-                              el.scrollTop = el.scrollHeight
-                            })
-                          })
+                          artifactAssistantScrollRef = el
                         }}
                         class="min-h-0 flex-1 overflow-auto px-3 py-3"
                       >
@@ -10163,6 +9984,561 @@ ${instruction}`
     </section>
   )
 
+  createEffect(
+    () => [
+      artifactAssistantMessages().length,
+      pendingArtifactAssistantEdit(),
+      artifactAssistantOpen(),
+    ],
+    () => {
+      const el = artifactAssistantScrollRef
+      if (!el) return
+      const frame = requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  )
+
+  createEffect(
+    () => [
+      selectedRead()?.artifact,
+      selectedArtifactId(),
+      selectedArtifactStoredAgentId(),
+    ],
+    () => {
+      const artifact = selectedRead()?.artifact
+      if (!artifact || artifact.id !== selectedArtifactId()) return
+      if (artifact.agentId === selectedArtifactStoredAgentId()) return
+      setSelectedArtifactId(artifact.id, artifact.agentId)
+    }
+  )
+
+  createEffect(
+    () =>
+      [
+        selectedArtifactId(),
+        selectedArtifact(),
+        activeGraph().ready,
+        activeGraph().kgID,
+      ] as const,
+    ([selectedID, artifact, graphReady, graphKgID], previous) => {
+      const selectionChanged = previous?.[0] !== selectedID
+      const previousJobID = previous
+        ? selectedDocxTaskID(previous[0], previous[1])
+        : ""
+      const jobID = selectedDocxTaskID(selectedID, artifact)
+      const currentJobID = untrack(artifactAssistantDocxJobId)
+      const nextJobID =
+        selectionChanged || jobID !== previousJobID ? jobID : currentJobID
+
+      // A job is the durable conversation for exactly one Word document.
+      // Clear the previous document's task immediately on selection change,
+      // rebind whenever the artifact's own task ID changes, and preserve an
+      // in-flight proposal job ID across graph updates or unchanged refetches.
+      if (nextJobID !== currentJobID) {
+        setArtifactAssistantDocxJobId(nextJobID)
+      }
+      setArtifactAssistantDocxJobKgID(
+        nextJobID && artifact && graphReady ? graphKgID : undefined
+      )
+
+      if (selectionChanged) {
+        handledDocxCompletion = ""
+        setArtifactAssistantSelectedText("")
+        setArtifactAssistantMessages([])
+        setPendingArtifactAssistantEdit(null)
+      }
+    }
+  )
+
+  createEffect(
+    () => [
+      selectedArtifact(),
+      artifactAssistantDocxEvents.events(),
+      artifactAssistantDocxJobId(),
+    ],
+    () => {
+      const artifact = selectedArtifact()
+      const completed = [...artifactAssistantDocxEvents.events()]
+        .reverse()
+        .find((event) => event.eventType === "docx_completed")
+      if (!artifact || !isDocxArtifact(artifact) || !completed) return
+      const payload = completed.payload as Record<string, unknown>
+      if (
+        typeof payload.artifactId === "string" &&
+        payload.artifactId !== artifact.id
+      ) {
+        return
+      }
+      const completionKey = `${artifactAssistantDocxJobId()}:${completed.id}`
+      if (completionKey === handledDocxCompletion) return
+      handledDocxCompletion = completionKey
+      void (async () => {
+        await queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        await readQuery.refetch()
+        await artifactsQuery.refetch()
+      })()
+    }
+  )
+
+  createEffect(
+    () => [selectedArtifactId(), selectedArtifact()] as const,
+    ([selectedId, artifact]) => {
+      setImageEditVersions((versions) =>
+        nextImageEditVersionsForSelection(
+          versions,
+          selectedId,
+          artifact && isImageArtifact(artifact) ? snapshot(artifact) : artifact
+        )
+      )
+    }
+  )
+
+  createEffect(
+    () => draftContent(),
+    (content) => {
+      const links = artifactImageLinksFromMarkdown(content)
+      for (const link of links) {
+        if (
+          presentedArtifactImages()[link.id] ||
+          linkedArtifactImages()[link.id] ||
+          loadedArtifacts().some((artifact) => artifact.id === link.id)
+        ) {
+          continue
+        }
+
+        void fetchLinkedArtifactImage(link)
+      }
+    }
+  )
+
+  createEffect(
+    () => [
+      selectedHippiusBucket(),
+      selectedArtifactMountAnchor(),
+      props.hideBrowserTitle,
+      usesSinglePaneFlow(),
+      workspaceScreen(),
+    ],
+    () => {
+      const bucket = selectedHippiusBucket()
+      if (bucket) {
+        setFilesSurfaceSelection({
+          title: hippiusBucketLabel(bucket),
+          kind: t(msg("Hippius bucket")),
+        })
+        return
+      }
+
+      const artifact = selectedArtifactMountAnchor()
+      const title =
+        props.hideBrowserTitle &&
+        usesSinglePaneFlow() &&
+        workspaceScreen() === "viewer" &&
+        artifact
+          ? artifact.title || artifact.path
+          : ""
+      setFilesSurfaceSelection({
+        title,
+        kind: title && artifact ? getArtifactKindLabel(artifact) : "",
+      })
+    }
+  )
+
+  createEffect(
+    () => projectActionAvailability().rename,
+    () => {
+      if (projectActionAvailability().rename) return
+      setEditingArtifactPath(false)
+    }
+  )
+
+  createEffect(
+    () => [workspaceScreen(), listScrollKey()] as const,
+    ([screen]) => {
+      if (screen === "browser") scheduleListScrollRestore()
+    }
+  )
+
+  createEffect(
+    () => [
+      usesTreeView(),
+      filteredItems().length,
+      artifactsQuery.hasNextPage,
+      artifactsQuery.isFetchingNextPage,
+    ],
+    () => {
+      if (usesTreeView()) {
+        fetchNextArtifactsPage()
+        return
+      }
+
+      const element = listScrollRef
+      if (!element || filteredItems().length === 0) return
+      if (element.scrollHeight <= element.clientHeight + 80) {
+        fetchNextArtifactsPage()
+      }
+    }
+  )
+
+  createEffect(
+    () => [
+      modal.getModalState(ModalId.artifacts)?.initialTabId,
+      handledInitialTarget(),
+    ],
+    () => {
+      const initialTarget =
+        modal.getModalState(ModalId.artifacts)?.initialTabId ?? ""
+      if (!initialTarget || initialTarget === handledInitialTarget()) return
+
+      setHandledInitialTarget(initialTarget)
+
+      if (initialTarget === "library" || initialTarget === "bookmarks") {
+        setFilter("bookmark")
+        setWorkspaceScreen("browser")
+        return
+      }
+
+      if (initialTarget === "artifacts") {
+        setFilter("markdown")
+        setWorkspaceScreen("browser")
+        return
+      }
+
+      if (initialTarget.startsWith("artifact:")) {
+        const artifactId = initialTarget.slice("artifact:".length)
+        setFilter("markdown")
+        if (artifactId) {
+          setSelectedArtifactId(artifactId)
+          setViewMode("preview")
+          setWorkspaceScreen("viewer")
+        }
+        return
+      }
+
+      setFilter("markdown")
+    }
+  )
+
+  createEffect(
+    () => selectedArtifactId(),
+    () => {
+      setEditingArtifactPath(false)
+    }
+  )
+
+  createEffect(
+    () => editingArtifactPath(),
+    () => {
+      if (!editingArtifactPath() || typeof window === "undefined") return
+      const frame = window.requestAnimationFrame(() => {
+        artifactPathInputRef?.focus()
+        artifactPathInputRef?.select()
+      })
+      return () => window.cancelAnimationFrame(frame)
+    }
+  )
+
+  createEffect(
+    () => newDocumentPromptOpen(),
+    () => {
+      if (!newDocumentPromptOpen() || typeof window === "undefined") return
+      const frame = window.requestAnimationFrame(() => {
+        newDocumentPathInputRef?.focus()
+        newDocumentPathInputRef?.select()
+      })
+      return () => window.cancelAnimationFrame(frame)
+    }
+  )
+
+  createEffect(
+    () => [pathSuggestions(), selectedPathSuggestionIndex()],
+    () => {
+      const suggestions = pathSuggestions()
+      if (selectedPathSuggestionIndex() < suggestions.length) return
+      setSelectedPathSuggestionIndex(0)
+    }
+  )
+
+  createEffect(
+    () => selectedArtifactWorkspaceMode(),
+    () => {
+      const requestedMode = selectedArtifactWorkspaceMode()
+      if (requestedMode) {
+        setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
+        setWorkspaceScreen("browser")
+        requestArtifactWorkspaceMode(null)
+      }
+    }
+  )
+
+  createEffect(
+    () => [selectedArtifactViewerId(), selectedArtifactViewerAgentId()],
+    () => {
+      const requestedId = selectedArtifactViewerId()
+      if (!requestedId) return
+      setFilter("markdown")
+      setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
+      setViewMode("preview")
+      setWorkspaceScreen("viewer")
+    }
+  )
+
+  createEffect(
+    () => [
+      isHippiusWorkspace(),
+      filteredItems(),
+      selectedArtifactId(),
+      selectedArtifactViewerId(),
+      selectedRead(),
+      filter(),
+      readQuery.isLoading,
+      readQuery.isFetching,
+      readQuery.error,
+      listIsLoading(),
+      shouldAutoSelectFirstItem(),
+    ],
+    () => {
+      if (isHippiusWorkspace()) return
+
+      const items = filteredItems()
+      const selectedKey = selectedArtifactId() ?? ""
+      const requestedId = selectedArtifactViewerId()
+      if (requestedId) {
+        if (selectedRead()?.artifact.id === requestedId) {
+          clearArtifactViewerRequest()
+          return
+        }
+
+        const requestedItem = items.find((item) => item.id === requestedId)
+        if (!requestedItem) {
+          return
+        }
+        if (selectedArtifactId() !== requestedId) {
+          setSelectedArtifactId(requestedId, requestedItem.artifact.agentId)
+        }
+        setWorkspaceScreen("viewer")
+        clearArtifactViewerRequest()
+        return
+      }
+
+      // The Projects grid renders from the aggregated projectsQuery, not from
+      // filteredItems() — file artifacts are not loaded under this filter, so an
+      // empty/mismatched items list says nothing about the current selection.
+      // Clearing here would immediately wipe the entrypoint a project card just
+      // opened (right pane stuck on "Pick a file to preview").
+      if (filter() === "projects") return
+
+      // A direct file link can select an image while the Docs list is empty.
+      // Keep the independently loaded selection before reconciling list filters.
+      if (
+        selectedKey &&
+        (readQuery.isLoading ||
+          readQuery.isFetching ||
+          readQuery.error ||
+          selectedRead()?.artifact.id === selectedKey)
+      ) {
+        return
+      }
+
+      if (items.length === 0) {
+        if (!listIsLoading()) {
+          setSelectedArtifactId(null)
+        }
+        return
+      }
+
+      const selectionIsVisible =
+        !!selectedKey && items.some((item) => item.id === selectedKey)
+      if (selectionIsVisible) return
+
+      if (!shouldAutoSelectFirstItem()) {
+        if (selectedKey) {
+          setSelectedArtifactId(null)
+        }
+        return
+      }
+
+      selectSavedItem(items[0], false)
+    }
+  )
+
+  createEffect(
+    () => [
+      selectedArtifact(),
+      selectedRead(),
+      draftSourceArtifactId(),
+      draftContent(),
+      draftSourceSignature(),
+      currentDraftSignature(),
+      draftBaseRevision(),
+    ],
+    () => {
+      const artifact = selectedArtifact()
+      if (!artifact) {
+        setDraftTitle("")
+        setDraftPath("")
+        setDraftContent("")
+        setDraftSourceArtifactId(null)
+        setDraftSourceSignature("")
+        setLastSavedDraftSignature("")
+        setDraftBaseRevision(0)
+        resetEditHistory(null)
+        return
+      }
+
+      const artifactChanged = draftSourceArtifactId() !== artifact.id
+      if (!canReadArtifactContent(artifact, draftContent())) {
+        const signature = draftSignatureFor(
+          artifact.id,
+          artifact.title,
+          artifact.path,
+          ""
+        )
+        setDraftTitle(artifact.title)
+        setDraftPath(artifact.path)
+        setDraftContent("")
+        setDraftSourceArtifactId(artifact.id)
+        setDraftSourceSignature(signature)
+        setLastSavedDraftSignature(signature)
+        setDraftBaseRevision(artifact.revision)
+        resetEditHistory({
+          artifactId: artifact.id,
+          title: artifact.title,
+          path: artifact.path,
+          content: "",
+        })
+        setViewMode("preview")
+        return
+      }
+
+      const read = selectedRead()
+      if (read?.artifact.id === artifact.id) {
+        const nextSourceSignature = draftSignatureFor(
+          read.artifact.id,
+          read.artifact.title,
+          read.artifact.path,
+          read.content
+        )
+        const currentSignature = currentDraftSignature()
+        const reconciliation = reconcileArtifactEditorRead({
+          artifactChanged,
+          draftSourceSignature: draftSourceSignature(),
+          currentDraftSignature: currentSignature,
+          nextSourceSignature,
+          currentBaseRevision: draftBaseRevision(),
+          nextRevision: read.revision,
+        })
+        if (reconciliation.preserveLocalDraft) return
+        setDraftBaseRevision(reconciliation.baseRevision)
+        if (reconciliation.hasLocalDraftChanges) {
+          setDraftSourceArtifactId(artifact.id)
+          setDraftSourceSignature(nextSourceSignature)
+          setLastSavedDraftSignature(nextSourceSignature)
+          return
+        }
+
+        if (
+          !artifactChanged &&
+          editHistory()?.future.length &&
+          currentSignature === nextSourceSignature
+        ) {
+          setDraftSourceArtifactId(artifact.id)
+          setDraftSourceSignature(nextSourceSignature)
+          setLastSavedDraftSignature(nextSourceSignature)
+          return
+        }
+
+        setDraftTitle(read.artifact.title)
+        setDraftPath(read.artifact.path)
+        setDraftContent(read.content)
+        setDraftSourceArtifactId(artifact.id)
+        setDraftSourceSignature(nextSourceSignature)
+        setLastSavedDraftSignature(nextSourceSignature)
+        if (
+          artifactChanged ||
+          editHistory()?.current.artifactId !== artifact.id
+        ) {
+          resetEditHistory({
+            artifactId: artifact.id,
+            title: read.artifact.title,
+            path: read.artifact.path,
+            content: read.content,
+          })
+        }
+        return
+      }
+
+      if (artifactChanged) {
+        const signature = draftSignatureFor(
+          artifact.id,
+          artifact.title,
+          artifact.path,
+          ""
+        )
+        setDraftTitle(artifact.title)
+        setDraftPath(artifact.path)
+        setDraftContent("")
+        setDraftSourceArtifactId(artifact.id)
+        setDraftSourceSignature(signature)
+        setLastSavedDraftSignature(signature)
+        setDraftBaseRevision(artifact.revision)
+        resetEditHistory({
+          artifactId: artifact.id,
+          title: artifact.title,
+          path: artifact.path,
+          content: "",
+        })
+      }
+    }
+  )
+
+  createEffect(
+    conflictArtifactKey,
+    () => {
+      setSaveConflict(false)
+    },
+    { defer: true }
+  )
+
+  createEffect(
+    () => [
+      isDirty(),
+      isSaving(),
+      readQuery.error,
+      selectedIsTruncated(),
+      saveConflict(),
+      selectedArtifact()?.editable,
+      selectedRead(),
+    ],
+    () => {
+      if (
+        !isDirty() ||
+        isSaving() ||
+        readQuery.error ||
+        selectedIsTruncated() ||
+        saveConflict() ||
+        !selectedArtifact()?.editable ||
+        !selectedRead()
+      ) {
+        return
+      }
+
+      let cancelIdleSave = () => {}
+      const timeout = window.setTimeout(() => {
+        cancelIdleSave = scheduleIdleTask(() => {
+          void handleSave({ auto: true })
+        })
+      }, artifactAutosaveDelayMs)
+
+      return () => {
+        window.clearTimeout(timeout)
+        cancelIdleSave()
+      }
+    }
+  )
+
   return (
     <Switch>
       <Match when={selectedHippiusBucket()}>
@@ -10178,6 +10554,7 @@ ${instruction}`
             onSearchQueryChange={setSearchQuery}
             hideSearchInput={props.hideSearchInput}
             browserPaneWidth={props.browserPaneWidth}
+            canDownloadAudio={activeGraph().canAdminister === true}
           />
         </div>
       </Match>
@@ -10347,6 +10724,15 @@ ${instruction}`
             data={detailsData()}
             onClose={() => setDetailsData(null)}
           />
+          <Show when={appDomainsEnabled()}>
+            <AppDomainsDialog
+              open={appDomainsFor() !== null}
+              onClose={() => setAppDomainsFor(null)}
+              target={appDomainsFor()?.target ?? null}
+              projectName={appDomainsFor()?.name ?? ""}
+              onViewPlans={modal.createCloseHandler(ModalId.artifacts)}
+            />
+          </Show>
         </div>
       </Match>
     </Switch>
@@ -10389,7 +10775,7 @@ const ArtifactsModal: Component = () => {
   const hippiusBuckets = createMemo(() =>
     hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending
       ? []
-      : (hippiusStatusQuery.data?.buckets ?? [])
+      : (queryData(hippiusStatusQuery)?.buckets ?? [])
   )
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()
@@ -10410,13 +10796,6 @@ const ArtifactsModal: Component = () => {
     )
   }
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
-
-  createEffect(() => {
-    const selectedID = selectedHippiusBucketID()
-    if (!selectedID) return
-    if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
-    setSelectedHippiusBucketID(null)
-  })
 
   const switchWorkspace = (threadId: string | null) => {
     setSelectedHippiusBucketID(null)
@@ -10442,7 +10821,7 @@ const ArtifactsModal: Component = () => {
         aria-label={t(msg("Filter files by source: {{label}}"), {
           label: t(sourceFilterLabel()),
         })}
-        aria-pressed={sourceFilter() !== "all"}
+        aria-pressed={sourceFilter() !== "all" ? "true" : "false"}
         title={t(msg("Filter files"))}
         onClick={() => setSourceFilterDialogOpen(true)}
       >
@@ -10457,7 +10836,7 @@ const ArtifactsModal: Component = () => {
         type="button"
         class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={t(msg("Switch artifact workspace"))}
-        aria-expanded={workspaceMenuOpen()}
+        aria-expanded={workspaceMenuOpen() ? "true" : "false"}
         onClick={() => setWorkspaceMenuOpen((open) => !open)}
       >
         <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
@@ -10545,6 +10924,16 @@ const ArtifactsModal: Component = () => {
         </div>
       </Show>
     </div>
+  )
+
+  createEffect(
+    () => [selectedHippiusBucketID(), hippiusBuckets()],
+    () => {
+      const selectedID = selectedHippiusBucketID()
+      if (!selectedID) return
+      if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
+      setSelectedHippiusBucketID(null)
+    }
   )
 
   return (
@@ -10713,25 +11102,18 @@ export const SavedItemFlatList: Component<{
 }> = (props) => {
   const itemKey = (item: SavedItem) =>
     `${normalizeArtifactAgentId(item.artifact.agentId)}:${item.id}`
-  const itemKeys = createMemo(() => props.items.map(itemKey))
-  const itemsByKey = createMemo(
-    () => new Map(props.items.map((item) => [itemKey(item), item]))
-  )
 
   return (
     <div class="space-y-1">
-      <For each={itemKeys()}>
-        {(key) => {
-          const item = () => itemsByKey().get(key)!
-          return (
-            <SavedItemListItem
-              item={item()}
-              selected={props.selectedId === item().id}
-              onSelect={() => props.onSelect(item())}
-              showAgentBadge={props.showAgentBadge}
-            />
-          )
-        }}
+      <For each={props.items} keyed={itemKey}>
+        {(item) => (
+          <SavedItemListItem
+            item={item()}
+            selected={props.selectedId === item().id}
+            onSelect={() => props.onSelect(item())}
+            showAgentBadge={props.showAgentBadge}
+          />
+        )}
       </For>
     </div>
   )
@@ -10771,10 +11153,6 @@ export const ArtifactTreeList: Component<{
     node.type === "folder"
       ? `folder:${node.id}`
       : `file:${normalizeArtifactAgentId(node.item.artifact.agentId)}:${node.id}`
-  const nodeKeys = createMemo(() => props.nodes.map(nodeKey))
-  const nodesByKey = createMemo(
-    () => new Map(props.nodes.map((node) => [nodeKey(node), node]))
-  )
   const folderAgentIdsFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
   ) => {
@@ -10802,15 +11180,14 @@ export const ArtifactTreeList: Component<{
 
   return (
     <div class="space-y-1">
-      <For each={nodeKeys()}>
-        {(key) => {
-          const node = () => nodesByKey().get(key)
+      <For each={props.nodes} keyed={nodeKey}>
+        {(node) => {
           const file = () =>
             node() as Extract<ArtifactTreeNode, { type: "file" }>
           return (
             <Show
               when={
-                node()?.type === "folder"
+                node().type === "folder"
                   ? (node() as Extract<ArtifactTreeNode, { type: "folder" }>)
                   : undefined
               }
@@ -10867,6 +11244,8 @@ export const ArtifactTreeList: Component<{
                         draggable={
                           !!props.onMoveStart &&
                           folderAgentIdsFor(folder()).length === 1
+                            ? "true"
+                            : "false"
                         }
                         onDragStart={(event) => {
                           const agentId = folderTargetFor(folder()).agentId
@@ -10879,7 +11258,7 @@ export const ArtifactTreeList: Component<{
                         }}
                         onDragEnd={() => props.onMoveEnd?.()}
                         class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-expanded={expanded()}
+                        aria-expanded={expanded() ? "true" : "false"}
                         onClick={() => props.onToggle(folder().id)}
                       >
                         <Show
@@ -11023,7 +11402,7 @@ const SavedItemListItem: Component<{
     <div class="group/file relative flex items-stretch">
       <button
         type="button"
-        draggable={!!props.onMoveStart}
+        draggable={props.onMoveStart ? "true" : "false"}
         onDragStart={(event) =>
           props.onMoveStart?.(event, {
             kind: "file",
@@ -11140,13 +11519,61 @@ const SavedItemListItem: Component<{
   )
 }
 
+const bookmarkPairText = (parts: ContentV2[] | undefined) =>
+  parts
+    ?.filter((part) => part.type === "text")
+    .map((part) => part.content ?? "")
+    .join("")
+    .trim() || undefined
+
 const BookmarkArtifactBody: Component<{
   artifact: AgentArtifact
   class?: string
 }> = (props) => {
-  const userMessage = () => metadataString(props.artifact, "userMessage")
-  const assistantMessage = () =>
+  const storedUserMessage = () => metadataString(props.artifact, "userMessage")
+  const storedAssistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
+  // A bookmark in an encrypted graph keeps no copy of the exchange: its
+  // metadata is not sealed, so the server stores only the pair's id. Read the
+  // text from the memory pair itself, which the server opens for the viewer.
+  const [pairText, setPairText] = createSignal<{
+    user?: string
+    assistant?: string
+  }>()
+  const [pairLoading, setPairLoading] = createSignal(false)
+  const userMessage = () => storedUserMessage() || pairText()?.user
+  const assistantMessage = () =>
+    storedAssistantMessage() || pairText()?.assistant
+
+  createEffect(
+    () =>
+      storedUserMessage() || storedAssistantMessage()
+        ? ""
+        : props.artifact.sourcePairID,
+    (sourcePairID) => {
+      setPairText(undefined)
+      setPairLoading(false)
+      if (!sourcePairID) return
+      let live = true
+
+      setPairLoading(true)
+      fetchMemoryBySourcePairID(sourcePairID)
+        .then((memory) => {
+          if (!live) return
+          setPairText({
+            user: bookmarkPairText(memory.input),
+            assistant: bookmarkPairText(memory.output),
+          })
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (live) setPairLoading(false)
+        })
+      return () => {
+        live = false
+      }
+    }
+  )
 
   return (
     <div
@@ -11177,7 +11604,19 @@ const BookmarkArtifactBody: Component<{
           </section>
         </Show>
 
-        <Show when={!userMessage() && !assistantMessage()}>
+        <Show when={pairLoading()}>
+          <div
+            role="status"
+            class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8"
+          >
+            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+            <span class="sr-only">
+              <T>Loading bookmark</T>
+            </span>
+          </div>
+        </Show>
+
+        <Show when={!pairLoading() && !userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
             <p class="text-sm font-medium">
@@ -11209,199 +11648,6 @@ const ArtifactListSkeleton: Component = () => (
     </For>
   </div>
 )
-
-const ArtifactAudioPreview: Component<{
-  url: string
-  openURL: string
-  filename: string
-  onDownload?: () => void
-}> = (props) => {
-  const t = useT()
-  const [isPlaying, setIsPlaying] = createSignal(false)
-  const [currentTime, setCurrentTime] = createSignal(0)
-  const [duration, setDuration] = createSignal(0)
-  const [hasPlaybackError, setHasPlaybackError] = createSignal(false)
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let audioRef!: HTMLAudioElement
-
-  createEffect(() => {
-    const audio = audioRef
-    if (!audio) return
-
-    const syncDuration = () =>
-      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
-    const handlePlay = () => {
-      setHasPlaybackError(false)
-      setIsPlaying(true)
-    }
-    const handlePause = () => setIsPlaying(false)
-    const handleEnded = () => {
-      setIsPlaying(false)
-      setCurrentTime(0)
-    }
-    const handleError = () => {
-      setIsPlaying(false)
-      setHasPlaybackError(true)
-    }
-
-    audio.addEventListener("durationchange", syncDuration)
-    audio.addEventListener("loadedmetadata", syncDuration)
-    audio.addEventListener("timeupdate", handleTimeUpdate)
-    audio.addEventListener("play", handlePlay)
-    audio.addEventListener("pause", handlePause)
-    audio.addEventListener("ended", handleEnded)
-    audio.addEventListener("error", handleError)
-
-    onCleanup(() => {
-      audio.removeEventListener("durationchange", syncDuration)
-      audio.removeEventListener("loadedmetadata", syncDuration)
-      audio.removeEventListener("timeupdate", handleTimeUpdate)
-      audio.removeEventListener("play", handlePlay)
-      audio.removeEventListener("pause", handlePause)
-      audio.removeEventListener("ended", handleEnded)
-      audio.removeEventListener("error", handleError)
-    })
-  })
-
-  createEffect(
-    on(
-      () => props.url,
-      () => {
-        setIsPlaying(false)
-        setCurrentTime(0)
-        setDuration(0)
-        setHasPlaybackError(false)
-        audioRef?.load()
-      }
-    )
-  )
-
-  const progressPercent = () =>
-    duration() > 0 ? Math.min((currentTime() / duration()) * 100, 100) : 0
-
-  const handlePlayPause = async () => {
-    const audio = audioRef
-    if (!audio) return
-
-    if (isPlaying()) {
-      audio.pause()
-      return
-    }
-
-    try {
-      setHasPlaybackError(false)
-      await audio.play()
-    } catch (error) {
-      console.error("Failed to play audio artifact:", error)
-      setHasPlaybackError(true)
-    }
-  }
-
-  const handleSeek = (
-    event: InputEvent & { currentTarget: HTMLInputElement }
-  ) => {
-    const audio = audioRef
-    if (!audio || duration() <= 0) return
-
-    const nextTime = (parseFloat(event.currentTarget.value) / 100) * duration()
-    audio.currentTime = nextTime
-    setCurrentTime(nextTime)
-  }
-
-  return (
-    <div class="flex h-full min-h-0 flex-col bg-muted/10 p-4 sm:p-6">
-      <div class="mx-auto flex min-h-full w-full max-w-3xl items-center">
-        <section class="w-full rounded-md border border-border bg-card p-4 shadow-sm sm:p-6">
-          <div class="flex min-w-0 items-start gap-4">
-            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
-              <Volume2 class="h-6 w-6" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-base font-semibold">{props.filename}</p>
-              <p class="mt-1 text-xs text-muted-foreground">
-                <T>Audio attachment</T>
-              </p>
-            </div>
-          </div>
-
-          <audio ref={audioRef} src={props.url} preload="metadata" />
-
-          <div class="mt-6 flex items-center gap-3">
-            <Button
-              size="icon"
-              variant="outline"
-              class="h-11 w-11 shrink-0 rounded-full"
-              onClick={() => {
-                void handlePlayPause()
-              }}
-              aria-label={
-                isPlaying() ? t(msg("Pause audio")) : t(msg("Play audio"))
-              }
-            >
-              <Show when={isPlaying()} fallback={<Play class="h-5 w-5" />}>
-                <Pause class="h-5 w-5" />
-              </Show>
-            </Button>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="w-10 text-right text-xs tabular-nums text-muted-foreground">
-                  {formatMediaTime(currentTime())}
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={progressPercent()}
-                  onInput={handleSeek}
-                  disabled={duration() <= 0}
-                  class="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary disabled:cursor-not-allowed disabled:opacity-60"
-                  style={{
-                    background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`,
-                  }}
-                  aria-label={t(msg("Audio progress"))}
-                />
-                <span class="w-10 text-xs tabular-nums text-muted-foreground">
-                  {formatMediaTime(duration())}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <Show when={hasPlaybackError()}>
-            <p class="mt-3 text-xs text-destructive">
-              <T>
-                This audio file could not be played inline. Open it in a browser
-                tab to try the original file.
-              </T>
-            </p>
-          </Show>
-
-          <div class="mt-5 flex flex-wrap justify-end gap-2">
-            <Show when={props.onDownload}>
-              {(onDownload) => (
-                <Button variant="outline" onClick={() => onDownload()()}>
-                  <Download class="h-4 w-4" />
-                  <T>Download</T>
-                </Button>
-              )}
-            </Show>
-            <Button
-              variant="outline"
-              onClick={() =>
-                window.open(props.openURL, "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLink class="h-4 w-4" />
-              <T>Open file</T>
-            </Button>
-          </div>
-        </section>
-      </div>
-    </div>
-  )
-}
 
 const sourceEditorTheme = EditorView.theme({
   "&": {
@@ -11448,7 +11694,7 @@ const SourceCodeEditor: Component<{
   let hostRef: HTMLDivElement | undefined
   let editorView: EditorView | undefined
 
-  onMount(() => {
+  onSettled(() => {
     if (!hostRef) return
     editorView = new EditorView({
       parent: hostRef,
@@ -11481,23 +11727,26 @@ const SourceCodeEditor: Component<{
     })
   })
 
-  createEffect(() => {
-    const nextValue = props.value
-    if (!editorView) return
-    const currentValue = editorView.state.doc.toString()
-    if (currentValue === nextValue) return
-    editorView.dispatch({
-      changes: {
-        from: 0,
-        to: currentValue.length,
-        insert: nextValue,
-      },
-    })
-  })
-
   onCleanup(() => {
     editorView?.destroy()
   })
+
+  createEffect(
+    () => props.value,
+    () => {
+      const nextValue = props.value
+      if (!editorView) return
+      const currentValue = editorView.state.doc.toString()
+      if (currentValue === nextValue) return
+      editorView.dispatch({
+        changes: {
+          from: 0,
+          to: currentValue.length,
+          insert: nextValue,
+        },
+      })
+    }
+  )
 
   return (
     <div class="flex h-full min-h-0 flex-col bg-background">
@@ -11580,6 +11829,7 @@ const CsvTablePreview: Component<{
     setSaving(true)
     try {
       props.setContent(stringifyCsv(next))
+      flush()
       await props.onSave()
       setDraftRows(null)
     } finally {
@@ -11777,8 +12027,14 @@ const CsvTablePreview: Component<{
   )
 }
 
-const ArtifactBody: Component<{
+export const ArtifactBody: Component<{
   artifact: AgentArtifact
+  /**
+   * The saved artifact to download, stream or fall back to when `artifact` is
+   * a bucket row with a synthetic id; null when nothing is saved yet. Defaults
+   * to `artifact`.
+   */
+  contentArtifact?: AgentArtifact | null
   readLoading: boolean
   readError: Error | null
   viewMode: ViewMode
@@ -11787,6 +12043,9 @@ const ArtifactBody: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
+  canDownloadAudio?: boolean
+  canManageSpaceIngest?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
   editorFocusToken: number
@@ -11803,14 +12062,48 @@ const ArtifactBody: Component<{
   nativeBottomReachability?: boolean
   docxCommandContainer?: HTMLElement
   onDocxSelectionChange?: (text: string) => void
+  agentId?: string
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const linkRefreshEnabled = useFeature(FLAG_ARTIFACT_LINK_REFRESH)
   const activeKgID = useActiveGraphKgID()
+  const canDownloadAudio = () => props.canDownloadAudio === true
+  const contentArtifact = () =>
+    props.contentArtifact === undefined ? props.artifact : props.contentArtifact
+  const resolvedAgentId = () =>
+    (contentArtifact() ?? props.artifact).agentId || props.agentId || "main"
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
-  const downloadFile = () => fileDownload.download(props.artifact)
-  const downloading = () => fileDownload.downloading(props.artifact.id)
+  const downloadFile = () => {
+    const source = contentArtifact()
+    if (!source) return
+    return fileDownload.download(
+      source.agentId ? source : { ...source, agentId: resolvedAgentId() }
+    )
+  }
+  const downloading = () =>
+    fileDownload.downloading(contentArtifact()?.id ?? "")
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled()) return undefined
+    const kg = activeKgID()
+    if (kg === undefined) return undefined
+    const agentId = resolvedAgentId()
+    const artifactId = contentArtifact()?.id
+    if (!artifactId) return undefined
+    return async (signal: AbortSignal): Promise<Blob> => {
+      if (activeKgID() !== kg) {
+        throw new DOMException("The file workspace changed", "AbortError")
+      }
+      const response = await fetchAgentArtifactContent(agentId, artifactId, {
+        kg,
+        signal,
+      })
+      return response.blob()
+    }
+  })
   const displayKind = createMemo(() => {
     const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
@@ -11830,13 +12123,19 @@ const ArtifactBody: Component<{
     props.artifact.title ||
     props.artifact.path ||
     "Artifact"
-  const audioURL = () => getAttachmentPreviewURL(props.attachment) || openURL()
-  const audioOpenURL = () =>
-    getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  // Share this decision between the editor gate and live preview. Rejected
+  // metadata must neither load as a live app nor suppress the HTML editor.
+  const serviceUrl = createMemo(() => {
+    const raw = props.artifact.metadata?.serviceUrl
+    return (
+      deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+      undefined
+    )
+  })
   const nativeBottomReachabilityClass = () =>
     props.nativeBottomReachability
       ? "native-bottom-reachability-scroll"
@@ -11911,8 +12210,7 @@ const ArtifactBody: Component<{
           displayKind() === "html" &&
           props.viewMode === "edit" &&
           props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          !serviceUrl()
         }
       >
         <SourceCodeEditor
@@ -11924,26 +12222,13 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch
-          const serviceUrl = createMemo(() => {
-            const m = props.artifact.metadata as
-              | Record<string, unknown>
-              | undefined
-            return (m?.serviceUrl as string | undefined) || undefined
-          })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
+          const projectDir = () =>
+            deployableArtifactProjectTarget(props.artifact)?.projectDir
           // A Space-only app refuses its own URL; it loads through a session
-          // the backend opens for a member (DITTO-818). Resolved in an effect
-          // so this never suspends the preview.
-          const [liveSrc, setLiveSrc] = createSignal<string | null>()
-          createEffect(
-            on(serviceUrl, (url) => {
-              setLiveSrc(undefined)
-              if (!url) return
-              onCleanup(watchDeployedAppUrl(url, setLiveSrc))
-            })
-          )
+          // the backend opens for a member (DITTO-818).
+          const liveSrc = useDeployedAppSrc(() => serviceUrl() ?? "")
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
@@ -11956,6 +12241,17 @@ const ArtifactBody: Component<{
                   </span>
                 </Show>
                 <Show when={serviceUrl()}>
+                  <Show
+                    when={
+                      !projectDir() &&
+                      meta()?.projectType !== "code" &&
+                      (props.onRedeployProject || props.onUnpublishProject)
+                    }
+                  >
+                    <span role="status" class="text-xs text-muted-foreground">
+                      <T>Project folder missing. Publishing is unavailable.</T>
+                    </span>
+                  </Show>
                   <div class="ml-auto">
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -11981,35 +12277,28 @@ const ArtifactBody: Component<{
                           <ExternalLink class="h-4 w-4" />
                           <T>Open in new tab</T>
                         </DropdownMenuItem>
-                        <Show when={props.onRedeployProject}>
+                        <Show when={props.onRedeployProject && projectDir()}>
                           <DropdownMenuItem
                             disabled={props.projectActionsDisabled}
                             onClick={() => {
-                              const projectDir = meta()?.projectDir as
-                                | string
-                                | undefined
-                              if (!projectDir) return
-                              void props.onRedeployProject!(projectDir)
+                              const dir = projectDir()
+                              if (!dir) return
+                              void props.onRedeployProject!(dir)
                             }}
                           >
                             <RefreshCw class="h-4 w-4" />
                             <T>Publish changes</T>
                           </DropdownMenuItem>
                         </Show>
-                        <DropdownMenuSeparator />
-                        <Show when={props.onUnpublishProject}>
+                        <Show when={props.onUnpublishProject && projectDir()}>
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             disabled={props.projectActionsDisabled}
                             onClick={() => {
-                              const projectDir = meta()?.projectDir as
-                                | string
-                                | undefined
-                              if (!projectDir || !serviceUrl()) return
-                              void props.onUnpublishProject!(
-                                projectDir,
-                                serviceUrl()!
-                              )
+                              const dir = projectDir()
+                              if (!dir || !serviceUrl()) return
+                              void props.onUnpublishProject!(dir, serviceUrl()!)
                             }}
                           >
                             <X class="h-4 w-4" />
@@ -12021,37 +12310,59 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              {/* While a live app's address resolves there is nothing to
-                  load yet: say so rather than show an empty frame. */}
+              {/* A srcdoc frame would share the app's origin, so inline HTML
+                  never gets allow-same-origin. serviceUrl has already passed
+                  deployedAppFrameURL. A public app loads that run.app URL; a
+                  Space-only one loads a member's session URL on the API
+                  (DITTO-818), which stays opaque because the API host is not
+                  the app's own origin. Public full-stack apps keep theirs for
+                  relative fetches, storage and cookies. One frame per
+                  address, so a stale srcdoc never covers a live URL and
+                  changed sandbox flags apply. */}
               <Show
-                when={!serviceUrl() || liveSrc() !== undefined}
+                when={serviceUrl()}
                 fallback={
-                  <div
-                    class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Opening the live app…</T>
-                  </div>
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox()}
+                    class="flex-1 border-0 bg-white"
+                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    title={t(msg("HTML Preview"))}
+                  />
                 }
               >
-                <iframe
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                  class="flex-1 border-0 bg-white"
-                  src={serviceUrl() ? (liveSrc() ?? undefined) : undefined}
-                  srcdoc={
-                    serviceUrl()
-                      ? liveSrc() === null
-                        ? privateAppNotice(
-                            t(msg("This app is private to its Space."))
-                          )
-                        : undefined
-                      : extractHtmlFromCodeBlock(props.content)
-                  }
-                  title={
-                    serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                  }
-                />
+                <Switch>
+                  {/* While the address resolves there is nothing to load
+                      yet: say so rather than show an empty frame. */}
+                  <Match when={liveSrc() === undefined}>
+                    <div
+                      class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Opening the live app…</T>
+                    </div>
+                  </Match>
+                  <Match when={liveSrc() === null}>
+                    <iframe
+                      sandbox={legacyHtmlFrameSandbox()}
+                      class="flex-1 border-0 bg-white"
+                      srcdoc={privateAppNotice(
+                        t(msg("This app is private to its Space."))
+                      )}
+                      title={t(msg("Live App"))}
+                    />
+                  </Match>
+                  <Match when={liveSrc()} keyed>
+                    {(url) => (
+                      <iframe
+                        sandbox={legacyHtmlFrameSandbox(url)}
+                        class="flex-1 border-0 bg-white"
+                        src={url}
+                        title={t(msg("Live App"))}
+                      />
+                    )}
+                  </Match>
+                </Switch>
               </Show>
             </div>
           )
@@ -12181,7 +12492,7 @@ const ArtifactBody: Component<{
                         aria-label={t(msg("Select image version {{n}}"), {
                           n: index() + 1,
                         })}
-                        aria-pressed={selected()}
+                        aria-pressed={selected() ? "true" : "false"}
                       >
                         <Show when={versionURL}>
                           {(url) => (
@@ -12259,20 +12570,67 @@ const ArtifactBody: Component<{
           onSave={props.onSave}
         />
       </Match>
-      <Match when={displayKind() === "pdf" && openURL()}>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          (!!openURL() || (linkRefreshEnabled() && !!loadPdfFallback()))
+        }
+      >
         <div class="flex h-full min-h-0 flex-col bg-background">
           <div class="min-h-0 flex-1 overflow-hidden bg-background">
-            <PdfPreview url={openURL()} filename={filename()} />
+            <Show
+              when={`${resolvedAgentId()}:${props.artifact.id}:${activeKgID() ?? ""}`}
+              keyed
+            >
+              {(previewKey) => (
+                <PdfPreview
+                  sourceKey={previewKey}
+                  url={openURL()}
+                  filename={filename()}
+                  loadFallback={loadPdfFallback()}
+                  onDownload={
+                    contentArtifact() ? () => void downloadFile() : undefined
+                  }
+                  downloading={downloading()}
+                  preferDownloadRecovery={linkRefreshEnabled()}
+                />
+              )}
+            </Show>
           </div>
         </div>
       </Match>
-      <Match when={displayKind() === "audio" && audioURL()}>
-        <ArtifactAudioPreview
-          url={audioURL()}
-          openURL={audioOpenURL()}
-          onDownload={() => void downloadFile()}
-          filename={audioFilename()}
-        />
+      <Match
+        when={
+          displayKind() === "audio" &&
+          !props.readLoading &&
+          !props.readError &&
+          contentArtifact()
+        }
+      >
+        {(source) => (
+          <div class="flex w-full flex-col items-center">
+            <ArtifactAudioPlayer
+              agentId={source().agentId}
+              artifactId={source().id}
+              kg={activeKgID()}
+              kgReady={activeKgID() !== undefined}
+              filename={audioFilename()}
+              contentType={
+                props.attachment?.contentType || props.artifact.contentType
+              }
+              canDownload={canDownloadAudio()}
+              onCanDownloadChange={props.onAudioCanDownloadChange}
+              downloading={downloading()}
+              onDownload={() => void downloadFile()}
+            />
+            <SpaceAudioIngestBar
+              artifactId={source().id}
+              kg={activeKgID()}
+              title={props.artifact.title || audioFilename()}
+              canManage={props.canManageSpaceIngest === true}
+            />
+          </div>
+        )}
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
@@ -12296,7 +12654,9 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={openURL()}>
+      <Match
+        when={openURL() && (displayKind() !== "audio" || canDownloadAudio())}
+      >
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
           {(() => {
             const PreviewIcon = getArtifactIcon(props.artifact)
@@ -12308,7 +12668,7 @@ const ArtifactBody: Component<{
               <Show
                 when={props.artifact.metadata?.source === "hippius"}
                 fallback={t(msg("{{kind}} stored from this agent."), {
-                  kind: getArtifactKindLabel(props.artifact),
+                  kind: getArtifactKindLabel(props.artifact, props.attachment),
                 })}
               >
                 <T>Stored in your Hippius bucket.</T>
@@ -12316,14 +12676,16 @@ const ArtifactBody: Component<{
             </p>
           </div>
           <div class="flex flex-wrap items-center justify-center gap-2">
-            <Button
-              variant="outline"
-              disabled={downloading()}
-              onClick={() => void downloadFile()}
-            >
-              <Download class="h-4 w-4" />
-              <T>Download</T>
-            </Button>
+            <Show when={contentArtifact()}>
+              <Button
+                variant="outline"
+                disabled={downloading()}
+                onClick={() => void downloadFile()}
+              >
+                <Download class="h-4 w-4" />
+                <T>Download</T>
+              </Button>
+            </Show>
             <Button
               variant="outline"
               onClick={() =>
@@ -12367,6 +12729,7 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  onOpenAppDomains?: (projectDir: string, name: string) => void
   projectActionsDisabled?: boolean
   // Keys of projects whose deletion is in flight (owned by the parent so the
   // state survives list re-renders); their cards show a "Deleting…" status.
@@ -12511,8 +12874,12 @@ function ProjectCardList(props: {
             <div
               class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 aria-busy:opacity-60"
               role="button"
-              tabIndex={0}
-              aria-busy={opening() === project.key || isDeleting(project)}
+              tabindex={0}
+              aria-busy={
+                opening() === project.key || isDeleting(project)
+                  ? "true"
+                  : "false"
+              }
               onClick={() => {
                 if (isDeleting(project)) return
                 void openProject(project)
@@ -12636,7 +13003,7 @@ function ProjectCardList(props: {
                           <T>View files</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() => setDetailsProject(project)}
+                          onSelect={() => setDetailsProject(snapshot(project))}
                         >
                           <Info class="h-4 w-4" />
                           <T>Details</T>
@@ -12682,7 +13049,7 @@ function ProjectCardList(props: {
                       <T>View project files</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onSelect={() => setDetailsProject(project)}
+                      onSelect={() => setDetailsProject(snapshot(project))}
                     >
                       <Info class="h-4 w-4" />
                       <T>Details</T>
@@ -12728,6 +13095,24 @@ function ProjectCardList(props: {
                         ) : (
                           <T>Publish</T>
                         )}
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onOpenAppDomains && project.serviceUrl}>
+                      <DropdownMenuItem
+                        disabled={
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
+                        }
+                        onSelect={() =>
+                          props.onOpenAppDomains?.(
+                            project.projectDir,
+                            project.name
+                          )
+                        }
+                      >
+                        <Globe class="h-4 w-4" />
+                        <T>Custom domains</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onUnpublishProject && project.serviceUrl}>

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent conversations",
+      "features": [
+        {
+          "type": "new",
+          "title": "See when a message comes from another agent",
+          "description": "Agent messages now include a clear sender label, making it easier to distinguish an agent’s message from your own in a conversation."
+        }
+      ]
+    }
+  ]
+}

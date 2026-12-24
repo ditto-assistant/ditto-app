@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -6,14 +7,21 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, For, type JSX } from "solid-js"
+import { createSignal, For } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FilterValues } from "@/hooks/useAllServices"
 import type { LLMModel } from "@/api/services"
 import type { ModelCurationResponse } from "@/api/modelCuration"
-import { DEFAULT_PREFERENCES } from "@/constants"
+import {
+  DEFAULT_MANUAL_MODEL,
+  DEFAULT_MANUAL_REASONING,
+  DEFAULT_PREFERENCES,
+} from "@/constants"
+import { type AutoLevel, autoLevelOf, autoModelId } from "@/lib/autoModel"
 import type { ModelPreferences } from "@/types/llm"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 
 interface CatalogState {
   models: LLMModel[]
@@ -30,6 +38,9 @@ interface CurationState {
 }
 
 const mocks = vi.hoisted(() => ({
+  graphCanWrite: true,
+  companyID: undefined as string | undefined,
+  scopedFusion: undefined as (() => string | undefined) | undefined,
   filters: {
     search: "",
     speed: null,
@@ -59,6 +70,96 @@ const mocks = vi.hoisted(() => ({
   fetchNext: vi.fn(),
   refetchCuration: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  readBilling: undefined as undefined | (() => BillingResources | undefined),
+  writeBilling: undefined as
+    | undefined
+    | ((value: BillingResources | undefined) => void),
+  billingError: false,
+  billingFetching: true,
+  signedOut: false,
+  authLoading: false,
+  refetchBilling: vi.fn(),
+  setAutoLevel: vi.fn(),
+  readAuto: undefined as
+    | undefined
+    | (() => {
+        loading: boolean
+        error: boolean
+        level: "quick" | "balanced" | "thorough" | undefined
+      }),
+  refetchAuto: vi.fn(),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "org-space",
+  useActiveGraphState: () => () => ({
+    ready: true,
+    canWrite: mocks.graphCanWrite,
+    kgID: "org-space",
+    companyID: mocks.companyID,
+  }),
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: (scope?: () => string | undefined) => ({
+    snapshot: () =>
+      scope?.() === mocks.companyID
+        ? mocks.readBilling!()
+        : resourcesFixture({
+            billingModel: "flexible_credits",
+            features: { ...resourcesFixture().features, manualModels: false },
+          }),
+    query: {
+      get isError() {
+        return mocks.billingError
+      },
+      get isFetching() {
+        return mocks.billingFetching
+      },
+      refetch: mocks.refetchBilling,
+    },
+  }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => (mocks.signedOut ? null : { uid: "models-test" }),
+    isLoading: () => mocks.authLoading,
+  }),
+}))
+vi.mock("./TrajectoryControl", () => ({
+  TrajectoryControl: () => null,
+}))
+vi.mock("@/hooks/useAutoModel", () => ({
+  useAutoModel: () => ({
+    level: () =>
+      mocks.readAuto
+        ? mocks.readAuto().level
+        : autoLevelOf(mocks.readPreferences!().mainModel),
+    get isLoading() {
+      return mocks.readAuto?.().loading ?? false
+    },
+    get isError() {
+      return mocks.readAuto?.().error ?? false
+    },
+    refetch: mocks.refetchAuto,
+    setLevel: (level: AutoLevel | undefined) => {
+      mocks.setAutoLevel(level)
+      flush()
+      mocks.updatePreferences(
+        level
+          ? { mainModel: autoModelId(level), reasoningEffort: "" }
+          : {
+              mainModel: DEFAULT_MANUAL_MODEL,
+              reasoningEffort: DEFAULT_MANUAL_REASONING,
+            }
+      )
+    },
+  }),
+}))
+
+vi.mock("./ProviderKeysSection", () => ({
+  ProviderKeysSection: () => (
+    <section data-testid="provider-keys">Your model provider keys</section>
+  ),
 }))
 
 vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
@@ -69,6 +170,7 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
+    promptModels: () => mocks.readCatalog!().models,
     filteredPromptModels: () =>
       mocks.readCatalog!().models.filter(
         (model) =>
@@ -102,13 +204,16 @@ vi.mock("@/hooks/useModelPreferences", () => ({
 }))
 
 vi.mock("@/hooks/useFusionModels", () => ({
-  useFusionModels: () => ({
-    enabled: () => mocks.readFusion(),
-    count: () => 0,
-    setEnabled: mocks.setEnabled,
-    toggleModel: vi.fn(),
-    isModelInFusion: () => false,
-  }),
+  useFusionModels: (scope?: () => string | undefined) => {
+    mocks.scopedFusion = scope
+    return {
+      enabled: () => mocks.readFusion(),
+      count: () => 0,
+      setEnabled: mocks.setEnabled,
+      toggleModel: vi.fn(),
+      isModelInFusion: () => false,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -117,6 +222,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({ isPending: false, data: { keys: [] } }),
+  useSavedKeys: () => () => [],
 }))
 
 vi.mock("@/hooks/useRegionStatus", () => ({
@@ -133,6 +239,9 @@ vi.mock("@/lib/haptics", () => ({
 
 vi.mock("@/hooks/useModelCuration", () => ({
   useModelCuration: () => ({
+    get isSuccess() {
+      return !mocks.readCuration!().isPending && !mocks.readCuration!().isError
+    },
     get isPending() {
       return mocks.readCuration!().isPending
     },
@@ -160,7 +269,9 @@ vi.mock("@/lib/brand-icons", () => {
   return {
     SiAnthropic: Icon,
     SiChutes: Icon,
+    SiDittoRouter: Icon,
     SiEngy: Icon,
+    SiInstant: Icon,
     SiGM: Icon,
     SiGoogleColor: Icon,
     SiOpenai: Icon,
@@ -170,6 +281,7 @@ vi.mock("@/lib/brand-icons", () => {
 
 vi.mock("./ModelList", () => ({
   ModelList: (props: {
+    billingKGID?: string
     paginationKey: string
     models: LLMModel[]
     isCatalogLoading: boolean
@@ -179,8 +291,9 @@ vi.mock("./ModelList", () => ({
   }) => (
     <div
       data-testid="model-list"
+      data-billing-kg={props.billingKGID}
       data-pagination-key={props.paginationKey}
-      data-loading={props.isCatalogLoading}
+      data-loading={String(props.isCatalogLoading)}
     >
       <For each={props.models}>
         {(model) => (
@@ -189,7 +302,7 @@ vi.mock("./ModelList", () => ({
             <button
               type="button"
               aria-label={`Compare ${model.displayName}`}
-              aria-pressed={props.isCompared(model)}
+              aria-pressed={props.isCompared(model) ? "true" : "false"}
               disabled={props.comparisonFull && !props.isCompared(model)}
               onClick={() => props.onToggleCompare(model)}
             >
@@ -207,6 +320,7 @@ vi.mock("./SelectedModel", () => ({
 }))
 
 import { ModelPreferencesModal } from "./ModelPreferencesModal"
+import type { JSX } from "@solidjs/web"
 
 function model(name: string, extra: Partial<LLMModel> = {}): LLMModel {
   return {
@@ -253,6 +367,19 @@ function makeVisibleForFocus(element: HTMLElement) {
 
 describe("Models settings controls", () => {
   beforeEach(() => {
+    mocks.graphCanWrite = true
+    mocks.companyID = undefined
+    mocks.scopedFusion = undefined
+    const [billing, setBilling] = createSignal<BillingResources | undefined>(
+      resourcesFixture({ status: "legacy" })
+    )
+    mocks.readBilling = billing
+    mocks.writeBilling = setBilling
+    mocks.billingError = false
+    mocks.billingFetching = true
+    mocks.signedOut = false
+    mocks.authLoading = false
+    mocks.readAuto = undefined
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
     const [preferences, setPreferences] = createSignal<ModelPreferences>({
@@ -287,6 +414,7 @@ describe("Models settings controls", () => {
     const [fusion, setFusion] = createSignal(false)
     mocks.readFusion = fusion
     mocks.setEnabled.mockImplementation(setFusion)
+    flush()
     const [catalog, writeCatalog] = createSignal<CatalogState>({
       models: [],
       loading: false,
@@ -312,11 +440,284 @@ describe("Models settings controls", () => {
     vi.restoreAllMocks()
   })
 
+  it("uses the active org entitlement and scopes manual controls to its space", () => {
+    mocks.companyID = "pro-org"
+    mocks.writeBilling!(
+      resourcesFixture({
+        planKey: "pro",
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: true },
+      })
+    )
+    mocks.writeCatalog!({
+      models: [model("org-choice")],
+      loading: false,
+      error: false,
+      hasNext: false,
+      fetchingNext: false,
+    })
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(screen.getByTestId("selected-model")).toBeTruthy()
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-billing-kg",
+      "org-space"
+    )
+    expect(mocks.scopedFusion?.()).toBe("org-space")
+  })
+  it.each(["free", "payg", "solo"])(
+    "keeps %s Auto-only, including saved Fusion, and links directly to plans",
+    (planKey) => {
+      mocks.writeBilling!(
+        resourcesFixture({
+          planKey,
+          billingModel: "flexible_credits",
+          features: { ...resourcesFixture().features, manualModels: false },
+        })
+      )
+      mocks.setEnabled(true)
+      flush()
+      render(() => <ModelPreferencesModal />)
+      flush()
+      expect(
+        screen.queryByRole("searchbox", { name: "Search models" })
+      ).toBeNull()
+      expect(screen.queryByTestId("selected-model")).toBeNull()
+      expect(
+        screen.queryByRole("switch", { name: "Toggle Fusion mode" })
+      ).toBeNull()
+      const auto = screen.getByRole("switch", { name: "Auto" })
+      expect(auto).toHaveAttribute("aria-checked", "true")
+      expect(
+        screen.getByText("Auto stays enabled on your plan.")
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByText(
+          "To use one model every time, pick it from the list."
+        )
+      ).toBeNull()
+      fireEvent.click(auto)
+      flush()
+      expect(mocks.setAutoLevel).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+      flush()
+      expect(mocks.setAutoLevel).toHaveBeenCalledWith("thorough")
+      fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+      flush()
+      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+      // A key is what unlocks picking models here, so the Auto-only view
+      // carries the provider keys too (DITTO-2127).
+      expect(screen.getByTestId("provider-keys")).toBeVisible()
+    }
+  )
+
+  it("waits for the saved Auto level before rendering its choices", () => {
+    mocks.writeBilling!(
+      resourcesFixture({
+        planKey: "plus",
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: false },
+      })
+    )
+    const [auto, setAuto] = createSignal<{
+      loading: boolean
+      error: boolean
+      level: "quick" | "balanced" | "thorough" | undefined
+    }>({ loading: true, error: false, level: undefined })
+    mocks.readAuto = auto
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading your model preference"
+    )
+    expect(screen.queryByRole("radio", { name: "Quick" })).toBeNull()
+    setAuto({ loading: false, error: false, level: "thorough" })
+    flush()
+    expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByRole("radio", { name: "Quick" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    )
+  })
+  it("removes the manual browser on downgrade and waits for access on account changes", () => {
+    mocks.writeBilling!(
+      resourcesFixture({
+        planKey: "pro",
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: true },
+      })
+    )
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(
+      screen.getByRole("searchbox", { name: "Search models" })
+    ).toBeInTheDocument()
+    mocks.writeBilling!(
+      resourcesFixture({
+        planKey: "solo",
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: false },
+      })
+    )
+    flush()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search models" })
+    ).toBeNull()
+    mocks.writeBilling!(undefined)
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking model access"
+    )
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+  })
+
+  it("offers a retry instead of manual controls when access cannot be checked", () => {
+    mocks.writeBilling!(undefined)
+    flush()
+    mocks.billingError = true
+    mocks.billingFetching = false
+    render(() => <ModelPreferencesModal />)
+    flush()
+    flush()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search models" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+  })
+
+  it("shows retry progress while a previous billing error remains set", () => {
+    mocks.writeBilling!(undefined)
+    flush()
+    mocks.billingError = true
+    mocks.billingFetching = true
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Checking model access"
+    )
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    flush()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search models" })
+    ).toBeNull()
+  })
+
+  it("offers sign-in for a disabled signed-out billing query without exposing manual controls", () => {
+    mocks.signedOut = true
+    mocks.billingFetching = false
+    mocks.writeBilling!(undefined)
+    flush()
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?redirect=%2Fai%2Fmodels"
+    )
+    expect(screen.queryByText("Checking model access…")).toBeNull()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Sign in to view your model options"
+    )
+    flush()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search models" })
+    ).toBeNull()
+  })
+
+  it("offers retry when signed-in access has no snapshot and is idle", () => {
+    mocks.billingFetching = false
+    mocks.writeBilling!(undefined)
+    flush()
+    render(() => <ModelPreferencesModal />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(screen.queryByText("Checking model access…")).toBeNull()
+  })
+
+  it("waits for account hydration before offering sign-in or model choices", () => {
+    mocks.authLoading = true
+    mocks.signedOut = true
+    mocks.writeBilling!(undefined)
+    flush()
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Loading your account")
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull()
+  })
+
+  it.each(["solo", "pro"])(
+    "blocks preference writes in a read-only %s workspace",
+    (planKey) => {
+      mocks.graphCanWrite = false
+      mocks.writeBilling!(
+        resourcesFixture({
+          planKey,
+          billingModel: "flexible_credits",
+          features: {
+            ...resourcesFixture().features,
+            manualModels: planKey === "pro",
+          },
+        })
+      )
+      render(() => <ModelPreferencesModal />)
+      flush()
+      const quick = screen.getByRole("radio", { name: "Thorough" })
+      expect(quick).toHaveAttribute("aria-disabled", "true")
+      fireEvent.click(quick)
+      flush()
+      expect(mocks.setAutoLevel).not.toHaveBeenCalled()
+      if (planKey === "pro") {
+        fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+        flush()
+        const fusion = screen.getByRole("switch", {
+          name: "Toggle Fusion mode",
+        })
+        const teeSwitch = screen.getByRole("switch", {
+          name: "TEE-only mode",
+        })
+        expect(fusion).toHaveAttribute("aria-disabled", "true")
+        expect(teeSwitch).toHaveAttribute("aria-disabled", "true")
+        expect(screen.getAllByText("Read-only workspace")).toHaveLength(2)
+        expect(screen.queryByText("Checking model access…")).toBeNull()
+        fireEvent.click(fusion)
+        flush()
+        expect(mocks.setEnabled).not.toHaveBeenCalled()
+      }
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+  it("offers Pro's manual browser and Fusion controls", () => {
+    mocks.writeBilling!(
+      resourcesFixture({
+        planKey: "pro",
+        billingModel: "flexible_credits",
+        features: { ...resourcesFixture().features, manualModels: true },
+      })
+    )
+    render(() => <ModelPreferencesModal />)
+    flush()
+    expect(
+      screen.getByRole("searchbox", { name: "Search models" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    flush()
+    expect(mocks.setEnabled).toHaveBeenCalledWith(true)
+  })
+
   it.each([false, true])(
     "keeps setup options collapsed until requested (desktop=%s)",
     (desktop) => {
       mocks.desktop = desktop
       render(() => <ModelPreferencesModal />)
+      flush()
       const setup = screen.getByRole("region", { name: "Current model setup" })
       const options = screen.getByRole("button", { name: "Model options" })
       const payment = screen.getByTestId("billing-source")
@@ -324,7 +725,8 @@ describe("Models settings controls", () => {
       expect(setup).toContainElement(screen.getByTestId("selected-model"))
       expect(options).toHaveAttribute("aria-expanded", "false")
       expect(payment).not.toBeVisible()
-      expect(screen.queryByRole("button", { name: "Model routing" })).toBeNull()
+      expect(screen.queryByText("Model routing")).toBeNull()
+      expect(screen.getByTestId("provider-keys")).not.toBeVisible()
       expect(
         screen.queryByRole("switch", { name: "Toggle Fusion mode" })
       ).toBeNull()
@@ -337,18 +739,29 @@ describe("Models settings controls", () => {
       ).toBeNull()
 
       fireEvent.click(options)
+      flush()
       expect(options).toHaveAttribute("aria-expanded", "true")
       expect(payment).toBeVisible()
       expect(payment).toHaveAttribute("data-provider", "openrouter")
-      const routing = within(setup).getByRole("button", {
-        name: "Model routing",
+      // Provider keys sit beside the billing source (DITTO-2127), and the old
+      // "Model routing" button is a plainly labelled link out.
+      const keys = screen.getByTestId("provider-keys")
+      expect(keys).toBeVisible()
+      expect(
+        payment.compareDocumentPosition(keys) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(screen.queryByText("Model routing")).toBeNull()
+      const routing = within(setup).getByRole("link", {
+        name: "Router endpoints (developer console)",
       })
-      fireEvent.click(routing)
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("endpoints")
+      expect(routing.getAttribute("href")).toMatch(/\/endpoints$/)
+      expect(routing).toHaveAttribute("target", "_blank")
       mocks.writeFilters!({ ...mocks.filters, catalogProvider: "engy" })
+      flush()
       expect(payment).toHaveAttribute("data-provider", "engy")
 
       fireEvent.click(options)
+      flush()
       expect(payment).not.toBeVisible()
       expect(search).toBeVisible()
       expect(mocks.setEnabled).not.toHaveBeenCalled()
@@ -358,8 +771,13 @@ describe("Models settings controls", () => {
   it.each([false, true])(
     "keeps Auto available outside Options through catalog and view changes (desktop=%s)",
     (desktop) => {
+      mocks.updatePreferences({
+        mainModel: DEFAULT_MANUAL_MODEL,
+        reasoningEffort: DEFAULT_MANUAL_REASONING,
+      })
       mocks.desktop = desktop
       render(() => <ModelPreferencesModal />)
+      flush()
       const auto = screen.getByRole("switch", { name: "Auto" })
       const options = screen.getByRole("button", { name: "Model options" })
       expect(auto).toBeVisible()
@@ -368,8 +786,11 @@ describe("Models settings controls", () => {
       expect(auto.closest("#model-setup-options")).toBeNull()
 
       fireEvent.click(options)
+      flush()
       fireEvent.click(options)
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Card view" }))
+      flush()
       mocks.writeFilters!({
         ...mocks.filters,
         search: "no matches",
@@ -397,18 +818,25 @@ describe("Models settings controls", () => {
   )
 
   it("saves Auto levels, restores the choice on remount, and turns it off", () => {
+    mocks.updatePreferences({
+      mainModel: DEFAULT_MANUAL_MODEL,
+      reasoningEffort: DEFAULT_MANUAL_REASONING,
+    })
     const view = render(() => <ModelPreferencesModal />)
     fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
-    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: "ditto/auto",
-      reasoningEffort: "",
-    })
-    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
       mainModel: "ditto/auto-balanced",
       reasoningEffort: "",
     })
+    fireEvent.click(screen.getByRole("radio", { name: "Quick" }))
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      mainModel: "ditto/auto",
+      reasoningEffort: "",
+    })
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
       mainModel: "ditto/auto-thorough",
       reasoningEffort: "",
@@ -416,6 +844,7 @@ describe("Models settings controls", () => {
 
     view.unmount()
     render(() => <ModelPreferencesModal />)
+    flush()
     expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
       "aria-checked",
       "true"
@@ -425,9 +854,10 @@ describe("Models settings controls", () => {
       "true"
     )
     fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
+    flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: DEFAULT_PREFERENCES.mainModel,
-      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      mainModel: DEFAULT_MANUAL_MODEL,
+      reasoningEffort: DEFAULT_MANUAL_REASONING,
     })
     expect(screen.getByRole("switch", { name: "Auto" })).toHaveAttribute(
       "aria-checked",
@@ -445,6 +875,7 @@ describe("Models settings controls", () => {
     const listView = screen.getByRole("button", { name: "List view" })
     const cardView = screen.getByRole("button", { name: "Card view" })
     fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
     const fusionHelp = screen.getByRole("button", {
       name: "What is Fusion?",
     })
@@ -458,6 +889,7 @@ describe("Models settings controls", () => {
       )
     )
     fireEvent.click(moreFilters)
+    flush()
 
     expect(container.querySelectorAll("button button")).toHaveLength(0)
     expect([listView, cardView, fusionHelp, moreFilters]).toHaveLength(4)
@@ -467,21 +899,26 @@ describe("Models settings controls", () => {
     }
 
     fireEvent.click(cardView)
+    flush()
     expect(cardView).toHaveAttribute("aria-pressed", "true")
     expect(listView).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.pointerDown(listView)
+    flush()
     fireEvent.pointerDown(cardView)
+    flush()
     expect(triggerHaptic).toHaveBeenNthCalledWith(1, HapticPattern.Light)
     expect(triggerHaptic).toHaveBeenNthCalledWith(2, HapticPattern.Light)
 
     expect(moreFilters).toHaveAttribute("aria-expanded", "true")
     fireEvent.click(moreFilters)
+    flush()
     expect(moreFilters).toHaveAttribute("aria-expanded", "false")
   })
   it("keeps the catalog and search mounted while filters are disclosed", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
+    flush()
     const catalog = screen.getByTestId("model-list")
     const search = screen.getByRole("searchbox", { name: "Search models" })
     expect(
@@ -491,30 +928,37 @@ describe("Models settings controls", () => {
       screen.queryByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeNull()
     fireEvent.input(search, { target: { value: "Claude" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
+    flush()
     expect(screen.getByRole("heading", { name: "Filter models" })).toBeVisible()
     expect(screen.getByTestId("model-list")).toBe(catalog)
     expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
       search
     )
     fireEvent.click(screen.getByRole("button", { name: "Free" }))
+    flush()
     expect(mocks.filters.pricing).toBe("free")
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
+    flush()
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.search).toBe("Claude")
     fireEvent.click(
       screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
+    flush()
     expect(screen.getByTestId("model-list")).toBe(catalog)
   })
 
   it("shows mobile filters in a dialog without replacing the catalog or search", async () => {
     render(() => <ModelPreferencesModal />)
+    flush()
     const list = screen.getByTestId("model-list")
     const search = screen.getByRole("searchbox", { name: "Search models" })
     fireEvent.input(search, { target: { value: "Claude" } })
+    flush()
     const trigger = screen.getByRole("button", {
       name: "Filters: filter and sort models",
     })
@@ -523,6 +967,7 @@ describe("Models settings controls", () => {
     makeVisibleForFocus(trigger)
     trigger.focus()
     fireEvent.click(trigger)
+    flush()
     const dialog = await screen.findByRole("dialog", {
       name: "Filter and sort models",
     })
@@ -531,16 +976,21 @@ describe("Models settings controls", () => {
     expect(list.isConnected).toBe(true)
     expect(search.isConnected).toBe(true)
     fireEvent.click(within(dialog).getByRole("button", { name: "Free" }))
+    flush()
     expect(mocks.filters.pricing).toBe("free")
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Reset filters" })
     )
+    flush()
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.search).toBe("Claude")
     fireEvent.click(within(dialog).getByRole("button", { name: "Show models" }))
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(trigger).not.toHaveAttribute("aria-controls")
-    expect(document.getElementById("model-filter-panel")).toBeNull()
+    await waitFor(() =>
+      expect(document.getElementById("model-filter-panel")).toBeNull()
+    )
     expect(screen.getByTestId("model-list")).toBe(list)
     expect(screen.getByRole("searchbox", { name: "Search models" })).toBe(
       search
@@ -557,12 +1007,14 @@ describe("Models settings controls", () => {
       vendor: "anthropic",
     })
     render(() => <ModelPreferencesModal />)
+    flush()
     const trigger = screen.getByRole("button", { name: "Model catalog" })
     const list = screen.getByTestId("model-list")
     expect(screen.getByRole("combobox", { name: "Sort models" })).toBeVisible()
 
     trigger.focus()
     fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
     const selected = await screen.findByRole("menuitemradio", {
       name: "OpenRouter",
     })
@@ -585,12 +1037,13 @@ describe("Models settings controls", () => {
       expect(item.querySelector("[class*='!size-5']")).not.toBeNull()
     }
     expect(screen.getByRole("menu", { name: "Model catalog" })).toHaveClass(
-      "v2-portal-scope"
+      "portal-scope"
     )
 
     fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "Engy" }), {
       key: "Enter",
     })
+    flush()
     expect(mocks.filters).toMatchObject({
       catalogProvider: "engy",
       search: "Claude",
@@ -607,9 +1060,11 @@ describe("Models settings controls", () => {
     ).not.toBeInTheDocument()
     trigger.focus()
     fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
     const engy = await screen.findByRole("menuitemradio", { name: "Engy" })
     expect(engy).toHaveAttribute("aria-checked", "true")
     fireEvent.keyDown(engy, { key: "Escape" })
+    flush()
     await waitFor(() =>
       expect(trigger).toHaveAttribute("aria-expanded", "false")
     )
@@ -619,10 +1074,12 @@ describe("Models settings controls", () => {
   it("keeps release sorting separate from filters and preserves it on reset", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
+    flush()
     const list = screen.getByTestId("model-list")
     const initialKey = list.getAttribute("data-pagination-key")
     const sort = screen.getByRole("combobox", { name: "Sort models" })
     fireEvent.change(sort, { target: { value: "release_asc" } })
+    flush()
     expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(list.getAttribute("data-pagination-key")).not.toBe(initialKey)
     const filters = screen.getByRole("button", {
@@ -632,9 +1089,12 @@ describe("Models settings controls", () => {
     expect(screen.queryByRole("button", { name: /Clear filters/ })).toBeNull()
 
     fireEvent.click(filters)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Free" }))
+    flush()
     expect(filters.textContent).toBe("Filters1")
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
+    flush()
     expect(mocks.filters.pricing).toBeNull()
     expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(sort).toHaveValue("release_asc")
@@ -648,9 +1108,35 @@ describe("Models settings controls", () => {
     expect(screen.getByTestId("model-list")).toBe(list)
   })
 
+  it("uses Escape to close desktop filters before leaving Settings", () => {
+    mocks.desktop = true
+    render(() => <ModelPreferencesModal />)
+    flush()
+    const trigger = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
+    fireEvent.click(trigger)
+    flush()
+    const panel = screen.getByRole("complementary", { name: "Model filters" })
+    const filter = within(panel).getByRole("button", { name: "128k+" })
+    filter.focus()
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    fireEvent(filter, escape)
+    flush()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(panel).not.toBeInTheDocument()
+  })
+
   it("discloses desktop filters without remounting the catalog", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
+    flush()
     const list = screen.getByTestId("model-list")
     const trigger = screen.getByRole("button", {
       name: "Filters: filter and sort models",
@@ -663,6 +1149,7 @@ describe("Models settings controls", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
+    flush()
     const panel = screen.getByRole("complementary", { name: "Model filters" })
     expect(trigger).toHaveAttribute("aria-controls", "model-filter-panel")
     expect(document.getElementById("model-filter-panel")).toBe(panel)
@@ -671,9 +1158,13 @@ describe("Models settings controls", () => {
       within(panel).queryByRole("button", { name: /Oldest|Newest/ })
     ).toBeNull()
     fireEvent.click(within(panel).getByRole("button", { name: "128k+" }))
+    flush()
     fireEvent.click(within(panel).getByRole("button", { name: /^Anthropic/ }))
+    flush()
     fireEvent.click(within(panel).getByRole("button", { name: /^Reasoning/ }))
+    flush()
     fireEvent.click(within(panel).getByRole("button", { name: /^Image/ }))
+    flush()
     expect(mocks.filters).toMatchObject({
       releaseSort: "release_desc",
       minContextLength: "128000",
@@ -684,6 +1175,7 @@ describe("Models settings controls", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
+    flush()
     expect(
       screen.queryByRole("complementary", { name: "Model filters" })
     ).not.toBeInTheDocument()
@@ -694,12 +1186,16 @@ describe("Models settings controls", () => {
 
   it("keeps Fusion in list view and disables incompatible catalog choices", async () => {
     render(() => <ModelPreferencesModal />)
+    flush()
     const cardView = screen.getByRole("button", { name: "Card view" })
     const listView = screen.getByRole("button", { name: "List view" })
     fireEvent.click(cardView)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
     const fusion = screen.getByRole("switch", { name: "Toggle Fusion mode" })
     fireEvent.click(fusion)
+    flush()
     expect(mocks.setEnabled).toHaveBeenCalledWith(true)
     expect(fusion).toHaveAttribute("aria-checked", "true")
     expect(cardView).toBeDisabled()
@@ -707,16 +1203,20 @@ describe("Models settings controls", () => {
     const catalog = screen.getByRole("button", { name: "Model catalog" })
     catalog.focus()
     fireEvent.keyDown(catalog, { key: "ArrowDown" })
+    flush()
     const engy = await screen.findByRole("menuitemradio", { name: "Engy" })
     expect(engy).toHaveAttribute("aria-disabled", "true")
     expect(engy).toHaveTextContent("Unavailable in Fusion")
     fireEvent.click(engy)
+    flush()
     expect(mocks.filters.catalogProvider).toBe("openrouter")
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    flush()
     await waitFor(() =>
       expect(catalog).toHaveAttribute("aria-expanded", "false")
     )
     fireEvent.click(fusion)
+    flush()
     expect(cardView).toBeEnabled()
     expect(fusion).toHaveAttribute("aria-checked", "false")
   })
@@ -731,19 +1231,25 @@ describe("Models settings controls", () => {
         model("Other reasoning", { maxReasoningLevel: 1 }),
       ],
     })
+    flush()
     setCuration({
       dittoPicks: [{ modelId: "anthropic/Curated reasoning", rank: 1 }],
     })
+    flush()
     render(() => <ModelPreferencesModal />)
+    flush()
     const list = screen.getByTestId("model-list")
 
     fireEvent.click(screen.getByRole("button", { name: "Ditto picks" }))
+    flush()
     expect(screen.getByText("Picked basic")).toBeVisible()
     expect(screen.queryByText("Other reasoning")).toBeNull()
     fireEvent.click(
       screen.getByRole("button", { name: "Filters: filter and sort models" })
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /^Reasoning/ }))
+    flush()
 
     expect(mocks.filters.capability).toBe("reasoning")
     expect(screen.getByRole("button", { name: "Ditto picks" })).toHaveAttribute(
@@ -756,6 +1262,7 @@ describe("Models settings controls", () => {
     expect(screen.queryByText("Other reasoning")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "All models" }))
+    flush()
     expect(mocks.filters.capability).toBe("reasoning")
     expect(screen.getByText("Other reasoning")).toBeVisible()
     expect(screen.queryByText("Picked basic")).toBeNull()
@@ -766,20 +1273,26 @@ describe("Models settings controls", () => {
     const first = model("First page")
     const favorite = model("Saved favorite")
     setCatalog({ models: [first], hasNext: true })
+    flush()
     setCuration({ starredModelIds: [favorite.openrouterName!] })
+    flush()
     mocks.fetchNext.mockImplementation(async () => {
       setCatalog({ fetchingNext: true })
+      flush()
       await Promise.resolve()
       setCatalog({
         models: [first, favorite],
         hasNext: true,
         fetchingNext: false,
       })
+      flush()
     })
     render(() => <ModelPreferencesModal />)
+    flush()
     expect(mocks.fetchNext).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Saved favorite")).toBeVisible()
     )
@@ -795,8 +1308,11 @@ describe("Models settings controls", () => {
 
   it("does not load the entire catalog or show a spinner when there are no favorites", () => {
     setCatalog({ models: [model("Unstarred model")], hasNext: true })
+    flush()
     render(() => <ModelPreferencesModal />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
 
     expect(mocks.fetchNext).not.toHaveBeenCalled()
     expect(screen.queryByText("Unstarred model")).toBeNull()
@@ -813,16 +1329,21 @@ describe("Models settings controls", () => {
     "bounds background paging for $collection and offers manual continuation",
     async ({ collection, stars }) => {
       setCatalog({ models: [model("First page")], hasNext: true })
+      flush()
       setCuration({ starredModelIds: stars })
+      flush()
       mocks.fetchNext.mockImplementation(async () => {
         const next = mocks.fetchNext.mock.calls.length
         setCatalog({
           models: [...mocks.readCatalog!().models, model(`Page ${next}`)],
           hasNext: true,
         })
+        flush()
       })
       render(() => <ModelPreferencesModal />)
+      flush()
       fireEvent.click(screen.getByRole("button", { name: collection }))
+      flush()
 
       await waitFor(() => expect(mocks.fetchNext).toHaveBeenCalledTimes(3))
       expect(
@@ -831,6 +1352,7 @@ describe("Models settings controls", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Load more collection results" })
       )
+      flush()
       expect(mocks.fetchNext).toHaveBeenCalledTimes(4)
     }
   )
@@ -838,10 +1360,14 @@ describe("Models settings controls", () => {
   it("stops loading on a pagination failure and retries the selected collection", async () => {
     const favorite = model("Saved favorite")
     setCatalog({ models: [], hasNext: true })
+    flush()
     setCuration({ starredModelIds: [favorite.openrouterName!] })
+    flush()
     mocks.fetchNext.mockRejectedValueOnce(new Error("Offline"))
     render(() => <ModelPreferencesModal />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
 
     const retry = await screen.findByRole("button", {
       name: "Retry loading models",
@@ -853,8 +1379,10 @@ describe("Models settings controls", () => {
     expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
     mocks.fetchNext.mockImplementationOnce(async () => {
       setCatalog({ models: [favorite], hasNext: false })
+      flush()
     })
     fireEvent.click(retry)
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Saved favorite")).toBeVisible()
     )
@@ -868,21 +1396,27 @@ describe("Models settings controls", () => {
   it("shows a recoverable collections error without blocking All models", async () => {
     const favorite = model("Saved favorite")
     setCatalog({ models: [favorite], hasNext: true })
+    flush()
     mocks.writeCuration!({ isPending: false, isError: true, data: undefined })
     render(() => <ModelPreferencesModal />)
+    flush()
     expect(screen.getByText("Saved favorite")).toBeVisible()
     expect(screen.queryByRole("alert")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Couldn't load your model collections. Try again."
     )
     expect(mocks.fetchNext).not.toHaveBeenCalled()
     mocks.refetchCuration.mockImplementationOnce(async () => {
       setCatalog({ hasNext: false })
+      flush()
       setCuration({ starredModelIds: [favorite.openrouterName!] })
+      flush()
     })
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Saved favorite")).toBeVisible()
     )
@@ -893,7 +1427,9 @@ describe("Models settings controls", () => {
   it("ignores a late Favorites pagination error after leaving the collection", async () => {
     let rejectPage: ((reason?: unknown) => void) | undefined
     setCatalog({ models: [model("All model")], hasNext: true })
+    flush()
     setCuration({ starredModelIds: ["anthropic/Unloaded favorite"] })
+    flush()
     mocks.fetchNext.mockImplementationOnce(
       () =>
         new Promise<void>((_resolve, reject) => {
@@ -901,9 +1437,12 @@ describe("Models settings controls", () => {
         })
     )
     render(() => <ModelPreferencesModal />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
     expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole("button", { name: "All models" }))
+    flush()
     rejectPage!(new Error("Late network failure"))
     await Promise.resolve()
     await Promise.resolve()
@@ -921,9 +1460,13 @@ describe("Models settings controls", () => {
   it("preserves already loaded favorites when a background curation refresh fails", () => {
     const favorite = model("Saved favorite")
     setCatalog({ models: [favorite] })
+    flush()
     setCuration({ starredModelIds: [favorite.openrouterName!] })
+    flush()
     render(() => <ModelPreferencesModal />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    flush()
     const list = screen.getByTestId("model-list")
     mocks.writeCuration!({ ...mocks.readCuration!(), isError: true })
     expect(screen.getByText("Saved favorite")).toBeVisible()
@@ -935,15 +1478,19 @@ describe("Models settings controls", () => {
     setCatalog({
       models: [model("Alpha"), model("Beta"), model("Gamma"), model("Delta")],
     })
+    flush()
     render(() => <ModelPreferencesModal />)
+    flush()
     for (const name of ["Alpha", "Beta", "Gamma"]) {
       fireEvent.click(screen.getByRole("button", { name: `Compare ${name}` }))
+      flush()
     }
     expect(screen.getByRole("button", { name: "Compare Delta" })).toBeDisabled()
     const compare = screen.getByRole("button", { name: /Compare\s*\(3\/3\)/ })
     makeVisibleForFocus(compare)
     compare.focus()
     fireEvent.click(compare)
+    flush()
     const dialog = await screen.findByRole("dialog", { name: "Compare models" })
     expect(within(dialog).getByRole("table")).toBeVisible()
     fireEvent.click(
@@ -951,12 +1498,14 @@ describe("Models settings controls", () => {
         name: "Remove Alpha from comparison",
       })
     )
+    flush()
     expect(
       within(dialog).queryByRole("button", {
         name: "Remove Alpha from comparison",
       })
     ).toBeNull()
     fireEvent.keyDown(dialog, { key: "Escape" })
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("button", { name: "Compare Delta" })).toBeEnabled()
     expect(
@@ -967,6 +1516,7 @@ describe("Models settings controls", () => {
     const options = screen.getByRole("button", { name: "Model options" })
     makeVisibleForFocus(options)
     fireEvent.click(compare)
+    flush()
     const reopened = await screen.findByRole("dialog")
     for (const name of ["Beta", "Gamma"]) {
       fireEvent.click(
@@ -974,6 +1524,7 @@ describe("Models settings controls", () => {
           name: `Remove ${name} from comparison`,
         })
       )
+      flush()
     }
     expect(
       within(reopened).getByText(
@@ -981,7 +1532,100 @@ describe("Models settings controls", () => {
       )
     ).toBeVisible()
     fireEvent.keyDown(reopened, { key: "Escape" })
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(options).toHaveFocus())
+  })
+
+  it("toggles TEE-only mode in Options, falls back non-TEE manual models to Auto, and restricts catalogs to TEE providers", () => {
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "openai/gpt-6-luna",
+      reasoningEffort: "medium",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    const teeSwitch = screen.getByRole("switch", { name: "TEE-only mode" })
+    expect(teeSwitch).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(teeSwitch)
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+      mainModel: "ditto/auto-balanced",
+      reasoningEffort: "",
+    })
+    expect(screen.getByTestId("tee-only-active-banner")).toBeVisible()
+    expect(screen.getByText("TEE only")).toBeVisible()
+    expect(mocks.readFilters!().catalogProvider).toBe("gm")
+
+    fireEvent.click(
+      within(screen.getByTestId("tee-only-active-banner")).getByRole("button", {
+        name: "Turn off",
+      })
+    )
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      teeOnly: false,
+    })
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+  })
+
+  it("preserves a backend-flagged TEE model from another catalog tab without a -tee suffix when enabling TEE-only mode", () => {
+    mocks.writeFilters!({
+      ...mocks.readFilters!(),
+      catalogProvider: "openrouter",
+    })
+    mocks.writeCatalog!({
+      ...mocks.readCatalog!(),
+      models: [
+        {
+          ...mocks.readCatalog!().models[0],
+          name: "gm/custom-confidential",
+          displayName: "Custom Confidential",
+          provider: "gm",
+          catalogProvider: "gm",
+          tee: true,
+        },
+      ],
+    })
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "gm/custom-confidential",
+      reasoningEffort: "high",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    fireEvent.click(screen.getByRole("switch", { name: "TEE-only mode" }))
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+    })
   })
 })

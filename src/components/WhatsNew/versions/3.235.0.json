@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your connected computers",
+      "features": [
+        {
+          "type": "new",
+          "title": "Enroll and manage devices individually",
+          "description": "Local Computers settings now shows your enrolled devices and their connection status. You can revoke an individual device's access without affecting your other computers."
+        }
+      ]
+    }
+  ]
+}

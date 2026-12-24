@@ -22,6 +22,7 @@ const DITTO_CONTROLS = [
   "openFilesSurface",
   "openFilesSurfacePreservingThread",
   "openFilesPreview",
+  "openMemoriesSurface",
   "openSettingsTab",
   "openAgentTasks",
   "invalidateConversations",

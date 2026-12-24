@@ -5,35 +5,52 @@ import {
   Loader2,
   Repeat,
   Workflow,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  Errored,
+  flush,
   For,
-  onMount,
+  lazy,
+  Loading,
+  onSettled,
   Show,
 } from "solid-js"
-import { z } from "zod"
+
+// DITTO-2802: the editor (CodeMirror included) loads only when the reader
+// chooses to edit the proposal; every chat message renders this card's module.
+const RecipeForm = lazy(() =>
+  import("@/components/recipes/RecipeForm").then((module) => ({
+    default: module.RecipeForm,
+  }))
+)
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
-  OutlineBlockSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeWriteSpec,
+  type WorkflowAuthoringDecision,
+  type WorkflowAuthoringDecisionRequest,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
-  WorkflowPlanSchema,
+  writeSpecOwner,
+  writeSpecOwnerAgentId,
 } from "@/api/recipes"
-import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
-import {
-  TemplateEnhancementSchema,
-  TemplateRequirementSchema,
-} from "@/api/workflowTemplates"
+
 import type { InputParam } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import {
+  isWorkflowRoutingValid,
+  normalizeWorkflowRouting,
+  WorkflowOwnershipFields,
+} from "@/components/workflows/WorkflowOwnershipFields"
 import {
   ActionRow,
   cardBox,
@@ -45,8 +62,10 @@ import {
   PrimaryAction,
   SecondaryAction,
   sectionHeading,
+  TextAction,
 } from "@/components/workflows/WorkflowActions"
-import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
+import { WorkflowCard } from "./WorkflowCard"
+import { type WorkflowCardData } from "./workflowCardProtocol"
 import { inputToText, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
 import {
@@ -69,7 +88,6 @@ import {
 } from "@/components/recipes/stepDescription"
 import { stepKindLabel } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
-import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
   nodeSummary,
@@ -77,6 +95,7 @@ import {
 } from "@/components/recipes/specCanvas"
 import {
   useCreateRecipe,
+  useDecideWorkflowAuthoring,
   useRecipeByKey,
   useRecordChatCardDecision,
   useRunRecipeNow,
@@ -93,119 +112,17 @@ import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
-import { holdChatElementInPlace } from "@/lib/chat-scroll"
+import { queryData } from "@/lib/queryData"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { useCardOutcome } from "./cardOutcome"
+import { useChatCardDecision } from "@/hooks/useChatCardDecision"
+import { notifyError, toUserFacingError } from "@/lib/errors"
+import { type RecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
-
-/**
- * A workflow runs manually or on a schedule, and the model proposes both halves
- * on one card. When this is present, Apply creates the workflow AND the schedule
- * row that triggers it — the same reconciliation the Workflows editor performs,
- * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
- */
-const OutlineSchema = z.array(OutlineBlockSchema)
-
-const ProposalScheduleSchema = z.object({
-  runMode: z.enum(["cron", "once"]),
-  cronExpr: z.string().optional(),
-  runAt: z.string().optional(),
-  timezone: z.string().optional(),
-  summary: z.string().optional(),
-  // True for a cron schedule. The card leads with "Repeats" or "One time" so
-  // the difference never hides inside the summary sentence.
-  recurring: z.boolean().optional(),
-})
-
-export const RecipeApprovalProposalSchema = z.object({
-  // "recipe_update_proposal" is the same card editing a workflow that already
-  // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
-  kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
-  status: z.string(),
-  spec: RecipeWriteSpecSchema,
-  schedule: ProposalScheduleSchema.nullable().optional(),
-  // Present only on an update proposal: the saved workflow being replaced.
-  recipeId: z.string().nullable().optional(),
-  // What the edit does to the workflow's schedule: "" leaves it exactly as it
-  // is, "set" applies `schedule`, "clear" makes it run on demand. Only an update
-  // carries this — on create, `schedule` alone says whether it is scheduled.
-  scheduleAction: z.enum(["", "set", "clear"]).nullish(),
-  // The row currently backing the schedule, so Apply knows whether to create,
-  // update, or delete it rather than guessing.
-  automationId: z.string().nullable().optional(),
-  // The tool-call id of an earlier proposal this one revises. Set when the user
-  // asked for a change before applying, so the thread keeps ONE live Apply
-  // button instead of stacking cards that each create a separate workflow.
-  supersedes: z.string().nullable().optional(),
-  stepSummary: z.array(z.string()).nullable().optional(),
-  // Older cards (and automation cards) carry plain-language warnings here; a
-  // workflow proposal now names its auto-run tools in `autoApprove` instead,
-  // so this renders only when a card actually sends it.
-  implications: z.array(z.string()).nullable().optional(),
-  // Each tool the workflow would run without asking, once, in the app's own
-  // words ("reads web pages") with what kind of thing it does.
-  autoApprove: z
-    .array(
-      z.object({
-        tool: z.string(),
-        label: z.string().default(""),
-        effect: z.string().default(""),
-      })
-    )
-    .nullish()
-    .catch(undefined),
-  // The tools the steps may call that a run parks for approval, classified by
-  // the backend. Absent on proposals from an older backend.
-  approvalTools: z.array(z.string()).nullable().optional(),
-  // Stamped into the stored card when it is applied, so chat history (and the
-  // assistant) know which workflow and schedule it created.
-  appliedRecipeId: z.string().nullable().optional(),
-  appliedAutomationId: z.string().nullable().optional(),
-  // Set when the card came from a template (use_workflow_template): the card
-  // re-resolves it once the person connects an app it needs.
-  templateId: z.string().nullable().optional(),
-  // Connections the template needs that the person lacks; Create waits for
-  // them, and each has a Connect button right on the card.
-  missing: z.array(TemplateRequirementSchema).nullish(),
-  // Optional connections the template uses when present (Slack delivery…).
-  enhancements: z.array(TemplateEnhancementSchema).nullish(),
-  // The built workflow as the sentences a person reads, the same ones the
-  // Workflows page shows. Shown in place of the step list when present.
-  outline: OutlineSchema.nullish().catch(undefined),
-  // The plan the steps were assembled from, sent back with the save so the
-  // workflow opens on its outline afterwards.
-  plan: WorkflowPlanSchema.nullish().catch(undefined),
-  // One sentence on what an edit changed.
-  changeSummary: z.string().nullish(),
-  // An edit asked for in chat is saved by the backend before the card is
-  // drawn. `previous` is the workflow as it was, for Undo, and `appliedAt` the
-  // workflow's updatedAt right after the edit: Undo is offered only while the
-  // workflow still carries it, so it never rolls back a later change.
-  previous: z
-    .object({
-      spec: RecipeWriteSpecSchema.nullish(),
-      plan: WorkflowPlanSchema.nullish().catch(undefined),
-      schedule: ProposalScheduleSchema.nullish(),
-      scheduleChanged: z.boolean().optional(),
-    })
-    .nullish()
-    .catch(undefined),
-  appliedAt: z.string().nullish(),
-})
-
-export type RecipeApprovalProposal = z.infer<
-  typeof RecipeApprovalProposalSchema
->
-
-export function parseRecipeApprovalProposal(
-  value: unknown
-): RecipeApprovalProposal | null {
-  const result = RecipeApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Superseded proposals: when the user asks for a change before applying, the
 // model re-proposes and names the earlier card via `supersedes`. That card must
@@ -228,20 +145,85 @@ function markSuperseded(id: string) {
 // Save progress by account and tool-call id: transcript and attention-deck
 // copies share pending/errors and retire Apply only after both writes succeed.
 // After a reload, persisted decisions and entity lookups recover completion.
-type CardDecision = "applying" | "applied" | "dismissed" | "error"
-// stalled marks an "applying" that outlived APPLY_STALL_MS; the card renders
-// its own (translated) message for it.
+type CardDecision =
+  | "applying"
+  | "dismissing"
+  | "applied"
+  | "dismissed"
+  | "error"
+// A stalled decision outlived APPLY_STALL_MS; the card renders its own
+// translated message for the attempted action.
 type CardProgress = {
   decision: CardDecision
   error: string
-  stalled?: boolean
+  stalled?: "apply" | "dismiss"
   // What an applied card created, so every copy of it can open or run it.
   saved?: SavedWorkflow
+  authoringAttemptId?: number
 }
 type SavedWorkflow = { recipeId: string; automationId?: string }
+let nextAuthoringAttemptId = 0
+type AuthoringAttempt = {
+  id: number
+  actorUID: string | undefined
+  operationId: string
+  action: "applying" | "dismissing"
+  progressKey: string | undefined
+  stalled?: boolean
+  requestSettled?: boolean
+  definitiveResponse?: boolean
+  requestJSON: string
+}
 const [cardDecisions, setCardDecisions] = createSignal<
   ReadonlyMap<string, CardProgress>
 >(new Map())
+// A timed-out POST or uncertain transport response can still reach the server.
+// Keep its fence independently of rendered progress: a resumed request may
+// replace that progress while the old request is live. A fresh GET may retire
+// only definitive application-response fences already settled when it started,
+// never a pending read that raced ahead of the original POST.
+type AuthoringRequestFence = "unsettled" | "uncertain" | "settled"
+const [authoringRequestFences, setAuthoringRequestFences] = createSignal<
+  ReadonlyMap<string, ReadonlyMap<number, AuthoringRequestFence>>
+>(new Map())
+type AuthoringIntent = { operationId: string; requestJSON: string }
+const [authoringIntents, setAuthoringIntents] = createSignal<
+  ReadonlyMap<string, AuthoringIntent>
+>(new Map())
+// The small terminal marker outlives captured workflow bodies so an old callback
+// cannot restore an unknown-request fence after the operation has finished.
+const retiredAuthoringScopes = new Set<string>()
+function clearAuthoringIntent(key: string) {
+  setAuthoringIntents((previous) => {
+    if (!previous.has(key)) return previous
+    const next = new Map(previous)
+    next.delete(key)
+    return next
+  })
+}
+function retireAuthoringScope(key: string) {
+  if (retiredAuthoringScopes.has(key)) return
+  retiredAuthoringScopes.add(key)
+  clearAuthoringIntent(key)
+  setAuthoringRequestFences((previous) => {
+    if (!previous.has(key)) return previous
+    const next = new Map(previous)
+    next.delete(key)
+    return next
+  })
+}
+
+// Only application-level validation/version refusals establish that no remote
+// save remains possible. Transport, malformed/empty receipts and 5xx do not.
+function isDefinitiveAuthoringRejection(error: unknown): boolean {
+  const status = getErrorStatus(error)
+  const code = getErrorCode(error)
+  return (
+    (status === 400 &&
+      (code === "workflow_decision_invalid" || code === "workflow_invalid")) ||
+    (status === 409 && code === "workflow_decision_changed")
+  )
+}
 
 // Progress outlives the card that started it, so a request that never settles
 // would leave every copy on a disabled "Creating..." until a reload. Past this
@@ -249,32 +231,72 @@ const [cardDecisions, setCardDecisions] = createSignal<
 // keys (and an update is a PATCH), so it cannot create a second workflow. A
 // late success or failure still lands and replaces the stalled state.
 export const APPLY_STALL_MS = 60_000
+export const AUTHORING_DECISION_TIMEOUT_MS = 60_000
+
+class AuthoringDecisionTimedOut extends Error {}
+
+// The transport has no default deadline. Stop waiting in this card without
+// claiming the server stopped: its durable ledger owns the eventual outcome.
+async function waitForAuthoringDecision<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new AuthoringDecisionTimedOut()),
+      AUTHORING_DECISION_TIMEOUT_MS
+    )
+  })
+  try {
+    return await Promise.race([request, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function recordCardDecision(
   id: string | undefined,
   decision: CardDecision,
   error = "",
-  saved?: SavedWorkflow
+  saved?: SavedWorkflow,
+  recoverAfterStall = true,
+  authoringAttemptId?: number
 ) {
   if (!id) return
   // Applied is terminal: a stale surface dismissing the card cannot undo it.
   if (cardDecisions().get(id)?.decision === "applied") return
-  const progress: CardProgress = { decision, error, saved }
+  const progress: CardProgress = { decision, error, saved, authoringAttemptId }
   setCardDecisions((prev) => new Map(prev).set(id, progress))
-  if (decision !== "applying") return
+  if (decision !== "applying" && decision !== "dismissing") return
+  // Authoring recovery is governed by the server ledger. A wall-clock timer
+  // must not reopen Edit/Dismiss while its transactional request is in flight.
+  if (!recoverAfterStall) return
   setTimeout(() => {
     // Only this attempt: a newer decision (or a retry) has its own entry.
     if (cardDecisions().get(id) !== progress) return
     setCardDecisions((prev) =>
-      new Map(prev).set(id, { decision: "error", error: "", stalled: true })
+      new Map(prev).set(id, {
+        decision: "error",
+        error: "",
+        stalled: decision === "dismissing" ? "dismiss" : "apply",
+      })
     )
   }, APPLY_STALL_MS)
 }
 
 /** Exposed for tests: forget every recorded supersede and decision. */
 export function __resetSupersededProposals() {
+  const recovery = {
+    intents: authoringIntents().size,
+    fences: [...authoringRequestFences().values()].reduce(
+      (count, entries) => count + entries.size,
+      0
+    ),
+  }
   setSupersededIds(new Set<string>())
   setCardDecisions(new Map<string, CardProgress>())
+  setAuthoringRequestFences(new Map())
+  setAuthoringIntents(new Map())
+  retiredAuthoringScopes.clear()
+  return recovery
 }
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
@@ -292,6 +314,9 @@ export const RecipeApprovalCard: Component<{
   // Stable tool-call id; stamped on Apply so a repeat create is a server-side
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
+  // Non-authoring replayed cards may supply a shared save key. Authoring
+  // proposals always use their server-issued operation ID instead.
+  operationKey?: string
   // False when the card is not itself a chat tool result (a template opened
   // from the template picker card): there is no chat card row to record the
   // decision on. The idempotency key still makes Apply safe to repeat.
@@ -299,10 +324,17 @@ export const RecipeApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const saveKey = () =>
+    props.proposal.authoringOperationId
+      ? `workflow-authoring:${props.proposal.authoringOperationId}`
+      : (props.operationKey ?? props.idempotencyKey)
+  // Replayed tool results have different tool-call IDs but represent one
+  // authoring operation. Persist their shared decision under that operation,
+  // while the outcome hook continues to identify the actual displayed card.
+  const decisionKey = () =>
+    props.proposal.authoringOperationId ? saveKey() : props.idempotencyKey
   const progressKey = () =>
-    props.idempotencyKey && user()?.uid
-      ? `${user()!.uid}:${props.idempotencyKey}`
-      : undefined
+    saveKey() && user()?.uid ? `${user()!.uid}:${saveKey()}` : undefined
   // Quiet: the card itself turns into the live workflow card, so a toast
   // would only repeat it (and cover the chat's header).
   const mutation = useCreateRecipe({ quietSuccess: true })
@@ -314,37 +346,112 @@ export const RecipeApprovalCard: Component<{
   // proposal makes a new one. Everything else about the card is identical.
   const targetRecipeId = () => props.proposal.recipeId?.trim() || ""
   const isUpdate = () => targetRecipeId() !== ""
+  const workflowKgId = () =>
+    props.proposal.authoringOperationId
+      ? (props.proposal.kgId ?? PERSONAL_MAIN_RECIPE_KG_ID)
+      : PERSONAL_MAIN_RECIPE_KG_ID
   // Register this card's supersede claim as soon as it renders, so the earlier
   // card it replaces drops its Apply button.
-  createEffect(() => {
-    const prior = props.proposal.supersedes?.trim()
-    if (prior) markSuperseded(prior)
-  })
+  createEffect(
+    () => props.proposal.supersedes?.trim(),
+    (prior) => {
+      if (prior) markSuperseded(prior)
+    }
+  )
   const isSuperseded = () => {
     const own = props.idempotencyKey
     return !!own && supersededIds().has(own)
   }
-  // Persisted decisions take precedence over recovery from entity lookups.
+  // Async authoring cards read their decision from the separate ledger; the
+  // earlier tool result stays unchanged for prompt caching.
+  const statusQuery = useChatCardDecision(
+    decisionKey,
+    () => !!props.proposal.authoringOperationId && props.recordToChat !== false
+  )
+  const persistedDecision = () => queryData(statusQuery)
+  // Do not let an old or offline client act before it has checked whether this
+  // operation was already dismissed or applied elsewhere.
+  const statusBlocked = () =>
+    !!props.proposal.authoringOperationId &&
+    props.recordToChat !== false &&
+    (!persistedDecision() ||
+      (!["applied", "dismissed", "superseded"].includes(
+        persistedDecision()?.status ?? ""
+      ) &&
+        (statusQuery.isError ||
+          statusQuery.isRefetchError ||
+          authoringNeedsReconcile())))
   const seededApplied = () =>
     APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
-    !!props.proposal.appliedRecipeId
-  const seededDismissed = () => props.proposal.status === "dismissed"
+    !!props.proposal.appliedRecipeId ||
+    persistedDecision()?.status === "applied"
+  const seededDismissed = () =>
+    props.proposal.status === "dismissed" ||
+    persistedDecision()?.status === "dismissed"
   const sessionDecision = () =>
     progressKey() ? cardDecisions().get(progressKey()!) : undefined
+  const authoringNeedsReconcile = () =>
+    !!props.proposal.authoringOperationId &&
+    (!!sessionDecision()?.stalled ||
+      !!authoringRequestFences().get(progressKey() ?? "")?.size) &&
+    !["applying", "applied", "dismissed", "superseded"].includes(
+      persistedDecision()?.status ?? ""
+    )
+  createEffect(
+    () => ({
+      key: props.proposal.authoringOperationId ? progressKey() : undefined,
+      status: persistedDecision()?.status,
+    }),
+    ({ key, status }) => {
+      if (
+        key &&
+        status &&
+        ["applied", "dismissed", "superseded"].includes(status)
+      )
+        retireAuthoringScope(key)
+    }
+  )
   const recordChatDecision = useRecordChatCardDecision()
-  const recordDecision: typeof recordChatDecision = (...args) =>
+  const decideAuthoring = useDecideWorkflowAuthoring()
+  const [activeAuthoringAttempt, setActiveAuthoringAttempt] =
+    createSignal<AuthoringAttempt | null>(null)
+  const authoringRequestPending = () => {
+    const attempt = activeAuthoringAttempt()
+    return (
+      !!attempt &&
+      attempt.actorUID === user()?.uid &&
+      attempt.operationId === props.proposal.authoringOperationId &&
+      (!attempt.progressKey ||
+        cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+          attempt.id)
+    )
+  }
+  const recordDecision = (
+    id: Parameters<typeof recordChatDecision>[0],
+    body: Parameters<typeof recordChatDecision>[1]
+  ) =>
     props.recordToChat === false
       ? Promise.resolve(undefined as never)
-      : recordChatDecision(...args)
+      : recordChatDecision(id, body)
+  // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
+  // Only a card that is itself a chat tool result reports (not template-list
+  // children), after its own decision record has settled.
+  const cardOutcome = useCardOutcome()
+  const reportOutcome: typeof cardOutcome = (...args) => {
+    if (props.recordToChat !== false) cardOutcome(...args)
+  }
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
-    "applying" | "applied" | "cancelled" | "error" | null
+    "applying" | "dismissing" | "applied" | "cancelled" | "error" | null
   >(null)
   const [editing, setEditing] = createSignal(false)
   const [localError, setLocalError] = createSignal("")
   const errorMsg = () => {
     const decision = sessionDecision()
+    if (decision?.error) return decision.error
+    if (decision?.stalled === "dismiss")
+      return t(msg("Could not save your choice. Try again."))
     if (decision?.stalled)
       return t(
         msg(
@@ -362,30 +469,46 @@ export const RecipeApprovalCard: Component<{
   // manual proposal; scheduled proposals also require the matching automation.
   // A partial save keeps Apply available to finish the idempotent writes.
   const healEnabled = () =>
-    !!props.idempotencyKey &&
+    !props.proposal.authoringOperationId &&
+    !!saveKey() &&
     !isUpdate() &&
     !seededApplied() &&
     !seededDismissed() &&
     !sessionDecision() &&
     override() === null
-  const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
+  const healed = useRecipeByKey(saveKey, healEnabled)
   // A scheduled proposal is complete only when BOTH writes exist. A recipe
   // cache hit alone is also the expected state after a failed schedule request.
   const healedSchedule = useAutomationByKey(
-    () =>
-      props.idempotencyKey ? `${props.idempotencyKey}:schedule` : undefined,
+    () => (saveKey() ? `${saveKey()}:schedule` : undefined),
     () => healEnabled() && !!props.proposal.schedule
   )
-  const savedRecipe = () => untrackedQueryData(healed)
-  const savedSchedule = () => untrackedQueryData(healedSchedule)
+  const savedRecipe = () =>
+    props.proposal.authoringOperationId ? undefined : queryData(healed)
+  const savedSchedule = () =>
+    props.proposal.authoringOperationId ? undefined : queryData(healedSchedule)
 
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
+    | "pending"
+    | "applying"
+    | "dismissing"
+    | "applied"
+    | "cancelled"
+    | "error"
+    | "superseded"
   >(() => {
+    // The durable decision wins over any stale local save or recovery cache.
+    if (persistedDecision()?.status === "superseded") return "superseded"
+    if (persistedDecision()?.status === "applying") return "applying"
     const decided = sessionDecision()?.decision
     if (decided === "applied" || seededApplied()) return "applied"
     if (decided === "dismissed" || seededDismissed()) return "cancelled"
-    if (decided === "applying" || decided === "error") return decided
+    if (
+      decided === "applying" ||
+      decided === "dismissing" ||
+      decided === "error"
+    )
+      return decided
     const o = override()
     if (o) return o
     const recipe = savedRecipe()
@@ -399,8 +522,28 @@ export const RecipeApprovalCard: Component<{
     if (isSuperseded()) return "superseded"
     return "pending"
   })
+  const decisionPending = () =>
+    state() === "applying" || state() === "dismissing"
+  // Resume uses the stored approval, so original inputs/connections must not
+  // gate it. Only a new approval is checked against the proposal's setup.
+  const canResumeAuthoring = () =>
+    !!user()?.uid &&
+    !!props.proposal.authoringOperationId &&
+    persistedDecision()?.status === "applying" &&
+    !authoringRequestPending() &&
+    !statusBlocked()
+  const canRetryAuthoringIntent = () =>
+    !!user()?.uid &&
+    !!props.proposal.authoringOperationId &&
+    !!authoringIntents().get(progressKey() ?? "") &&
+    authoringNeedsReconcile() &&
+    !authoringRequestPending() &&
+    !decisionPending() &&
+    !["applying", "applied", "dismissed", "superseded"].includes(
+      persistedDecision()?.status ?? ""
+    )
   const setState = (
-    next: "applying" | "applied" | "cancelled" | "error",
+    next: "applying" | "dismissing" | "applied" | "cancelled" | "error",
     saved?: SavedWorkflow
   ) => {
     if (progressKey()) {
@@ -408,12 +551,262 @@ export const RecipeApprovalCard: Component<{
         progressKey(),
         next === "cancelled" ? "dismissed" : next,
         "",
-        saved
+        saved,
+        !props.proposal.authoringOperationId
       )
     } else {
       setOverride(next)
     }
   }
+
+  const beginAuthoringAttempt = (
+    operationId: string,
+    request: WorkflowAuthoringDecisionRequest,
+    preserveIntent = false
+  ): AuthoringAttempt => {
+    // Capture exactly the JSON sent on the wire, before any asynchronous work.
+    // A safe retry never reconstructs this approval from current form inputs.
+    const requestJSON = JSON.stringify(request)
+    const action = request.choice === "apply" ? "applying" : "dismissing"
+    const attempt: AuthoringAttempt = {
+      id: ++nextAuthoringAttemptId,
+      actorUID: user()?.uid,
+      operationId,
+      action,
+      requestJSON,
+      progressKey: progressKey(),
+    }
+    if (attempt.progressKey) {
+      setAuthoringIntents((previous) => {
+        if (preserveIntent && previous.has(attempt.progressKey!))
+          return previous
+        return new Map(previous).set(attempt.progressKey!, {
+          operationId,
+          requestJSON,
+        })
+      })
+      recordCardDecision(
+        attempt.progressKey,
+        action,
+        "",
+        undefined,
+        false,
+        attempt.id
+      )
+    } else setOverride(action)
+    // Signal writes settle on flush; track the attempt independently of map reads.
+    setActiveAuthoringAttempt(attempt)
+    return attempt
+  }
+  const currentAuthoringAttempt = (attempt: AuthoringAttempt) =>
+    activeAuthoringAttempt()?.id === attempt.id &&
+    user()?.uid === attempt.actorUID &&
+    props.proposal.authoringOperationId === attempt.operationId &&
+    (!attempt.progressKey ||
+      cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+        attempt.id)
+  const clearAuthoringProgress = (attempt: AuthoringAttempt) => {
+    if (attempt.progressKey) {
+      setCardDecisions((previous) => {
+        if (
+          previous.get(attempt.progressKey!)?.authoringAttemptId !== attempt.id
+        )
+          return previous
+        const next = new Map(previous)
+        next.delete(attempt.progressKey!)
+        return next
+      })
+    } else if (
+      activeAuthoringAttempt()?.id === attempt.id &&
+      override() === attempt.action
+    )
+      setOverride(null)
+  }
+  const finishAuthoringAttempt = (attempt: AuthoringAttempt) => {
+    // An attempt awaiting ledger reconciliation retains its marker.
+    // Other receipt/progress writes have another token and cannot be cleared here.
+    if (!attempt.stalled) clearAuthoringProgress(attempt)
+    if (activeAuthoringAttempt()?.id === attempt.id)
+      setActiveAuthoringAttempt(null)
+  }
+  const authoringScopeMatches = (attempt: AuthoringAttempt) =>
+    user()?.uid === attempt.actorUID &&
+    props.proposal.authoringOperationId === attempt.operationId
+  const writeAuthoringFence = (
+    attempt: AuthoringAttempt,
+    status: AuthoringRequestFence
+  ) => {
+    if (!attempt.progressKey || retiredAuthoringScopes.has(attempt.progressKey))
+      return
+    setAuthoringRequestFences((previous) => {
+      const fences = new Map(previous.get(attempt.progressKey!) ?? [])
+      fences.set(attempt.id, status)
+      return new Map(previous).set(attempt.progressKey!, fences)
+    })
+  }
+  const refreshAuthoringStatus = async () => {
+    const actorUID = user()?.uid
+    const operationId = props.proposal.authoringOperationId
+    const key = progressKey()
+    const progress = sessionDecision()
+    const startedAfterSettlement = new Set(
+      [...(authoringRequestFences().get(key ?? "") ?? [])]
+        .filter(([, status]) => status === "settled")
+        .map(([id]) => id)
+    )
+    try {
+      const result = await statusQuery.refetch()
+      if (
+        result?.isError &&
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      )
+        notifyError(result.error, t, {
+          operation: t(msg("Couldn't check this workflow's status")),
+        })
+      if (
+        result?.isSuccess &&
+        key &&
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      ) {
+        let stillFenced = false
+        setAuthoringRequestFences((previous) => {
+          const fences = new Map(previous.get(key) ?? [])
+          for (const id of startedAfterSettlement) fences.delete(id)
+          stillFenced = fences.size > 0
+          const next = new Map(previous)
+          if (fences.size) next.set(key, fences)
+          else next.delete(key)
+          return next
+        })
+        if (
+          !stillFenced &&
+          startedAfterSettlement.size > 0 &&
+          persistedDecision()?.status === "pending" &&
+          !["applying", "dismissing"].includes(
+            cardDecisions().get(key)?.decision ?? ""
+          )
+        )
+          clearAuthoringIntent(key)
+        if (progress?.stalled && !stillFenced) {
+          setCardDecisions((previous) => {
+            if (previous.get(key) !== progress) return previous
+            const next = new Map(previous)
+            next.delete(key)
+            return next
+          })
+        }
+      }
+    } catch (error) {
+      // The fence still blocks competing choices; an unknown outcome is not a
+      // failed decision merely because a status read could not confirm it.
+      if (
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      )
+        notifyError(error, t, {
+          operation: t(msg("Couldn't check this workflow's status")),
+        })
+    }
+  }
+  const stallAuthoringAttempt = (
+    attempt: AuthoringAttempt,
+    errorMessage = ""
+  ) => {
+    if (retiredAuthoringScopes.has(attempt.progressKey ?? "")) return
+    attempt.stalled = true
+    writeAuthoringFence(
+      attempt,
+      !attempt.requestSettled
+        ? "unsettled"
+        : attempt.definitiveResponse
+          ? "settled"
+          : "uncertain"
+    )
+    const progress: CardProgress = {
+      decision: "error",
+      error: errorMessage,
+      stalled: attempt.action === "applying" ? "apply" : "dismiss",
+      authoringAttemptId: attempt.id,
+    }
+    if (attempt.progressKey) {
+      setCardDecisions((previous) => {
+        if (
+          previous.get(attempt.progressKey!)?.authoringAttemptId !== attempt.id
+        )
+          return previous
+        return new Map(previous).set(attempt.progressKey!, progress)
+      })
+    }
+    flush()
+    if (authoringScopeMatches(attempt)) {
+      if (!attempt.definitiveResponse) setEditing(false)
+      void refreshAuthoringStatus()
+    }
+  }
+  const settleAuthoringRequest = (
+    attempt: AuthoringAttempt,
+    decision?: WorkflowAuthoringDecision,
+    error?: unknown
+  ) => {
+    attempt.requestSettled = true
+    attempt.definitiveResponse =
+      !!decision || isDefinitiveAuthoringRejection(error)
+    const terminal =
+      !!decision &&
+      ["applied", "dismissed", "superseded"].includes(decision.status)
+    if (terminal && attempt.progressKey)
+      retireAuthoringScope(attempt.progressKey)
+    if (!attempt.stalled) return
+    if (terminal) {
+      if (
+        authoringScopeMatches(attempt) &&
+        (!attempt.progressKey ||
+          cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+            attempt.id)
+      ) {
+        adoptAuthoringDecision(decision!)
+        flush()
+      }
+      return
+    }
+    if (retiredAuthoringScopes.has(attempt.progressKey ?? "")) return
+    writeAuthoringFence(
+      attempt,
+      attempt.definitiveResponse ? "settled" : "uncertain"
+    )
+    flush()
+    if (!authoringScopeMatches(attempt)) return
+    // A late callback may settle its own fence, but must not replace progress
+    // belonging to a newer request or to another surface's resumed request.
+    if (
+      decision &&
+      (!attempt.progressKey ||
+        cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+          attempt.id)
+    ) {
+      adoptAuthoringDecision(decision)
+      flush()
+    }
+    void refreshAuthoringStatus()
+  }
+  const waitForAuthoringAttempt = (
+    attempt: AuthoringAttempt,
+    request: Promise<WorkflowAuthoringDecision>
+  ) =>
+    waitForAuthoringDecision(
+      request.then(
+        (decision) => {
+          settleAuthoringRequest(attempt, decision)
+          return decision
+        },
+        (error) => {
+          settleAuthoringRequest(attempt, undefined, error)
+          throw error
+        }
+      )
+    )
 
   // The workflow this card created (or updated), so an applied card can offer
   // the next step instead of a dead-end "Workflow created". Prefer what this
@@ -422,6 +815,13 @@ export const RecipeApprovalCard: Component<{
   const savedWorkflow = (): SavedWorkflow | null => {
     const fromSession = sessionDecision()?.saved ?? localSaved()
     if (fromSession) return fromSession
+    const fromLedger = persistedDecision()
+    if (fromLedger?.status === "applied" && fromLedger.recipeId) {
+      return {
+        recipeId: fromLedger.recipeId,
+        automationId: fromLedger.automationId,
+      }
+    }
     const stamped = props.proposal.appliedRecipeId?.trim()
     if (stamped)
       return {
@@ -446,7 +846,35 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [startedRunId, setStartedRunId] = createSignal("")
+  // Only ordinary cards carry run stamps in history. For an asynchronous
+  // save the account-scoped ledger owns the receipt, never a replayed pair.
+  const runReceipt = () => {
+    if (!props.proposal.authoringOperationId) return props.proposal
+    if (!user()?.uid || props.recordToChat === false) return
+    const saved = persistedDecision()
+    if (
+      saved?.status === "applied" &&
+      saved.recipeId &&
+      saved.recipeId === savedWorkflow()?.recipeId
+    )
+      return saved
+  }
+  const storedRunId = () => runReceipt()?.lastRunId ?? ""
+  const [localRun, setLocalRun] = createSignal<{
+    id: string
+    previous: string
+    scope: string | undefined
+    recipeId: string
+  }>()
+  const startedRunId = () => {
+    const stored = storedRunId()
+    const local = localRun()
+    return local?.previous === stored &&
+      local.scope === progressKey() &&
+      local.recipeId === savedWorkflow()?.recipeId
+      ? local.id
+      : stored
+  }
   const openSaved = () => {
     const saved = savedWorkflow()
     if (saved) openWorkflowTarget(saved)
@@ -456,14 +884,19 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
-    runNow.mutate(
-      {
+    const scope = progressKey()
+    const previous = storedRunId()
+    runNow
+      .mutate({
         id: recipeId,
-        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        kgId: workflowKgId(),
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-      },
-      { onSuccess: (run) => setStartedRunId(run.id) }
-    )
+        savedCardToolCallId: decisionKey(),
+      })
+      .then((run) => {
+        setLocalRun({ id: run.id, previous, scope, recipeId })
+      })
+      .catch(() => {})
   }
 
   // A template card re-resolves its template once the person connects what
@@ -474,8 +907,8 @@ export const RecipeApprovalCard: Component<{
   // a fixed choice per card, not a conditional hook.)
   const templatesQ = props.proposal.templateId ? useWorkflowTemplates() : null
   const liveOffer = () =>
-    templateId() && templatesQ?.isSuccess
-      ? templatesQ.data.templates.find((o) => o.id === templateId())
+    templateId() && templatesQ
+      ? queryData(templatesQ)?.templates.find((o) => o.id === templateId())
       : undefined
   const missing = () => liveOffer()?.missing ?? props.proposal.missing ?? []
   const enhancements = () =>
@@ -491,6 +924,15 @@ export const RecipeApprovalCard: Component<{
     )
     return {
       ...live.spec,
+      ...(props.proposal.spec.ownerAgentId
+        ? { ownerAgentId: props.proposal.spec.ownerAgentId }
+        : {}),
+      ...(props.proposal.spec.owner
+        ? { owner: props.proposal.spec.owner }
+        : {}),
+      ...(props.proposal.spec.outputRouting
+        ? { outputRouting: props.proposal.spec.outputRouting }
+        : {}),
       inputSchema: (live.spec.inputSchema ?? []).map((p) =>
         given.get(p.name) !== undefined
           ? { ...p, default: given.get(p.name) }
@@ -511,7 +953,13 @@ export const RecipeApprovalCard: Component<{
   const draftFor = (p: InputParam): TypedDraft =>
     liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? typedDraftFrom(p, p.default)),
+        ...patch,
+      },
+    }))
   const typedError = (p: InputParam): string | undefined => {
     switch (typedProblem(p, draftFor(p), p.required)) {
       case "otherEmpty":
@@ -548,8 +996,74 @@ export const RecipeApprovalCard: Component<{
     (baseSpec().inputSchema ?? []).filter(
       (p) => p.required && inputValues()[p.name] === undefined
     )
+  const routingInvalid = () =>
+    !spec().runsInChat &&
+    !isWorkflowRoutingValid(routingOverride() ?? spec().outputRouting)
   const blocked = () =>
-    missing().length > 0 || missingInputs().length > 0 || invalidInputs()
+    missing().length > 0 ||
+    missingInputs().length > 0 ||
+    invalidInputs() ||
+    routingInvalid()
+
+  // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
+  // alone left people asking the assistant what was wrong. Each thing still
+  // needed is named and is a button that takes the person to it.
+  const saveHelpId = createUniqueId()
+  const inputFields = new Map<string, HTMLElement>()
+  let connectBox: HTMLDivElement | undefined
+  const isMissingInput = (p: InputParam) =>
+    missingInputs().some((m) => m.name === p.name)
+  type SetupNeed = { key: string; label: string; go: () => void }
+  const focusWithin = (el: HTMLElement | undefined) => {
+    if (!el) return
+    const target = el.querySelector<HTMLElement>(
+      "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
+    )
+    // Cards render inside the feed: its controller is the only scroll writer.
+    revealElement(el, { block: "center", smooth: true })
+    target?.focus({ preventScroll: true })
+  }
+  const setupNeeds = createMemo<SetupNeed[]>(() => {
+    const needs: SetupNeed[] = missing().map((r) => ({
+      key: `app:${r.app}`,
+      label: t(msg("Connect {{app}}"), { app: r.app }),
+      go: () => focusWithin(connectBox),
+    }))
+    const missingNames = new Set<string>()
+    for (const p of missingInputs()) {
+      missingNames.add(p.name)
+      needs.push({
+        key: `input:${p.name}`,
+        label: isTypedInput(p)
+          ? t(msg("Choose {{field}}"), { field: inputLabel(p) })
+          : t(msg("Add {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    for (const p of baseSpec().inputSchema ?? []) {
+      if (missingNames.has(p.name)) continue
+      if (!isTypedInput(p) || typedError(p) === undefined) continue
+      needs.push({
+        key: `fix:${p.name}`,
+        label: t(msg("Fix {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    return needs
+  })
+  // Shown while the person can still act on it; Save points at it only then,
+  // so its aria-describedby never names a node that is not there.
+  const showSetupGuidance = () =>
+    setupNeeds().length > 0 && (state() === "pending" || state() === "error")
+  // Once something was missing, say plainly when it no longer is, so the
+  // now-enabled Save does not have to be noticed by its colour alone.
+  const [wasBlocked, setWasBlocked] = createSignal(false)
+  createEffect(
+    () => setupNeeds().length > 0,
+    (needsSetup) => {
+      if (needsSetup) setWasBlocked(true)
+    }
+  )
 
   const spec = () => {
     const base = baseSpec()
@@ -587,6 +1101,18 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  const [ownerOverride, setOwnerOverride] = createSignal<
+    WorkflowOwner | undefined
+  >(undefined)
+  const [routingOverride, setRoutingOverride] = createSignal<
+    WorkflowOutputRouting | undefined
+  >(undefined)
+  const displayedOwner = (): WorkflowOwner | undefined =>
+    ownerOverride() ?? writeSpecOwner(spec())
+  const displayedRouting = (): WorkflowOutputRouting | undefined => {
+    const raw = routingOverride() ?? spec().outputRouting
+    return raw ? normalizeWorkflowRouting(raw) : undefined
+  }
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -667,7 +1193,37 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const base = plan ? { ...drafted, plan } : drafted
+    const allowCardOverrides = !drafted.runsInChat
+    const explicitOwner = allowCardOverrides
+      ? (writeSpecOwner(edited) ?? displayedOwner())
+      : undefined
+    // On create proposals, always send the exact owner and output destination
+    // displayed on the card so the saved workflow matches what the user sees.
+    // On legacy update proposals lacking an owner/routing in the spec and with
+    // no override, omit them so an unrelated edit preserves existing settings.
+    const chosenOwner = allowCardOverrides
+      ? (explicitOwner ??
+        (isUpdate() ? undefined : { agentId: "main", agentUserId: "" }))
+      : undefined
+    const chosenOwnerAgentId = allowCardOverrides
+      ? chosenOwner?.agentId?.trim() || ""
+      : writeSpecOwnerAgentId(drafted)
+    const chosenRouting = allowCardOverrides
+      ? (edited?.outputRouting ??
+        displayedRouting() ??
+        (isUpdate() ? undefined : normalizeWorkflowRouting(undefined)))
+      : undefined
+    const {
+      owner: _legacyOwner,
+      ownerAgentId: _draftOwnerAgentId,
+      ...restDrafted
+    } = drafted
+    const withRouting: RecipeWriteSpec = {
+      ...restDrafted,
+      ...(chosenOwnerAgentId ? { ownerAgentId: chosenOwnerAgentId } : {}),
+      ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
+    }
+    const base = plan ? { ...withRouting, plan } : withRouting
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -684,9 +1240,7 @@ export const RecipeApprovalCard: Component<{
     name: spec().name,
     // A repeat Apply (a double click, a retry after the schedule step failed)
     // must not stack a second schedule on the same workflow.
-    ...(props.idempotencyKey
-      ? { idempotencyKey: `${props.idempotencyKey}:schedule` }
-      : {}),
+    ...(saveKey() ? { idempotencyKey: `${saveKey()}:schedule` } : {}),
     executionMode: "recipe",
     recipeId,
     goal: "",
@@ -695,31 +1249,164 @@ export const RecipeApprovalCard: Component<{
     cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
     runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
     timezone: s.timezone || "UTC",
+    ...(s.clearLimit
+      ? { maxRuns: 0, expiresAt: null, clearRunBudget: true as const }
+      : {
+          ...(typeof s.maxRuns === "number" && Number.isFinite(s.maxRuns)
+            ? { maxRuns: Math.max(0, Math.floor(s.maxRuns)) }
+            : {}),
+          ...(s.expiresAt != null ? { expiresAt: s.expiresAt } : {}),
+        }),
   })
 
+  // The server decision outbox durably resumes the original chat. Authoring
+  // intentionally does not call reportOutcome again; that generic client wake
+  // remains for ordinary cards whose save path does not own this outbox.
+  const adoptAuthoringDecision = (decision: WorkflowAuthoringDecision) => {
+    const key = progressKey()
+    if (key && ["applied", "dismissed", "superseded"].includes(decision.status))
+      retireAuthoringScope(key)
+    if (decision.status === "applied" && decision.recipeId) {
+      const saved = {
+        recipeId: decision.recipeId,
+        automationId: decision.automationId,
+      }
+      // The actor/operation-scoped shared entry owns this receipt. Keeping a
+      // second unscoped local copy would leak it across reused card scopes.
+      setState("applied", saved)
+      return true
+    }
+    if (decision.status === "dismissed") {
+      setState("cancelled")
+      return false
+    }
+    if (decision.status === "applying") {
+      // This is the ledger's state, not a local in-flight request. Do not
+      // retain it as session progress: a rollback may restore pending later.
+      // The approval is durable. Close a submitted editor while the card
+      // follows the server decision; a retry uses these same stored edits.
+      return true
+    }
+    return false
+  }
+
+  const dispatchAuthoringDecision = async (
+    request: WorkflowAuthoringDecisionRequest,
+    preserveIntent = false
+  ): Promise<boolean> => {
+    const operationId = props.proposal.authoringOperationId
+    if (
+      !operationId ||
+      authoringRequestPending() ||
+      retiredAuthoringScopes.has(progressKey() ?? "")
+    )
+      return false
+    const attempt = beginAuthoringAttempt(operationId, request, preserveIntent)
+    setLocalError("")
+    flush()
+    try {
+      const sending = decideAuthoring(
+        operationId,
+        JSON.parse(attempt.requestJSON)
+      )
+      // Late callbacks need only attempt identity; the scoped intent owns the
+      // replay snapshot and is released as soon as the operation is terminal.
+      attempt.requestJSON = ""
+      const decision = await waitForAuthoringAttempt(attempt, sending)
+      if (!currentAuthoringAttempt(attempt)) return false
+      return adoptAuthoringDecision(decision)
+    } catch (error) {
+      // Even a settled transport failure can leave the server processing this
+      // exact intent. Keep it fenced; only its captured request can be retried.
+      const operation =
+        request.choice === "apply"
+          ? t(msg("Couldn't save this workflow"))
+          : t(msg("Couldn't save your choice"))
+      stallAuthoringAttempt(
+        attempt,
+        error instanceof AuthoringDecisionTimedOut
+          ? ""
+          : toUserFacingError(error, t, { operation }).message
+      )
+      if (error instanceof AuthoringDecisionTimedOut) return false
+      if (
+        retiredAuthoringScopes.has(attempt.progressKey ?? "") ||
+        !currentAuthoringAttempt(attempt)
+      )
+        return false
+      notifyError(error, t, { operation })
+      return false
+    } finally {
+      attempt.requestJSON = ""
+      finishAuthoringAttempt(attempt)
+    }
+  }
+  const retryAuthoringIntent = () => {
+    if (!canRetryAuthoringIntent()) return
+    const intent = authoringIntents().get(progressKey()!)
+    if (!intent || intent.operationId !== props.proposal.authoringOperationId)
+      return
+    return dispatchAuthoringDecision(JSON.parse(intent.requestJSON), true)
+  }
+  const submitAuthoringApply = (
+    edited?: RecipeWriteSpec,
+    resume = false
+  ): Promise<boolean> => {
+    const action = isUpdate()
+      ? (props.proposal.scheduleAction ?? "")
+      : schedule()
+        ? "set"
+        : ""
+    return dispatchAuthoringDecision(
+      {
+        choice: "apply",
+        ...(resume
+          ? {}
+          : {
+              approval: {
+                workflow: specToApply(edited),
+                schedule:
+                  action === "set" && schedule()
+                    ? scheduleSpec(targetRecipeId(), schedule()!)
+                    : null,
+                scheduleAction: action,
+                recipeId: targetRecipeId(),
+                recipeUpdatedAt: props.proposal.recipeUpdatedAt ?? undefined,
+                automationId: props.proposal.automationId?.trim() ?? "",
+                automationUpdatedAt:
+                  props.proposal.automationUpdatedAt ?? undefined,
+              },
+            }),
+      },
+      resume
+    )
+  }
+
+  // Ordinary cards save the workflow and schedule, then record the decision.
+  // Authoring cards instead commit every write through one server endpoint.
   // onApply saves the workflow and its schedule, then records the decision so
   // it is written into the chat history. `edited` is the spec from the card's
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
-  let cardRoot: HTMLDivElement | undefined
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
-    if (state() === "applying") return false
+    if (statusBlocked() || decisionPending()) return false
+    if (state() === "cancelled") return false
+    if (state() === "superseded") return false
     if (state() === "applied") return true
+    if (props.proposal.authoringOperationId) return submitAuthoringApply(edited)
     // The card changes shape twice (Creating…, then the live workflow card)
-    // and the chat refetches: keep it where the person clicked it.
-    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
+    // and the chat refetches; the feed's scroll anchoring keeps it in place.
     setState("applying")
+    flush()
     try {
-      const key = props.idempotencyKey
+      const key = saveKey()
       const body = specToApply(edited)
       // An edit replaces a workflow that already exists, so there is nothing to
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
       const created = isUpdate()
-        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
-        : await mutation.mutateAsync(
-            key ? { ...body, idempotencyKey: key } : body
-          )
+        ? await updateMutation.mutate({ id: targetRecipeId(), spec: body })
+        : await mutation.mutate(key ? { ...body, idempotencyKey: key } : body)
       // The schedule is one property of the workflow, but it is stored as a
       // separate row, so Apply reconciles it here. The steps are already saved,
       // so a failure now would leave the workflow running on the wrong
@@ -735,13 +1422,13 @@ export const RecipeApprovalCard: Component<{
           isUpdate()
             ? t(
                 msg(
-                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Customize → Workflows."
+                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
                 ),
                 { detail }
               )
             : t(
                 msg(
-                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Customize → Workflows."
+                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
                 ),
                 { detail }
               )
@@ -753,12 +1440,16 @@ export const RecipeApprovalCard: Component<{
         automationId: automationId || undefined,
       }
       setLocalSaved(saved)
-      setState("applied", saved)
-      void recordDecision(key, {
-        status: "applied",
+      const decision = {
+        status: "applied" as const,
         recipeId: created.id,
         ...(automationId ? { automationId } : {}),
-      })
+      }
+      const title = spec().name
+      setState("applied", saved)
+      void Promise.resolve(recordDecision(props.idempotencyKey, decision)).then(
+        () => reportOutcome("applied", title)
+      )
       return true
     } catch (e) {
       setState("error")
@@ -773,10 +1464,23 @@ export const RecipeApprovalCard: Component<{
     }
   }
 
-  const onDismiss = () => {
-    if (state() === "applying" || state() === "applied") return
-    setState("cancelled")
-    void recordDecision(props.idempotencyKey, { status: "dismissed" })
+  const onDismiss = async () => {
+    if (
+      statusBlocked() ||
+      decisionPending() ||
+      state() === "applied" ||
+      state() === "superseded"
+    )
+      return
+    const title = spec().name
+    if (props.proposal.authoringOperationId) {
+      await dispatchAuthoringDecision({ choice: "dismiss" })
+    } else {
+      setState("cancelled")
+      void Promise.resolve(
+        recordDecision(props.idempotencyKey, { status: "dismissed" })
+      ).then(() => reportOutcome("dismissed", title))
+    }
   }
 
   // cronSummary prefers formatCron, because cards already in chat history carry
@@ -800,7 +1504,12 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
+    const summary =
+      cronSummary(s) ??
+      s.summary ??
+      (s.runMode === "event"
+        ? t(msg("Runs when an event arrives"))
+        : t(msg("Runs on a schedule")))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
@@ -813,7 +1522,9 @@ export const RecipeApprovalCard: Component<{
     if (!s) return null
     if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear")
       return null
-    return (s.recurring ?? s.runMode === "cron") ? "recurring" : "once"
+    return (s.recurring ?? (s.runMode === "cron" || s.runMode === "event"))
+      ? "recurring"
+      : "once"
   }
 
   // reconcileSchedule brings the workflow's trigger row in line with what the
@@ -834,7 +1545,7 @@ export const RecipeApprovalCard: Component<{
     switch (plan.automation) {
       case "create":
         if (s) {
-          const created = await createAutomation.mutateAsync(
+          const created = await createAutomation.mutate(
             scheduleSpec(recipeId, s)
           )
           return created.id
@@ -842,14 +1553,14 @@ export const RecipeApprovalCard: Component<{
         return ""
       case "update":
         if (s) {
-          await updateAutomation.mutateAsync({
+          await updateAutomation.mutate({
             id: automationId,
             spec: scheduleSpec(recipeId, s),
           })
         }
         return automationId
       case "delete":
-        await deleteAutomation.mutateAsync(automationId)
+        await deleteAutomation.mutate(automationId)
         return ""
     }
     return automationId
@@ -870,7 +1581,7 @@ export const RecipeApprovalCard: Component<{
   // An edit the backend already saved (see `previous`). The lists this card
   // reads were fetched before it, so they are read again.
   const previous = () => props.proposal.previous ?? null
-  onMount(() => {
+  onSettled(() => {
     if (!previous()) return
     void queryClient.invalidateQueries({ queryKey: ["recipes"] })
     void queryClient.invalidateQueries({
@@ -908,18 +1619,17 @@ export const RecipeApprovalCard: Component<{
           // attempt did land must not make a second schedule. A card with no
           // key of its own is named by the edit it undoes.
           const undoOf =
-            props.idempotencyKey ??
+            saveKey() ??
             `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
           restored.idempotencyKey = `${undoOf}:undo`
-          if (row)
-            await updateAutomation.mutateAsync({ id: row, spec: restored })
-          else await createAutomation.mutateAsync(restored)
+          if (row) await updateAutomation.mutate({ id: row, spec: restored })
+          else await createAutomation.mutate(restored)
         } else if (row) {
-          await deleteAutomation.mutateAsync(row)
+          await deleteAutomation.mutate(row)
         }
         scheduleRestored = true
       }
-      await updateMutation.mutateAsync({
+      await updateMutation.mutate({
         id: recipeId,
         spec: prev.plan
           ? { ...earlier, plan: prev.plan as WorkflowPlan }
@@ -946,11 +1656,16 @@ export const RecipeApprovalCard: Component<{
     return {
       kind: "workflow_card",
       recipeId: saved.recipeId,
+      overlappingRunIds: runReceipt()?.overlappingRunIds,
       automationId: saved.automationId,
       name: spec().name,
-      kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+      kgId: workflowKgId(),
       description: spec().description || undefined,
-      schedule: s?.summary,
+      schedule: s
+        ? (cronSummary(s) ??
+          s.summary ??
+          (s.runMode === "event" ? t(msg("When an event arrives")) : undefined))
+        : undefined,
       state: saved.automationId || s ? "active" : "manual",
     }
   })
@@ -960,14 +1675,41 @@ export const RecipeApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class={cn("my-2", cardBox)}>
-          <RecipeForm
-            initialSpec={spec() as RecipeWriteSpec}
-            autosave={false}
-            onSubmit={async (edited) => {
-              if (!(await onApply(edited))) throw new Error(errorMsg())
-            }}
-            onDone={() => setEditing(false)}
-          />
+          <Errored
+            fallback={
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load the editor. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading
+              fallback={
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Opening the editor…</T>
+                </p>
+              }
+            >
+              <RecipeForm
+                initialSpec={spec() as RecipeWriteSpec}
+                autosave={false}
+                onSubmit={async (edited) => {
+                  if (!(await onApply(edited))) {
+                    throw new Error(
+                      state() === "cancelled"
+                        ? t(
+                            msg(
+                              "This workflow was dismissed. Close the editor to see its status."
+                            )
+                          )
+                        : errorMsg() ||
+                            t(msg("Could not save your choice. Try again."))
+                    )
+                  }
+                }}
+                onDone={() => setEditing(false)}
+              />
+            </Loading>
+          </Errored>
         </div>
       }
     >
@@ -1013,8 +1755,16 @@ export const RecipeApprovalCard: Component<{
 
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
-            <Show when={missing().length > 0 && state() === "pending"}>
-              <div class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+            <Show
+              when={
+                missing().length > 0 &&
+                (state() === "pending" || state() === "error")
+              }
+            >
+              <div
+                ref={(el) => (connectBox = el)}
+                class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+              >
                 <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
                   <T>Connect to use this workflow</T>
                 </p>
@@ -1052,13 +1802,17 @@ export const RecipeApprovalCard: Component<{
                     <Show
                       when={!isTypedInput(p)}
                       fallback={
-                        <div class="sm:col-span-2">
+                        <div
+                          class="sm:col-span-2"
+                          ref={(el) => inputFields.set(p.name, el)}
+                        >
                           <GenUIField
                             input={toGenUIInput(p)}
                             values={draftFor(p).values}
                             otherText={draftFor(p).otherText}
                             error={typedError(p)}
-                            disabled={state() === "applying"}
+                            invalid={isMissingInput(p)}
+                            disabled={decisionPending()}
                             onChange={(values) => setDraft(p, { values })}
                             onOtherChange={(otherText) =>
                               setDraft(p, { otherText })
@@ -1067,7 +1821,10 @@ export const RecipeApprovalCard: Component<{
                         </div>
                       }
                     >
-                      <label class={fieldStack}>
+                      <label
+                        class={fieldStack}
+                        ref={(el) => inputFields.set(p.name, el)}
+                      >
                         <span class={cn(fieldLabel, "text-foreground")}>
                           {inputLabel(p)}
                           <Show when={p.required}>
@@ -1084,7 +1841,9 @@ export const RecipeApprovalCard: Component<{
                           class="min-h-11 md:min-h-9"
                           value={textFor(p)}
                           placeholder={p.description || undefined}
-                          disabled={state() === "applying"}
+                          disabled={decisionPending()}
+                          aria-required={p.required ? "true" : undefined}
+                          aria-invalid={isMissingInput(p) ? "true" : undefined}
                           onInput={(e) =>
                             setInputText((prev) => ({
                               ...prev,
@@ -1197,11 +1956,13 @@ export const RecipeApprovalCard: Component<{
                 <label class="flex cursor-pointer items-start gap-2">
                   <input
                     type="checkbox"
-                    class="mt-0.5 size-4 shrink-0"
-                    classList={{
-                      "accent-amber-600": autoApproveReachesOut(),
-                      "accent-primary": !autoApproveReachesOut(),
-                    }}
+                    class={[
+                      "mt-0.5 size-4 shrink-0",
+                      {
+                        "accent-amber-600": autoApproveReachesOut(),
+                        "accent-primary": !autoApproveReachesOut(),
+                      },
+                    ]}
                     checked={preauthorize()}
                     disabled={state() !== "pending"}
                     onChange={(e) => setPreauthorize(e.currentTarget.checked)}
@@ -1276,7 +2037,7 @@ export const RecipeApprovalCard: Component<{
                       <T>
                         This runs on a schedule, and its steps need your
                         approval, so each run will pause until you review it in
-                        Customize → Workflows.
+                        Settings → Workflows.
                       </T>
                     </span>
                   }
@@ -1284,7 +2045,7 @@ export const RecipeApprovalCard: Component<{
                   <span data-testid="still-pauses">
                     {t(
                       msg(
-                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Customize → Workflows."
+                        "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows."
                       ),
                       { actions: stillPauses().join(", ") }
                     )}
@@ -1308,12 +2069,112 @@ export const RecipeApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={state() === "error"}>
+            <Show
+              when={
+                state() !== "applied" &&
+                state() !== "cancelled" &&
+                state() !== "superseded" &&
+                !spec().runsInChat
+              }
+            >
+              <WorkflowOwnershipFields
+                compact
+                owner={displayedOwner()}
+                outputRouting={displayedRouting()}
+                onChangeOwner={setOwnerOverride}
+                onChangeRouting={setRoutingOverride}
+                disabled={
+                  authoringRequestPending() ||
+                  decisionPending() ||
+                  statusBlocked()
+                }
+              />
+            </Show>
+
+            <Show
+              when={state() === "error" || (canResumeAuthoring() && errorMsg())}
+            >
               <p class="mt-2 text-xs text-destructive" role="alert">
                 {errorMsg()}
               </p>
             </Show>
 
+            {/* Why Save is unavailable, beside it, and the way to each thing
+                still needed. Kept in one live region so a field becoming
+                needed or filled is announced. */}
+            <div aria-live="polite" data-save-guidance>
+              <Show
+                when={showSetupGuidance()}
+                fallback={
+                  <Show when={wasBlocked() && state() === "pending"}>
+                    <p
+                      class="mt-3 flex items-center gap-1 text-sm text-muted-foreground"
+                      data-save-ready
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      <T>Setup complete. You can save this workflow.</T>
+                    </p>
+                  </Show>
+                }
+              >
+                <div
+                  id={saveHelpId}
+                  data-save-blocked
+                  class={cn(insetBox, "mt-3")}
+                >
+                  <p class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <T>Setup incomplete. To save this workflow:</T>
+                  </p>
+                  <ul class="mt-2 flex flex-wrap gap-2">
+                    <For each={setupNeeds()} keyed={(n) => n.key}>
+                      {(need) => (
+                        <li>
+                          <TextAction onClick={() => need().go()}>
+                            {need().label}
+                          </TextAction>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+            </div>
+
+            <Show when={statusBlocked()}>
+              <p class="mt-2 text-sm text-muted-foreground" role="status">
+                <Show
+                  when={!!user()?.uid}
+                  fallback={<T>Sign in to check this workflow's status.</T>}
+                >
+                  <Show
+                    when={
+                      statusQuery.isError ||
+                      statusQuery.isRefetchError ||
+                      authoringNeedsReconcile()
+                    }
+                    fallback={<T>Checking workflow status…</T>}
+                  >
+                    <T>Could not check this workflow's status.</T>{" "}
+                    <TextAction onClick={() => void refreshAuthoringStatus()}>
+                      <T>Try again</T>
+                    </TextAction>
+                    <Show when={canRetryAuthoringIntent()}>
+                      {" "}
+                      <TextAction onClick={() => void retryAuthoringIntent()}>
+                        {JSON.parse(
+                          authoringIntents().get(progressKey()!)!.requestJSON
+                        ).choice === "dismiss" ? (
+                          <T>Retry dismissal</T>
+                        ) : (
+                          <T>Retry saving</T>
+                        )}
+                      </TextAction>
+                    </Show>
+                  </Show>
+                </Show>
+              </p>
+            </Show>
             <ActionRow class="mt-3" aria-live="polite">
               <Show
                 when={
@@ -1363,17 +2224,31 @@ export const RecipeApprovalCard: Component<{
                 }
               >
                 <PrimaryAction
-                  onClick={() => void onApply()}
-                  disabled={state() === "applying" || blocked()}
+                  onClick={() =>
+                    void (canResumeAuthoring()
+                      ? submitAuthoringApply(undefined, true)
+                      : onApply())
+                  }
+                  disabled={
+                    authoringRequestPending() ||
+                    (decisionPending() && !canResumeAuthoring()) ||
+                    (!canResumeAuthoring() && blocked()) ||
+                    statusBlocked()
+                  }
+                  aria-describedby={
+                    showSetupGuidance() ? saveHelpId : undefined
+                  }
                 >
                   <Show
-                    when={state() === "applying"}
+                    when={state() === "applying" && !canResumeAuthoring()}
                     fallback={
                       <>
                         {/* One label whatever the schedule: the card
                             states when it runs, and the assistant's reply
                             names this button. */}
-                        {isUpdate() ? (
+                        {canResumeAuthoring() ? (
+                          <T>Finish saving</T>
+                        ) : isUpdate() ? (
                           <T>Update workflow</T>
                         ) : (
                           <T>Save workflow</T>
@@ -1390,15 +2265,32 @@ export const RecipeApprovalCard: Component<{
                 </PrimaryAction>
                 <SecondaryAction
                   onClick={() => setEditing(true)}
-                  disabled={state() === "applying"}
+                  disabled={
+                    authoringRequestPending() ||
+                    decisionPending() ||
+                    statusBlocked()
+                  }
                 >
                   <T>Edit</T>
                 </SecondaryAction>
                 <SecondaryAction
-                  onClick={onDismiss}
-                  disabled={state() === "applying"}
+                  onClick={() => void onDismiss()}
+                  disabled={
+                    authoringRequestPending() ||
+                    decisionPending() ||
+                    statusBlocked()
+                  }
                 >
-                  {isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
+                  <Show
+                    when={state() === "dismissing"}
+                    fallback={isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
+                  >
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                    />{" "}
+                    <T>Dismissing…</T>
+                  </Show>
                 </SecondaryAction>
               </Show>
             </ActionRow>
@@ -1415,7 +2307,14 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div ref={(el) => (cardRoot = el)} data-recipe-proposal-card>
+    <div
+      data-recipe-proposal-card
+      data-workflow-authoring-key={
+        props.proposal.authoringOperationId && props.recordToChat !== false
+          ? decisionKey()
+          : undefined
+      }
+    >
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard
@@ -1429,6 +2328,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
+            toolCallId={decisionKey()}
+            lastRunId={runReceipt()?.lastRunId ?? undefined}
           />
         )}
       </Show>

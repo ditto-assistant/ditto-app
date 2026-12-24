@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Discord chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review Discord activity in one row",
+          "description": "A Discord mention and the agent's reply now appear together in one collapsed chat row. Open it to read the exchange."
+        }
+      ]
+    }
+  ]
+}

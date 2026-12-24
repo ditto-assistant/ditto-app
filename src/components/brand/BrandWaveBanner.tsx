@@ -1,6 +1,6 @@
-import { createSignal, mergeProps, onCleanup, onMount, Show } from "solid-js"
-import { V2AppMark } from "@/components/v2/V2Brand"
-import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
+import { createSignal, merge, onCleanup, onSettled, Show } from "solid-js"
+import { AppMark } from "@/components/shell/Brand"
+import MobileSidebarWave from "@/components/shell/MobileSidebarWave"
 import DittoLogo from "./DittoLogo"
 import "./brand-wave-banner.css"
 
@@ -17,7 +17,7 @@ export interface BrandWaveBannerProps {
 
 /** The same kit marks, palette and wave renderer used by the V2 shell. */
 const BrandWaveBanner = (props: BrandWaveBannerProps) => {
-  const merged = mergeProps(
+  const merged = merge(
     {
       animated: true,
       autoplay: true,
@@ -38,7 +38,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
   }
   const syncMotion = () => setReducedMotion(motionQuery?.matches ?? false)
 
-  onMount(() => {
+  onSettled(() => {
     motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
     syncMotion()
     motionQuery.addEventListener("change", syncMotion)
@@ -52,11 +52,13 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
 
   return (
     <section
-      class="ditto-wave-banner"
-      classList={{
-        "is-frozen": !isAnimating(),
-        "is-square": merged.variant === "square",
-      }}
+      class={[
+        "ditto-wave-banner",
+        {
+          "is-frozen": !isAnimating(),
+          "is-square": merged.variant === "square",
+        },
+      ]}
       aria-label={
         merged.variant === "square"
           ? "Ditto app icon on a wavegrid"
@@ -70,7 +72,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
           <Show when={replay()} keyed>
             {(playId) => (
               <div data-wave-play={playId}>
-                <V2MobileSidebarWave />
+                <MobileSidebarWave />
               </div>
             )}
           </Show>
@@ -82,7 +84,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
             when={merged.variant === "square"}
             fallback={<DittoLogo size="lg" class="ditto-wave-banner__logo" />}
           >
-            <V2AppMark
+            <AppMark
               size={192}
               label="Ditto"
               class="ditto-wave-banner__app-icon"

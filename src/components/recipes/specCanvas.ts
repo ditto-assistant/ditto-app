@@ -73,6 +73,8 @@ export function nodeSummary(s: RecipeStepSpec): string {
     }
     case "router":
       return "Routes to the branches wired below"
+    case "decision":
+      return s.goal ?? ""
     case "fanout":
       return s.control?.subGoal || "Runs a sub-goal over each item"
     case "subrecipe":

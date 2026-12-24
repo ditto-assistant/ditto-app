@@ -2,16 +2,52 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
-import { simulatorSessions } from "./mockChatState"
+import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { resetSimulatorFlags, setSimulatorFlags } from "./simulatorFlags"
 import {
   handleMockChatSidebar,
   resetMockChatSidebarState,
+  simulatorSessionsForGraph,
 } from "./mockChatSidebar"
 
 const base = `/api/v3/users/${SIMULATOR_USER_ID}/chat-sidebar`
 
 describe("mock chat sidebar handler", () => {
+  it("uses the current agent scope for legacy sessions after a scope change", () => {
+    const agent = {
+      id: "test-sidebar-scope-agent",
+      kind: "chat" as const,
+      name: "Test agent",
+      mainThreadId: "test-sidebar-scope-session",
+      pinned: false,
+      kgId: "app_test_first",
+    }
+    const session = {
+      ...simulatorSessions[0]!,
+      id: "test-sidebar-scope-session",
+      agentId: agent.id,
+      kgID: undefined,
+      metadata: null,
+    }
+    const duplicate = { ...agent, kgId: "app_test_duplicate" }
+    simulatorChatAgentRows.push(agent, duplicate)
+    simulatorSessions.push(session)
+    try {
+      expect(simulatorSessionsForGraph("app_test_first")).toContain(session)
+      expect(simulatorSessionsForGraph("app_test_duplicate")).not.toContain(
+        session
+      )
+      agent.kgId = "app_test_second"
+      expect(simulatorSessionsForGraph("app_test_first")).not.toContain(session)
+      expect(simulatorSessionsForGraph("app_test_second")).toContain(session)
+    } finally {
+      simulatorChatAgentRows.pop()
+      simulatorChatAgentRows.pop()
+      simulatorSessions.pop()
+    }
+  })
+
   it("renders an agent main thread once when agent metadata is present", () => {
     const body = ChatSidebarListSchema.parse(
       handleMockChatSidebar(`${base}?q=Research`)?.body
@@ -410,6 +446,130 @@ describe("mock chat sidebar handler", () => {
     expect(wrongAgent.agents).toEqual([])
   })
 
+  it("excludes messaging and empty-provider connector rows before LIMIT on excludeConnectors=1 while keeping inference_endpoint and firstPartyApps", () => {
+    const now = Date.parse("2026-12-02T18:00:00Z")
+    const connectorRows = Array.from({ length: 59 }, (_, index) => ({
+      id: `external:discord-flood-${index}`,
+      kind: "connector" as const,
+      name: `Discord chat ${index}`,
+      mainThreadId: `external:discord-flood-${index}`,
+      pinned: false,
+      kgId: "",
+      metadata: { provider: "discord", source: "discord" },
+      lastActivityAt: new Date(now + (60 - index) * 60_000),
+    }))
+    const emptyProviderConnector = {
+      id: "external:connector-empty-provider",
+      kind: "connector" as const,
+      name: "Blank provider connector",
+      mainThreadId: "external:connector-empty-provider",
+      pinned: false,
+      kgId: "",
+      metadata: { provider: "   " },
+      lastActivityAt: new Date(now + 61 * 60_000),
+    }
+    const personalAgent = {
+      id: "sim-personal-buried-agent",
+      kind: "chat" as const,
+      name: "Buried Personal Agent",
+      mainThreadId: "sim-personal-buried-agent-main",
+      pinned: false,
+      kgId: "",
+      metadata: { description: "Should still appear on page 1" },
+      lastActivityAt: new Date(now - 24 * 60 * 60 * 1000),
+    }
+    const routerAgent = {
+      id: "sim-legacy-router-endpoint",
+      kind: "inference_endpoint" as const,
+      name: "inference:laptop",
+      mainThreadId: "sim-legacy-router-endpoint",
+      pinned: false,
+      kgId: "",
+      metadata: { inference: { endpointId: "ep-laptop", slug: "laptop" } },
+      lastActivityAt: new Date(now - 25 * 60 * 60 * 1000),
+    }
+    const firstPartyApp = {
+      id: "sim-first-party-claude",
+      kind: "chat" as const,
+      name: "Claude",
+      mainThreadId: "sim-first-party-claude-main",
+      pinned: false,
+      kgId: "",
+      metadata: {
+        mcpAutoCreated: true,
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          displayName: "Claude",
+          logoKey: "claude",
+        },
+      },
+      lastActivityAt: new Date(now - 26 * 60 * 60 * 1000),
+    }
+    const added = [
+      ...connectorRows,
+      emptyProviderConnector,
+      personalAgent,
+      routerAgent,
+      firstPartyApp,
+    ]
+    simulatorChatAgentRows.push(...added)
+    try {
+      // Without excludeConnectors=1, the 60 newer connector rows fill page 1 (limit 50).
+      const unscoped = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(`${base}?view=agents&agentLimit=50`)?.body
+      )
+      expect(unscoped.agents.some((row) => row.id === personalAgent.id)).toBe(
+        false
+      )
+
+      // With excludeConnectors=1, connector rows (including blank-provider
+      // connectors) are excluded before LIMIT, while Ditto agents,
+      // inference_endpoint Router rows, and page-1 firstPartyApps survive.
+      const filtered = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?view=agents&excludeConnectors=1&agentLimit=50`
+        )?.body
+      )
+      expect(filtered.agents.some((row) => row.id === personalAgent.id)).toBe(
+        true
+      )
+      expect(filtered.agents.some((row) => row.id === routerAgent.id)).toBe(
+        true
+      )
+      expect(
+        filtered.firstPartyApps?.some((row) => row.id === firstPartyApp.id)
+      ).toBe(true)
+      expect(filtered.agents.some((row) => row.kind === "connector")).toBe(
+        false
+      )
+
+      // An explicit provider=ditto request also excludes a connector whose
+      // metadata overrides provider with whitespace.
+      const dittoProvider = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?view=agents&provider=ditto&agentLimit=100`
+        )?.body
+      )
+      expect(
+        dittoProvider.agents.some((row) => row.id === emptyProviderConnector.id)
+      ).toBe(false)
+
+      // Reusing an unscoped cursor with excludeConnectors=1 returns 400.
+      expect(
+        handleMockChatSidebar(
+          `${base}?view=agents&excludeConnectors=1&agentCursor=${encodeURIComponent(unscoped.agentNextCursor)}`
+        )?.status
+      ).toBe(400)
+    } finally {
+      simulatorChatAgentRows.splice(
+        simulatorChatAgentRows.length - added.length,
+        added.length
+      )
+    }
+  })
+
   it.each([
     "view=recent",
     "view=agents&cursor=bad",
@@ -462,6 +622,63 @@ describe("mock chat sidebar handler", () => {
     } finally {
       for (const item of previous) item.session.pinned = item.pinned
     }
+  })
+
+  it("drops chat apps whose flags are off from the counts", () => {
+    const providers = () =>
+      (
+        handleMockChatSidebar(`${base}/counts`)!.body as {
+          providers: Array<{ provider: string }>
+        }
+      ).providers.map((row) => row.provider)
+    expect(providers()).toContain("discord")
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providers()).not.toContain("discord")
+      expect(providers()).toContain("ditto")
+      // telegram / whatsapp / slack / chat_connectors are retired flags
+      // (always on): turning them off changes nothing.
+      setSimulatorFlags({
+        telegram: false,
+        whatsapp: false,
+        slack: false,
+        chat_connectors: false,
+      })
+      expect(providers()).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+  })
+
+  it("hides a flagged-off chat app from list, unread, item and read too", () => {
+    type Rows = { items: Array<{ id: string; provider: string }> }
+    const providersIn = (path: string) =>
+      (handleMockChatSidebar(path)!.body as Rows).items.map(
+        (item) => item.provider
+      )
+    const discordId = (
+      handleMockChatSidebar(`${base}?provider=discord&limit=1`)!.body as Rows
+    ).items[0]?.id
+    expect(discordId).toBeTruthy()
+    const itemPath = `${base}/items/${encodeURIComponent(discordId!)}`
+    try {
+      setSimulatorFlags({ discord: false })
+      expect(providersIn(`${base}?limit=100`)).not.toContain("discord")
+      expect(providersIn(`${base}/unread?limit=100`)).not.toContain("discord")
+      expect(handleMockChatSidebar(itemPath)?.status).toBe(404)
+      expect(
+        handleMockChatSidebar(`${itemPath}/read`, {
+          method: "POST",
+          body: JSON.stringify({ readToken: "x" }),
+        })?.status
+      ).toBe(404)
+      // Other chat apps are unaffected by one app's flag.
+      expect(providersIn(`${base}?limit=100`)).toContain("slack")
+      expect(providersIn(`${base}?limit=100`)).toContain("telegram")
+    } finally {
+      resetSimulatorFlags()
+    }
+    expect(handleMockChatSidebar(itemPath)?.status).toBe(200)
   })
 
   it("normalizes providers to backend provider names", () => {
@@ -724,6 +941,85 @@ describe("mock chat sidebar handler", () => {
       expect(body.pinned.items.map((item) => item.id)).toContain(target.id)
     } finally {
       target.pinned = previous
+    }
+  })
+
+  it("bulk marks provider and all unread chats read via POST /chat-sidebar/read-all", () => {
+    const countsBefore = handleMockChatSidebar(`${base}/counts`)
+    if (!countsBefore) throw new Error("Missing countsBefore response")
+    const providersBefore = (
+      countsBefore.body as {
+        providers: Array<{ provider: string; unread?: number }>
+      }
+    ).providers
+    const unreadConnector = providersBefore.find(
+      (entry) => entry.provider !== "ditto" && (entry.unread ?? 0) > 0
+    )
+    expect(unreadConnector).toBeDefined()
+
+    const markedProvider = handleMockChatSidebar(`${base}/read-all`, {
+      method: "POST",
+      body: JSON.stringify({
+        scope: "provider",
+        provider: unreadConnector!.provider,
+      }),
+    })
+    expect(markedProvider?.status).toBe(200)
+    if (!markedProvider) throw new Error("Missing markedProvider response")
+    expect(
+      (markedProvider.body as { markedChats: number }).markedChats
+    ).toBeGreaterThan(0)
+
+    const countsAfterProvider = handleMockChatSidebar(`${base}/counts`)
+    if (!countsAfterProvider)
+      throw new Error("Missing countsAfterProvider response")
+    const updatedProvider = (
+      countsAfterProvider.body as {
+        providers: Array<{ provider: string; unread?: number }>
+      }
+    ).providers.find((entry) => entry.provider === unreadConnector!.provider)
+    expect(updatedProvider?.unread ?? 0).toBe(0)
+
+    const markedAll = handleMockChatSidebar(`${base}/read-all`, {
+      method: "POST",
+      body: JSON.stringify({ scope: "all" }),
+    })
+    expect(markedAll?.status).toBe(200)
+    const countsAfterAll = handleMockChatSidebar(`${base}/counts`)
+    if (!countsAfterAll) throw new Error("Missing countsAfterAll response")
+    expect((countsAfterAll.body as { unreadTotal: number }).unreadTotal).toBe(0)
+  })
+
+  it("filters sidebar list by status=archived without leaking active chats", () => {
+    const target = simulatorSessions.find(
+      (session) => session.status === "active"
+    )
+    if (!target) throw new Error("missing active simulator session")
+    const previousStatus = target.status
+    target.status = "archived"
+    try {
+      const archivedResult = handleMockChatSidebar(
+        `${base}?status=archived&limit=50`
+      )
+      expect(archivedResult?.status).toBe(200)
+      const archivedBody = ChatSidebarListSchema.parse(archivedResult?.body)
+      const archivedRows = [...archivedBody.pinned.items, ...archivedBody.items]
+      expect(archivedRows.map((item) => item.id)).toContain(target.id)
+      expect(archivedRows.every((item) => item.status === "archived")).toBe(
+        true
+      )
+
+      const activeResult = handleMockChatSidebar(
+        `${base}?status=active&limit=50`
+      )
+      expect(activeResult?.status).toBe(200)
+      const activeBody = ChatSidebarListSchema.parse(activeResult?.body)
+      const activeIds = [...activeBody.pinned.items, ...activeBody.items].map(
+        (item) => item.id
+      )
+      expect(activeIds).not.toContain(target.id)
+    } finally {
+      target.status = previousStatus
     }
   })
 })

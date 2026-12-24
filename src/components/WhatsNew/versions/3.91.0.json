@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use built-in apps without signing in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when an app is ready to use",
+          "description": "Apps that don't need an account are now marked Available with No sign-in required. You can use them without connecting an account or completing setup."
+        }
+      ]
+    }
+  ]
+}

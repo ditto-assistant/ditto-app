@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
-// Regression tests for PR #2078 P1 finding 2: useGraphShares (and its neighbors
-// useGraphKeys / useGraphKeyThreads) captured `appId()` statically in their
+// Regression tests for PR #2078 P1 finding 2: useGraphShares (and its neighbor
+// useGraphKeyThreads) captured `appId()` statically in their
 // queryKey and url, so a mounted access manager kept showing graph A's ACL
 // after the user switched to graph B while mutations acted on B. These tests
 // run the REAL useDittoQuery against a mocked fetch layer and assert that
@@ -52,7 +52,7 @@ vi.mock("@/lib/fetch", () => ({
   },
 }))
 
-import { useGraphKeys, useGraphKeyThreads, useGraphShares } from "./useAppStore"
+import { useGraphKeyThreads, useGraphShares } from "./useAppStore"
 
 let queryClient: QueryClient
 
@@ -151,30 +151,6 @@ describe("useGraphShares", () => {
     await waitFor(() => {
       expect(mocks.requestedUrls).toContain("/api/v5/graphs/graph%2Fb/shares")
     })
-  })
-})
-
-describe("useGraphKeys", () => {
-  it("tracks the appId accessor in both URL and cache key", async () => {
-    mocks.responseFor = () => ({ keys: [] })
-    const [appId, setAppId] = createSignal("graph-a")
-    renderQueryHook(() => useGraphKeys(appId))
-
-    await waitFor(() => {
-      expect(mocks.requestedUrls).toContain(
-        "/api/v5/admin/apps/graph-a/graph-keys"
-      )
-    })
-
-    setAppId("graph-b")
-
-    await waitFor(() => {
-      expect(mocks.requestedUrls).toContain(
-        "/api/v5/admin/apps/graph-b/graph-keys"
-      )
-    })
-    expect(cacheKeys()).toContainEqual(["graphKeys", "graph-a", "user-1"])
-    expect(cacheKeys()).toContainEqual(["graphKeys", "graph-b", "user-1"])
   })
 })
 

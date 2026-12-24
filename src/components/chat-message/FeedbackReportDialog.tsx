@@ -131,7 +131,7 @@ export const FeedbackAttachmentList: Component<{
                   href={att.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  class="min-w-0 flex-1 truncate underline-offset-2 hover:underline"
+                  class="min-w-0 flex-1 truncate underline-offset-2 underline hover:decoration-2"
                 >
                   {att.filename || t(msg("Attachment"))}
                 </a>
@@ -184,7 +184,7 @@ const FeedbackThread: Component<{ report: FeedbackReport }> = (props) => {
   const submit = async () => {
     const text = body().trim()
     if (!text) return
-    await sendFollowUp.mutateAsync({ reportId: props.report.id, body: text })
+    await sendFollowUp.mutate({ reportId: props.report.id, body: text })
     setBody("")
   }
   return (
@@ -335,7 +335,7 @@ export const FeedbackReportDialog: Component<{
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Draft cards pass their Send/Dismiss so the modal is a complete surface. */
-  actions?: () => import("solid-js").JSX.Element
+  actions?: () => import("@solidjs/web").JSX.Element
 }> = (props) => {
   const t = useT()
   const isDraft = () => props.report?.status === "draft"

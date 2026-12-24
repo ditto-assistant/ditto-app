@@ -61,6 +61,86 @@ function makePreferencesUpdate(
 // ============================================================================
 
 describe("updateUserPreferences", () => {
+  it("sends explicit autocomplete opt-out and preserves it through response parsing", async () => {
+    const response = makeUserResponse()
+    const withPreference = {
+      ...response,
+      preferences: { ...response.preferences, promptAutocomplete: false },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withPreference))
+
+    const saved = await updateUserPreferences({ promptAutocomplete: false })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { promptAutocomplete: false } })
+    )
+    expect(saved.preferences.promptAutocomplete).toBe(false)
+    expect(
+      UserPreferencesUpdateSchema.parse({ promptAutocomplete: false })
+    ).toEqual({ promptAutocomplete: false })
+    expect(
+      UserSchema.parse(response).preferences.promptAutocomplete
+    ).toBeUndefined()
+  })
+
+  it("sends chatApps order and hiddenApps and preserves them through UserSchema parsing", async () => {
+    const response = makeUserResponse()
+    const chatApps = {
+      order: ["agent:ai-claude", "provider:slack", "provider:telegram"],
+      hiddenApps: ["provider:discord"],
+    }
+    const withChatApps = {
+      ...response,
+      preferences: { ...response.preferences, chatApps },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withChatApps))
+
+    const saved = await updateUserPreferences({ chatApps })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { chatApps } })
+    )
+    expect(saved.preferences.chatApps).toEqual(chatApps)
+    expect(UserPreferencesUpdateSchema.parse({ chatApps })).toEqual({
+      chatApps,
+    })
+    expect(UserSchema.parse(response).preferences.chatApps).toBeUndefined()
+  })
+
+  it("sends explicit teeOnly toggle and preserves it through response parsing", async () => {
+    const response = makeUserResponse()
+    const withTeeOnly = {
+      ...response,
+      preferences: { ...response.preferences, teeOnly: true },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withTeeOnly))
+
+    const saved = await updateUserPreferences({ teeOnly: true })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { teeOnly: true } })
+    )
+    expect(saved.preferences.teeOnly).toBe(true)
+    expect(UserPreferencesUpdateSchema.parse({ teeOnly: true })).toEqual({
+      teeOnly: true,
+    })
+    expect(UserSchema.parse(response).preferences.teeOnly).toBeUndefined()
+  })
+
+  it("passes the captured Firebase principal to the UID-bound transport", async () => {
+    const actor = { uid: "captured-member" } as import("firebase/auth").User
+    const preferences = { reasoningEffort: "" } as const
+    await updateUserPreferences(preferences, "org-space", actor)
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url(actor.uid)).toBe("/api/v2/users/captured-member?kgId=org-space")
+    expect(options).toEqual({ method: "PATCH", body: preferences, user: actor })
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -114,6 +194,16 @@ describe("updateUserPreferences", () => {
 
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.method).toBe("PATCH")
+  })
+  it("attaches the actual workspace only as an encoded admission scope", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const preferences = { preferredModels: { mainModel: "manual-model" } }
+    await updateUserPreferences(preferences, "app_space/user?private")
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url("member")).toBe(
+      "/api/v2/users/member?kgId=app_space%2Fuser%3Fprivate"
+    )
+    expect(options.body).toEqual(preferences)
   })
 
   it("sends theme preference in body", async () => {
@@ -291,4 +381,32 @@ describe("brand-kit appearance round trip", () => {
       })
     }
   }
+})
+
+it("accepts single contact edits and reads the account's saved digests", () => {
+  const key = "a".repeat(64)
+  const patch = { telegramAgentLabel: { key, enabled: false } }
+  expect(UserPreferencesUpdateSchema.parse(patch)).toEqual(patch)
+  expect(
+    UserPreferencesUpdateSchema.safeParse({
+      telegramAgentLabel: { key: "user:123", enabled: true },
+    }).success
+  ).toBe(false)
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: [key] },
+    }).preferences.telegramAgentLabels
+  ).toEqual([key])
+})
+
+it("isolates malformed label data from the rest of the profile", () => {
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: "user:123" },
+    }).preferences.telegramAgentLabels
+  ).toBeNull()
 })

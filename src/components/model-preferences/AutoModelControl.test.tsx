@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -12,9 +13,53 @@ vi.mock("@/lib/haptics", () => ({
 afterEach(cleanup)
 
 describe("AutoModelControl", () => {
-  it("turns on at the quick level, the fastest and cheapest", () => {
+  it("keeps the selected disabled radio focusable without permitting writes", () => {
+    const onChange = vi.fn()
+    render(() => (
+      <AutoModelControl level="quick" disabled onChange={onChange} />
+    ))
+    flush()
+    const selected = screen.getByRole("radio", { name: "Quick" })
+    expect(selected).toHaveAttribute("aria-disabled", "true")
+    expect(selected).not.toBeDisabled()
+    expect(selected).toHaveAttribute("tabindex", "0")
+    selected.focus()
+    expect(selected).toHaveFocus()
+    const arrow = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    })
+    selected.dispatchEvent(arrow)
+    expect(arrow.defaultPrevented).toBe(true)
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    flush()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(selected).toHaveFocus()
+  })
+  it("disables writes while access is pending without claiming a plan lock", () => {
+    const change = vi.fn()
+    render(() => <AutoModelControl level="quick" disabled onChange={change} />)
+    flush()
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
+    const balanced = screen.getByRole("radio", { name: "Balanced" })
+    expect(balanced).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(toggle)
+    flush()
+    fireEvent.click(balanced)
+    flush()
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Quick" }), {
+      key: "ArrowRight",
+    })
+    flush()
+    expect(change).not.toHaveBeenCalled()
+  })
+  it("turns on at the balanced default level", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level={undefined} onChange={onChange} />)
+    flush()
 
     // Named by its visible label (WCAG 2.5.3), described by the line under it.
     const toggle = screen.getByRole("switch", { name: "Auto" })
@@ -26,14 +71,16 @@ describe("AutoModelControl", () => {
     expect(screen.queryByRole("radiogroup")).toBeNull()
 
     fireEvent.click(toggle)
+    flush()
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
   })
 
   it("offers three levels and says what the selected one does", () => {
     const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
     const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
     render(() => <AutoModelControl level={level()} onChange={onChange} />)
+    flush()
 
     expect(
       screen.getAllByRole("radio").map((radio) => radio.textContent)
@@ -45,6 +92,7 @@ describe("AutoModelControl", () => {
     expect(screen.getByText(/Fastest replies at the lowest cost/)).toBeVisible()
 
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    flush()
 
     expect(onChange).toHaveBeenLastCalledWith("thorough")
     expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
@@ -56,6 +104,7 @@ describe("AutoModelControl", () => {
     // Choosing the level already selected changes nothing.
     onChange.mockClear()
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    flush()
     expect(onChange).not.toHaveBeenCalled()
   })
 
@@ -63,6 +112,7 @@ describe("AutoModelControl", () => {
     const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
     const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
     render(() => <AutoModelControl level={level()} onChange={onChange} />)
+    flush()
     const radio = (name: string) => screen.getByRole("radio", { name })
     const tabStops = () =>
       screen
@@ -76,24 +126,29 @@ describe("AutoModelControl", () => {
 
     radio("Quick").focus()
     fireEvent.keyDown(radio("Quick"), { key: "ArrowRight" })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith("balanced")
     expect(radio("Balanced")).toHaveFocus()
     expect(tabStops()).toEqual(["Balanced"])
 
     fireEvent.keyDown(radio("Balanced"), { key: "ArrowDown" })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith("thorough")
     expect(radio("Thorough")).toHaveFocus()
 
     // Past the last level it wraps to the first, and back again.
     fireEvent.keyDown(radio("Thorough"), { key: "ArrowRight" })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith("quick")
     expect(radio("Quick")).toHaveFocus()
 
     fireEvent.keyDown(radio("Quick"), { key: "ArrowUp" })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith("thorough")
     expect(radio("Thorough")).toHaveFocus()
 
     fireEvent.keyDown(radio("Thorough"), { key: "ArrowLeft" })
+    flush()
     expect(onChange).toHaveBeenLastCalledWith("balanced")
     expect(radio("Balanced")).toHaveFocus()
     expect(tabStops()).toEqual(["Balanced"])
@@ -101,14 +156,17 @@ describe("AutoModelControl", () => {
     // Other keys leave the selection alone.
     onChange.mockClear()
     fireEvent.keyDown(radio("Balanced"), { key: "a" })
+    flush()
     expect(onChange).not.toHaveBeenCalled()
   })
 
   it("turns off from any level", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level="balanced" onChange={onChange} />)
+    flush()
 
     fireEvent.click(screen.getByRole("switch"))
+    flush()
 
     expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
   })
@@ -119,6 +177,7 @@ describe("AutoModelControl", () => {
     render(() => (
       <AutoModelControl level={level()} onChange={onChange} offByPickingModel />
     ))
+    flush()
     const toggle = screen.getByRole("switch", { name: "Auto" })
 
     // On, and said to be unavailable rather than removed: it keeps focus.
@@ -130,12 +189,14 @@ describe("AutoModelControl", () => {
     )
 
     fireEvent.click(toggle)
+    flush()
 
     expect(onChange).not.toHaveBeenCalled()
     expect(toggle).toHaveAttribute("aria-checked", "true")
 
     // The level can still be changed.
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    flush()
     expect(onChange).toHaveBeenCalledExactlyOnceWith("thorough")
   })
 
@@ -148,14 +209,16 @@ describe("AutoModelControl", () => {
         offByPickingModel
       />
     ))
+    flush()
     const toggle = screen.getByRole("switch", { name: "Auto" })
 
     expect(toggle).toHaveAttribute("aria-checked", "false")
     expect(toggle).not.toHaveAttribute("aria-disabled")
 
     fireEvent.click(toggle)
+    flush()
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
   })
 
   it("describes what it picks a model for when that is not a chat message", () => {
@@ -166,6 +229,7 @@ describe("AutoModelControl", () => {
         description="Ditto picks the model each time this step runs"
       />
     ))
+    flush()
 
     expect(
       screen.getByRole("switch", { name: "Auto" })
@@ -176,6 +240,7 @@ describe("AutoModelControl", () => {
 
   it("explains how Auto works once it is on", () => {
     render(() => <AutoModelControl level="quick" onChange={vi.fn()} />)
+    flush()
 
     expect(screen.getByText("How Auto works")).toBeInTheDocument()
     expect(

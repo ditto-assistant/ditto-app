@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer focus in Settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus rings visible",
+          "description": "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes."
+        }
+      ]
+    }
+  ]
+}

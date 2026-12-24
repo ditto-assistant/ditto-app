@@ -1,5 +1,5 @@
 import { type Component, createSignal, For, onCleanup, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { importSkill, MAX_SKILL_BYTES, type SkillImport } from "@/api/recipes"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -120,16 +120,31 @@ export const SkillImportPanel: Component<{
           { n: line.n, of: line.of ?? line.n }
         )
       case "model": {
-        const uses =
-          line.n === 0
-            ? t(msg("AI is not used in a run"))
+        const uses = line.perItem
+          ? line.n === 0
+            ? t(
+                msg(
+                  "AI is used once for each item it goes through, with no other AI calls."
+                )
+              )
             : line.n === 1
-              ? t(msg("AI is used once per run"))
-              : t(msg("AI is used {{n}} times per run"), { n: line.n })
-        const each = line.perItem
-          ? t(msg(", plus once for each item it goes through"))
-          : ""
-        return `${uses}${each}. ${asASkill()}`
+              ? t(
+                  msg(
+                    "AI is used once per run, plus once for each item it goes through."
+                  )
+                )
+              : t(
+                  msg(
+                    "AI is used {{n}} times per run, plus once for each item it goes through."
+                  ),
+                  { n: line.n }
+                )
+          : line.n === 0
+            ? t(msg("AI is not used in a run."))
+            : line.n === 1
+              ? t(msg("AI is used once per run."))
+              : t(msg("AI is used {{n}} times per run."), { n: line.n })
+        return `${uses} ${asASkill()}`
       }
       case "asks":
         return line.n === 1
@@ -179,7 +194,7 @@ export const SkillImportPanel: Component<{
             )}
             value={text()}
             disabled={busy()}
-            aria-invalid={tooBig() || undefined}
+            aria-invalid={tooBig() || undefined ? "true" : "false"}
             onInput={(e) => onText(e.currentTarget.value)}
           />
         </label>

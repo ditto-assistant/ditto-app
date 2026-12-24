@@ -24,7 +24,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
       ] as const) {
         if (width >= 1024) {
           await page
-            .locator(".v2-studio-settings-nav")
+            .locator(".studio-settings-nav")
             .getByRole("tab", { name: label, exact: true })
             .click()
         } else {
@@ -32,7 +32,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
         }
         const scroller = page.locator(
           tab === "general"
-            ? ".v2-account-scroll"
+            ? ".account-scroll"
             : `.settings-surface-scroll[data-settings-tab="${tab}"]`
         )
         await scroller.waitFor({ state: "visible" })
@@ -42,15 +42,13 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
         })
         await page.waitForTimeout(250)
         const metrics = await scroller.evaluate((node, tab) => {
-          const surface = node.closest<HTMLElement>(
-            ".v2-studio-settings-content"
-          )!
+          const surface = node.closest<HTMLElement>(".studio-settings-content")!
           const painted = surface.getBoundingClientRect()
           const inset =
             parseFloat(getComputedStyle(surface, "::before").left) || 0
           const root =
-            tab === "general" ? node : node.querySelector(".v2-settings-route")!
-          const avatar = root.querySelector(".v2-profile-avatar")
+            tab === "general" ? node : node.querySelector(".settings-route")!
+          const avatar = root.querySelector(".profile-avatar")
           const visible = (element: Element) =>
             element.checkVisibility() &&
             element.getBoundingClientRect().width > 1 &&
@@ -63,7 +61,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             ...blocks.map((el) => el.getBoundingClientRect().right)
           )
           const font = (selector: string) => {
-            const layout = surface.closest(".v2-studio-settings-layout")!
+            const layout = surface.closest(".studio-settings-layout")!
             const scope = selector.includes("[data-header-page-title]")
               ? document
               : layout
@@ -110,7 +108,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             )
           const text = [
             ...root.querySelectorAll<HTMLElement>(
-              ".v2-interface-setting-copy p, .v2-settings-row-description, .v2-settings-shortcut-item p"
+              ".interface-setting-copy p, .settings-row-description, .settings-shortcut-item p"
             ),
           ].filter(visible)
           const clippedCopy = text
@@ -128,7 +126,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             .map((el) => el.textContent?.trim())
           const probe = document.createElement("span")
           probe.style.cssText =
-            "position:absolute;visibility:hidden;color:var(--v2-ink);background:var(--v2-surface)"
+            "position:absolute;visibility:hidden;color:var(--app-ink);background:var(--app-surface)"
           surface.append(probe)
           const canonical = {
             ink: getComputedStyle(probe).color,
@@ -137,9 +135,9 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           probe.remove()
           const titleSelector =
             innerWidth < 1024
-              ? ".v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span"
+              ? ".settings-mobile-section.is-page-title .settings-section-trigger > span"
               : // Desktop: the section switcher in the top bar names the page.
-                ".v2-shell-header [data-header-page-title] .v2-settings-header-trigger > span"
+                ".shell-header [data-header-page-title] .settings-header-trigger > span"
           return {
             width: innerWidth,
             tab,
@@ -157,7 +155,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             },
             title: font(titleSelector),
             section: font(
-              ".v2-profile-section-heading h2, .v2-interface-settings-group-title, .v2-settings-group-heading h3"
+              ".profile-section-heading h2, .interface-settings-group-title, .settings-group-heading h3"
             ),
             controls: controls.length,
             escapedControls,
@@ -232,7 +230,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
         const reach = await last.evaluate((el) => {
           const box = el.getBoundingClientRect()
           const scroll = el.closest<HTMLElement>(
-            ".v2-account-scroll, .settings-surface-scroll"
+            ".account-scroll, .settings-surface-scroll"
           )!
           const frame = scroll.getBoundingClientRect()
           const hit = document.elementFromPoint(

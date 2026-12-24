@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Live Mode, Wherever You Are",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start a voice conversation from any surface",
+          "description": "Open Live Mode from the composer or the header on other screens. Minimize the full view to a floating orb, or expand it again while you keep working in the app."
+        },
+        {
+          "type": "improved",
+          "title": "See what Live Mode is doing",
+          "description": "The orb and expanded view reflect connection, listening, speaking, and tool activity, and show captions and the agent or chat in use. Mute, minimize, and end controls remain easy to reach."
+        },
+        {
+          "type": "new",
+          "title": "Navigate and prompt with your voice",
+          "description": "Live Mode can navigate app screens, move through in-app history, open agents, start chats, and send prompts to the composer. Use Alt+L, or set your own shortcut in Settings, to toggle Live Mode."
+        }
+      ]
+    },
+    {
+      "title": "A More Reliable Live Experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your call and drafts on track",
+          "description": "Voice prompts wait for the composer when it is busy, while your draft and attachments are preserved. Live Mode now handles reconnects and navigation more reliably, and asks before a page change would end an active call."
+        }
+      ]
+    }
+  ]
+}

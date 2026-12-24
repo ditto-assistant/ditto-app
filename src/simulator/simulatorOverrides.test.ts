@@ -1,10 +1,10 @@
 import { beforeEach, expect, test } from "vitest"
 import {
-  clearSimulatorOverrides,
-  setSimulatorOverride,
-  matchSimulatorOverride,
-  listSimulatorOverrides,
   clearSimulatorOverride,
+  clearSimulatorOverrides,
+  listSimulatorOverrides,
+  matchSimulatorOverride,
+  setSimulatorOverride,
 } from "./simulatorOverrides"
 beforeEach(() => clearSimulatorOverrides())
 test("shared fault engine preserves legacy precedence, method replacement and expiry", () => {

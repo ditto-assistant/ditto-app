@@ -7,7 +7,7 @@
  * change repaints only the bound nodes.
  */
 
-import { createStore, produce } from "solid-js/store"
+import { createStore, flush, runWithOwner } from "solid-js"
 import { getAtPointer, resolve, setAtPointer } from "./dataModel"
 import type {
   A2UIAction,
@@ -79,12 +79,18 @@ export function createSurface(options: SurfaceOptions = {}) {
   const stateFunctions: LocalFunctions = {
     setData: (args) => {
       const path = typeof args.path === "string" ? args.path : ""
-      if (path) setState("data", (c) => setAtPointer(c, path, args.value))
+      if (path) setData(path, args.value)
     },
     toggleData: (args) => {
       const path = typeof args.path === "string" ? args.path : ""
       if (!path) return
-      setState("data", (c) => setAtPointer(c, path, !getAtPointer(c, path, "")))
+      setState((draft) => {
+        draft.data = setAtPointer(
+          draft.data,
+          path,
+          !getAtPointer(draft.data, path, "")
+        )
+      })
     },
     copyText: (args) => {
       const text = typeof args.text === "string" ? args.text : ""
@@ -100,9 +106,15 @@ export function createSurface(options: SurfaceOptions = {}) {
 
   /** Apply one server message. */
   function apply(message: A2UIMessage) {
+    // Hosts can seed a private surface while constructing its component.
+    // Keep those imperative writes outside the render owner.
+    runWithOwner(null, () => applyMessage(message))
+  }
+
+  function applyMessage(message: A2UIMessage) {
     if ("createSurface" in message) {
       const { surfaceId, catalogId, sendDataModel } = message.createSurface
-      setState({
+      setState((draft) => ({
         surfaceId,
         catalogId,
         sendDataModel: Boolean(sendDataModel),
@@ -110,33 +122,31 @@ export function createSurface(options: SurfaceOptions = {}) {
         rootId: null,
         data: {},
         // A newly created surface keeps whatever stream mode the host set.
-        streaming: state.streaming,
-      })
+        streaming: draft.streaming,
+      }))
       return
     }
 
     if ("updateComponents" in message) {
       const { components } = message.updateComponents
-      setState(
-        produce((draft) => {
-          for (const component of components) {
-            if (!component?.id) continue
-            draft.components[component.id] = component
-            // Convention: the component with id "root" anchors the tree; else
-            // fall back to the first component we ever see.
-            if (component.id === "root") draft.rootId = "root"
-          }
-          if (!draft.rootId && components.length > 0) {
-            draft.rootId = components[0].id
-          }
-        })
-      )
+      setState((draft) => {
+        for (const component of components) {
+          if (!component?.id) continue
+          draft.components[component.id] = component
+          // Convention: the component with id "root" anchors the tree; else
+          // fall back to the first component we ever see.
+          if (component.id === "root") draft.rootId = "root"
+        }
+        if (!draft.rootId && components.length > 0) {
+          draft.rootId = components[0].id
+        }
+      })
       return
     }
 
     if ("updateDataModel" in message) {
       const { path, value } = message.updateDataModel
-      setState("data", (current) => setAtPointer(current, path, value))
+      setData(path, value)
     }
   }
 
@@ -145,17 +155,23 @@ export function createSurface(options: SurfaceOptions = {}) {
    * instead of errors until `finalize()` closes the stream.
    */
   function beginStream() {
-    setState("streaming", true)
+    setState((draft) => {
+      draft.streaming = true
+    })
   }
 
   /** Close the stream — from here on, a missing reference is a real error. */
   function finalize() {
-    setState("streaming", false)
+    setState((draft) => {
+      draft.streaming = false
+    })
   }
 
   /** Write a value into the local data model (two-way bindings). */
   function setData(path: string, value: unknown) {
-    setState("data", (current) => setAtPointer(current, path, value))
+    setState((draft) => {
+      draft.data = setAtPointer(draft.data, path, value)
+    })
   }
 
   function getData(path: string, scope = ""): unknown {
@@ -165,6 +181,9 @@ export function createSurface(options: SurfaceOptions = {}) {
   /** Run an action: dispatch to the agent, or execute a local function. */
   function dispatch(action: A2UIAction | undefined, scope = "") {
     if (!action) return
+    // Controls write their binding immediately before dispatching an action.
+    // Resolve action arguments and sendDataModel from that same selection.
+    flush()
 
     if ("functionCall" in action) {
       const { call, args } = action.functionCall

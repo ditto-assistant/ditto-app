@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   EMPTY_ONBOARDING_PROFILE,
   type OnboardingProfile,
@@ -87,4 +87,24 @@ describe("onboarding local mirror", () => {
     expect(skipped.dismissedAt).toBeTruthy()
     expect(skipped.completedAt).toBeNull()
   })
+})
+
+it("keeps the same Google identity separate across production and preview databases", () => {
+  localStorage.clear()
+  try {
+    vi.stubEnv("VITE_PREVIEW_GENERATION", "")
+    rememberOnboardingPatch("uid", { completed: true })
+    vi.stubEnv("VITE_PREVIEW_GENERATION", "aaaaaaaa")
+    expect(readLocalOnboarding("uid").completed).toBe(false)
+    rememberOnboardingPatch("uid", { dismissed: true })
+    vi.stubEnv("VITE_PREVIEW_GENERATION", "bbbbbbbb")
+    expect(readLocalOnboarding("uid").touched).toBe(false)
+    vi.stubEnv("VITE_PREVIEW_GENERATION", "aaaaaaaa")
+    expect(readLocalOnboarding("uid").dismissed).toBe(true)
+    vi.stubEnv("VITE_PREVIEW_GENERATION", "")
+    expect(readLocalOnboarding("uid").completed).toBe(true)
+  } finally {
+    vi.unstubAllEnvs()
+    localStorage.clear()
+  }
 })

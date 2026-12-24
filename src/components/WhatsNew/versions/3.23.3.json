@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More reliable chat app avatars",
+          "description": "When a connected chat app has no avatar for someone, their initials or the app icon remain in place without another request each time the list appears. Chat lists also update to the fallback if an avatar becomes unavailable."
+        }
+      ]
+    }
+  ]
+}

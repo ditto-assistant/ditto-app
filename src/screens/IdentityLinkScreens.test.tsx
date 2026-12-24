@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,7 @@ import DiscordLinkScreen from "./DiscordLinkScreen"
 import SlackLinkScreen from "./SlackLinkScreen"
 
 const mocks = vi.hoisted(() => ({
+  peek: vi.fn(),
   consume: vi.fn(),
   navigate: vi.fn(),
   switchAccount: vi.fn(),
@@ -24,6 +26,7 @@ vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params],
 }))
 vi.mock("@/api/slack", () => ({
+  peekIdentityLink: (...args: unknown[]) => mocks.peek(...args),
   consumeIdentityLink: (...args: unknown[]) => mocks.consume(...args),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -59,7 +62,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe.each([
   {
@@ -77,6 +80,14 @@ describe.each([
     screen.getByRole("button", { name: `Link ${provider} to this account` })
 
   beforeEach(() => {
+    mocks.peek.mockReset()
+    mocks.peek.mockResolvedValue({
+      provider: provider.toLowerCase(),
+      teamId: "T123",
+      teamName: "Acme Workspace",
+      externalUserId: "U999",
+      authorized: true,
+    })
     mocks.consume.mockReset()
     mocks.consume.mockResolvedValue(undefined)
     mocks.navigate.mockReset()
@@ -94,10 +105,11 @@ describe.each([
 
     expect(screen.getByText("Linking to")).toBeInTheDocument()
     expect(screen.getByText("Personal User")).toBeInTheDocument()
-    await flush()
+    await settle()
     expect(mocks.consume).not.toHaveBeenCalled()
 
     fireEvent.click(linkButton())
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/account is linked/)).toBeInTheDocument()
     )
@@ -109,14 +121,18 @@ describe.each([
   it("does not link when the user switches accounts, and clears the error", async () => {
     mocks.consume.mockRejectedValueOnce(new Error("already linked elsewhere"))
     render(() => <Screen />)
+    await settle()
 
     fireEvent.click(linkButton())
+    flush()
     expect(
       await screen.findByText("already linked elsewhere")
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await waitFor(() =>
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     )
@@ -125,6 +141,7 @@ describe.each([
     expect(mocks.consume).toHaveBeenCalledOnce()
 
     fireEvent.click(linkButton())
+    flush()
     await waitFor(() => expect(mocks.consume).toHaveBeenCalledTimes(2))
   })
 
@@ -132,7 +149,9 @@ describe.each([
     render(() => <Screen />)
 
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -151,7 +170,26 @@ describe.each([
     expect(
       screen.queryByRole("button", { name: `Link ${provider} to this account` })
     ).toBeNull()
-    await flush()
+    await settle()
+    expect(mocks.consume).not.toHaveBeenCalled()
+  })
+
+  it("shows workspace context and refuses linking when account is unauthorized (P1-1)", async () => {
+    mocks.peek.mockResolvedValueOnce({
+      provider: provider.toLowerCase(),
+      teamId: "T_ATK",
+      teamName: "Attacker Org",
+      externalUserId: "U_ATK",
+      authorized: false,
+    })
+    render(() => <Screen />)
+
+    expect(await screen.findByText("Attacker Org")).toBeInTheDocument()
+    expect(screen.getByText("U_ATK")).toBeInTheDocument()
+    await waitFor(() => expect(linkButton()).toBeDisabled())
+    fireEvent.click(linkButton())
+    flush()
+    await settle()
     expect(mocks.consume).not.toHaveBeenCalled()
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Control your Mac from a phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Zoom and interact with visible windows",
+          "description": "The live Mac view now lets you zoom in on a phone and direct taps and gestures to the window you can see. Scrolling follows the visible area, making it easier to use your Mac from a smaller screen."
+        }
+      ]
+    }
+  ]
+}

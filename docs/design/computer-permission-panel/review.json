@@ -1,0 +1,24 @@
+{
+  "ticket": "DITTO-3255",
+  "repo": "ditto-assistant/ditto-app",
+  "base": "1b8e4956941e3936736d2abc51fb24c22e5fa98e",
+  "head": "8f64b4501dace7faf6aeff52bd01894a961d3839",
+  "verdict": "pass-with-notes",
+  "native": { "status": "no-change", "findings": 0 },
+  "ui": {
+    "status": "reviewed",
+    "matrix": ["macOS-322x216"],
+    "escalated": null,
+    "states": ["screenRecording", "accessibility"],
+    "baseline": "none: new surface",
+    "iterations": 1,
+    "minutes": 4,
+    "screenshots": 2,
+    "tokens": { "value": 4000, "source": "estimate" },
+    "reviewers": [{ "harness": "Codex", "model": "GPT-6" }],
+    "single_reviewer_reason": "One visual harness in this session",
+    "stop_reason": "no-material-failures",
+    "open_material": 0,
+    "open_minor": 0
+  }
+}

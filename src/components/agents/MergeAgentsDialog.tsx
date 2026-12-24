@@ -1,5 +1,12 @@
 import { GitMerge } from "lucide-solid"
-import { type Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  Show,
+  snapshot,
+  untrack,
+} from "solid-js"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
 import {
   bothInferenceEndpoints,
@@ -50,7 +57,9 @@ export const MergeAgentsDialog: Component<{
       ? [selected, ...results]
       : results
   })
-  const [targetId, setTargetId] = createSignal(props.candidates[0]?.id ?? "")
+  const [targetId, setTargetId] = createSignal(
+    untrack(() => props.candidates[0]?.id ?? "")
+  )
 
   const displayName = (agent: ChatAgent) =>
     chatAgentDisplayName(agent, t(msg("Main Agent")), t(msg("Untitled agent")))
@@ -71,14 +80,14 @@ export const MergeAgentsDialog: Component<{
   const confirm = () => {
     const found = target()
     if (!found || merge.isPending) return
-    merge.mutate(
-      {
+    merge
+      .mutate({
         targetAgentId: found.id,
         input: { sourceAgentIds: [props.agent.id] },
         kg: props.currentKgID || undefined,
-      },
-      { onSuccess: () => props.onOpenChange(false) }
-    )
+      })
+      .then(() => props.onOpenChange(false))
+      .catch(() => {})
   }
 
   return (
@@ -132,7 +141,8 @@ export const MergeAgentsDialog: Component<{
                 value={targetId()}
                 options={options()}
                 onChange={(id) => {
-                  setSelectedTarget(candidates().find((item) => item.id === id))
+                  const found = candidates().find((item) => item.id === id)
+                  setSelectedTarget(found ? snapshot(found) : undefined)
                   setTargetId(id)
                 }}
               />

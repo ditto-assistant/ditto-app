@@ -2,6 +2,17 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
 import {
+  offeredOptInScopes,
+  offersChatApps,
+  optInConsentFields,
+} from "@/lib/oauthOptInScopes"
+import { CHAT_SELECTION_CHANGED, picksFor } from "@/api/mcpChatApps"
+import { ChatAppPicker } from "@/components/chatApps/ChatAppPicker"
+import {
+  isPartnerGuideScope,
+  isRetiredPartnerRequest,
+} from "@/lib/partnerOAuth"
+import {
   createEffect,
   createMemo,
   createSignal,
@@ -9,26 +20,27 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { ChatAgentsResponseSchema } from "@/api/chatAgents"
 import {
-  ChatAgentsResponseSchema,
-  type ConnectionDuration,
-  connectionDurationSeconds,
-} from "@/api/chatAgents"
-import {
+  approveAccountLink,
+  classifyRedirectOrigin,
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
   getConsentContext,
   getConsentProfile,
   isNavigableOAuthRedirect,
-  type OAuthAuthorizeRequest,
 } from "@/api/oauth"
+import { FeaturesResponseSchema } from "@/api/features"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
+import {
+  AccountAvatar,
+  accountDetail,
+  accountLabel,
+} from "@/components/AccountIdentity"
 import {
   AgentConnectionForm,
   type AgentConnectionValue,
-  agentConnectionValueValid,
-  agentTargetFor,
   defaultAgentConnectionValue,
   MAIN_AGENT_ID,
   NEW_AGENT_ID,
@@ -38,16 +50,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
-import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { queryData } from "@/lib/queryData"
+import { getAPIBaseURL, trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import {
+  type DittoAccountSession,
+  restoreAccountSessionUser,
+} from "@/lib/firebase"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
-  requestsSpending,
   spendingConsentFields,
   TOKENS_PER_USD,
 } from "@/lib/oauthSpendingConsent"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorCode, getErrorMessage } from "@/types/errors"
 
 type ConsentState =
   | "idle"
@@ -56,15 +73,42 @@ type ConsentState =
   | "success"
   | "denied"
   | "error"
+  // Consent went through but some ticked accounts could not be added; the
+  // redirect waits for the person to read which.
+  | "linkIncomplete"
 
-/** The backend caps an authorization at 30 days, so `never` is not offered. */
-export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
-  "1h",
-  "8h",
-  "1d",
-  "1w",
-  "1mo",
-]
+import {
+  buildConsentRequest,
+  connectionLastsUntilRevoked,
+  CONSENT_DURATION,
+  consentCanLinkAccounts,
+  consentScopeLine,
+  grantedConsentScopes,
+  hasMemoryReadWriteScopes,
+  isAccountAgentID,
+  MAX_LINKED_ACCOUNTS,
+  oauthClientDisplayName,
+  orgScopeNarrowedTo,
+  skipsConsent,
+  urlClientHosts,
+  usesAgentConnection,
+} from "@/lib/oauthConsent"
+export {
+  CONSENT_DURATION,
+  skipsConsent,
+  urlClientHosts,
+  oauthClientDisplayName,
+  consentScopeLabel,
+  consentScopeLine,
+  grantedConsentScopes,
+  orgScopeNarrowedTo,
+  consentScopes,
+  isAccountAgentID,
+  usesAgentConnection,
+  MAX_LINKED_ACCOUNTS,
+  consentCanLinkAccounts,
+  buildConsentRequest,
+} from "@/lib/oauthConsent"
 
 /**
  * A redirect_uri whose scheme is not http(s) (e.g. cursor://, vscode://) hands off
@@ -88,249 +132,40 @@ function ReturnHint(props: { redirectUri: string }) {
 }
 
 /**
- * A member of an organization that trusts the app skips consent, but only for
- * a plain sign-in: anything that writes into an agent or spends credits still
- * needs the person's choices, so it always shows the screen.
+ * Approves each link the consent opened as the account it is for, using that
+ * account's own session on this browser, and returns the accounts it could not
+ * add. Their links stay pending and expire; the connection works with the
+ * others.
  */
-export function skipsConsent(
-  context:
-    | {
-        isApp?: boolean
-        allowed: boolean
-        trusted: boolean
-        member: boolean
-        external: boolean
+async function approveAccountLinks(
+  accounts: readonly DittoAccountSession[],
+  codes: readonly { user_code: string }[],
+  actingUID: string,
+  apiBase: string | undefined
+): Promise<DittoAccountSession[]> {
+  const results = await Promise.allSettled(
+    accounts.map(async (account, i): Promise<boolean> => {
+      const code = codes[i]?.user_code
+      if (!code) return false
+      const linked = await restoreAccountSessionUser(account.id)
+      // Another tab can sign a different account into the same slot: approve
+      // only as the account that was ticked.
+      if (!linked || linked.uid !== account.uid || linked.uid === actingUID) {
+        console.warn("[oauth consent] account link skipped: session ended")
+        return false
       }
-    | null
-    | undefined,
-  scope: string
-): boolean {
-  return (
-    !!context &&
-    context.isApp === true &&
-    context.allowed &&
-    context.trusted &&
-    context.member &&
-    !context.external &&
-    !usesAgentConnection(scope) &&
-    !requestsSpending(scope)
+      const result = await approveAccountLink(code, linked, apiBase)
+      if (result.err || result.ok?.success !== true) {
+        console.warn("[oauth consent] account link not approved", result.err)
+        return false
+      }
+      return true
+    })
   )
-}
-
-/** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
-export function oauthClientDisplayName(
-  id: string,
-  redirectUri?: string
-): string {
-  // ChatGPT's URL client IDs identify the app, not a person. Match the
-  // canonical metadata route without mistaking lookalike origins for ChatGPT.
-  try {
-    const client = new URL(id)
-    if (
-      client.origin === "https://chatgpt.com" &&
-      !client.username &&
-      !client.password &&
-      !client.search &&
-      !client.hash &&
-      /^\/oauth\/codex\/[A-Za-z0-9_-]+\/client\.json$/.test(client.pathname)
-    ) {
-      return "ChatGPT (Codex)"
-    }
-  } catch {
-    // Opaque registered client IDs retain the existing fallback.
-  }
-  if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
-    return "Claude"
-  }
-  // A generated client_id ("ditto-<hex>") means nothing to the person
-  // consenting; the site they will be sent back to does. Only reached when
-  // the client has no registered client_name.
-  try {
-    const url = new URL(redirectUri ?? "")
-    const host = url.hostname.toLowerCase().replace(/\.$/, "")
-    // A loopback redirect (a native app's local listener) names a port on
-    // this machine, not the app.
-    const loopback =
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "[::1]" ||
-      /^127\./.test(host)
-    if ((url.protocol === "https:" || url.protocol === "http:") && !loopback) {
-      return host
-    }
-  } catch {
-    // Not a URL: fall through to the id.
-  }
-  return id
-}
-
-/**
- * Plain-language label for a requested scope on the consent screen. The app's
- * own rationale (from its consent profile) is shown under it when present.
- */
-export function consentScopeLabel(scope: string): string {
-  switch (scope) {
-    case "openid":
-      return msg("Confirm who you are (your Ditto account id)")
-    case "email":
-      return msg("See your email address")
-    case "profile":
-      return msg("See your name and profile picture")
-    case "credits:spend":
-      return msg("Spend your Ditto credits (up to a daily limit you set)")
-    case "memory:read":
-    case "mcp:read":
-      return msg("Read your memories")
-    case "memory:write":
-    case "mcp:write":
-      return msg("Save and edit memories")
-    case "memory:delete":
-      return msg("Delete memories")
-    case "memory:publish":
-      return msg("Publish memories")
-    case "offline_access":
-      return msg("Stay connected while you're away")
-    case "operator":
-      return msg("Act as you in Ditto's admin tools, with your own permissions")
-    case "org":
-      return msg(
-        "See which Ditto organizations you're in and your role in each"
-      )
-    default:
-      return scope
-  }
-}
-
-/**
- * The organization a non-public app's `org` scope is narrowed to: such an app
- * receives only its owning organization in `did_orgs`, so the consent line
- * must not promise it every membership. Null when the scope is unnarrowed;
- * an empty string when it is narrowed but the owner has no name (the caller
- * supplies translated wording).
- */
-export function orgScopeNarrowedTo(
-  context: { isApp?: boolean; visibility?: string; ownerName?: string } | null
-): string | null {
-  if (!context?.isApp || context.visibility === "public") return null
-  return context.ownerName ?? ""
-}
-
-/** Requested scopes in a stable, user-meaningful order. */
-export function consentScopes(scope?: string): string[] {
-  const order = [
-    "openid",
-    "email",
-    "profile",
-    "org",
-    "operator",
-    "credits:spend",
-    "memory:read",
-    "mcp:read",
-    "memory:write",
-    "mcp:write",
-    "memory:delete",
-    "memory:publish",
-    "offline_access",
-  ]
-  const requested = new Set((scope ?? "").split(/\s+/).filter(Boolean))
-  const known = order.filter((s) => requested.has(s))
-  const unknown = [...requested].filter((s) => !order.includes(s))
-  return [...known, ...unknown]
-}
-
-/**
- * True when the connection targets one of the signed-in account's own agents
- * rather than the "main agent" / "new agent" choices every account has, so the
- * selection cannot survive an account switch.
- */
-export function isAccountAgentID(agentId: string): boolean {
-  return agentId !== MAIN_AGENT_ID && agentId !== NEW_AGENT_ID
-}
-
-/**
- * Identity and spending grants do not write into an agent. `offline_access`
- * only asks for a refresh token, so it rides along with either kind without
- * deciding which one a request is. Empty scopes (or offline_access alone)
- * retain legacy MCP behavior.
- */
-export function usesAgentConnection(scope?: string): boolean {
-  const scopes = (scope?.trim().split(/\s+/).filter(Boolean) ?? []).filter(
-    (value) => value !== "offline_access"
-  )
-  return (
-    scopes.length === 0 ||
-    scopes.some(
-      (value) =>
-        ![
-          "openid",
-          "profile",
-          "email",
-          "org",
-          "operator",
-          "credits:spend",
-        ].includes(value)
-    )
-  )
-}
-
-/**
- * The consent request body for a connection form value. The grant is a
- * stateful connection: named, bound to an agent (existing or new) and expiring
- * with the chosen duration.
- */
-export function buildConsentRequest(
-  params: {
-    client_id: string
-    redirect_uri: string
-    code_challenge: string
-    code_challenge_method: string
-    response_type: string
-    scope?: string
-    resource?: string
-    state: string
-    nonce?: string
-  },
-  connection: AgentConnectionValue,
-  spendingEnabled = false,
-  dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
-  selectedAgentIds?: readonly string[]
-): OAuthAuthorizeRequest | null {
-  const seconds = connectionDurationSeconds(connection.duration)
-  const withAgent = usesAgentConnection(params.scope)
-  if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
-    return null
-  const spending = spendingConsentFields(
-    params.scope,
-    spendingEnabled,
-    dailySpendTokens
-  )
-  if (!spending) return null
-  const target = withAgent ? agentTargetFor(connection) : undefined
-  const selected = selectedAgentIds?.map((id) => id.trim())
-  if (
-    withAgent &&
-    selected &&
-    (!target?.agentId ||
-      selected.length === 0 ||
-      selected.length > 200 ||
-      selected.some((id) => !id) ||
-      !selected.includes(target.agentId))
-  )
-    return null
-  return {
-    ...params,
-    ...spending,
-    authorization_duration_seconds: seconds,
-    connection_name: connection.name.trim() || undefined,
-    ...(target
-      ? {
-          agent_id: target.agentId,
-          ...(selected ? { agent_ids: [...new Set(selected)] } : {}),
-          new_agent_name: target.newAgentName,
-          session_cooldown_seconds: connection.cooldownSeconds,
-        }
-      : {}),
-  }
+  return accounts.filter((_, i) => {
+    const result = results[i]
+    return result.status !== "fulfilled" || !result.value
+  })
 }
 
 export default function OAuthConsent() {
@@ -346,9 +181,11 @@ export default function OAuthConsent() {
     code_challenge_method?: string
     scope?: string
     resource?: string
+    required_connectors?: string
+    optional_connectors?: string
     _api_base?: string
   }>()
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, accountSessions } = useAuth()
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const clientId = () => searchParams.client_id ?? ""
@@ -357,11 +194,12 @@ export default function OAuthConsent() {
   const apiBase = () =>
     trustedLinkAPIBaseURL(searchParams._api_base) ?? undefined
   // Branding for registered apps (name, icon, per-scope rationale). A client
-  // that is not a registered app (a client-metadata URL, DCR) simply has none.
+  // that is not a registered app (a client-metadata URL, DCR) has only the
+  // name it registered or publishes in its metadata document.
   const profileQuery = useQuery(() => ({
     queryKey: ["consent-profile", clientId(), apiBase() ?? ""],
     queryFn: () => getConsentProfile(clientId(), apiBase()),
-    enabled: !!clientId() && !/^https?:\/\//i.test(clientId()),
+    enabled: !!clientId(),
     staleTime: 60_000,
     retry: false,
   }))
@@ -386,7 +224,45 @@ export default function OAuthConsent() {
   // nothing else, so the client decides what its users see by the scopes it
   // requests.
   const signInOnly = () => !usesAgentConnection(scope())
+  const partnerConsent = () => isPartnerGuideScope(scope())
+  const retiredPartner = () => isRetiredPartnerRequest(scope(), resource())
 
+  // Direct links can contain repeated providers. One provider means one
+  // decision. Required always wins over optional.
+  const requestedProviders = (field?: string | string[]) => [
+    ...new Set(
+      (Array.isArray(field) ? field : [field ?? ""])
+        .flatMap((value) => value.split(","))
+        .map((provider) => provider.trim())
+        .filter(Boolean)
+    ),
+  ]
+  const required = createMemo(() =>
+    requestedProviders(searchParams.required_connectors)
+  )
+  const optional = createMemo(() =>
+    requestedProviders(searchParams.optional_connectors).filter(
+      (provider) => !required().includes(provider)
+    )
+  )
+  const providers = createMemo(() => [...required(), ...optional()])
+  const connectorRequest = () => ({
+    required_connectors: required().join(",") || undefined,
+    optional_connectors: optional().join(",") || undefined,
+  })
+  const hasConnectorRequest = () => providers().length > 0
+  const sharing = () =>
+    hasConnectorRequest() &&
+    signInOnly() &&
+    !partnerConsent() &&
+    scope().split(/\s+/).includes("openid") &&
+    providers().every(
+      (provider) =>
+        provider === "google_analytics" || provider === "google_search_console"
+    )
+  // Agent and partner grants are a separate audience. Never silently
+  // downgrade a required report to a normal sign-in.
+  const incompatibleReportRequest = () => required().length > 0 && !sharing()
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
   // organization trusts the app. Re-keyed on the account so a switch asks again.
@@ -396,37 +272,67 @@ export default function OAuthConsent() {
       clientId(),
       user()?.uid ?? "",
       apiBase() ?? "",
+      connectorRequest(),
     ],
-    queryFn: () => getConsentContext(clientId(), apiBase()),
-    enabled: !!user()?.uid && !!clientId() && !/^https?:\/\//i.test(clientId()),
+    queryFn: () =>
+      sharing()
+        ? getConsentContext(clientId(), apiBase(), connectorRequest())
+        : getConsentContext(clientId(), apiBase()),
+    // Asked for a client-metadata URL too, but only for its chat apps: such a
+    // client is never an app, so everything else it says is ignored below.
+    enabled: !!user()?.uid && !!clientId(),
     staleTime: 0,
     retry: false,
   }))
   const consentContext = () =>
-    contextQuery.isSuccess ? contextQuery.data : null
+    contextQuery.isSuccess && !/^https?:\/\//i.test(clientId())
+      ? contextQuery.data
+      : null
+  // Connected chats (DITTO-2804): whether chats:read may be offered, and the
+  // person's chat apps, for any MCP connector including a metadata URL.
+  const chatContext = () => (contextQuery.isSuccess ? contextQuery.data : null)
+  // Not a registered app: a client-metadata URL never is, and the context
+  // says so for anything else. Unknown (still loading, or an older backend)
+  // keeps every requested scope on screen.
+  const bareClient = () =>
+    /^https?:\/\//i.test(clientId()) || consentContext()?.isApp === false
+  const listedScopes = () => grantedConsentScopes(scope(), bareClient())
   // A registered app's audience is unknown until this answers: never let the
   // person authorize before they can see whether they are inside it.
-  const contextLoading = () => contextQuery.isLoading
+  const contextLoading = () =>
+    !!user()?.uid &&
+    !!clientId() &&
+    !/^https?:\/\//i.test(clientId()) &&
+    contextQuery.isPending
   const accessDenied = () =>
     consentContext()?.isApp === true && consentContext()?.allowed === false
   const externalSignIn = () =>
     consentContext()?.allowed === true && consentContext()?.external === true
   const ownerName = () =>
     consentContext()?.ownerName || profile()?.ownerName || ""
-  const trustedSkip = () => skipsConsent(consentContext(), scope())
+  const trustedSkip = () =>
+    !hasConnectorRequest() && skipsConsent(consentContext(), scope())
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
+  const automaticRoutingAvailable = () =>
+    !contextQuery.isError &&
+    (contextQuery.isSuccess
+      ? consentContext()?.isApp !== true
+      : /^https?:\/\//i.test(clientId())) &&
+    hasMemoryReadWriteScopes(scope())
+  const automaticRouting = () =>
+    automaticRoutingAvailable() && usesAgentConnection(scope())
   const agentsQuery = useDittoQuery({
     queryKey: () => ["oauth-consent-agents", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/chat-agents?status=active", apiBase()),
     schema: ChatAgentsResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
+    enabled: () =>
+      usesAgentConnection(scope()) && !contextLoading() && !automaticRouting(),
     staleTime: 60_000,
     retry: false,
   })
-  const agents = () =>
-    agentsQuery.isPending ? undefined : agentsQuery.data?.agents
+  const agents = () => queryData(agentsQuery)?.agents
   const agentOptions = createMemo(() => {
     const rows = agents() ?? []
     const main = rows.find((agent) => agent.id === MAIN_AGENT_ID)
@@ -443,22 +349,98 @@ export default function OAuthConsent() {
   ])
 
   const [spendingEnabled, setSpendingEnabled] = createSignal(false)
+  // Opt-in scopes (partner CRM) start unticked, whatever the client asked for.
+  const [confirmedOptIns, setConfirmedOptIns] = createSignal<string[]>([])
+  const setOptInConfirmed = (scope: string, checked: boolean) =>
+    setConfirmedOptIns((current) =>
+      checked
+        ? [...new Set([...current, scope])]
+        : current.filter((s) => s !== scope)
+    )
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
   )
+  // Chat apps ticked under chats:read: nothing until the person chooses.
+  const [pickedChatApps, setPickedChatApps] = createSignal<string[]>([])
+  const [chatAppsChanged, setChatAppsChanged] = createSignal(false)
+  // Optional access is one account holder's consent: switching the acting
+  // account starts over rather than carrying a tick or a cap to the next one.
+  createEffect(
+    () => user()?.uid,
+    () => {
+      setConfirmedOptIns([])
+      setPickedChatApps([])
+      setChatAppsChanged(false)
+      setSpendingEnabled(false)
+      setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
+    },
+    { defer: true }
+  )
 
-  // Connection fields: name defaults to the client, 7 days recommended.
+  // Connection fields: name defaults to the client. A connection lasts until
+  // it is revoked (DITTO-2489); a plain sign-in keeps its 30-day grant.
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({
-      // A sign-in renews its own tokens, so it takes the longest grant rather
-      // than asking the user to choose; a connection recommends a week.
-      duration: usesAgentConnection(searchParams.scope ?? "") ? "1w" : "1mo",
+      duration: usesAgentConnection(searchParams.scope ?? "")
+        ? CONSENT_DURATION
+        : "1mo",
       name: oauthClientDisplayName(
         searchParams.client_id ?? "",
         searchParams.redirect_uri
       ),
     })
   )
+  // A dynamically registered client's name comes from its consent profile,
+  // which loads after the form is built; until then the name above is the
+  // generated client id. Adopt the registered name unless the person has
+  // already typed their own (DITTO-1057).
+  const fallbackConnectionName = untrack(() => connection().name)
+  createEffect(
+    () => profile()?.name?.trim(),
+    (registered) => {
+      if (!registered) return
+      setConnection((current) =>
+        current.name === fallbackConnectionName
+          ? { ...current, name: registered }
+          : current
+      )
+    }
+  )
+  // Partner program members may add CRM access to a memory connection that
+  // did not ask for it; anyone sees the boxes for CRM scopes a client asked for.
+  // The query cache is persisted, so the key names this visit: a never-stale
+  // answer restored from an earlier one would hide every flag turned on since.
+  // (Not crypto.randomUUID: it is missing on plain-HTTP origins.)
+  const featuresVisit = `${Date.now()}-${Math.random()}`
+  const consentFeatures = useDittoQuery({
+    queryKey: () => ["oauth-consent-features", apiBase() ?? "", featuresVisit],
+    url: () => consentAPIURL("/api/v5/features", apiBase()),
+    schema: FeaturesResponseSchema,
+    // Partner guidance reads it too, for its lifetime copy (it offers no
+    // CRM boxes: offeredOptIns is empty for partner consent).
+    enabled: () => usesAgentConnection(scope()) || partnerConsent(),
+    retry: 1,
+    // Read once: a failed refetch on focus would drop isSuccess and silently
+    // retract a CRM box the person already ticked.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  })
+  // The same answer says whether a connection approved now lasts until it is
+  // disconnected (oauth_connections_until_revoked); until the backend says
+  // so, the screen promises no more than 30 days.
+  const partnerProgram = () =>
+    consentFeatures.isSuccess &&
+    queryData(consentFeatures)?.features?.partner_program === true
+  const offeredOptIns = () =>
+    partnerConsent() ? [] : offeredOptInScopes(scope(), partnerProgram())
+  const chatAppsOffered = () =>
+    !partnerConsent() &&
+    offersChatApps(scope(), chatContext()?.chatsEnabled === true)
+  const chatApps = () => chatContext()?.chatApps ?? []
+  // Only apps still offered and available are sent, each with the binding
+  // the screen showed; with none, chats:read is not asked for at all.
+  const chatPicks = () =>
+    chatAppsOffered() ? picksFor(chatApps(), pickedChatApps()) : []
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -482,8 +464,57 @@ export default function OAuthConsent() {
             : "",
     }))
   }
-  const selectionReady = () =>
+  const [checkedAccounts, setCheckedAccounts] = createSignal<string[]>([])
+  // A different request or acting user needs a fresh decision.
+  createEffect(
+    () => [
+      clientId(),
+      user()?.uid,
+      codeChallenge(),
+      redirectUri(),
+      state(),
+      nonce(),
+      scope(),
+      apiBase(),
+      providers(),
+    ],
+    () => {
+      setCheckedAccounts([])
+    },
+    { defer: true }
+  )
+  // The server binds each choice to a provider and account. A repeated
+  // handle is ambiguous, so do not offer either copy.
+  const uniqueChoices = createMemo(() => {
+    const choices = consentContext()?.connectorChoices ?? []
+    const counts = new Map<string, number>()
+    for (const { choice } of choices)
+      counts.set(choice, (counts.get(choice) ?? 0) + 1)
+    return choices.filter((c) => c.choice && counts.get(c.choice) === 1)
+  })
+  const offeredAccounts = (provider: string) =>
+    sharing() && consentContext()?.allowed && consentContext()?.isApp
+      ? uniqueChoices().filter((c) => c.provider === provider)
+      : []
+  const selectedAccounts = () =>
+    providers()
+      .flatMap((provider) => offeredAccounts(provider).map((c) => c.choice))
+      .filter((choice) => checkedAccounts().includes(choice))
+  const missingProvider = () =>
+    sharing() &&
+    !contextLoading() &&
+    required().some((provider) => offeredAccounts(provider).length === 0)
+  const connectorReady = () =>
+    !incompatibleReportRequest() &&
+    required().every((provider) =>
+      offeredAccounts(provider).some((account) =>
+        checkedAccounts().includes(account.choice)
+      )
+    )
+  const selectionReady = () => connectorReady() && agentReady()
+  const agentReady = () =>
     !usesAgentConnection(scope()) ||
+    automaticRouting() ||
     creatingAgent() ||
     (agents() !== undefined && !hasUnavailableSelection())
   const request = createMemo(() =>
@@ -499,13 +530,19 @@ export default function OAuthConsent() {
         state: state(),
         nonce: nonce() || undefined,
       },
-      // A sign-in renews its own tokens: it always takes the longest grant,
-      // whatever the connection form last held, so a scope change while
-      // mounted cannot submit a stale duration.
-      signInOnly() ? { ...connection(), duration: "1mo" } : connection(),
+      // The duration is fixed here, whatever the form last held, so a scope
+      // change while mounted cannot submit a stale one: a sign-in renews its
+      // own tokens on the 30-day grant, and a connection (or partner
+      // guidance) lasts until it is revoked (DITTO-2489).
+      signInOnly() && !partnerConsent()
+        ? { ...connection(), duration: "1mo" }
+        : { ...connection(), duration: CONSENT_DURATION },
       spendingEnabled(),
       dailySpendTokens(),
-      creatingAgent() ? undefined : selectedAgentIds()
+      creatingAgent() ? undefined : selectedAgentIds(),
+      automaticRouting(),
+      confirmedOptIns().filter((s) => offeredOptIns().includes(s)),
+      chatPicks()
     )
   )
 
@@ -515,17 +552,22 @@ export default function OAuthConsent() {
   // disagreed with it for non-password providers (social logins are allowed in
   // without email verification), causing an infinite /oauth/consent <-> /login
   // redirect loop ("Too many redirects").
-  createEffect(() => {
-    if (isLoading()) return
-    const currentUser = user()
-    if (!canAccessAuthenticatedRoutes(currentUser)) {
-      const current = new URLSearchParams(window.location.search)
-      const redirectPath = `/oauth/consent?${current.toString()}`
-      navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
-        replace: true,
-      })
+  createEffect(
+    () => ({
+      loading: isLoading(),
+      allowed: canAccessAuthenticatedRoutes(user()),
+    }),
+    ({ loading, allowed }) => {
+      if (loading) return
+      if (!allowed) {
+        const current = new URLSearchParams(window.location.search)
+        const redirectPath = `/oauth/consent?${current.toString()}`
+        navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
+          replace: true,
+        })
+      }
     }
-  })
+  )
 
   const hasValidParams = () =>
     clientId() &&
@@ -535,14 +577,72 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const [accountChanging, setAccountChanging] = createSignal(false)
   const busy = () =>
-    consentState() === "authorizing" || consentState() === "denying"
+    accountChanging() ||
+    consentState() === "authorizing" ||
+    consentState() === "denying" ||
+    consentState() === "linkIncomplete"
+
+  // Other accounts signed in on this browser that the connection may also
+  // reach. Ticked ones get a link each, approved as that account on Allow.
+  const [linkAccountIDs, setLinkAccountIDs] = createSignal<string[]>([])
+  const otherAccounts = createMemo(() =>
+    accountSessions().filter((account) => account.uid !== user()?.uid)
+  )
+  const canLinkAccounts = () =>
+    // Judged on the scope sent: ticking CRM on an empty request sends CRM
+    // alone, which is not the default scope.
+    consentCanLinkAccounts(
+      optInConsentFields(
+        scope() || undefined,
+        confirmedOptIns().filter((s) => offeredOptIns().includes(s))
+      )?.scope ?? scope(),
+      bareClient() && consentContext()?.canLinkAccounts !== false
+    ) && otherAccounts().length > 0
+  const accountsToLink = () =>
+    canLinkAccounts()
+      ? otherAccounts().filter((account) =>
+          linkAccountIDs().includes(account.id)
+        )
+      : []
+  const setLinkAccount = (id: string, checked: boolean) =>
+    setLinkAccountIDs((current) =>
+      checked
+        ? [...current.filter((selected) => selected !== id), id]
+        : current.filter((selected) => selected !== id)
+    )
+
+  const [linkFailures, setLinkFailures] = createSignal<DittoAccountSession[]>(
+    []
+  )
+  const [pendingRedirect, setPendingRedirect] = createSignal("")
+  const continueWithoutFailedLinks = () => {
+    const target = pendingRedirect()
+    if (!target) return
+    window.location.href = target
+    setConsentState("success")
+  }
 
   let cancelRequested = false
+  // Set while approvals run: the grant already exists by then, so Deny must
+  // not race them (its buttons are disabled too, through busy()).
+  let approvingLinks = false
   const handleAllow = async () => {
-    const body = request()
+    const original = request()
+    const body =
+      original && sharing()
+        ? {
+            ...original,
+            ...connectorRequest(),
+            connector_choices: selectedAccounts(),
+          }
+        : original
+    const actingUser = user()
     if (
+      retiredPartner() ||
       !hasValidParams() ||
+      !actingUser ||
       !body ||
       !selectionReady() ||
       busy() ||
@@ -553,11 +653,28 @@ export default function OAuthConsent() {
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize(body, apiBase())
+    const linking = accountsToLink()
+    const result = await createOAuthAuthorize(
+      linking.length > 0 ? { ...body, link_accounts: linking.length } : body,
+      apiBase(),
+      actingUser
+    )
     // Cancel was pressed while this was in flight: the decline wins.
     if (cancelRequested) return
 
     if (result.err) {
+      // Keep valid choices on transient failures. A changed identity
+      // produces a different opaque handle and will no longer be submitted.
+      if (sharing()) void contextQuery.refetch()
+      // A chat app was disconnected or reconnected as another account since
+      // the screen showed it: reload the list and let the person pick again.
+      if (getErrorCode(result.err) === CHAT_SELECTION_CHANGED) {
+        setPickedChatApps([])
+        setChatAppsChanged(true)
+        setConsentState("idle")
+        void contextQuery.refetch()
+        return
+      }
       setConsentState("error")
       setErrorMessage(getErrorMessage(result.err))
       return
@@ -570,6 +687,26 @@ export default function OAuthConsent() {
       // (cursor://) the browser hands off to the app but leaves this
       // tab on the consent page, so the success screen tells the user they can
       // close it. For http(s) targets the tab navigates away before it renders.
+      // Linked accounts are approved first: navigating away would end the
+      // requests.
+      if (linking.length > 0) {
+        approvingLinks = true
+        const failed = await approveAccountLinks(
+          linking,
+          result.ok.account_links ?? [],
+          actingUser.uid,
+          apiBase()
+        ).finally(() => {
+          approvingLinks = false
+        })
+        if (cancelRequested) return
+        if (failed.length > 0) {
+          setLinkFailures(failed)
+          setPendingRedirect(result.ok.redirect_url)
+          setConsentState("linkIncomplete")
+          return
+        }
+      }
       window.location.href = result.ok.redirect_url
       setConsentState("success")
       return
@@ -586,7 +723,8 @@ export default function OAuthConsent() {
   // a redirect_uri registered to this client, so a crafted link cannot turn
   // Deny into an open redirect or a javascript: navigation.
   const handleDeny = async () => {
-    if (!hasValidParams() || consentState() === "denying") return
+    if (!hasValidParams() || consentState() === "denying" || approvingLinks)
+      return
     cancelRequested = true
     setConsentState("denying")
     setErrorMessage("")
@@ -618,18 +756,27 @@ export default function OAuthConsent() {
   // whose attempt failed gets one fresh try rather than a stuck screen.
   let autoContinuedFor = ""
   let lastAccountKey = ""
-  createEffect(() => {
-    const key = `${user()?.uid ?? ""}|${clientId()}`
-    if (key !== lastAccountKey) {
-      lastAccountKey = key
-      autoContinuedFor = ""
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}|${clientId()}`,
+      skip: !retiredPartner() && trustedSkip(),
+      valid: hasValidParams(),
+      state: consentState(),
+      changing: accountChanging(),
+    }),
+    ({ key, skip, valid, state, changing }) => {
+      if (key !== lastAccountKey) {
+        lastAccountKey = key
+        autoContinuedFor = ""
+      }
+      if (changing || !skip || !valid || state !== "idle") return
+      if (autoContinuedFor === key) return
+      autoContinuedFor = key
+      untrack(() => void handleAllow())
     }
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
-    if (autoContinuedFor === key) return
-    autoContinuedFor = key
-    untrack(() => void handleAllow())
-  })
+  )
   const autoSigningIn = () =>
+    !retiredPartner() &&
     trustedSkip() &&
     (consentState() === "idle" || consentState() === "authorizing")
 
@@ -660,12 +807,19 @@ export default function OAuthConsent() {
           </div>
           <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
-              when={profile() || signInOnly()}
-              fallback={<T>Authorize Application</T>}
+              when={retiredPartner()}
+              fallback={
+                <Show
+                  when={profile() || signInOnly()}
+                  fallback={<T>Authorize Application</T>}
+                >
+                  <T>
+                    Sign in to <Var>{appName()}</Var> with Ditto
+                  </T>
+                </Show>
+              }
             >
-              <T>
-                Sign in to <Var>{appName()}</Var> with Ditto
-              </T>
+              <T>Ditto Partners has moved</T>
             </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
@@ -688,6 +842,33 @@ export default function OAuthConsent() {
               </Show>
             </Show>
           </p>
+          <Show when={urlClientHosts(clientId(), redirectUri())}>
+            {(hosts) => (
+              <p
+                class="mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                data-testid="oauth-client-hosts"
+              >
+                <T>Client hosted at</T> <strong>{hosts().client}</strong>
+                <Show when={hosts().redirect}>
+                  {" · "}
+                  <T>returns you to</T> <strong>{hosts().redirect}</strong>
+                </Show>
+              </p>
+            )}
+          </Show>
+          <Show when={retiredPartner()}>
+            <p class="mt-2 text-sm text-muted-foreground" role="status">
+              <T>
+                Reconnect the regular Ditto connector in your AI app using the
+                server URL below, then review and approve a new connection.
+                Existing partner permissions cannot be transferred
+                automatically.
+              </T>
+            </p>
+            <code class="mt-2 block break-all text-sm">
+              {getMCPURLForAPIBaseURL(apiBase() ?? getAPIBaseURL())}
+            </code>
+          </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
             <p class="mt-1 text-xs text-muted-foreground">
               <Show when={profile()?.ownerName}>
@@ -698,6 +879,71 @@ export default function OAuthConsent() {
               </Show>
               {profile()?.description}
             </p>
+          </Show>
+          <Show when={profile()?.verified === true}>
+            <div
+              class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              data-testid="oauth-app-verified-badge"
+            >
+              <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Verified by Ditto</T>
+            </div>
+          </Show>
+          <Show
+            when={
+              !retiredPartner() &&
+              hasValidParams() &&
+              profile()?.verified !== true
+            }
+          >
+            <div
+              class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-left text-xs text-amber-900 dark:text-amber-200"
+              data-testid="oauth-app-unverified-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <div>
+                <p class="font-medium">
+                  <T>Unverified app</T>
+                </p>
+                <p class="mt-0.5 text-amber-800/90 dark:text-amber-200/80 [overflow-wrap:anywhere]">
+                  <T>
+                    Ditto has not verified this developer app. Access will be
+                    delivered to{" "}
+                    <Var>
+                      {classifyRedirectOrigin(redirectUri())?.origin ??
+                        redirectUri()}
+                    </Var>
+                    .
+                  </T>
+                </p>
+              </div>
+            </div>
+          </Show>
+          <Show when={classifyRedirectOrigin(redirectUri())?.isDeviceCallback}>
+            <div
+              class="mt-2 flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-left text-xs text-muted-foreground"
+              data-testid="oauth-device-callback-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <p class="[overflow-wrap:anywhere]">
+                <T>
+                  This connection returns to an app on your device (
+                  <Var>
+                    {classifyRedirectOrigin(redirectUri())?.origin ??
+                      redirectUri()}
+                  </Var>
+                  ). Only continue if you launched this app yourself.
+                </T>
+              </p>
+            </div>
           </Show>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -732,11 +978,13 @@ export default function OAuthConsent() {
                       signInOnly() ? <T>Signing in as</T> : <T>Connecting as</T>
                     }
                     disabled={busy()}
+                    onPendingChange={setAccountChanging}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
                       setErrorMessage("")
                     }}
                     onSwitched={() => {
+                      setLinkAccountIDs([])
                       const kept = selectedAgentIds().filter(
                         (id) => !isAccountAgentID(id)
                       )
@@ -750,6 +998,105 @@ export default function OAuthConsent() {
                       )
                     }}
                   />
+                  <Show
+                    when={
+                      !retiredPartner() && canLinkAccounts() && !accessDenied()
+                    }
+                  >
+                    <fieldset
+                      class="space-y-1 border-b border-border pb-3"
+                      data-testid="oauth-link-accounts"
+                    >
+                      <legend class="mb-1 px-2 text-xs text-muted-foreground">
+                        <T>Also connect</T>
+                      </legend>
+                      <For each={otherAccounts()}>
+                        {(account) => {
+                          const checked = () =>
+                            linkAccountIDs().includes(account.id)
+                          return (
+                            <label
+                              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent"
+                              for={`oauth-link-${account.id}`}
+                            >
+                              <input
+                                id={`oauth-link-${account.id}`}
+                                type="checkbox"
+                                class="h-4 w-4 shrink-0 accent-primary"
+                                checked={checked()}
+                                disabled={
+                                  busy() ||
+                                  (!checked() &&
+                                    linkAccountIDs().length >=
+                                      MAX_LINKED_ACCOUNTS)
+                                }
+                                onChange={(event) =>
+                                  setLinkAccount(
+                                    account.id,
+                                    event.currentTarget.checked
+                                  )
+                                }
+                              />
+                              <AccountAvatar
+                                account={account}
+                                class="h-8 w-8"
+                              />
+                              <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-medium text-foreground">
+                                  {t(accountLabel(account))}
+                                </span>
+                                <Show when={accountDetail(account)}>
+                                  {(detail) => (
+                                    <span class="block truncate text-xs text-muted-foreground">
+                                      {detail()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </span>
+                            </label>
+                          )
+                        }}
+                      </For>
+                      <p class="px-2 text-xs text-muted-foreground">
+                        <T>
+                          <Var>{appName()}</Var> can also use the accounts you
+                          tick, with the same permissions. Each one approves
+                          with its own sign-in on this browser.
+                        </T>
+                      </p>
+                    </fieldset>
+                  </Show>
+                  <Show when={consentState() === "linkIncomplete"}>
+                    <div
+                      role="alert"
+                      class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+                    >
+                      <p class="font-medium">
+                        <T>Connected, but these accounts could not be added:</T>
+                      </p>
+                      <ul class="list-disc space-y-1 pl-5">
+                        <For each={linkFailures()}>
+                          {(account) => (
+                            <li class="break-words">
+                              {account.email || t(accountLabel(account))}
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <p class="text-muted-foreground">
+                        <T>
+                          Sign in to them again on this browser and ask your
+                          agent to link an account, or continue without them.
+                        </T>
+                      </p>
+                      <Button
+                        class="w-full min-h-11"
+                        onClick={continueWithoutFailedLinks}
+                      >
+                        <T>Continue without them</T>
+                      </Button>
+                    </div>
+                  </Show>
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
@@ -853,15 +1200,16 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
-                        consentScopes(scope()).length > 0
+                        listedScopes().length > 0
                       }
                     >
                       <ul
                         class="space-y-2 rounded-lg border border-border p-3 text-sm"
                         aria-label={t(msg("Requested permissions"))}
                       >
-                        <For each={consentScopes(scope())}>
+                        <For each={listedScopes()}>
                           {(s) => (
                             <li>
                               <p class="font-medium">
@@ -883,7 +1231,7 @@ export default function OAuthConsent() {
                                           ),
                                       }
                                     )
-                                  : t(consentScopeLabel(s))}
+                                  : consentScopeLine(s, t)}
                               </p>
                               <Show
                                 when={
@@ -914,8 +1262,9 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
-                        requestsSpending(scope())
+                        listedScopes().includes("credits:spend")
                       }
                     >
                       <fieldset
@@ -985,7 +1334,247 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={usesAgentConnection(scope())}>
+                    <Show
+                      when={!retiredPartner() && offeredOptIns().length > 0}
+                    >
+                      <fieldset
+                        class="space-y-2 rounded-lg border border-border p-3"
+                        disabled={busy()}
+                        aria-describedby="oauth-optional-access-description"
+                      >
+                        <legend class="px-1 text-sm font-medium">
+                          <T>Optional access</T>
+                        </legend>
+                        <p
+                          id="oauth-optional-access-description"
+                          class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          {optInConsentFields(
+                            spendingConsentFields(
+                              scope(),
+                              spendingEnabled(),
+                              dailySpendTokens()
+                            )?.scope,
+                            []
+                          ) === null ? (
+                            <T>
+                              This app asked only for this access. Turn on what
+                              you want to allow.
+                            </T>
+                          ) : (
+                            <T>
+                              Off unless you turn it on. You can connect without
+                              it.
+                            </T>
+                          )}
+                        </p>
+                        <For each={offeredOptIns()}>
+                          {(s) => (
+                            <label
+                              class="flex min-h-11 cursor-pointer items-start gap-3"
+                              for={`oauth-opt-in-${s}`}
+                            >
+                              <input
+                                id={`oauth-opt-in-${s}`}
+                                type="checkbox"
+                                class="mt-1 h-4 w-4 accent-primary"
+                                checked={confirmedOptIns().includes(s)}
+                                onChange={(event) =>
+                                  setOptInConfirmed(
+                                    s,
+                                    event.currentTarget.checked
+                                  )
+                                }
+                              />
+                              <span class="text-sm">
+                                {consentScopeLine(s, t)}
+                              </span>
+                            </label>
+                          )}
+                        </For>
+                      </fieldset>
+                    </Show>
+                    <Show
+                      when={!retiredPartner() && incompatibleReportRequest()}
+                    >
+                      <p role="alert" class="text-sm text-destructive">
+                        <T>
+                          This request cannot share reports. Cancel and ask the
+                          app to request access separately through Sign in with
+                          Ditto.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={!retiredPartner() && sharing() && !contextLoading()}
+                    >
+                      <section class="space-y-3 rounded-lg border border-border p-4">
+                        <h3 class="text-sm font-medium">
+                          <T>Share reports from your accounts</T>
+                        </h3>
+                        <p class="text-sm text-muted-foreground">
+                          <T>
+                            For up to 30 days this app can read reports across
+                            all sites and properties available to the accounts
+                            you select. It can share reports with agents you
+                            authorize in the app. It can't change data or see
+                            your Google credentials. Each report request the app
+                            sends to Google uses your personal Ditto credits,
+                            even if the report fails. Revoke access any time in
+                            Settings → Agents.
+                          </T>
+                        </p>
+                        <For each={providers()}>
+                          {(provider) => (
+                            <fieldset disabled={busy()} class="space-y-1">
+                              <legend class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                <Show
+                                  when={provider === "google_analytics"}
+                                  fallback={
+                                    <T>Search Console · daily performance</T>
+                                  }
+                                >
+                                  <T>Google Analytics · event counts</T>
+                                </Show>
+                                <span class="text-xs text-muted-foreground">
+                                  <Show
+                                    when={required().includes(provider)}
+                                    fallback={<T>Optional</T>}
+                                  >
+                                    <T>Required</T>
+                                  </Show>
+                                </span>
+                              </legend>
+                              <For
+                                each={offeredAccounts(provider)}
+                                fallback={
+                                  <p class="text-xs text-muted-foreground">
+                                    <T>
+                                      No eligible accounts available for this
+                                      app.
+                                    </T>
+                                  </p>
+                                }
+                              >
+                                {(account) => (
+                                  <label class="flex min-h-11 cursor-pointer items-center gap-3 break-all text-sm">
+                                    <input
+                                      type="checkbox"
+                                      class="h-4 w-4 shrink-0 accent-primary"
+                                      checked={checkedAccounts().includes(
+                                        account.choice
+                                      )}
+                                      onChange={(e) =>
+                                        setCheckedAccounts((prev) =>
+                                          e.currentTarget.checked
+                                            ? [...prev, account.choice]
+                                            : prev.filter(
+                                                (choice) =>
+                                                  choice !== account.choice
+                                              )
+                                        )
+                                      }
+                                    />
+                                    <bdi>{account.label}</bdi>
+                                  </label>
+                                )}
+                              </For>
+                            </fieldset>
+                          )}
+                        </For>
+                        <Show when={missingProvider()}>
+                          <p role="alert" class="text-sm text-destructive">
+                            <T>
+                              A required service is unavailable. Check that your
+                              account is connected and the app has approval.
+                              Retry or cancel this sign-in.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy() || contextQuery.isFetching}
+                            onClick={() => void contextQuery.refetch()}
+                          >
+                            <T>Retry accounts</T>
+                          </Button>
+                        </Show>
+                        <Show when={!missingProvider() && !connectorReady()}>
+                          <p class="text-xs">
+                            <T>
+                              Select at least one account for each required
+                              service to continue.
+                            </T>
+                          </p>
+                        </Show>
+                      </section>
+                    </Show>
+                    <Show when={!retiredPartner() && chatAppsOffered()}>
+                      <fieldset
+                        class="space-y-2 rounded-lg border border-border p-3"
+                        disabled={busy()}
+                        aria-describedby="oauth-chat-apps-description"
+                        data-testid="oauth-chat-apps-group"
+                      >
+                        <legend class="px-1 text-sm font-medium">
+                          <T>Chat apps</T>
+                        </legend>
+                        <p class="text-sm">
+                          {consentScopeLine("chats:read", t)}
+                        </p>
+                        <p
+                          id="oauth-chat-apps-description"
+                          class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          <T>
+                            Off unless you choose apps. This app can read
+                            messages only in the apps you tick and can't send
+                            them. Apps you connect later are not added; change
+                            this any time in Settings → Agents.
+                          </T>
+                        </p>
+                        <Show when={chatAppsChanged()}>
+                          <p role="alert" class="text-xs text-destructive">
+                            <T>
+                              Your chat apps changed since this page loaded.
+                              Choose them again.
+                            </T>
+                          </p>
+                        </Show>
+                        <ChatAppPicker
+                          idPrefix="oauth"
+                          choices={chatApps()}
+                          selected={pickedChatApps()}
+                          onChange={(ids) => {
+                            setChatAppsChanged(false)
+                            setPickedChatApps(ids)
+                          }}
+                          disabled={busy()}
+                        />
+                      </fieldset>
+                    </Show>
+                    <Show
+                      when={
+                        !retiredPartner() &&
+                        usesAgentConnection(scope()) &&
+                        automaticRoutingAvailable()
+                      }
+                    >
+                      <p class="rounded-lg border border-border p-3 text-sm">
+                        <T>
+                          Memories are organized automatically. Ditto chooses
+                          the right agent and session within the permissions
+                          listed above.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        !retiredPartner() &&
+                        usesAgentConnection(scope()) &&
+                        !automaticRouting()
+                      }
+                    >
                       <fieldset
                         class="space-y-3 rounded-lg border border-border p-3"
                         disabled={busy()}
@@ -1016,7 +1605,7 @@ export default function OAuthConsent() {
                             class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
                             value={creatingAgent() ? "new" : "existing"}
                             disabled={busy()}
-                            onChange={(event) =>
+                            onChange={(event) => {
                               setConnection((current) => ({
                                 ...current,
                                 agentId:
@@ -1024,7 +1613,7 @@ export default function OAuthConsent() {
                                     ? NEW_AGENT_ID
                                     : (selectedAgentIds()[0] ?? ""),
                               }))
-                            }
+                            }}
                           >
                             <option value="existing">
                               {t(msg("Existing agents"))}
@@ -1210,7 +1799,11 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={!signInOnly()}>
+                    <Show
+                      when={
+                        !retiredPartner() && (!signInOnly() || partnerConsent())
+                      }
+                    >
                       <fieldset disabled={busy()}>
                         <AgentConnectionForm
                           idPrefix="oauth-consent"
@@ -1218,48 +1811,108 @@ export default function OAuthConsent() {
                           onChange={setConnection}
                           agents={agents()}
                           showAgent={false}
-                          showCooldown={usesAgentConnection(scope())}
-                          durations={CONSENT_DURATIONS}
+                          showCooldown={
+                            usesAgentConnection(scope()) && !automaticRouting()
+                          }
+                          hideDuration
                           namePlaceholder={appName()}
                           disabled={busy()}
                           class="[&_button]:min-h-11 [&_input]:min-h-11"
                         />
                       </fieldset>
                     </Show>
-                    <p class="text-xs leading-relaxed text-muted-foreground">
-                      <Show
-                        when={usesAgentConnection(scope())}
-                        fallback={
-                          <T>
-                            You can revoke access any time from Settings → Apps.
-                          </T>
-                        }
-                      >
-                        <T>
-                          Ditto uses short-lived access tokens and can renew
-                          them during this period. You can rename, move or
-                          revoke this connection any time from Settings →
-                          Agents.
-                        </T>
-                      </Show>
-                    </p>
+                    <Show when={!retiredPartner() && !sharing()}>
+                      <p class="text-xs leading-relaxed text-muted-foreground">
+                        <Show
+                          when={usesAgentConnection(scope())}
+                          fallback={
+                            <Show
+                              when={partnerConsent()}
+                              fallback={
+                                <T>
+                                  You can revoke access any time from Settings →
+                                  Apps.
+                                </T>
+                              }
+                            >
+                              {/* Partner guidance asks for no expiry too
+                                (DITTO-2489); say what the backend stores. */}
+                              <Show
+                                when={
+                                  consentFeatures.isSuccess &&
+                                  connectionLastsUntilRevoked(
+                                    queryData(consentFeatures)?.features
+                                  )
+                                }
+                                fallback={
+                                  <T>
+                                    This access lasts up to 30 days unless you
+                                    revoke it sooner; connect again after that.
+                                    Ditto uses access tokens that last an hour
+                                    and renews them meanwhile. You can revoke it
+                                    any time from Settings → Agents.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  This access stays until you revoke it. Ditto
+                                  uses access tokens that last an hour and
+                                  renews them meanwhile. You can revoke it any
+                                  time from Settings → Agents.
+                                </T>
+                              </Show>
+                            </Show>
+                          }
+                        >
+                          <Show
+                            when={
+                              consentFeatures.isSuccess &&
+                              connectionLastsUntilRevoked(
+                                queryData(consentFeatures)?.features
+                              )
+                            }
+                            fallback={
+                              <T>
+                                This connection lasts up to 30 days unless you
+                                disconnect it sooner; reconnect it after that.
+                                Ditto uses access tokens that last an hour and
+                                renews them while it stays connected. You can
+                                rename, move or revoke it any time from Settings
+                                → Agents.
+                              </T>
+                            }
+                          >
+                            <T>
+                              This connection stays until you disconnect it.
+                              Ditto uses access tokens that last an hour and
+                              renews them while it stays connected. You can
+                              rename, move or revoke it any time from Settings →
+                              Agents.
+                            </T>
+                          </Show>
+                        </Show>
+                      </p>
+                    </Show>
                     <div class="flex gap-3">
-                      <Button
-                        class="flex-1 min-h-11"
-                        onClick={handleAllow}
-                        disabled={
-                          busy() ||
-                          !request() ||
-                          !selectionReady() ||
-                          contextLoading()
-                        }
-                      >
-                        {consentState() === "authorizing" ? (
-                          <T>Authorizing...</T>
-                        ) : (
-                          <T>Continue</T>
-                        )}
-                      </Button>
+                      <Show when={!incompatibleReportRequest()}>
+                        <Button
+                          class="flex-1 min-h-11"
+                          onClick={handleAllow}
+                          disabled={
+                            retiredPartner() ||
+                            busy() ||
+                            !request() ||
+                            !selectionReady() ||
+                            contextLoading()
+                          }
+                        >
+                          {consentState() === "authorizing" ? (
+                            <T>Authorizing...</T>
+                          ) : (
+                            <T>Continue</T>
+                          )}
+                        </Button>
+                      </Show>
                       <Button
                         variant="outline"
                         class="flex-1 min-h-11"

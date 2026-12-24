@@ -17,14 +17,17 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
+import {
+  isRefreshableStorageURL,
+  refreshStorageURL,
+} from "@/api/storageRefresh"
 import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -37,13 +40,27 @@ import {
 } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
-import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
+import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
+import type { JSX } from "@solidjs/web"
 
-type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
+type MediaType =
+  | "image"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "markdown"
+  | "csv"
+  | "json"
+  | "subtitle"
 
 interface MediaViewerProps {
   url: string
@@ -51,6 +68,7 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  onDownload?: MediaMetadata["onDownload"]
   contentType?: string
   sizeBytes?: number
   gallery: readonly ImageViewerItem[]
@@ -82,6 +100,17 @@ export default function ImageViewer() {
     const mime = mediaMetadata().contentType?.split(";")[0].trim().toLowerCase()
     if (mime === "text/markdown" || mime === "text/x-markdown")
       return "markdown"
+    if (
+      mime === "application/json" &&
+      /[.]json$/i.test(mediaMetadata().filename ?? "")
+    )
+      return "json"
+    if (
+      mime === "text/vtt" ||
+      mime === "text/srt" ||
+      mime === "application/x-subrip"
+    )
+      return "subtitle"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
     if (mime?.startsWith("audio/")) return "audio"
@@ -89,6 +118,8 @@ export default function ImageViewer() {
     if (mime?.startsWith("image/")) return "image"
     const pathname = url.split(/[?#]/)[0].toLowerCase()
     if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
+    if (/[.]json$/.test(pathname)) return "json"
+    if (/[.](srt|vtt)$/.test(pathname)) return "subtitle"
     if (/[.]csv$/.test(pathname)) return "csv"
     if (/[.]pdf$/.test(pathname)) return "pdf"
     if (/\.(mp3|wav|ogg|flac|m4a|aac)$/.test(pathname)) return "audio"
@@ -116,6 +147,7 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      onDownload={mediaMetadata().onDownload}
       contentType={mediaMetadata().contentType}
       sizeBytes={mediaMetadata().sizeBytes}
       gallery={mediaGallery()}
@@ -124,6 +156,25 @@ export default function ImageViewer() {
       onSelect={selectMedia}
       returnFocusTo={returnFocusTo()}
     />
+  )
+}
+
+const MIME_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/
+
+/**
+ * Whether recovered artifact bytes positively declare a type that is not an
+ * image (an HTML or JSON error body, a PDF). An undeclared type, generic
+ * octet-stream, or a value that is not a MIME type at all says nothing about
+ * the bytes, and `<img>` decodes them by signature. Chat attachments were
+ * long stored with the memory content kind "image" as their type, which both
+ * Chromium and WebKit pass through verbatim as `Blob.type` (DITTO-2388).
+ */
+export const declaresNonImageType = (blobType: string): boolean => {
+  const type = blobType.split(";")[0].trim().toLowerCase()
+  return (
+    MIME_TYPE.test(type) &&
+    !type.startsWith("image/") &&
+    type !== "application/octet-stream"
   )
 }
 
@@ -180,16 +231,7 @@ function MediaViewer(props: MediaViewerProps) {
       )
       const blob = await response.blob()
       if (request !== imageRequest) return
-      const contentType = (blob.type || "application/octet-stream")
-        .split(";")[0]
-        .trim()
-        .toLowerCase()
-      if (
-        !blob.size ||
-        (contentType &&
-          !contentType.startsWith("image/") &&
-          contentType !== "application/octet-stream")
-      ) {
+      if (!blob.size || declaresNonImageType(blob.type)) {
         throw new Error("Artifact content was not a displayable image")
       }
       clearRecoveredImage()
@@ -221,9 +263,8 @@ function MediaViewer(props: MediaViewerProps) {
   const [fitMode, setFitMode] = createSignal(true)
   const [imageSize, setImageSize] = createSignal({ width: 0, height: 0 })
   const [viewport, setViewport] = createSignal({ width: 0, height: 0 })
-  const fitScale = () => {
+  const fitScale = (view = viewport()) => {
     const image = imageSize()
-    const view = viewport()
     return image.width && image.height && view.width && view.height
       ? Math.min(1, view.width / image.width, view.height / image.height)
       : 1
@@ -248,83 +289,120 @@ function MediaViewer(props: MediaViewerProps) {
   let audioRef!: HTMLAudioElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  let zoomOutRef: HTMLButtonElement | undefined
+  let zoomInRef: HTMLButtonElement | undefined
 
-  const boundedPosition = (next: { x: number; y: number }, zoom = scale()) => {
-    const maxX = Math.max(0, (imageSize().width * zoom - viewport().width) / 2)
-    const maxY = Math.max(
-      0,
-      (imageSize().height * zoom - viewport().height) / 2
-    )
+  const boundedPosition = (
+    next: { x: number; y: number },
+    zoom = scale(),
+    view = viewport()
+  ) => {
+    const maxX = Math.max(0, (imageSize().width * zoom - view.width) / 2)
+    const maxY = Math.max(0, (imageSize().height * zoom - view.height) / 2)
     return {
       x: Math.max(-maxX, Math.min(maxX, next.x)),
       y: Math.max(-maxY, Math.min(maxY, next.y)),
     }
   }
-  onMount(() => {
+  onSettled(() => {
     const measure = () => {
       // Leave room for the toolbar without changing the image's base dimensions.
-      setViewport({
+      const view = {
         width: Math.max(1, containerRef.clientWidth - 32),
         height: Math.max(1, containerRef.clientHeight - 96),
-      })
-      setPosition((current) => boundedPosition(current))
+      }
+      setViewport(view)
+      setPosition((current) =>
+        boundedPosition(
+          current,
+          fitMode() ? fitScale(view) : manualScale(),
+          view
+        )
+      )
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(containerRef)
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
   createEffect(
-    on(
-      () =>
-        [
-          props.url,
-          props.artifact?.agentId,
-          props.artifact?.id,
-          props.artifact?.kg,
-        ] as const,
-      (current, previous) => {
-        if (
-          previous &&
-          current.some((value, index) => value !== previous[index])
-        ) {
-          imageRequest += 1
-          imageController?.abort()
-          clearRecoveredImage()
-          triedAuthenticatedImage = false
-          setImageURL(props.url)
-          setImageError("")
-          setImageSize({ width: 0, height: 0 })
-          setImageStatus("loading")
-          setImageAttempt((attempt) => attempt + 1)
-        }
-        setFitMode(true)
-        setPosition({ x: 0, y: 0 })
-        setIsDragging(false)
-        setIsPinching(false)
-        setControlsVisible(true)
+    () =>
+      [
+        props.url,
+        props.artifact?.agentId,
+        props.artifact?.id,
+        props.artifact?.kg,
+      ] as const,
+    (current, previous) => {
+      if (
+        previous &&
+        current.some((value, index) => value !== previous[index])
+      ) {
+        imageRequest += 1
+        imageController?.abort()
+        clearRecoveredImage()
+        triedAuthenticatedImage = false
+        setImageURL(props.url)
+        setImageError("")
+        setImageSize({ width: 0, height: 0 })
+        setImageStatus("loading")
+        setImageAttempt((attempt) => attempt + 1)
       }
-    )
+      setFitMode(true)
+      setPosition({ x: 0, y: 0 })
+      setIsDragging(false)
+      setIsPinching(false)
+      setControlsVisible(true)
+    }
   )
 
   // Audio event handlers
-  createEffect(() => {
-    const audio = audioRef
-    if (!audio || props.type !== "audio") return
+  createEffect(
+    () => props.type,
+    (type) => {
+      const audio = audioRef
+      if (!audio || type !== "audio") return
 
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
-    const handleLoadedMetadata = () => setDuration(audio.duration)
-    const handleEnded = () => setIsPlaying(false)
+      const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
+      const handleLoadedMetadata = () => setDuration(audio.duration)
+      const handleEnded = () => setIsPlaying(false)
 
-    audio.addEventListener("timeupdate", handleTimeUpdate)
-    audio.addEventListener("loadedmetadata", handleLoadedMetadata)
-    audio.addEventListener("ended", handleEnded)
+      audio.addEventListener("timeupdate", handleTimeUpdate)
+      audio.addEventListener("loadedmetadata", handleLoadedMetadata)
+      audio.addEventListener("ended", handleEnded)
 
-    onCleanup(() => {
-      audio.removeEventListener("timeupdate", handleTimeUpdate)
-      audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
-      audio.removeEventListener("ended", handleEnded)
-    })
+      return () => {
+        audio.removeEventListener("timeupdate", handleTimeUpdate)
+        audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
+        audio.removeEventListener("ended", handleEnded)
+      }
+    }
+  )
+
+  const linkRefreshEnabled = useCachedFeature(FLAG_ARTIFACT_LINK_REFRESH)
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled() || props.type !== "pdf") return undefined
+    const artifact = props.artifact
+    if (artifact && artifact.kg !== undefined) {
+      const agentId = artifact.agentId || "main"
+      const artifactId = artifact.id
+      const kg = artifact.kg
+      return async (signal: AbortSignal): Promise<Blob> => {
+        const response = await fetchAgentArtifactContent(agentId, artifactId, {
+          kg,
+          signal,
+        })
+        return response.blob()
+      }
+    }
+    const sourceURL = props.url
+    if (!isRefreshableStorageURL(sourceURL)) return undefined
+    return async (signal: AbortSignal): Promise<Blob> => {
+      const refreshed = await refreshStorageURL(sourceURL, { signal })
+      return fetchPdfPreviewBlob(refreshed.url, signal)
+    }
   })
 
   const fileDownload = useArtifactFileDownload({
@@ -345,11 +423,31 @@ function MediaViewer(props: MediaViewerProps) {
       await fileDownload.download(props.artifact, { kg: props.artifact.kg })
       return
     }
-    // URL-only media (chat images, screenshots): read the URL the viewer
-    // itself renders from and save it.
+    // URL-only media (chat images, screenshots, unmaterialized PDFs): read the
+    // URL the viewer itself renders from and save it, or delegate to a custom
+    // handler. Behind artifact_link_refresh, retry once with a fresh storage
+    // URL when an expired signature fails.
     setSavingMedia(true)
     try {
-      await saveRemoteFile(props.url, props.filename || "file")
+      if (props.onDownload) {
+        await props.onDownload()
+      } else {
+        const sourceURL = props.url
+        const filename = props.filename || "file"
+        try {
+          await saveRemoteFile(sourceURL, filename)
+        } catch (primaryError) {
+          if (
+            !linkRefreshEnabled() ||
+            !isRefreshableStorageURL(sourceURL) ||
+            !isExpiredStorageDownloadError(primaryError)
+          ) {
+            throw primaryError
+          }
+          const refreshed = await refreshStorageURL(sourceURL)
+          await saveRemoteFile(refreshed.url, filename)
+        }
+      }
     } catch (error) {
       console.error("Failed to save media:", error)
       toast.error(t(msg("Failed to download file")))
@@ -435,10 +533,29 @@ function MediaViewer(props: MediaViewerProps) {
   const zoomTo = (requested: number) => {
     if (!imageReady()) return
     const next = Math.min(4, Math.max(fitScale(), requested))
+    // Keep keyboard focus inside the modal if the active zoom button hits its
+    // bound and becomes disabled (otherwise browsers drop focus to BODY and
+    // Escape can miss the lightbox).
+    if (next <= fitScale() && document.activeElement === zoomOutRef) {
+      zoomInRef?.focus({ preventScroll: true })
+    } else if (next >= 4 && document.activeElement === zoomInRef) {
+      zoomOutRef?.focus({ preventScroll: true })
+    }
     setScale(next)
     setFitMode(next <= fitScale())
     setPosition((current) => boundedPosition(current, next))
   }
+  createEffect(
+    () => [imageReady(), scale() <= fitScale(), scale() >= 4] as const,
+    ([ready, atMin, atMax]) => {
+      if (!ready) return
+      if (atMin && document.activeElement === zoomOutRef) {
+        zoomInRef?.focus({ preventScroll: true })
+      } else if (atMax && document.activeElement === zoomInRef) {
+        zoomOutRef?.focus({ preventScroll: true })
+      }
+    }
+  )
   const handleActualSize = () => {
     if (!imageReady()) return
     setScale(1)
@@ -457,103 +574,108 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   // Unified touch event handling for pinch zoom
-  createEffect(() => {
-    const container = containerRef
-    if (!container || props.type !== "image") return
+  createEffect(
+    () => props.type,
+    (type) => {
+      const container = containerRef
+      if (!container || type !== "image") return
 
-    const getDistance = (t1: Touch, t2: Touch) =>
-      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+      const getDistance = (t1: Touch, t2: Touch) =>
+        Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
 
-    const getCenter = (t1: Touch, t2: Touch) => ({
-      x: (t1.clientX + t2.clientX) / 2,
-      y: (t1.clientY + t2.clientY) / 2,
-    })
+      const getCenter = (t1: Touch, t2: Touch) => ({
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2,
+      })
 
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        e.preventDefault()
-        setIsPinching(true)
-        setIsDragging(false)
+      const handleTouchStart = (e: TouchEvent) => {
+        if (e.touches.length === 2) {
+          e.preventDefault()
+          setIsPinching(true)
+          setIsDragging(false)
 
-        pinchStartDistance = getDistance(e.touches[0], e.touches[1])
-        pinchStartScale = scale()
+          pinchStartDistance = getDistance(e.touches[0], e.touches[1])
+          pinchStartScale = scale()
 
-        // Calculate pinch center in screen coords relative to container center
-        const containerRect = container.getBoundingClientRect()
-        const center = getCenter(e.touches[0], e.touches[1])
-        const pinchScreenX =
-          center.x - containerRect.left - containerRect.width / 2
-        const pinchScreenY =
-          center.y - containerRect.top - containerRect.height / 2
+          // Calculate pinch center in screen coords relative to container center
+          const containerRect = container.getBoundingClientRect()
+          const center = getCenter(e.touches[0], e.touches[1])
+          const pinchScreenX =
+            center.x - containerRect.left - containerRect.width / 2
+          const pinchScreenY =
+            center.y - containerRect.top - containerRect.height / 2
 
-        // Convert to IMAGE coordinates - this is the point in the image under the pinch
-        // This accounts for current pan position, so zoom feels anchored to content
-        const currentPos = position()
-        pinchImagePoint = {
-          x: (pinchScreenX - currentPos.x) / pinchStartScale,
-          y: (pinchScreenY - currentPos.y) / pinchStartScale,
+          // Convert to IMAGE coordinates - this is the point in the image under the pinch
+          // This accounts for current pan position, so zoom feels anchored to content
+          const currentPos = position()
+          pinchImagePoint = {
+            x: (pinchScreenX - currentPos.x) / pinchStartScale,
+            y: (pinchScreenY - currentPos.y) / pinchStartScale,
+          }
         }
       }
-    }
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!isPinching() || e.touches.length !== 2) return
-      e.preventDefault()
+      const handleTouchMove = (e: TouchEvent) => {
+        if (!isPinching() || e.touches.length !== 2) return
+        e.preventDefault()
 
-      // Get current pinch center in screen coords
-      const containerRect = container.getBoundingClientRect()
-      const currentCenter = getCenter(e.touches[0], e.touches[1])
-      const pinchScreenX =
-        currentCenter.x - containerRect.left - containerRect.width / 2
-      const pinchScreenY =
-        currentCenter.y - containerRect.top - containerRect.height / 2
+        // Get current pinch center in screen coords
+        const containerRect = container.getBoundingClientRect()
+        const currentCenter = getCenter(e.touches[0], e.touches[1])
+        const pinchScreenX =
+          currentCenter.x - containerRect.left - containerRect.width / 2
+        const pinchScreenY =
+          currentCenter.y - containerRect.top - containerRect.height / 2
 
-      // Calculate new scale
-      const currentDistance = getDistance(e.touches[0], e.touches[1])
-      const scaleRatio = currentDistance / pinchStartDistance
-      const newScale = Math.min(
-        Math.max(pinchStartScale * scaleRatio, fitScale()),
-        4
-      )
+        // Calculate new scale
+        const currentDistance = getDistance(e.touches[0], e.touches[1])
+        const scaleRatio = currentDistance / pinchStartDistance
+        const newScale = Math.min(
+          Math.max(pinchStartScale * scaleRatio, fitScale()),
+          4
+        )
 
-      // Calculate position so the same IMAGE point stays under the current pinch center
-      // This makes zoom feel anchored to what you're looking at, even after panning
-      const newPosition = {
-        x: pinchScreenX - pinchImagePoint.x * newScale,
-        y: pinchScreenY - pinchImagePoint.y * newScale,
+        // Calculate position so the same IMAGE point stays under the current pinch center
+        // This makes zoom feel anchored to what you're looking at, even after panning
+        const newPosition = {
+          x: pinchScreenX - pinchImagePoint.x * newScale,
+          y: pinchScreenY - pinchImagePoint.y * newScale,
+        }
+
+        // If zooming back to 1x, reset position
+        if (newScale <= fitScale()) {
+          setPosition({ x: 0, y: 0 })
+        } else {
+          setPosition(boundedPosition(newPosition, newScale))
+        }
+
+        setScale(newScale)
+        setFitMode(newScale <= fitScale())
       }
 
-      // If zooming back to 1x, reset position
-      if (newScale <= fitScale()) {
-        setPosition({ x: 0, y: 0 })
-      } else {
-        setPosition(boundedPosition(newPosition, newScale))
+      const handleTouchEnd = (e: TouchEvent) => {
+        if (e.touches.length < 2) {
+          setIsPinching(false)
+        }
       }
 
-      setScale(newScale)
-      setFitMode(newScale <= fitScale())
-    }
+      container.addEventListener("touchstart", handleTouchStart, {
+        passive: false,
+      })
+      container.addEventListener("touchmove", handleTouchMove, {
+        passive: false,
+      })
+      container.addEventListener("touchend", handleTouchEnd)
+      container.addEventListener("touchcancel", handleTouchEnd)
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        setIsPinching(false)
+      return () => {
+        container.removeEventListener("touchstart", handleTouchStart)
+        container.removeEventListener("touchmove", handleTouchMove)
+        container.removeEventListener("touchend", handleTouchEnd)
+        container.removeEventListener("touchcancel", handleTouchEnd)
       }
     }
-
-    container.addEventListener("touchstart", handleTouchStart, {
-      passive: false,
-    })
-    container.addEventListener("touchmove", handleTouchMove, { passive: false })
-    container.addEventListener("touchend", handleTouchEnd)
-    container.addEventListener("touchcancel", handleTouchEnd)
-
-    onCleanup(() => {
-      container.removeEventListener("touchstart", handleTouchStart)
-      container.removeEventListener("touchmove", handleTouchMove)
-      container.removeEventListener("touchend", handleTouchEnd)
-      container.removeEventListener("touchcancel", handleTouchEnd)
-    })
-  })
+  )
 
   // Dragging functionality
   const handleMouseDown = (e: MouseEvent) => {
@@ -610,8 +732,14 @@ function MediaViewer(props: MediaViewerProps) {
     setIsDragging(false)
   }
 
-  // Double-click to reset zoom
-  const handleDoubleClick = () => {
+  // Double-click to reset zoom (ignore rapid clicks/taps on toolbar or nav buttons)
+  const handleDoubleClick = (e: MouseEvent) => {
+    if (
+      e.target instanceof Element &&
+      e.target.closest("button, .media-viewer-controls, .image-viewer-nav")
+    ) {
+      return
+    }
     if (!fitMode()) {
       handleReset()
     } else {
@@ -636,6 +764,20 @@ function MediaViewer(props: MediaViewerProps) {
     setInfoOpen(false)
     infoButton?.focus()
   }
+  // Intercept Escape in the capture phase while the Information panel is open
+  // so it closes only the panel even when focus is in the modal header outside
+  // .image-viewer-shell (and never leaks to an underlying fullscreen preview).
+  createEffect(infoOpen, (open) => {
+    if (!open) return
+    const onEscapeCapture = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      closeInfo()
+    }
+    window.addEventListener("keydown", onEscapeCapture, true)
+    return () => window.removeEventListener("keydown", onEscapeCapture, true)
+  })
   const handleImageKeyDown: JSX.EventHandler<HTMLElement, KeyboardEvent> = (
     event
   ) => {
@@ -703,7 +845,7 @@ function MediaViewer(props: MediaViewerProps) {
           type="button"
           class="image-viewer-icon"
           aria-label={t(msg("Image information"))}
-          aria-expanded={infoOpen()}
+          aria-expanded={infoOpen() ? "true" : "false"}
           aria-controls="image-viewer-information"
           onClick={() => setInfoOpen((open) => !open)}
         >
@@ -715,6 +857,8 @@ function MediaViewer(props: MediaViewerProps) {
   const renderMediaContent = () => {
     switch (props.type) {
       case "markdown":
+      case "json":
+      case "subtitle":
       case "csv":
         return <TextAttachmentPreview url={props.url} kind={props.type} />
       case "pdf":
@@ -722,6 +866,13 @@ function MediaViewer(props: MediaViewerProps) {
           <PdfPreview
             url={props.url}
             filename={props.filename ?? "PDF"}
+            loadFallback={loadPdfFallback()}
+            onDownload={() => void handleDownload()}
+            downloading={downloading()}
+            preferDownloadRecovery={
+              linkRefreshEnabled() &&
+              Boolean(props.artifact && props.artifact.kg !== undefined)
+            }
             class="media-viewer-content pdf-viewer"
           />
         )
@@ -822,7 +973,7 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   const canZoom = () => props.type === "image"
-  const showZoomControls = () => canZoom() && controlsVisible()
+  const showZoomControls = () => canZoom() && controlsVisible() && !infoOpen()
 
   return (
     <Modal
@@ -847,7 +998,7 @@ function MediaViewer(props: MediaViewerProps) {
           // This viewer owns its own pinch (magnify the media). Without the
           // opt-out, pinching a photo would also resize every label in the app.
           data-native-pinch=""
-          tabIndex={canZoom() ? 0 : undefined}
+          tabindex={canZoom() ? 0 : undefined}
           aria-label={canZoom() ? t(msg("Image canvas")) : undefined}
           onFocusIn={() => setControlsVisible(true)}
           onWheel={canZoom() ? handleWheel : undefined}
@@ -970,6 +1121,9 @@ function MediaViewer(props: MediaViewerProps) {
               aria-label={t(msg("Image zoom"))}
             >
               <button
+                ref={(element) => {
+                  zoomOutRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-out"
                 disabled={
@@ -991,6 +1145,9 @@ function MediaViewer(props: MediaViewerProps) {
                 {imageReady() ? `${Math.round(scale() * 100)}%` : "—"}
               </output>
               <button
+                ref={(element) => {
+                  zoomInRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-in"
                 disabled={!imageReady() || !imageSize().width || scale() >= 4}
@@ -1007,7 +1164,7 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={imageReady() && fitMode()}
+                aria-pressed={imageReady() && fitMode() ? "true" : "false"}
                 disabled={!imageReady()}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -1021,7 +1178,9 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={imageReady() && !fitMode() && scale() === 1}
+                aria-pressed={
+                  imageReady() && !fitMode() && scale() === 1 ? "true" : "false"
+                }
                 disabled={!imageReady()}
                 title={t(msg("Actual size (1)"))}
                 aria-label={t(msg("Actual size"))}

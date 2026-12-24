@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get to your agents sooner on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your agents while chat loads",
+          "description": "On mobile, the agents list now appears before the chat finishes loading, so you can get to your agents sooner."
+        }
+      ]
+    }
+  ]
+}

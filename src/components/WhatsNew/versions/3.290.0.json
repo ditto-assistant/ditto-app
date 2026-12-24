@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review X posts before sending",
+      "features": [
+        {
+          "type": "new",
+          "title": "Approve X posts from chat",
+          "description": "When X writing tools are available, review a proposed post in its approval card before Ditto sends it. You can approve or reject the post, with account and delivery checks applied along the way."
+        }
+      ]
+    }
+  ]
+}

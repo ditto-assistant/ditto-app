@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "A clearer onboarding flow",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when an onboarding step has more below",
+          "description": "When a step continues beneath the action bar, a “More below” cue lets you know there’s more to see. The action bar now keeps the content behind it clear."
+        },
+        {
+          "type": "improved",
+          "title": "Move through app setup with one clear choice",
+          "description": "Continue appears after you connect an app; until then, you can skip setup for now. On phones, the credits card takes up less space so you can see the first app sooner."
+        },
+        {
+          "type": "improved",
+          "title": "Read and use the coding-agent setup on your phone",
+          "description": "The setup command now wraps cleanly on smaller screens, with guidance to run it on the computer you code on. On phones, skipping is the primary option; the completion step also confirms your free credits."
+        }
+      ]
+    }
+  ]
+}

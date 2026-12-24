@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage chat sending permissions",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review and change an app's sending level",
+          "description": "When chat sending permissions are available, Settings shows each app's permission level, allowed chats, automation account, and change history. Propose a change for review in chat, and approve it before the permission takes effect."
+        },
+        {
+          "type": "improved",
+          "title": "Understand approval choices",
+          "description": "Permission-change cards explain what each setting means, and Ditto shows why an app's permission level may prevent an always-allow approval."
+        }
+      ]
+    }
+  ]
+}

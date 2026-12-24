@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get back to your answer sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reopen saved activity with its answer ready",
+          "description": "When you open saved activity in a conversation, Ditto now shows its cached answer before loading older messages, so you can get back to the response sooner."
+        }
+      ]
+    }
+  ]
+}

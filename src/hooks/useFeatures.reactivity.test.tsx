@@ -1,9 +1,17 @@
+import { FeatureSessionProvider } from "./FeatureSessionProvider"
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createMemo, createSignal, For } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { featuresQueryKey, useFeature } from "@/hooks/useFeatures"
+import {
+  featuresQueryKey,
+  useCachedFeature,
+  useFeature,
+  useFeatureFlags,
+  useFeaturesAnswer,
+} from "@/hooks/useFeatures"
 
 /**
  * Guards for `useFeature`'s two non-obvious obligations:
@@ -23,7 +31,7 @@ const NEW_UID = "user-new"
 
 const [uid, setUID] = createSignal<string | undefined>(NEW_UID)
 const { fetchFlags } = vi.hoisted(() => ({
-  fetchFlags: vi.fn(async () => ({ features: { apps: true } })),
+  fetchFlags: vi.fn(async () => ({ features: { example_flag: true } })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -37,7 +45,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const Probe = () => {
-  const appsOn = useFeature("apps")
+  const appsOn = useFeature("example_flag")
   return <div data-testid="flag">{String(appsOn())}</div>
 }
 
@@ -56,6 +64,7 @@ const mount = () => {
 afterEach(() => {
   cleanup()
   setUID(NEW_UID)
+  flush()
   vi.clearAllMocks()
 })
 
@@ -71,7 +80,7 @@ describe("useFeature reactivity", () => {
     })
     fetchFlags.mockImplementationOnce(async () => {
       await pending
-      return { features: { apps: true } }
+      return { features: { example_flag: true } }
     })
     const reset = client.resetQueries({ queryKey: featuresQueryKey(NEW_UID) })
     try {
@@ -92,7 +101,10 @@ describe("useFeature reactivity", () => {
       defaultOptions: { queries: { retry: false } },
     })
     const key = featuresQueryKey(NEW_UID)
-    client.setQueryData(key, { features: { apps: true, multi_harness: false } })
+    client.setQueryData(key, {
+      features: { example_flag: true, other_flag: false },
+    })
+    flush()
     let mounts = 0
     let listBuilds = 0
     let fuseTrips = 0
@@ -109,11 +121,11 @@ describe("useFeature reactivity", () => {
     })
     const Card = () => {
       mounts++
-      const multiHarness = useFeature("multi_harness")
+      const multiHarness = useFeature("other_flag")
       return <div data-testid="card-flag">{String(multiHarness())}</div>
     }
     const Feed = () => {
-      const apps = useFeature("apps")
+      const apps = useFeature("example_flag")
       // MessagePartsRenderer likewise builds fresh list-item objects from a
       // flag accessor, then mounts cards that have their own feature hooks.
       const items = createMemo(() => {
@@ -140,8 +152,9 @@ describe("useFeature reactivity", () => {
       // A real write must update the card's flag without invalidating the
       // parent's unchanged flag and remounting the card.
       client.setQueryData(key, {
-        features: { apps: true, multi_harness: true },
+        features: { example_flag: true, other_flag: true },
       })
+      flush()
       await waitFor(() =>
         expect(screen.getByTestId("card-flag").textContent).toBe("true")
       )
@@ -151,7 +164,8 @@ describe("useFeature reactivity", () => {
         fuseTrips: 0,
       })
 
-      client.setQueryData(key, { features: { apps: false } })
+      client.setQueryData(key, { features: { example_flag: false } })
+      flush()
       await waitFor(() => expect(screen.queryByTestId("card-flag")).toBeNull())
     } finally {
       view.unmount()
@@ -170,9 +184,10 @@ describe("useFeature reactivity", () => {
     const key = featuresQueryKey(NEW_UID)
     client.setQueryData(
       key,
-      { features: { apps: false } },
+      { features: { example_flag: false } },
       { updatedAt: pinned }
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )
@@ -181,9 +196,10 @@ describe("useFeature reactivity", () => {
     // this entirely.
     client.setQueryData(
       key,
-      { features: { apps: true } },
+      { features: { example_flag: true } },
       { updatedAt: pinned }
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("true")
     )
@@ -199,11 +215,13 @@ describe("useFeature account scoping", () => {
     // The PREVIOUS account's entry goes in FIRST, so it is the one a prefix
     // lookup would return, and it carries the OPPOSITE flag value.
     client.setQueryData(featuresQueryKey(OLD_UID), {
-      features: { apps: true },
+      features: { example_flag: true },
     })
+    flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
-      features: { apps: false },
+      features: { example_flag: false },
     })
+    flush()
 
     render(() => (
       <QueryClientProvider client={client}>
@@ -222,7 +240,7 @@ describe("useFeature account scoping", () => {
     expect(
       client.getQueryData<{ features: Record<string, boolean> }>(
         featuresQueryKey(OLD_UID)
-      )?.features.apps
+      )?.features.example_flag
     ).toBe(true)
   })
 
@@ -231,13 +249,16 @@ describe("useFeature account scoping", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(featuresQueryKey(OLD_UID), {
-      features: { apps: true },
+      features: { example_flag: true },
     })
+    flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
-      features: { apps: false },
+      features: { example_flag: false },
     })
+    flush()
 
     setUID(OLD_UID)
+    flush()
     render(() => (
       <QueryClientProvider client={client}>
         <Probe />
@@ -249,8 +270,90 @@ describe("useFeature account scoping", () => {
 
     // Switch accounts: the accessor must re-key, not keep serving the old map.
     setUID(NEW_UID)
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )
   })
+})
+
+it("keeps one feature query observer across a long conversation", async () => {
+  const client = new QueryClient()
+  const Row = () => {
+    const [flag, missing] = useFeatureFlags(["example_flag", "missing"])
+    const cached = useCachedFeature("example_flag")
+    const answer = useFeaturesAnswer()
+    return (
+      <span>
+        {String(flag() && cached() && !missing() && answer() === "current")}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <FeatureSessionProvider>
+        <For each={Array.from({ length: 120 }, (_, i) => i)}>
+          {() => <Row />}
+        </For>
+      </FeatureSessionProvider>
+    </QueryClientProvider>
+  ))
+  await waitFor(() =>
+    expect(view.container.textContent).toBe("true".repeat(120))
+  )
+  expect(
+    client
+      .getQueryCache()
+      .find({ queryKey: featuresQueryKey(NEW_UID) })
+      ?.getObserversCount()
+  ).toBe(1)
+  expect(fetchFlags).toHaveBeenCalledTimes(1)
+})
+
+it("renders cached flags during revalidation without treating them as a fresh decision", async () => {
+  const client = new QueryClient()
+  client.setQueryData(
+    featuresQueryKey(NEW_UID),
+    { features: { example_flag: true } },
+    { updatedAt: Date.now() - 5000 }
+  )
+  let reject!: (error: Error) => void
+  fetchFlags.mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail
+      })
+  )
+  const Consumer = () => {
+    const enabled = useFeature("example_flag")
+    const answer = useFeaturesAnswer()
+    return (
+      <span>
+        {String(enabled())}/{answer()}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <FeatureSessionProvider>
+        <Consumer />
+      </FeatureSessionProvider>
+    </QueryClientProvider>
+  ))
+  await waitFor(() => expect(fetchFlags).toHaveBeenCalledTimes(1))
+  expect(view.container.textContent).toBe("true/waiting")
+  reject(new Error("offline"))
+  await waitFor(() =>
+    expect(client.getQueryState(featuresQueryKey(NEW_UID))?.status).toBe(
+      "error"
+    )
+  )
+  expect(view.container.textContent).toBe("true/waiting")
+  fetchFlags.mockResolvedValueOnce({ features: { example_flag: false } })
+  await client.refetchQueries({ queryKey: featuresQueryKey(NEW_UID) })
+  await waitFor(() => expect(view.container.textContent).toBe("false/current"))
+  setUID(OLD_UID)
+  flush()
+  await waitFor(() => expect(view.container.textContent).toBe("true/current"))
+  expect(fetchFlags).toHaveBeenCalledTimes(3)
 })

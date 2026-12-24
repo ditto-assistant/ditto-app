@@ -57,7 +57,7 @@ const NULL_HOST: FileRefHost = { resolve: () => undefined }
 
 const FileRefContext = createContext<FileRefHost>(NULL_HOST)
 
-export const FileRefProvider = FileRefContext.Provider
+export const FileRefProvider = FileRefContext
 
 export function useFileRefs(): FileRefHost {
   return useContext(FileRefContext)

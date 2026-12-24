@@ -1,5 +1,58 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { agentDraftPath, deleteAgentDraft, saveAgentDraft } from "./userDrafts"
+import {
+  beginSharedAgentsLoading,
+  finishSharedAgentsLoading,
+  setSharedAgentsRegistry,
+} from "@/api/agentShares"
+import {
+  agentDraftPath,
+  AgentDraftSchema,
+  deleteAgentDraft as deleteDraftForOwner,
+  saveAgentDraft as saveDraftForOwner,
+} from "./userDrafts"
+import type { AgentDraftMetadata } from "./userDrafts"
+
+const saveAgentDraft = (
+  agentID: string,
+  kgID: string | null,
+  prompt: string,
+  metadata?: AgentDraftMetadata
+) => saveDraftForOwner(agentID, kgID, prompt, metadata, "test-user")
+
+const deleteAgentDraft = (agentID: string, kgID: string | null) =>
+  deleteDraftForOwner(agentID, kgID, "test-user")
+
+it("retains connector operation identity and reply metadata through server draft parsing", () => {
+  const metadata = {
+    composerMode: "thread",
+    connectorSend: {
+      actionId: "original-operation",
+      payload: "complete-payload",
+    },
+    connectorRetry: {
+      actionId: "previous-uncertain-operation",
+      payload: "previous-complete-payload",
+    },
+    replyTo: {
+      messageId: "outside-loaded-page",
+      preview: "original quote",
+      author: "Synthetic peer",
+    },
+    mentions: [{ userId: "peer", label: "@peer" }],
+    attachments: [
+      {
+        name: "diagram.png",
+        size: 3,
+        type: "image/png",
+        sha256:
+          "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      },
+    ],
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "draft", metadata }).metadata
+  ).toEqual(metadata)
+})
 
 // ============================================================================
 // Mock Setup
@@ -37,6 +90,37 @@ describe("agentDraftPath", () => {
       "/api/v5/agents/external%3Atelegram-sim-1/draft"
     )
     expect(agentDraftPath("main", "")).toContain("?kg=")
+  })
+
+  it("uses agentOwner instead of kg for shared personal agents", () => {
+    setSharedAgentsRegistry([
+      {
+        id: "shared-agent-draft",
+        ownerUid: "owner-uid-9",
+        ownerHandle: "alice",
+        ownerName: "Alice",
+        name: "Shared",
+        status: "active",
+        mainThreadId: "shared-agent-draft",
+        shareId: "share-9",
+        role: "editor",
+        metadata: {},
+        sharedAt: "",
+        createdAt: "",
+        updatedAt: "",
+      },
+    ])
+    try {
+      expect(agentDraftPath("shared-agent-draft", "")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?agentOwner=owner-uid-9"
+      )
+      // Never combine agentOwner with an explicit workspace kg.
+      expect(agentDraftPath("shared-agent-draft", "app_space_owner")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?kg=app_space_owner"
+      )
+    } finally {
+      setSharedAgentsRegistry([])
+    }
   })
 })
 
@@ -224,4 +308,80 @@ describe("deleteAgentDraft", () => {
     const result = await deleteAgentDraft("agent-9", "")
     expect(result).toEqual({ ok: undefined })
   })
+
+  it("waits for the shared-agents registry when loading before PATCH/DELETE", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    const release = beginSharedAgentsLoading()
+    try {
+      const savePromise = saveAgentDraft("shared-draft-loading", "", "hello")
+      const deletePromise = deleteAgentDraft("shared-draft-loading", "")
+
+      await Promise.resolve()
+      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
+
+      setSharedAgentsRegistry([
+        {
+          id: "shared-draft-loading",
+          ownerUid: "owner-uid-11",
+          ownerHandle: "alice",
+          ownerName: "Alice",
+          name: "Shared",
+          status: "active",
+          mainThreadId: "shared-draft-loading",
+          shareId: "share-11",
+          role: "editor",
+          metadata: {},
+          sharedAt: "",
+          createdAt: "",
+          updatedAt: "",
+        },
+      ])
+      release()
+
+      await Promise.all([savePromise, deletePromise])
+      expect(mockFetchDittoAPI).toHaveBeenNthCalledWith(
+        1,
+        "/api/v5/agents/shared-draft-loading/draft?agentOwner=owner-uid-11",
+        AgentDraftSchema,
+        expect.objectContaining({ method: "PATCH" })
+      )
+      expect(mockFetchDittoAPI).toHaveBeenNthCalledWith(
+        2,
+        "/api/v5/agents/shared-draft-loading/draft?agentOwner=owner-uid-11",
+        expect.anything(),
+        expect.objectContaining({ method: "DELETE" })
+      )
+    } finally {
+      finishSharedAgentsLoading()
+      setSharedAgentsRegistry([])
+    }
+  })
+})
+
+it("retains a minimal owned editor snapshot and rejects non-owned snapshot metadata", () => {
+  const editingMessage = {
+    id: "canonical-row",
+    messageId: "canonical-message",
+    isFromSelf: true,
+    sentAt: "2026-12-01T12:00:00Z",
+    senderId: "self",
+    senderName: "Synthetic owner",
+    editedAt: "",
+  }
+  const metadata = {
+    editingMessageId: editingMessage.messageId,
+    editingMessage,
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "Saved edit", metadata }).metadata
+  ).toEqual(metadata)
+  expect(
+    AgentDraftSchema.safeParse({
+      prompt: "Saved edit",
+      metadata: {
+        ...metadata,
+        editingMessage: { ...editingMessage, isFromSelf: false },
+      },
+    }).success
+  ).toBe(false)
 })

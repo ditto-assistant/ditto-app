@@ -1,12 +1,15 @@
-import { type ClassValue, clsx } from "clsx"
-import { toast } from "sonner-solid"
-import { twMerge } from "tailwind-merge"
+import { toast } from "@/lib/toast"
+
+export { cn } from "./cn"
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
   csv: "text/csv",
+  json: "application/json",
+  srt: "application/x-subrip",
+  vtt: "text/vtt",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -44,10 +47,6 @@ function isGenericMimeType(type: string): boolean {
   )
 }
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
-}
-
 // Preferred extension where several map to one MIME type.
 const PREFERRED_EXTENSION_BY_MIME: Record<string, string> = {
   "audio/mpeg": "mp3",
@@ -79,6 +78,9 @@ export function inferMimeTypeFromFilename(name: string): string | null {
 
 export function getEffectiveFileType(file: File): string {
   const normalizedType = normalizeMimeType(file.type)
+  if (normalizedType === "text/plain" && /\.(srt|vtt)$/i.test(file.name)) {
+    return inferMimeTypeFromFilename(file.name) ?? normalizedType
+  }
   if (!isGenericMimeType(normalizedType)) {
     return normalizedType
   }

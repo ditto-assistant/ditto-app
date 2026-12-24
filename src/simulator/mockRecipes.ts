@@ -1,5 +1,10 @@
-import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
+import {
+  OUTCOME_DECISION_NO_ACTION,
+  RecipeSchema,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
+import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
 import {
   DOCS_GUIDE_RECIPE_ID,
@@ -8,7 +13,20 @@ import {
   docsReviewRecipe,
   isWorkflowsDocsInteractiveScenario,
 } from "./scenarios/workflowsDocs"
+import {
+  isWorkflowQuestionsScenario,
+  WQ_PLAN_RECIPE_ID,
+  WQ_REVIEW_RECIPE_ID,
+  wqPlanRecipe,
+  wqReviewRecipe,
+} from "./scenarios/workflowQuestions"
 import { simulatorScenario } from "./simulatorScenario"
+import {
+  DECISION_RECIPE_ID,
+  decisionRecipe,
+  decisionRecipeWarnings,
+  isWorkflowDecisionScenario,
+} from "./scenarios/workflowDecision"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
@@ -103,7 +121,8 @@ function writeRecipe(
   userId: string,
   id: string,
   spec: RecipeWriteSpec,
-  at = writeTime()
+  at = writeTime(),
+  kgId?: string
 ) {
   const existing = recipes.get(id)
   const steps = spec.steps.map((step, index) => ({
@@ -122,16 +141,22 @@ function writeRecipe(
     )
     return index >= 0 ? steps[index].id : key
   }
-  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds.
-  const { source, ...fields } = spec
+  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds,
+  // and resolves `ownerAgentId` into the durable `owner` object.
+  const { source, ownerAgentId, ...fields } = spec
+  const resolvedOwner = ownerAgentId?.trim()
+    ? { agentId: ownerAgentId.trim(), agentUserId: userId }
+    : fields.owner
   const recipe = RecipeSchema.parse({
     ...existing,
     ...fields,
+    ...(resolvedOwner ? { owner: resolvedOwner } : {}),
     ...(source && !existing
       ? { sourceSessionId: source.sessionId, sourcePairIds: source.pairIds }
       : {}),
     id,
     userId,
+    kgId: existing?.kgId ?? kgId ?? "",
     // Every write stores the plan it was given, or none: a plan never
     // outlives the steps it was assembled into.
     plan: spec.plan ?? null,
@@ -294,6 +319,12 @@ function refuseInvalid(spec: RecipeWriteSpec) {
   }
 }
 
+/** The saved guides: workflows that run as a conversation in chat. */
+export function simulatorGuides() {
+  hydrate()
+  return [...recipes.values()].filter((recipe) => recipe.runsInChat)
+}
+
 /** Recipe state shared with src/simulator/routes/agentsRecipes.ts. */
 export function findSimulatorRecipe(id: string) {
   hydrate()
@@ -425,11 +456,89 @@ function seedRecipes(userId: string) {
       writeRecipe(userId, DOCS_REVIEW_RECIPE_ID, docsReviewRecipe, timestamp)
       writeRecipe(userId, DOCS_GUIDE_RECIPE_ID, docsGuideRecipe, timestamp)
     }
+    // workflow-questions: two ready-made workflows that ask questions (see
+    // scenarios/workflowQuestions.ts).
+    if (isWorkflowQuestionsScenario()) {
+      writeRecipe(userId, WQ_REVIEW_RECIPE_ID, wqReviewRecipe, timestamp)
+      writeRecipe(userId, WQ_PLAN_RECIPE_ID, wqPlanRecipe, timestamp)
+    }
+    // workflow-decision: a workflow with a decision step whose last run
+    // decided nothing needed doing (see scenarios/workflowDecision.ts).
+    if (isWorkflowDecisionScenario()) {
+      const saved = writeRecipe(
+        userId,
+        DECISION_RECIPE_ID,
+        decisionRecipe,
+        timestamp
+      )
+      recipes.set(saved.id, {
+        ...saved,
+        lastRunAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+        lastRunStatus: "completed",
+        lastRunOutcome: "empty",
+        lastRunOutcomeReason: OUTCOME_DECISION_NO_ACTION,
+        warnings: decisionRecipeWarnings,
+      })
+      persist()
+    }
   }
 }
 
 /** Seeds the account's starting workflows now (a scenario that needs them). */
 export const ensureSimulatorRecipeSeed = seedRecipes
+
+// What a workflow applied as code answers when a step runs, by recipe id and
+// step key (see workflowApply.ts).
+const appliedOutputs = new Map<string, Map<string, unknown>>()
+
+export function setSimulatorAppliedStepOutputs(
+  recipeId: string,
+  outputs: Map<string, unknown>
+) {
+  appliedOutputs.set(recipeId, outputs)
+}
+
+/** The output an applied step was given, when it has one. */
+export function simulatorAppliedStepOutput(
+  recipeId: string,
+  stepKey: string
+): { found: boolean; output?: unknown } {
+  const byStep = appliedOutputs.get(recipeId)
+  if (!byStep?.has(stepKey)) return { found: false }
+  return { found: true, output: byStep.get(stepKey) }
+}
+
+/**
+ * Writes a workflow under an id the caller chose, as an update when it
+ * exists: steps sent with their ids keep them, so its runs stay linked.
+ * Used by workflowApply.ts (apply_workflow, matched by slug).
+ */
+export function writeSimulatorRecipe(
+  userId: string,
+  id: string,
+  spec: RecipeWriteSpec
+) {
+  hydrate()
+  seedRecipes(userId)
+  return writeRecipe(userId, id, spec)
+}
+
+function normalizeRecipeKg(userId: string, rawKg: string): string {
+  const trimmed = rawKg.trim()
+  if (
+    trimmed === "" ||
+    trimmed === "main" ||
+    trimmed === `user_memories_${userId}`
+  )
+    return ""
+  return trimmed
+}
+
+function resolveSourceChatKg(userId: string, sessionId: string): string {
+  const session = simulatorSessions.find((s) => s.id === sessionId)
+  const raw = String(session?.kgID ?? session?.metadata?.kgId ?? "")
+  return normalizeRecipeKg(userId, raw)
+}
 
 /** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
 export function handleMockRecipes(
@@ -454,6 +563,12 @@ export function handleMockRecipes(
   hydrate()
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
+  const queryIndex = path.indexOf("?")
+  const searchParams =
+    queryIndex >= 0 ? new URLSearchParams(path.slice(queryIndex + 1)) : null
+  const rawKg = searchParams?.get("kg") ?? ""
+  const includeArchived = searchParams?.get("include_archived") === "true"
+  const kg = normalizeRecipeKg(userId, rawKg)
   const method = options.method ?? "GET"
   seedRecipes(userId)
   if (!id && method === "GET")
@@ -462,7 +577,10 @@ export function handleMockRecipes(
       status: 200,
       body: {
         recipes: [...recipes.values()].filter(
-          (recipe) => recipe.userId === userId
+          (recipe) =>
+            recipe.userId === userId &&
+            (recipe.kgId ?? "") === kg &&
+            (includeArchived || !recipe.archivedAt)
         ),
       },
     }
@@ -479,10 +597,14 @@ export function handleMockRecipes(
     if (made) return { handled: true, status: 200, body: made }
     const newId = `sim-created-recipe-${crypto.randomUUID()}`
     if (key) idempotencyKeys.set(key, newId)
+    const sourceSessionId = spec.source?.sessionId?.trim()
+    const createKg = sourceSessionId
+      ? resolveSourceChatKg(userId, sourceSessionId)
+      : kg
     return {
       handled: true,
       status: 200,
-      body: writeRecipe(userId, newId, spec),
+      body: writeRecipe(userId, newId, spec, undefined, createKg),
     }
   }
   const recipe = id ? recipes.get(id) : undefined

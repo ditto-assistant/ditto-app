@@ -6,7 +6,12 @@ const QUERY_HOOK_NAMES = new Set([
   "useQuery",
 ])
 
-const SOLID_DERIVED_CALLS = new Set(["createMemo", "createSelector"])
+const SOLID_DERIVED_CALLS = new Set([
+  "createMemo",
+  "createSelector",
+  "createEffect",
+  "createRenderEffect",
+])
 const IGNORED_ACCESSOR_PREFIX =
   /^(act|add|close|delete|focus|handle|loadMore$|on|open|parse|persist|reconcile|remove|save|start|stop|submit|toggle)/
 const QUERY_RESULT_NAME =
@@ -485,9 +490,9 @@ const requireGuardedJsxQueryDataRule = {
     },
     messages: {
       missingJsxGuard:
-        'JSX reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess / {{name}}.status === "success" guard (the read must sit in the guarded branch of a ternary/logical/<Show when>/<Match when>, not merely near a guard). A cold query suspends the nearest <Suspense> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read or isolate it under an inner <Suspense>.',
+        'JSX reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess / {{name}}.status === "success" guard (the read must sit in the guarded branch of a ternary/logical/<Show when>/<Match when>, not merely near a guard). A cold query suspends the nearest <Loading> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read or isolate it under an inner <Loading>.',
       missingBodyGuard:
-        'Component body reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess guard. Component bodies are render-tracked, so a cold query suspends the nearest <Suspense> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read ({{name}}.isPending ? fallback : {{name}}.data) or return early on {{name}}.isPending.',
+        'Component body reads "{{name}}.data" without a dominating {{name}}.isPending / {{name}}.isSuccess guard. Component bodies are render-tracked, so a cold query suspends the nearest <Loading> (usually the app-wide AppSkeleton) and remounts the shell. Guard the read ({{name}}.isPending ? fallback : {{name}}.data) or return early on {{name}}.isPending.',
       isLoadingIsNotAGuard:
         '{{name}}.isLoading is not a data-availability guard for "{{name}}.data": persist-rehydrated queries are pending+idle, so isLoading stays false while .data is still undefined and the read suspends (root cause of the #1845 app-wide remount cascade). Guard with {{name}}.isPending or {{name}}.isSuccess instead.',
     },
@@ -553,12 +558,12 @@ const requireGuardedJsxQueryDataRule = {
 
         let isBodyRead = false
         if (containerIdx !== -1) {
-          // An intentional inner <Suspense> isolates the region; the read
+          // An intentional inner <Loading> isolates the region; the read
           // cannot reach the app-wide boundary.
           for (let i = 0; i <= containerIdx; i++) {
             if (
               ancestors[i].type === "JSXElement" &&
-              jsxElementName(ancestors[i]) === "Suspense"
+              jsxElementName(ancestors[i]) === "Loading"
             ) {
               return
             }
@@ -579,7 +584,7 @@ const requireGuardedJsxQueryDataRule = {
           // plain initializer like `const rows = query.data?.rows ?? []`
           // suspends just like a JSX read. Only fires when the innermost
           // enclosing function is itself a component — which exempts reads in
-          // event handlers, createEffect/onMount/onCleanup callbacks, derived
+          // event handlers, createEffect/onSettled/onCleanup callbacks, derived
           // accessors (covered by require-guarded-query-data), and any other
           // nested non-render function. Async functions never suspend render.
           isBodyRead = true
@@ -701,7 +706,7 @@ const requireGuardedQueryDataRule = {
     },
     messages: {
       missingGuard:
-        'Guard query.data in derived Solid accessors with isPending or isSuccess/status === "success". isLoading alone is not enough; local Suspense ownership belongs in component JSX, not hidden accessors.',
+        'Guard query.data in derived Solid accessors with isPending or isSuccess/status === "success". isLoading alone is not enough; local Loading ownership belongs in component JSX, not hidden accessors.',
     },
   },
   create(context) {
@@ -856,13 +861,337 @@ function hasJsxAttribute(element, attrName) {
   return !(value?.type === "Literal" && value.value === false)
 }
 
-function keyedShowRenderFunction(element) {
+function renderFunctionChild(element) {
   for (const child of element.children ?? []) {
     if (child.type !== "JSXExpressionContainer") continue
     const expression = unwrapExpression(child.expression)
     if (FUNCTION_TYPES.has(expression?.type)) return expression
   }
   return null
+}
+
+function hasFalseJsxAttribute(element, attrName) {
+  const attribute = (element?.openingElement?.attributes ?? []).find(
+    (candidate) =>
+      candidate.type === "JSXAttribute" && candidate.name?.name === attrName
+  )
+  if (!attribute?.value || attribute.value.type !== "JSXExpressionContainer") {
+    return false
+  }
+  const value = unwrapExpression(attribute.value.expression)
+  return value?.type === "Literal" && value.value === false
+}
+
+function collectPatternNames(pattern, names = []) {
+  if (!pattern || typeof pattern !== "object") return names
+  if (pattern.type === "Identifier" || pattern.type === "BindingIdentifier") {
+    names.push(pattern.name)
+    return names
+  }
+  if (pattern.type === "AssignmentPattern") {
+    return collectPatternNames(pattern.left, names)
+  }
+  if (pattern.type === "RestElement") {
+    return collectPatternNames(pattern.argument, names)
+  }
+  if (pattern.type === "ArrayPattern") {
+    for (const el of pattern.elements ?? []) collectPatternNames(el, names)
+    return names
+  }
+  if (pattern.type === "ObjectPattern") {
+    for (const prop of pattern.properties ?? []) {
+      collectPatternNames(
+        prop.type === "RestElement" ? prop.argument : prop.value,
+        names
+      )
+    }
+  }
+  return names
+}
+
+function patternBindsName(pattern, name) {
+  return collectPatternNames(pattern).includes(name)
+}
+
+function isMapCallExpression(node) {
+  node = unwrapExpression(node)
+  if (!node || node.type !== "CallExpression") return false
+  const callee = unwrapExpression(node.callee)
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    nodeName(callee.property) === "map"
+  )
+}
+
+function returnsKeyProjection(fnNode) {
+  return directReturnExpressions(fnNode).some((expr) =>
+    isMapCallExpression(expr)
+  )
+}
+
+function isKeyListInitializer(node) {
+  node = unwrapExpression(node)
+  if (!node) return false
+  if (isMapCallExpression(node)) return true
+  if (FUNCTION_TYPES.has(node.type)) return returnsKeyProjection(node)
+  if (node.type === "CallExpression") {
+    const name = calleeName(node.callee)
+    if (name === "createMemo") {
+      const arg = unwrapExpression(node.arguments?.[0])
+      if (FUNCTION_TYPES.has(arg?.type)) return returnsKeyProjection(arg)
+    }
+  }
+  return false
+}
+
+function matchesForParam(arg, paramName, allowAccessorCall) {
+  arg = unwrapExpression(arg)
+  if (!arg) return false
+  if (
+    (arg.type === "Identifier" || arg.type === "IdentifierReference") &&
+    arg.name === paramName
+  ) {
+    return true
+  }
+  if (
+    allowAccessorCall &&
+    arg.type === "CallExpression" &&
+    (arg.arguments?.length ?? 0) === 0
+  ) {
+    const callee = unwrapExpression(arg.callee)
+    return (
+      (callee?.type === "Identifier" ||
+        callee?.type === "IdentifierReference") &&
+      callee.name === paramName
+    )
+  }
+  return false
+}
+
+const noForKeyMapLookupRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow iterating a separate key list in <For> and looking up rows in a reactive Map; use <For each={items()} keyed={...}> so row and value share one lifetime.",
+    },
+    messages: {
+      forKeyMapLookup:
+        'Do not iterate a separate key list in <For> and look up rows via "{{mapName}}().get({{param}})". When a row leaves, the Map drops it ahead of row disposal and causes undefined reads or "Stale read from <Show>." (PR #5403). Pass items directly to <For each={items()} keyed={(item) => item.id}> so Solid binds each row and its value to the same lifetime.',
+    },
+  },
+  create(context) {
+    const bindingsByScope = new WeakMap()
+    const pendingAssignments = []
+    const pendingForElements = []
+
+    function getScopeMap(scope) {
+      let map = bindingsByScope.get(scope)
+      if (!map) {
+        map = new Map()
+        bindingsByScope.set(scope, map)
+      }
+      return map
+    }
+
+    function declarationScope(ancestors, blockScoped) {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const ancestor = ancestors[i]
+        if (
+          ancestor.type === "Program" ||
+          FUNCTION_TYPES.has(ancestor.type) ||
+          (blockScoped && ancestor.type === "BlockStatement")
+        ) {
+          return ancestor
+        }
+      }
+      return null
+    }
+
+    function resolveBinding(ancestors, name) {
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        const local = bindingsByScope.get(ancestors[i])
+        if (local?.has(name)) return local.get(name)
+      }
+      return null
+    }
+
+    function recordFunctionParams(fnNode) {
+      const local = getScopeMap(fnNode)
+      for (const param of fnNode.params ?? []) {
+        for (const name of collectPatternNames(param)) {
+          local.set(name, { isKeyList: false, reassigned: false })
+        }
+      }
+    }
+
+    function isKeyListEach(eachExpr, ancestors) {
+      eachExpr = unwrapExpression(eachExpr)
+      if (!eachExpr) return false
+      if (isMapCallExpression(eachExpr)) return true
+      if (
+        eachExpr.type === "CallExpression" &&
+        (eachExpr.arguments?.length ?? 0) === 0
+      ) {
+        const callee = unwrapExpression(eachExpr.callee)
+        if (
+          callee?.type === "Identifier" ||
+          callee?.type === "IdentifierReference"
+        ) {
+          const binding = resolveBinding(ancestors, callee.name)
+          return Boolean(binding?.isKeyList && !binding.reassigned)
+        }
+      }
+      return false
+    }
+
+    return {
+      FunctionDeclaration(node) {
+        const name = nodeName(node.id)
+        if (name) {
+          const scope = declarationScope(
+            context.sourceCode.getAncestors(node),
+            true
+          )
+          if (scope) {
+            getScopeMap(scope).set(name, {
+              isKeyList: false,
+              reassigned: false,
+            })
+          }
+        }
+        recordFunctionParams(node)
+      },
+      FunctionExpression: recordFunctionParams,
+      ArrowFunctionExpression: recordFunctionParams,
+
+      VariableDeclarator(node) {
+        const ancestors = context.sourceCode.getAncestors(node)
+        const decl = ancestors[ancestors.length - 1]
+        const blockScoped = decl?.kind !== "var"
+        const scope = declarationScope(ancestors, blockScoped)
+        if (!scope) return
+        const local = getScopeMap(scope)
+        const simpleName = nodeName(node.id)
+        if (simpleName) {
+          local.set(simpleName, {
+            isKeyList: isKeyListInitializer(node.init),
+            reassigned: false,
+          })
+          return
+        }
+        for (const name of collectPatternNames(node.id)) {
+          local.set(name, { isKeyList: false, reassigned: false })
+        }
+      },
+
+      AssignmentExpression(node) {
+        const left = unwrapExpression(node.left)
+        if (
+          left?.type !== "Identifier" &&
+          left?.type !== "IdentifierReference"
+        ) {
+          return
+        }
+        pendingAssignments.push({
+          name: left.name,
+          ancestors: context.sourceCode.getAncestors(node),
+        })
+      },
+
+      JSXElement(node) {
+        if (jsxElementName(node) !== "For" || hasJsxAttribute(node, "keyed")) {
+          return
+        }
+        pendingForElements.push({
+          node,
+          ancestors: context.sourceCode.getAncestors(node),
+        })
+      },
+
+      "Program:exit"() {
+        for (const { name, ancestors } of pendingAssignments) {
+          const binding = resolveBinding(ancestors, name)
+          if (binding) binding.reassigned = true
+        }
+        for (const { node, ancestors } of pendingForElements) {
+          const child = renderFunctionChild(node)
+          const firstParam = child?.params?.[0]
+          if (
+            !firstParam ||
+            (firstParam.type !== "Identifier" &&
+              firstParam.type !== "BindingIdentifier")
+          ) {
+            continue
+          }
+          const paramName = firstParam.name
+          if (!paramName) continue
+
+          const eachExpr = jsxAttributeExpression(node, "each")
+          if (!isKeyListEach(eachExpr, ancestors)) continue
+
+          const allowAccessorCall = hasFalseJsxAttribute(node, "keyed")
+          const stack = [child.body]
+          const seen = new Set()
+          while (stack.length > 0) {
+            const current = stack.pop()
+            if (!current || typeof current !== "object" || seen.has(current)) {
+              continue
+            }
+            seen.add(current)
+            if (Array.isArray(current)) {
+              for (const item of current) stack.push(item)
+              continue
+            }
+            if (typeof current.type !== "string") continue
+            if (
+              current !== child &&
+              FUNCTION_TYPES.has(current.type) &&
+              (current.params ?? []).some((p) => patternBindsName(p, paramName))
+            ) {
+              continue
+            }
+            if (
+              current.type === "CallExpression" &&
+              current.arguments?.length === 1
+            ) {
+              const callee = unwrapExpression(current.callee)
+              if (
+                callee?.type === "MemberExpression" &&
+                !callee.computed &&
+                nodeName(callee.property) === "get"
+              ) {
+                const mapExpr = unwrapExpression(callee.object)
+                if (
+                  matchesForParam(
+                    current.arguments[0],
+                    paramName,
+                    allowAccessorCall
+                  ) &&
+                  mapExpr?.type === "CallExpression" &&
+                  (mapExpr.arguments?.length ?? 0) === 0
+                ) {
+                  const mapName = calleeName(mapExpr.callee) || "map"
+                  context.report({
+                    node: current,
+                    messageId: "forKeyMapLookup",
+                    data: { mapName, param: paramName },
+                  })
+                  break
+                }
+              }
+            }
+            for (const key of Object.keys(current)) {
+              if (key === "parent") continue
+              const value = current[key]
+              if (value && typeof value === "object") stack.push(value)
+            }
+          }
+        }
+      },
+    }
+  },
 }
 
 const noUnstableKeyedShowRule = {
@@ -901,7 +1230,7 @@ const noUnstableKeyedShowRule = {
         ) {
           return
         }
-        const child = keyedShowRenderFunction(node)
+        const child = renderFunctionChild(node)
         if (child && child.params.length === 0) {
           context.report({ node: child, messageId: "zeroArityChild" })
         }
@@ -915,6 +1244,550 @@ const noUnstableKeyedShowRule = {
         ) {
           context.report({ node: when, messageId: "queryDataIdentity" })
         }
+      },
+    }
+  },
+}
+
+const QUERY_DATA_HELPERS = new Set([
+  "queryData",
+  "untrackedQueryData",
+  "latestQueryData",
+])
+
+const DEEP_DETACH_HELPERS = new Set(["deep", "deepData"])
+
+const PRIMITIVE_RETURNING_METHODS = new Set([
+  "some",
+  "every",
+  "includes",
+  "indexOf",
+  "lastIndexOf",
+  "findIndex",
+  "findLastIndex",
+  "join",
+  "toString",
+  "valueOf",
+  "trim",
+  "trimStart",
+  "trimEnd",
+  "toLowerCase",
+  "toUpperCase",
+  "startsWith",
+  "endsWith",
+  "charAt",
+  "charCodeAt",
+  "codePointAt",
+  "localeCompare",
+  "toFixed",
+  "toPrecision",
+  "toExponential",
+  "has",
+])
+
+function isDirectQueryDataExpr(node, queryNames) {
+  node = unwrapExpression(node)
+  if (!node) return false
+  if (node.type === "CallExpression") {
+    const name = calleeName(node.callee)
+    if (name === "snapshot") return false
+    if (DEEP_DETACH_HELPERS.has(name)) {
+      const arg = unwrapExpression(node.arguments?.[0])
+      if (arg?.type === "ArrayExpression" || arg?.type === "ObjectExpression") {
+        return isDirectQueryDataExpr(arg, queryNames)
+      }
+      return false
+    }
+    if (name === "structuredClone") {
+      return isDirectQueryDataExpr(node.arguments?.[0], queryNames)
+    }
+    if (QUERY_DATA_HELPERS.has(name)) return true
+    const callee = unwrapExpression(node.callee)
+    if (callee?.type === "MemberExpression" && !callee.computed) {
+      const methodName = nodeName(callee.property)
+      if (PRIMITIVE_RETURNING_METHODS.has(methodName)) return false
+      return isDirectQueryDataExpr(callee.object, queryNames)
+    }
+    return false
+  }
+  if (node.type === "ArrayExpression") {
+    return (node.elements ?? []).some((element) =>
+      element
+        ? isDirectQueryDataExpr(
+            element.type === "SpreadElement" ? element.argument : element,
+            queryNames
+          )
+        : false
+    )
+  }
+  if (node.type === "ObjectExpression") {
+    return (node.properties ?? []).some((property) =>
+      isDirectQueryDataExpr(property.value ?? property.argument, queryNames)
+    )
+  }
+  if (node.type === "MemberExpression" && !node.computed) {
+    const propName = nodeName(node.property)
+    if (propName === "length" || propName === "size") return false
+    const obj = unwrapExpression(node.object)
+    if (
+      propName === "data" &&
+      (obj?.type === "Identifier" || obj?.type === "IdentifierReference") &&
+      queryNames.has(obj.name)
+    ) {
+      return true
+    }
+    return isDirectQueryDataExpr(obj, queryNames)
+  }
+  if (node.type === "ConditionalExpression") {
+    return (
+      isDirectQueryDataExpr(node.consequent, queryNames) ||
+      isDirectQueryDataExpr(node.alternate, queryNames)
+    )
+  }
+  if (
+    node.type === "LogicalExpression" &&
+    (node.operator === "||" || node.operator === "??" || node.operator === "&&")
+  ) {
+    return (
+      isDirectQueryDataExpr(node.left, queryNames) ||
+      isDirectQueryDataExpr(node.right, queryNames)
+    )
+  }
+  return false
+}
+
+function directReturnExpressions(fnNode) {
+  const body = fnNode?.body
+  if (!body) return []
+  if (body.type !== "BlockStatement") return [body]
+  const returns = []
+  const stack = [...(body.body ?? [])]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (!current || typeof current !== "object") continue
+    if (FUNCTION_TYPES.has(current.type)) continue
+    if (current.type === "ReturnStatement") {
+      if (current.argument) returns.push(current.argument)
+      continue
+    }
+    for (const key of Object.keys(current)) {
+      if (key === "parent") continue
+      const child = current[key]
+      if (Array.isArray(child)) {
+        for (const item of child) stack.push(item)
+      } else if (
+        child &&
+        typeof child === "object" &&
+        typeof child.type === "string"
+      ) {
+        stack.push(child)
+      }
+    }
+  }
+  return returns
+}
+
+const noUnsnapshottedQuerySignalRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow storing live Solid Query .data/queryData() projection proxies directly in signals without snapshot() or deep()/deepData().",
+    },
+    messages: {
+      unsnapshottedQuerySignal:
+        "Do not store live Solid Query data directly in a signal. Wrap it with snapshot() (or deep()/deepData() in an effect compute) to detach the projection proxy and prevent in-place mutation or reactive feedback cycles (OOM).",
+    },
+  },
+  create(context) {
+    const queryNames = new Set()
+    const signalSetters = new Set()
+    return {
+      VariableDeclarator(node) {
+        const init = unwrapExpression(node.init)
+        if (init?.type === "CallExpression") {
+          const callee = calleeName(init.callee)
+          const name = nodeName(node.id)
+          if (
+            name &&
+            (isQueryHookCall(init) ||
+              (HOOK_RESULT_CALLEE.test(callee) && QUERY_RESULT_NAME.test(name)))
+          ) {
+            queryNames.add(name)
+          }
+          if (callee === "createSignal" && node.id?.type === "ArrayPattern") {
+            const setter = node.id.elements?.[1]
+            const setterName = nodeName(setter)
+            if (setterName) signalSetters.add(setterName)
+          }
+        }
+      },
+      CallExpression(node) {
+        const callee = calleeName(node.callee)
+        if (callee === "createSignal") {
+          const firstArg = node.arguments?.[0]
+          if (firstArg && isDirectQueryDataExpr(firstArg, queryNames)) {
+            context.report({
+              node: firstArg,
+              messageId: "unsnapshottedQuerySignal",
+            })
+          }
+          return
+        }
+        if (!signalSetters.has(callee)) return
+        const firstArg = unwrapExpression(node.arguments?.[0])
+        if (!firstArg) return
+        if (isDirectQueryDataExpr(firstArg, queryNames)) {
+          context.report({
+            node: firstArg,
+            messageId: "unsnapshottedQuerySignal",
+          })
+          return
+        }
+        if (FUNCTION_TYPES.has(firstArg.type)) {
+          for (const returnedExpr of directReturnExpressions(firstArg)) {
+            if (isDirectQueryDataExpr(returnedExpr, queryNames)) {
+              context.report({
+                node: returnedExpr,
+                messageId: "unsnapshottedQuerySignal",
+              })
+            }
+          }
+        }
+      },
+    }
+  },
+}
+
+function lintFilename(context) {
+  return context.filename ?? context.getFilename?.() ?? ""
+}
+
+function isSharedFocusRestoreFile(filename) {
+  return /(?:^|\/)src\/lib\/(?:restoreFocusIfDropped|modal-accessibility)\.[cm]?[jt]sx?$/.test(
+    filename
+  )
+}
+
+function isMemberExpression(node) {
+  return (
+    node?.type === "MemberExpression" || node?.type === "StaticMemberExpression"
+  )
+}
+
+function isNamedIdentifier(node, name) {
+  return (
+    (node?.type === "Identifier" ||
+      node?.type === "IdentifierReference" ||
+      node?.type === "BindingIdentifier") &&
+    node.name === name
+  )
+}
+
+function isDocumentBody(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "body"
+  )
+}
+
+function isDocumentActiveElement(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "activeElement"
+  )
+}
+
+function identifierResolvesToActiveElement(context, node) {
+  if (!node) return false
+  if (isDocumentActiveElement(node)) return true
+  if (
+    node.type !== "Identifier" &&
+    node.type !== "IdentifierReference" &&
+    node.type !== "BindingIdentifier"
+  ) {
+    return false
+  }
+  const ancestors = context.sourceCode.getAncestors(node)
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i]
+    if (
+      (ancestor.type === "FunctionDeclaration" ||
+        ancestor.type === "FunctionExpression" ||
+        ancestor.type === "ArrowFunctionExpression") &&
+      (ancestor.params ?? []).some((param) =>
+        patternBindsName(param, node.name)
+      )
+    ) {
+      return false
+    }
+    const body = Array.isArray(ancestor.body)
+      ? ancestor.body
+      : ancestor.body?.body
+    if (!Array.isArray(body)) continue
+    for (const stmt of body) {
+      if (stmt.type !== "VariableDeclaration") continue
+      for (const decl of stmt.declarations ?? []) {
+        if (nodeName(decl.id) === node.name) {
+          return isDocumentActiveElement(decl.init)
+        }
+      }
+    }
+  }
+  return false
+}
+
+function flattenLogical(expr, operator, parts = []) {
+  if (expr?.type === "LogicalExpression" && expr.operator === operator) {
+    flattenLogical(expr.left, operator, parts)
+    flattenLogical(expr.right, operator, parts)
+    return parts
+  }
+  parts.push(expr)
+  return parts
+}
+
+function isActiveElementBodyCompare(part, context, operators) {
+  return (
+    part?.type === "BinaryExpression" &&
+    operators.includes(part.operator) &&
+    ((identifierResolvesToActiveElement(context, part.left) &&
+      isDocumentBody(part.right)) ||
+      (isDocumentBody(part.left) &&
+        identifierResolvesToActiveElement(context, part.right)))
+  )
+}
+
+function isDocumentElement(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "documentElement"
+  )
+}
+
+function isNegatedActiveElement(part, context) {
+  return (
+    part?.type === "UnaryExpression" &&
+    part.operator === "!" &&
+    identifierResolvesToActiveElement(context, part.argument)
+  )
+}
+
+function selectorMentionsInert(arg) {
+  if (!arg) return false
+  if (arg.type === "Literal" || arg.type === "StringLiteral") {
+    return String(arg.value ?? "").includes("[inert]")
+  }
+  if (arg.type === "TemplateLiteral" && (arg.expressions ?? []).length === 0) {
+    return String(arg.quasis?.[0]?.value?.cooked ?? "").includes("[inert]")
+  }
+  return false
+}
+
+function isInertClosest(part, context) {
+  let call = part
+  while (call?.type === "UnaryExpression") call = call.argument
+  const callee = call?.callee
+  return (
+    (call?.type === "CallExpression" ||
+      call?.type === "OptionalCallExpression") &&
+    isMemberExpression(callee) &&
+    callee.property?.name === "closest" &&
+    identifierResolvesToActiveElement(context, callee.object) &&
+    selectorMentionsInert(call.arguments?.[0])
+  )
+}
+
+function isDroppedFocusOrChain(expr, context) {
+  if (expr?.type !== "LogicalExpression" || expr.operator !== "||") return false
+  const parts = flattenLogical(expr, "||")
+  const comparesBody = parts.some((part) =>
+    isActiveElementBodyCompare(part, context, ["===", "=="])
+  )
+  const droppedSignal = parts.some((part) => {
+    if (
+      isNegatedActiveElement(part, context) ||
+      isInertClosest(part, context)
+    ) {
+      return true
+    }
+    return (
+      part?.type === "BinaryExpression" &&
+      (part.operator === "===" || part.operator === "==") &&
+      ((identifierResolvesToActiveElement(context, part.left) &&
+        isDocumentElement(part.right)) ||
+        (isDocumentElement(part.left) &&
+          identifierResolvesToActiveElement(context, part.right)))
+    )
+  })
+  return comparesBody && droppedSignal
+}
+
+function findDroppedFocusOrChain(expr, context) {
+  if (!expr || typeof expr !== "object") return false
+  if (isDroppedFocusOrChain(expr, context)) return true
+  if (expr.type === "LogicalExpression" || expr.type === "UnaryExpression") {
+    return (
+      findDroppedFocusOrChain(expr.left, context) ||
+      findDroppedFocusOrChain(expr.right, context) ||
+      findDroppedFocusOrChain(expr.argument, context)
+    )
+  }
+  return false
+}
+
+function isFunctionNode(node) {
+  return (
+    node?.type === "FunctionDeclaration" ||
+    node?.type === "FunctionExpression" ||
+    node?.type === "ArrowFunctionExpression"
+  )
+}
+
+function callName(node) {
+  const callee = node?.callee
+  if (callee?.type === "Identifier" || callee?.type === "IdentifierReference") {
+    return callee.name
+  }
+  if (isMemberExpression(callee)) return callee.property?.name ?? ""
+  return ""
+}
+
+function isFocusRestoreCallback(parent, node) {
+  if (
+    parent?.type !== "CallExpression" &&
+    parent?.type !== "OptionalCallExpression"
+  ) {
+    return false
+  }
+  if (!(parent.arguments ?? []).includes(node)) return false
+  return /^(?:requestAnimationFrame|queueMicrotask|setTimeout)$/.test(
+    callName(parent)
+  )
+}
+
+function nodeCallsFocus(node, parent) {
+  if (!node || typeof node !== "object") return false
+  if (Array.isArray(node))
+    return node.some((child) => nodeCallsFocus(child, parent))
+  if (isFunctionNode(node)) {
+    const invoked =
+      (parent?.type === "CallExpression" ||
+        parent?.type === "OptionalCallExpression") &&
+      parent.callee === node
+    if (!invoked && !isFocusRestoreCallback(parent, node)) return false
+    return nodeCallsFocus(node.body, node)
+  }
+  if (
+    node.type === "CallExpression" ||
+    node.type === "OptionalCallExpression"
+  ) {
+    const callee = node.callee
+    if (
+      callee?.type === "Identifier" ||
+      callee?.type === "IdentifierReference"
+    ) {
+      if (callee.name === "focus") return true
+    }
+    if (isMemberExpression(callee) && callee.property?.name === "focus") {
+      return true
+    }
+  }
+  for (const key of Object.keys(node)) {
+    if (
+      key === "parent" ||
+      key === "loc" ||
+      key === "range" ||
+      key === "start" ||
+      key === "end"
+    ) {
+      continue
+    }
+    if (nodeCallsFocus(node[key], node)) return true
+  }
+  return false
+}
+
+function isCopiedDroppedFocusGuard(node, context) {
+  const test =
+    node?.type === "IfStatement"
+      ? node.test
+      : node?.type === "ReturnStatement"
+        ? node.argument
+        : node
+  if (!test) return false
+
+  if (
+    (node?.type === "IfStatement" || node?.type === "ReturnStatement") &&
+    test.type === "LogicalExpression" &&
+    test.operator === "&&"
+  ) {
+    const parts = flattenLogical(test, "&&")
+    const comparesBody = parts.some((part) =>
+      isActiveElementBodyCompare(part, context, ["!==", "!="])
+    )
+    const checksConnected = parts.some(
+      (part) =>
+        isMemberExpression(part) &&
+        part.property?.name === "isConnected" &&
+        identifierResolvesToActiveElement(context, part.object)
+    )
+    if (comparesBody && checksConnected) return true
+  }
+
+  if (!findDroppedFocusOrChain(test, context)) return false
+  if (node?.type === "IfStatement") return nodeCallsFocus(node.consequent, node)
+  return node?.type === "ReturnStatement"
+}
+
+function isLocalFocusRestoreName(name) {
+  return (
+    /focusWasDropped$/i.test(name) ||
+    /^(?:isFocusDropped|restoreFocusIfDropped|scheduleRestoreFocusIfDropped)$/.test(
+      name
+    )
+  )
+}
+
+const noLocalFocusRestoreRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow local copies of the dropped-focus restore guard; use restoreFocusIfDropped from @/lib/restoreFocusIfDropped.",
+    },
+    messages: {
+      localFocusRestore:
+        "Do not reimplement the dropped-focus restore check here. When a focused control unmounts, keyboard focus falls to <body> (DITTO-4178 / PR #5790). Call restoreFocusIfDropped() or isFocusDropped() from @/lib/restoreFocusIfDropped.",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context)
+    if (isSharedFocusRestoreFile(filename)) return {}
+
+    return {
+      FunctionDeclaration(node) {
+        const name = nodeName(node.id)
+        if (isLocalFocusRestoreName(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        if (isLocalFocusRestoreName(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      IfStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node, context)) return
+        context.report({ node: node.test, messageId: "localFocusRestore" })
+      },
+      ReturnStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node, context)) return
+        context.report({ node: node.argument, messageId: "localFocusRestore" })
       },
     }
   },
@@ -950,6 +1823,12 @@ export const rules = {
   "no-static-accessor-query-key": noStaticAccessorQueryKeyRule,
 
   "no-unstable-keyed-show": noUnstableKeyedShowRule,
+
+  "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
+
+  "no-for-key-map-lookup": noForKeyMapLookupRule,
+
+  "no-local-focus-restore": noLocalFocusRestoreRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

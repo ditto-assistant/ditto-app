@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -86,13 +87,15 @@ describe("ModelDetails", () => {
       ),
       { container: appRoot }
     )
+    flush()
 
     await Promise.resolve()
 
     expect(screen.getByText("Data Policy")).toBeInTheDocument()
+    expect(screen.getByText("Not used for training")).toBeInTheDocument()
     expect(
-      screen.getByText("Provider may retain or train on prompts")
-    ).toBeInTheDocument()
+      screen.queryByText("Provider may retain or train on prompts")
+    ).not.toBeInTheDocument()
     expect(screen.getByText("Model ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
     expect(screen.getByText("Release Date")).toBeInTheDocument()
@@ -168,11 +171,14 @@ describe("ModelDetails", () => {
     render(() => (
       <ModelDetails model={model()} isOpen onClose={() => undefined} />
     ))
+    flush()
     await Promise.resolve()
     expect(screen.getAllByText("$0.000/M tokens")).toHaveLength(2)
     setModel({ ...model(), hasCatalogPricing: false })
+    flush()
     expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
     setModel({ ...model(), hasCatalogPricing: undefined })
+    flush()
     expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
   })
 
@@ -210,6 +216,7 @@ describe("ModelDetails", () => {
                   onClose={() => {
                     onClose()
                     setOpen(false)
+                    flush()
                   }}
                 />
               </>
@@ -217,6 +224,7 @@ describe("ModelDetails", () => {
           },
           { container: appRoot }
         )
+        flush()
         const trigger = screen.getByRole("button", {
           name: "View model details",
         })
@@ -233,11 +241,14 @@ describe("ModelDetails", () => {
         })
         trigger.focus()
         fireEvent.click(trigger)
+        flush()
         await screen.findByRole("dialog")
         if (method === "Escape") {
           fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+          flush()
         } else {
           fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+          flush()
         }
         await waitFor(() =>
           expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -255,6 +266,9 @@ describe("ModelDetails", () => {
   it("does not invent a context window or a privacy guarantee when metadata is absent", async () => {
     renderDetails({
       ...baseModel,
+      name: "chutes/some-model" as LLMModel["name"],
+      openrouterName: "chutes/some-model",
+      catalogProvider: "chutes",
       zeroDataRetentionSupported: undefined,
       contextLength: undefined,
     })
@@ -266,6 +280,49 @@ describe("ModelDetails", () => {
       /^Text$/
     )
     expect(screen.queryByText("Stats")).not.toBeInTheDocument()
+  })
+
+  // DITTO-2772: Ditto-funded OpenRouter requests always deny data collection
+  // and request zero retention for ZDR-badged models; a provider picked by
+  // prefix keeps its own terms.
+  it("matches the notice to how Ditto routes the model", async () => {
+    renderDetails({ ...baseModel, zeroDataRetentionSupported: true })
+    await Promise.resolve()
+    expect(screen.getByText("Zero Data Retention")).toBeVisible()
+    expect(
+      screen.getByText(/keep no copy of your prompts and don't train on them/)
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        /your organization.s provider key, that account.s privacy settings apply instead/
+      )
+    ).toBeVisible()
+    cleanup()
+    document.body.innerHTML = ""
+
+    renderDetails(baseModel)
+    await Promise.resolve()
+    expect(screen.getByText("Not used for training")).toBeVisible()
+    expect(
+      screen.getByText(/They may keep prompts for a limited time/)
+    ).toBeVisible()
+    cleanup()
+    document.body.innerHTML = ""
+
+    renderDetails({
+      ...baseModel,
+      name: "gm/gpt-6-luna" as LLMModel["name"],
+      openrouterName: "gm/gpt-6-luna",
+      catalogProvider: "gm",
+      zeroDataRetentionSupported: false,
+    })
+    await Promise.resolve()
+    expect(
+      screen.getByText("Provider may retain or train on prompts")
+    ).toBeVisible()
+    expect(
+      screen.queryByText(/that account.s privacy settings apply instead/)
+    ).not.toBeInTheDocument()
   })
 
   it("keeps image size, orientation and actual image pricing", async () => {

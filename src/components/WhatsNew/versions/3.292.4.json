@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Simpler notification settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Remove routine app update notifications",
+          "description": "Settings no longer includes a separate category for routine app update notices, and Ditto no longer sends those notices to your notification inbox. Ditto can still show a recovery message when an update is required."
+        }
+      ]
+    }
+  ]
+}

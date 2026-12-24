@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { createHash } from "node:crypto"
 import { chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { preview } from "vite"
 
 const args = new Map(
@@ -1009,7 +1010,7 @@ async function run() {
     const beforeOpenRequests = await page.evaluate(() =>
       (window as any).__mobileProbe.requests.slice()
     )
-    const typed = await composer.inputValue()
+    const typed = await readComposerValue(composer)
     if (args.has("profile")) {
       const { profile } = await cdp.send("Profiler.stop")
       await writeFile(out + ".cpuprofile", JSON.stringify(profile))

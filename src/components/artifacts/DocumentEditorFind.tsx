@@ -4,7 +4,7 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { ArrowDown, ArrowUp, X } from "lucide-solid"
@@ -30,7 +30,9 @@ export default function DocumentEditorFind(props: {
   const [replaceOpen, setReplaceOpen] = createSignal(false)
   const [notice, setNotice] = createSignal("")
   let input: HTMLInputElement | undefined
-  onMount(() => input?.focus())
+  onSettled(() => {
+    input?.focus()
+  })
   onCleanup(() => {
     const editor = props.editor()
     if (editor && !editor.isDestroyed) clearDocumentEditorSearch(editor)
@@ -54,7 +56,7 @@ export default function DocumentEditorFind(props: {
   }
   return (
     <section
-      class="v2-doc-search-panel"
+      class="doc-search-panel"
       role="search"
       aria-label={t(msg("Find in document"))}
       onKeyDown={(event) => {
@@ -66,7 +68,7 @@ export default function DocumentEditorFind(props: {
         }
       }}
     >
-      <div class="v2-doc-find-row">
+      <div class="doc-find-row">
         <label class="sr-only" for={id}>
           {t(msg("Find in document"))}
         </label>
@@ -115,7 +117,7 @@ export default function DocumentEditorFind(props: {
           <X size={18} />
         </button>
       </div>
-      <div class="v2-doc-find-meta">
+      <div class="doc-find-meta">
         <span role="status" aria-live="polite">
           {notice() ||
             (query()
@@ -130,7 +132,7 @@ export default function DocumentEditorFind(props: {
         <Show when={props.canEdit}>
           <button
             type="button"
-            aria-expanded={replaceOpen()}
+            aria-expanded={replaceOpen() ? "true" : "false"}
             onClick={() => setReplaceOpen(!replaceOpen())}
           >
             {t(msg("Replace"))}
@@ -147,7 +149,7 @@ export default function DocumentEditorFind(props: {
           placeholder={t(msg("Replace with"))}
           onInput={(event) => setReplacement(event.currentTarget.value)}
         />
-        <div class="v2-doc-find-actions">
+        <div class="doc-find-actions">
           <button
             type="button"
             disabled={!matches().length}

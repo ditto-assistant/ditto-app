@@ -1,0 +1,297 @@
+import { createSignal, flush, Show } from "solid-js"
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+
+const [modalOpen, setModalOpen] = createSignal(false)
+const mockSetEditingSession = vi.fn()
+let mockEditingSession: Session | null = null
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => true,
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isPending: false, isError: false }),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 1, newAgent: 2 },
+  DEFAULT_MODAL_STATE: { zIndex: 100 },
+  useModal: () => ({
+    createBringToFrontHandler: () => () => {},
+    createOpenHandler: () => () => setModalOpen(true),
+    createCloseHandler: () => () => setModalOpen(false),
+    getModalState: () =>
+      modalOpen() ? { zIndex: 100, openingContext: "agent" } : undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    createThread: vi.fn(),
+    updateThread: vi.fn(),
+    editingSession: () => mockEditingSession,
+    setEditingSession: mockSetEditingSession,
+    activeThreadId: () => "main",
+    setActiveThreadId: vi.fn(),
+    sessions: () => [],
+    sidebarAgents: () => [],
+    registerThreadMetadata: vi.fn(),
+    unregisterThreadMetadata: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useTopSubjects", () => ({
+  useTopSubjects: () => ({ isLoading: () => false, topSubjects: () => [] }),
+}))
+
+vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
+  useUnifiedMemorySearch: () => ({
+    subjects: [],
+    memories: [],
+    externalMemories: [],
+    pairDetails: {},
+    isSearching: false,
+    searchTerm: null,
+    error: null,
+    search: vi.fn(async () => {}),
+    clear: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-123" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("@/hooks/useAgentTools", () => ({
+  useRequestCompanyMCPConnectionAccess: () => ({
+    isPending: false,
+    mutate: vi.fn(),
+  }),
+  useAgentTools: () => ({
+    isPending: false,
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    data: undefined,
+  }),
+}))
+
+vi.mock("@/components/threads/AgentModelField", () => ({
+  AgentModelField: () => null,
+}))
+vi.mock("@/components/agents/AgentPublishSection", () => ({
+  AgentPublishSection: () => null,
+}))
+const openPlans = vi.hoisted(() => vi.fn())
+vi.mock("@/components/agents/AgentEmailSection", () => ({
+  AgentEmailSection: (props: { onViewPlans?: (open: () => void) => void }) => (
+    <button type="button" onClick={() => props.onViewPlans?.(openPlans)}>
+      View plans
+    </button>
+  ),
+}))
+vi.mock("@/components/agents/AgentSharingSection", () => ({
+  AgentSharingSection: () => null,
+}))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({ focusMainInput: vi.fn() }),
+}))
+
+import { NewThreadModal } from "./NewThreadModal"
+
+const editSession: Session = {
+  id: "main",
+  agentId: "main",
+  threadKind: "main",
+  title: "Ditto",
+  type: "chat",
+  status: "active",
+  pinned: false,
+  metadata: { description: "Helpful assistant" },
+  createdAt: "2026-09-16T12:00:00Z",
+  updatedAt: "2026-09-16T12:00:00Z",
+}
+
+describe("NewThreadModal discard confirmation with real Modal and focus management (DITTO-4030)", () => {
+  const originalRect = HTMLElement.prototype.getBoundingClientRect
+
+  beforeEach(() => {
+    mockSetEditingSession.mockReset()
+    mockEditingSession = editSession
+    setModalOpen(false)
+    HTMLElement.prototype.getBoundingClientRect = function getRect() {
+      const style = window.getComputedStyle(this)
+      if (
+        style.display === "none" ||
+        this.closest("[style*='display: none']")
+      ) {
+        return {
+          width: 0,
+          height: 0,
+          top: 0,
+          left: 0,
+          bottom: 0,
+          right: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }
+      }
+      return {
+        width: 120,
+        height: 40,
+        top: 10,
+        left: 10,
+        bottom: 50,
+        right: 130,
+        x: 10,
+        y: 10,
+        toJSON: () => ({}),
+      }
+    }
+  })
+
+  afterEach(() => {
+    setModalOpen(false)
+    flush()
+    cleanup()
+    HTMLElement.prototype.getBoundingClientRect = originalRect
+    document.getElementById("v2-top-drawer-root")?.remove()
+  })
+
+  function mountWithOpener() {
+    render(() => (
+      <ConfirmationDialogProvider>
+        <button type="button" onClick={() => setModalOpen(true)}>
+          Actions for Ditto
+        </button>
+        <Show when={modalOpen()}>
+          <NewThreadModal />
+        </Show>
+      </ConfirmationDialogProvider>
+    ))
+    const opener = screen.getByRole("button", { name: "Actions for Ditto" })
+    opener.focus()
+    fireEvent.click(opener)
+    flush()
+    return opener
+  }
+
+  it("closes immediately on Escape when clean and returns focus to opener", async () => {
+    const opener = mountWithOpener()
+    await screen.findByRole("dialog", { name: "Edit agent" })
+
+    fireEvent.keyDown(window, { key: "Escape" })
+    flush()
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit agent" })).toBeNull()
+    )
+    expect(
+      screen.queryByRole("dialog", { name: "Discard unsaved changes?" })
+    ).toBeNull()
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it("prompts on Escape when dirty, keeps edits and restores field focus on Keep editing, and discards on backdrop confirm", async () => {
+    const opener = mountWithOpener()
+    await screen.findByRole("dialog", { name: "Edit agent" })
+
+    const description = screen.getByRole("textbox", { name: "Description" })
+    description.focus()
+    fireEvent.input(description, { target: { value: "escape-test" } })
+    flush()
+
+    // Escape asks for discard confirmation instead of silently discarding.
+    fireEvent.keyDown(window, { key: "Escape" })
+    flush()
+
+    const keepEditing = await screen.findByRole("button", {
+      name: "Keep editing",
+    })
+    expect(
+      screen.getByRole("dialog", { name: "Discard unsaved changes?" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(keepEditing).toHaveFocus())
+
+    // Keep editing preserves the draft and restores focus to the edited field.
+    fireEvent.click(keepEditing)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard unsaved changes?" })
+      ).toBeNull()
+    )
+    await screen.findByRole("dialog", { name: "Edit agent" })
+    expect(description).toHaveValue("escape-test")
+    await waitFor(() => expect(description).toHaveFocus())
+
+    // Outside backdrop click also prompts; confirming closes and returns focus.
+    const backdrop = document.querySelector(".top-drawer-backdrop")
+    expect(backdrop).toBeTruthy()
+    fireEvent.click(backdrop!)
+    flush()
+
+    const discard = await screen.findByRole("button", {
+      name: "Discard changes",
+    })
+    fireEvent.click(discard)
+    flush()
+
+    await waitFor(() =>
+      expect(mockSetEditingSession).toHaveBeenCalledWith(null)
+    )
+    expect(modalOpen()).toBe(false)
+    expect(screen.queryByRole("dialog", { name: "Edit agent" })).toBeNull()
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+  it("opens the plans from a clean editor at once, and from an edited one only after the draft is given up", async () => {
+    openPlans.mockReset()
+    mountWithOpener()
+    fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
+    flush()
+    expect(openPlans).toHaveBeenCalledOnce()
+    expect(modalOpen()).toBe(false)
+
+    setModalOpen(true)
+    flush()
+    const description = await screen.findByRole("textbox", {
+      name: "Description",
+    })
+    fireEvent.input(description, { target: { value: "unsaved" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    flush()
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard unsaved changes?" })
+      ).toBeNull()
+    )
+    expect(openPlans).toHaveBeenCalledOnce()
+    expect(description).toHaveValue("unsaved")
+
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard changes" })
+    )
+    await waitFor(() => expect(openPlans).toHaveBeenCalledTimes(2))
+    expect(modalOpen()).toBe(false)
+  })
+})

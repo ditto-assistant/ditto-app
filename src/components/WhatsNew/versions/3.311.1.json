@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Restart Ditto Desktop after an update",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Install updates when a page has unsaved work",
+          "description": "Restart now handles pages that ask before closing. Ditto checks with you before closing a page with unsaved work and reports when it cannot start the update, so the restart does not silently do nothing."
+        }
+      ]
+    }
+  ]
+}

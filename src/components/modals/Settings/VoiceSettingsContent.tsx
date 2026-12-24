@@ -1,12 +1,11 @@
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
-  Models,
   Pause,
   Play,
-  Sparkles,
   Volume2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -16,24 +15,22 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
-import {
-  RealtimeModelPreference,
-  useRealtimeModelPreference,
-} from "@/hooks/useRealtimeModelPreference"
 import { useVoices } from "@/hooks/useVoices"
+import { WakeWordSettings } from "./WakeWordSettings"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 
 /** Friendly display names for Chirp 3 HD voices */
 const VOICE_META: Record<string, { label: string; description: string }> = {
@@ -84,28 +81,6 @@ const VOICE_META: Record<string, { label: string; description: string }> = {
   },
 }
 
-const REALTIME_MODELS: Array<{
-  id: RealtimeModelPreference
-  name: string
-  model: string
-  description: string
-  recommended?: boolean
-}> = [
-  {
-    id: "fast",
-    name: msg("Fast"),
-    model: "Gemini 2.5 Flash Live",
-    description: msg("Quick, natural conversation with proactive audio"),
-  },
-  {
-    id: "smart",
-    name: msg("Smart"),
-    model: "Gemini 3.1 Flash Live",
-    description: msg("Better reasoning, precision, and visual understanding"),
-    recommended: true,
-  },
-]
-
 /** Extract the short name from a voice ID like "en-US-Chirp3-HD-Charon" */
 function shortName(voiceName: string): string {
   const parts = voiceName.split("-")
@@ -125,24 +100,22 @@ const VoiceSettingsContent: Component = () => {
   const query = useVoices()
   const [retainedVoices, setRetainedVoices] = createStore<Voice[]>([])
   const { voice: selectedVoice, setVoice } = useVoicePreference()
-  const {
-    model: selectedRealtimeModel,
-    setModel: setRealtimeModel,
-    isPending: isRealtimeModelPending,
-  } = useRealtimeModelPreference()
 
   const [previewingVoice, setPreviewingVoice] = createSignal<string | null>(
     null
   )
   const [previewLoading, setPreviewLoading] = createSignal<string | null>(null)
   const [previewError, setPreviewError] = createSignal<string | null>(null)
+  const [voiceSearch, setVoiceSearch] = createSignal("")
   let previewAudio: HTMLAudioElement | null = null
   let previewAbort: AbortController | null = null
 
-  createEffect(() => {
-    if (!query.isSuccess || !query.data) return
-    setRetainedVoices(reconcile(query.data.voices, { key: "name" }))
-  })
+  createEffect(
+    () => deepData(queryData(query)),
+    (data) => {
+      if (data) setRetainedVoices(reconcile(data.voices, "name"))
+    }
+  )
 
   function stopPreview() {
     if (previewAudio) {
@@ -212,8 +185,25 @@ const VoiceSettingsContent: Component = () => {
 
   /** Only Chirp 3 HD voices, grouped by gender */
   const voicesByGender = createMemo(() => {
-    const all = retainedVoices
-    const chirp = all.filter((v) => v.name.includes("Chirp3-HD"))
+    const queryText = voiceSearch().trim().toLocaleLowerCase()
+    const chirp = retainedVoices.filter((voice) => {
+      if (!voice.name.includes("Chirp3-HD")) return false
+      if (!queryText) return true
+      const name = shortName(voice.name)
+      const meta = VOICE_META[name]
+      return (
+        [
+          voice.name,
+          name,
+          meta?.label ?? "",
+          meta ? t(meta.description) : "",
+        ].some((value) => value.toLocaleLowerCase().includes(queryText)) ||
+        t(genderLabel(voice.ssmlGender))
+          .toLocaleLowerCase()
+          .startsWith(queryText) ||
+        voice.ssmlGender.toLocaleLowerCase().startsWith(queryText)
+      )
+    })
     const groups: Record<string, Voice[]> = { Female: [], Male: [] }
     for (const v of chirp) {
       const g = v.ssmlGender === "MALE" ? "Male" : "Female"
@@ -222,155 +212,55 @@ const VoiceSettingsContent: Component = () => {
     return groups
   })
 
-  const moveRealtimeModel = (event: KeyboardEvent): void => {
-    const keys = [
-      "ArrowRight",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowUp",
-      "Home",
-      "End",
-    ]
-    if (!keys.includes(event.key)) return
-    const options = REALTIME_MODELS.map((option) => option.id)
-    const selectedIndex = options.indexOf(selectedRealtimeModel())
-    const currentIndex = Math.max(
-      0,
-      options.indexOf(
-        (event.target as HTMLElement).getAttribute(
-          "data-realtime-model"
-        ) as RealtimeModelPreference
+  createEffect(
+    () => {
+      const visibleNames = new Set(
+        Object.values(voicesByGender())
+          .flat()
+          .map((voice) => voice.name)
       )
-    )
-    const baseIndex = selectedIndex < 0 ? currentIndex : selectedIndex
-    const nextIndex =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? options.length - 1
-          : event.key === "ArrowRight" || event.key === "ArrowDown"
-            ? (baseIndex + 1) % options.length
-            : (baseIndex - 1 + options.length) % options.length
-    event.preventDefault()
-    const next = options[nextIndex]
-    const group = event.currentTarget as HTMLElement
-    setRealtimeModel(next)
-    queueMicrotask(() => {
-      const button = group.querySelector<HTMLButtonElement>(
-        `[data-realtime-model="${next}"]`
-      )
-      button?.focus()
-    })
-  }
+      const pendingOrPlaying = previewLoading() ?? previewingVoice()
+      return !!pendingOrPlaying && !visibleNames.has(pendingOrPlaying)
+    },
+    (hidden) => {
+      if (hidden) {
+        stopPreview()
+      }
+    }
+  )
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Voice</T>}
         description={<T>Choose how Ditto sounds and responds in Live mode.</T>}
       />
 
-      <V2SettingsGroup
-        title={<T>Live mode model</T>}
-        description={<T>Your choice applies when you start the next call.</T>}
-        action={
-          <Show when={isRealtimeModelPending()}>
-            <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 class="h-3.5 w-3.5 animate-spin" />
-              <T>Saving</T>
-            </span>
-          </Show>
-        }
-      >
-        <div
-          class="grid gap-2 sm:grid-cols-2"
-          role="radiogroup"
-          aria-label={t(msg("Live mode model"))}
-          onKeyDown={moveRealtimeModel}
-        >
-          <For each={REALTIME_MODELS}>
-            {(option) => {
-              const isSelected = () => selectedRealtimeModel() === option.id
-              return (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected()}
-                  aria-label={t(option.name)}
-                  tabIndex={isSelected() ? 0 : -1}
-                  data-realtime-model={option.id}
-                  class={cn(
-                    "v2-voice-choice relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
-                    "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected()
-                      ? "border-primary bg-primary/5"
-                      : "border-border bg-background"
-                  )}
-                  onClick={() => setRealtimeModel(option.id)}
-                >
-                  <span class="flex w-full items-start gap-3">
-                    <span
-                      class={cn(
-                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-                        isSelected()
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      <Show
-                        when={option.id === "smart"}
-                        fallback={<Sparkles class="h-4 w-4" />}
-                      >
-                        <Models class="h-4 w-4" />
-                      </Show>
-                    </span>
-                    <span class="min-w-0 flex-1">
-                      <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                        {t(option.name)}
-                        <Show when={option.recommended}>
-                          <span class="v2-voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
-                            <T>Recommended</T>
-                          </span>
-                        </Show>
-                      </span>
-                      <span class="v2-voice-choice-detail mt-0.5 block text-xs">
-                        {option.model}
-                      </span>
-                    </span>
-                    <Show when={isSelected()}>
-                      <Check class="h-4 w-4 shrink-0" />
-                    </Show>
-                  </span>
-                  <span class="v2-voice-choice-detail text-xs leading-relaxed">
-                    {t(option.description)}
-                  </span>
-                </button>
-              )
-            }}
-          </For>
+      <WakeWordSettings />
+
+      <div>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h3 class="text-sm font-semibold">
+            <T>Read aloud voice</T>
+          </h3>
+          <p class="text-xs text-muted-foreground">
+            {t(msg("Current voice"))}: {shortName(selectedVoice())}
+          </p>
         </div>
-      </V2SettingsGroup>
-
-      <p class="text-xs text-muted-foreground">
-        <T>
-          Both models have the same audio rate. Smart uses more tokens for text
-          and reasoning.
-        </T>
-      </p>
-
-      <div class="border-t border-border/70 pt-5">
-        <h3 class="text-sm font-semibold">
-          <T>Read aloud voice</T>
-        </h3>
-        <p class="mt-1 text-xs text-muted-foreground">
-          <T>Pick a voice for Ditto to read messages aloud.</T>
-        </p>
+        <div class="mt-3">
+          <Input
+            type="search"
+            value={voiceSearch()}
+            onInput={(event) => setVoiceSearch(event.currentTarget.value)}
+            placeholder={t(msg("Search voices"))}
+            aria-label={t(msg("Search voices"))}
+            class="min-h-11"
+          />
+        </div>
       </div>
 
       <Show
-        when={
-          retainedVoices.length > 0 || (!query.isLoading && !query.isPending)
-        }
+        when={retainedVoices.length > 0 || !query.isPending}
         fallback={
           <div class="flex items-center justify-center py-8">
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -383,7 +273,7 @@ const VoiceSettingsContent: Component = () => {
         <Show
           when={!query.isError || retainedVoices.length > 0}
           fallback={
-            <V2SettingsEmpty
+            <SettingsEmpty
               title={t(msg("Couldn't load voices"))}
               description={t(
                 msg("Check your connection, then reload the voice list.")
@@ -400,36 +290,53 @@ const VoiceSettingsContent: Component = () => {
             />
           }
         >
-          <div class="v2-settings-stack">
+          <div class="settings-stack">
             <Show
               when={
                 voicesByGender().Female.length + voicesByGender().Male.length >
                 0
               }
               fallback={
-                <V2SettingsEmpty
-                  title={t(msg("No supported voices are available"))}
-                  description={t(
-                    msg(
-                      "Try reloading the voice list. If it stays empty, contact support."
+                <Show
+                  when={
+                    voiceSearch().trim() &&
+                    retainedVoices.some((voice) =>
+                      voice.name.includes("Chirp3-HD")
                     )
-                  )}
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void query.refetch()}
-                    >
-                      <T>Reload voices</T>
-                    </Button>
                   }
-                />
+                  fallback={
+                    <SettingsEmpty
+                      title={t(msg("No supported voices are available"))}
+                      description={t(
+                        msg(
+                          "Try reloading the voice list. If it stays empty, contact support."
+                        )
+                      )}
+                      action={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void query.refetch()}
+                        >
+                          <T>Reload voices</T>
+                        </Button>
+                      }
+                    />
+                  }
+                >
+                  <SettingsEmpty
+                    title={t(msg("No matching voices"))}
+                    description={t(
+                      msg("Try another name or clear your search.")
+                    )}
+                  />
+                </Show>
               }
             >
               <For each={Object.entries(voicesByGender())}>
                 {([gender, genderVoices]) => (
                   <Show when={genderVoices.length > 0}>
-                    <V2SettingsGroup
+                    <SettingsGroup
                       title={
                         gender === "Male" ? (
                           <T>Male voices</T>
@@ -451,7 +358,7 @@ const VoiceSettingsContent: Component = () => {
                             <>
                               <div
                                 class={cn(
-                                  "v2-settings-row text-left transition-colors",
+                                  "settings-row text-left transition-colors",
                                   "hover:bg-accent/50",
                                   isSelected()
                                     ? "bg-primary/5"
@@ -459,9 +366,9 @@ const VoiceSettingsContent: Component = () => {
                                 )}
                               >
                                 <button
-                                  class="v2-voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                                  class="voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
                                   onClick={() => setVoice(v.name)}
-                                  aria-pressed={isSelected()}
+                                  aria-pressed={isSelected() ? "true" : "false"}
                                 >
                                   <div
                                     class={cn(
@@ -482,7 +389,7 @@ const VoiceSettingsContent: Component = () => {
                                     <div class="text-sm font-medium truncate">
                                       {meta?.label ?? name}
                                     </div>
-                                    <div class="v2-voice-choice-detail text-[11px] truncate">
+                                    <div class="voice-choice-detail text-[11px] truncate">
                                       {t(
                                         meta?.description ??
                                           genderLabel(v.ssmlGender)
@@ -548,7 +455,7 @@ const VoiceSettingsContent: Component = () => {
                           )
                         }}
                       </For>
-                    </V2SettingsGroup>
+                    </SettingsGroup>
                   </Show>
                 )}
               </For>
@@ -556,7 +463,7 @@ const VoiceSettingsContent: Component = () => {
           </div>
         </Show>
       </Show>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

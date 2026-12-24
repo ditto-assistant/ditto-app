@@ -34,7 +34,23 @@ export type UploadedDocumentContentType =
   | "application/pdf"
   | "text/markdown"
   | "text/csv"
+  | "application/json"
+  | "application/x-subrip"
+  | "text/vtt"
   | typeof DOCX_CONTENT_TYPE
+
+const isNativeJSON = (file: File) =>
+  file.type === "application/json" && /[.]json$/i.test(file.name)
+
+function subtitleType(file: File) {
+  const mime = file.type.split(";")[0]?.trim().toLowerCase()
+  if (mime === "text/vtt") return "text/vtt"
+  if (mime === "text/srt" || mime === "application/x-subrip")
+    return "application/x-subrip"
+  if (/\.srt$/i.test(file.name)) return "application/x-subrip"
+  if (/\.vtt$/i.test(file.name)) return "text/vtt"
+  return null
+}
 
 export function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -55,6 +71,9 @@ export function documentContentTypeFor(
   file: File,
   responseContentType: string
 ): UploadedDocumentContentType | null {
+  if (isNativeJSON(file)) return "application/json"
+  const subtitle = subtitleType(file)
+  if (subtitle) return subtitle
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -83,13 +102,16 @@ export type AttachmentRouting = {
   unsupportedAudioCount: number
   /** .docx files rejected because the docx flag is off for this account. */
   docxDisabledCount: number
+  subtitlesDisabledCount: number
 }
 
 export type AttachmentRoutingCapabilities = {
   supportsImageInput: boolean
   supportsFileInput: boolean
   supportsAudioInput: boolean
+  jsonInspected?: boolean
   docxEnabled: boolean
+  subtitlesEnabled?: boolean
 }
 
 /**
@@ -123,6 +145,7 @@ export function routeAttachmentFiles(
     unsupportedDocumentCount: 0,
     unsupportedAudioCount: 0,
     docxDisabledCount: 0,
+    subtitlesDisabledCount: 0,
   }
 
   for (const file of files) {
@@ -131,6 +154,14 @@ export function routeAttachmentFiles(
     const wordFormatError = validateDocxFilename(file)
     if (wordFormatError) {
       onFileError(wordFormatError)
+      continue
+    }
+
+    if (subtitleType(file)) {
+      if (!capabilities.subtitlesEnabled) routing.subtitlesDisabledCount += 1
+      else if (!capabilities.supportsFileInput)
+        routing.unsupportedDocumentCount += 1
+      else routing.documents.push(file)
       continue
     }
 
@@ -145,15 +176,18 @@ export function routeAttachmentFiles(
       isPDFFile(file) ||
       isMarkdownFile(file) ||
       isCsvFile(file) ||
+      (capabilities.jsonInspected && isNativeJSON(file)) ||
       isDocxFile(file)
     ) {
-      if (!capabilities.supportsFileInput) {
-        routing.unsupportedDocumentCount += 1
-        continue
-      }
-      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      // Gate the DOCX feature flag before model file-input support so accounts
+      // without docx_artifacts see the feature-disabled reason rather than a
+      // misleading model-capability message.
       if (isDocxFile(file) && !capabilities.docxEnabled) {
         routing.docxDisabledCount += 1
+        continue
+      }
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
         continue
       }
       routing.documents.push(file)

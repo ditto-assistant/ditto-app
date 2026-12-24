@@ -26,6 +26,7 @@
  * client, exactly as the topology is fixed on the server.
  */
 
+import { msg, type TranslateFn } from "@/i18n"
 import type { A2UIComponent } from "../runtime/types"
 
 /* --- Card shape ---------------------------------------------------------
@@ -63,6 +64,17 @@ const ITEM_TO_STATUS = {
   complete: "done",
   failed: "failed",
   selected: "done",
+  error: "failed",
+} as const
+
+const ITEM_STATUS_LABELS = {
+  pending: msg("Waiting"),
+  ready: msg("Ready"),
+  working: msg("Working"),
+  complete: msg("Done"),
+  failed: msg("Failed"),
+  selected: msg("Selected"),
+  error: msg("Error"),
 } as const
 
 export interface BridgeResult {
@@ -74,7 +86,10 @@ export interface BridgeResult {
  * Expand a validated backend card into catalog components plus the data model
  * they bind against. Pure and deterministic — same card in, same tree out.
  */
-export function genUIToA2UI(card: GenUICardValue): BridgeResult {
+export function genUIToA2UI(
+  card: GenUICardValue,
+  t: TranslateFn = (key) => key
+): BridgeResult {
   const components: A2UIComponent[] = []
   const rootChildren: string[] = []
   const data: Record<string, unknown> = { card, choice: {}, setting: {} }
@@ -135,11 +150,50 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
   /* --- Sections -------------------------------------------------------- */
   card.sections.forEach((section, i) => {
     rootChildren.push(`section-${i}`)
-    components.push(...expandSection(section, i, data))
+    // Billing uses the local control. The generic preview may show facts, but
+    // options, files and links must not create model-bound interactions.
+    const displaySection =
+      card.billingControl && section.type !== "text"
+        ? {
+            ...section,
+            type: "facts" as const,
+            items: section.items.map((item) => ({
+              ...item,
+              value:
+                [
+                  item.value || item.description,
+                  section.type === "checklist" || section.type === "progress"
+                    ? t(ITEM_STATUS_LABELS[item.status])
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—",
+            })),
+          }
+        : section
+    components.push(...expandSection(displaySection, i, data))
   })
 
   /* --- Setting control -------------------------------------------------- */
-  if (card.settingControl) {
+  // The generic catalog preview is read-only for billing. Production renders
+  // the trusted control with GenUIBillingControl, which fetches current state
+  // and owns local consent; it never binds a payment to an A2UI/model event.
+  if (card.billingControl) {
+    data.billingControl = card.billingControl
+    rootChildren.push(
+      push({
+        id: "billingControl",
+        component: "Text",
+        variant: "body",
+        text: t(
+          msg(
+            "Billing controls refresh account prices and permissions. Payments require local confirmation."
+          )
+        ),
+      })
+    )
+  }
+  if (card.settingControl && !card.billingControl) {
     const control = card.settingControl
     data.setting = { [control.key]: control.current }
     const id = "settingControl"
@@ -192,7 +246,7 @@ export function genUIToA2UI(card: GenUICardValue): BridgeResult {
   }
 
   /* --- Actions ---------------------------------------------------------- */
-  if (card.actions.length > 0) {
+  if (card.actions.length > 0 && !card.billingControl) {
     const actionIds = card.actions.map((action, i) => {
       const id = `action-${i}`
       push({

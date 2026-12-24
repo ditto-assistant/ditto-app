@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, renderHook } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -5,6 +6,9 @@ import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   applyRecipeAction: vi.fn(),
+  fetchDittoAPI: vi.fn(),
+  authenticateBrowserPasskey: vi.fn(),
+  isNativePlatform: vi.fn(() => false),
   notifyError: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
@@ -12,9 +16,24 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
 }))
-vi.mock("sonner-solid", () => ({ toast: mocks.toast }))
-vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/lib/errors", () => ({
+  notifyError: mocks.notifyError,
+  toUserFacingError: (e: unknown) => ({
+    message: e instanceof Error ? e.message : "Something went wrong.",
+  }),
+}))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: mocks.isNativePlatform,
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: mocks.fetchDittoAPI,
+}))
+vi.mock("@/lib/webauthn", () => ({
+  authenticateBrowserPasskey: mocks.authenticateBrowserPasskey,
+  createBrowserPasskey: vi.fn(),
+}))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   applyRecipeAction: mocks.applyRecipeAction,
@@ -67,15 +86,18 @@ describe("resolving a workflow approval", () => {
     const { result, invalidated } = setup()
 
     await expect(
-      result.mutateAsync({ actionId: "action-1", apply: true, runId: "run-1" })
+      result.mutate({ actionId: "action-1", apply: true, runId: "run-1" })
     ).rejects.toBe(error)
 
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledWith(
       error,
       expect.any(Function),
       expect.objectContaining({ operation: "Couldn't apply this action" })
     )
+    flush()
     expect(mocks.toast.error).not.toHaveBeenCalled()
+    flush()
     expect(invalidated()).toEqual(
       expect.arrayContaining([
         '["recipe-pending-actions"]',
@@ -90,20 +112,23 @@ describe("resolving a workflow approval", () => {
     })
     const { result, invalidated } = setup()
 
-    await result.mutateAsync({
+    await result.mutate({
       actionId: "action-1",
       apply: true,
       always: true,
       runId: "run-1",
     })
 
+    flush()
     expect(mocks.toast.warning).toHaveBeenCalledWith(
       "googledrive__download_file didn't go through",
       expect.objectContaining({
         description: expect.stringContaining("won't ask again"),
       })
     )
+    flush()
     expect(mocks.toast.success).not.toHaveBeenCalled()
+    flush()
     expect(invalidated()).toContain('["recipe-pending-actions"]')
   })
 
@@ -113,9 +138,83 @@ describe("resolving a workflow approval", () => {
     })
     const { result } = setup()
 
-    await result.mutateAsync({ actionId: "action-1", apply: true })
+    await result.mutate({ actionId: "action-1", apply: true })
 
+    flush()
     expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
+    flush()
     expect(mocks.toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("runs production passkey retry helper bound to actionId and downgrades always toast on passkey_always_not_allowed", async () => {
+    mocks.isNativePlatform.mockReturnValue(false)
+    const err400 = new DittoBackendError({
+      status: 400,
+      message: "Purchases cannot be permanently pre-approved.",
+      code: "passkey_always_not_allowed",
+    })
+    mocks.applyRecipeAction
+      .mockResolvedValueOnce({ err: err400 })
+      .mockResolvedValueOnce({
+        ok: { ...action, status: "applied", result: { ok: true } },
+      })
+    mocks.fetchDittoAPI
+      .mockResolvedValueOnce({
+        ok: { challengeId: "chal-1", publicKey: { challenge: "abc" } },
+      })
+      .mockResolvedValueOnce({
+        ok: { verified: true, approvalProof: "proof-rcp-1" },
+      })
+    mocks.authenticateBrowserPasskey.mockResolvedValue({
+      credentialId: "cred-1",
+      clientDataJSON: "cdj",
+      authenticatorData: "ad",
+      signature: "sig",
+    })
+    const { result } = setup()
+
+    await result.mutate({ actionId: "action-1", apply: true, always: true })
+
+    flush()
+    expect(mocks.fetchDittoAPI).toHaveBeenNthCalledWith(
+      1,
+      "/api/v5/passkeys/authenticate/options",
+      expect.anything(),
+      expect.objectContaining({
+        method: "POST",
+        body: { purpose: "approve_purchase", targetId: "action-1" },
+      })
+    )
+    expect(mocks.applyRecipeAction).toHaveBeenNthCalledWith(
+      2,
+      "workflow-user",
+      "action-1",
+      { always: false, passkeyProof: "proof-rcp-1" }
+    )
+    expect(mocks.toast.success).toHaveBeenCalledWith(
+      "Approved once with passkey — purchases always require verification."
+    )
+  })
+
+  it("shows localized native guidance toast without calling notifyError on Capacitor native mobile", async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    const err428 = new DittoBackendError({
+      status: 428,
+      message: "Approve this purchase with a passkey to continue.",
+      code: "passkey_required",
+    })
+    mocks.applyRecipeAction.mockResolvedValueOnce({ err: err428 })
+    const { result } = setup()
+
+    await expect(
+      result.mutate({ actionId: "action-1", apply: true })
+    ).rejects.toThrow()
+
+    flush()
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Passkeys can't be used here. Approve or manage passkeys on heyditto.ai or in Ditto Desktop."
+    )
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    mocks.isNativePlatform.mockReturnValue(false)
   })
 })

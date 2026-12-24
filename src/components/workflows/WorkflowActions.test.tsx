@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import {
   ActionRow,
@@ -46,7 +46,7 @@ describe("workflow actions", () => {
       <TextAction
         disclosure
         open={open()}
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         onClick={() => setOpen(!open())}
       >
         Show code
@@ -57,6 +57,7 @@ describe("workflow actions", () => {
     expect(chevron).toHaveAttribute("aria-hidden", "true")
     expect(chevron).not.toHaveClass("rotate-180")
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(toggle.querySelector("svg")).toHaveClass("rotate-180")
   })
@@ -77,6 +78,7 @@ describe("workflow actions", () => {
       expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
     }
     fireEvent.click(icon)
+    flush()
     expect(onClick).toHaveBeenCalledOnce()
   })
 

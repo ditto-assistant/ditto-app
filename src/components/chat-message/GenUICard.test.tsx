@@ -1,8 +1,14 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
+
+const copied = vi.hoisted(() => vi.fn(async () => true))
+const tracked = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copied }))
+vi.mock("@/lib/analytics", () => ({ track: tracked }))
 
 const invokeHost = vi.hoisted(() => ({
   openSettingsTab: vi.fn(),
@@ -12,6 +18,9 @@ const invokeHost = vi.hoisted(() => ({
   openFile: vi.fn(),
 }))
 vi.mock("./useActionHost", () => ({ useActionHost: () => invokeHost }))
+vi.mock("./GenUIBillingControl", () => ({
+  GenUIBillingControl: () => <div>Trusted account billing controls</div>,
+}))
 
 // Drafts are keyed by uiId and outlive the component on purpose, so they
 // outlive a test too unless the suite says otherwise.
@@ -55,6 +64,40 @@ const reviewCard: GenUICardValue = {
   inputs: [],
 }
 
+it("renders trusted billing controls and suppresses model-authored generic approval buttons", async () => {
+  render(() => (
+    <GenUICard
+      value={{
+        ...reviewCard,
+        billingControl: { kind: "billing", view: "plans" },
+      }}
+    />
+  ))
+  // The billing control loads on demand (DITTO-2802).
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+  expect(screen.getByText("12 slides")).toBeTruthy()
+  expect(invokeHost.approveTask).not.toHaveBeenCalled()
+})
+
+it("never renders a free-text agent reply for a pending billing card", async () => {
+  render(() => (
+    <GenUICard
+      value={{
+        ...reviewCard,
+        actions: [],
+        inputs: [],
+        billingControl: { kind: "billing", view: "plans" },
+      }}
+    />
+  ))
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
+  expect(screen.queryByRole("textbox")).toBeNull()
+})
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
     const submitted = vi.fn()
@@ -78,6 +121,7 @@ describe("GenUICard", () => {
     ))
 
     await fireEvent.click(view.getByRole("button", { name: /approve/i }))
+    flush()
 
     await waitFor(() => expect(submitted).toHaveBeenCalledOnce())
     expect(submitted).toHaveBeenCalledWith({
@@ -97,6 +141,7 @@ describe("GenUICard", () => {
     const view = render(() => <GenUICard value={reviewCard} />)
 
     await fireEvent.click(view.getByRole("button", { name: /approve/i }))
+    flush()
 
     expect(await view.findByRole("alert")).toHaveTextContent(
       "The active composer is not ready."
@@ -120,7 +165,9 @@ describe("GenUICard", () => {
     const approve = view.getByRole("button", { name: /approve/i })
 
     await fireEvent.click(approve)
+    flush()
     await fireEvent.click(approve)
+    flush()
 
     expect(handler).toHaveBeenCalledOnce()
     expect(approve).toBeDisabled()
@@ -177,7 +224,9 @@ describe("GenUICard free-text reply", () => {
 
     const input = getByPlaceholderText("Type your answer…")
     fireEvent.input(input, { target: { value: "Call it the Q3 brief" } })
+    flush()
     fireEvent.click(getByLabelText("Send reply"))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toEqual({
@@ -202,10 +251,13 @@ describe("GenUICard free-text reply", () => {
     const input = getByPlaceholderText("Type your answer…")
 
     fireEvent.input(input, { target: { value: "multi" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
+    flush()
     expect(seen).toHaveLength(0)
 
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await waitFor(() => expect(seen).toEqual(["multi"]))
     stop()
   })
@@ -276,6 +328,7 @@ describe("GenUICard structured inputs", () => {
       <GenUICard value={formCard} />
     ))
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
 
     expect(await findByText("Project name is required.")).toBeInTheDocument()
     // The turn must not be spent on an invalid form.
@@ -297,9 +350,43 @@ describe("GenUICard structured inputs", () => {
     fireEvent.input(getByLabelText(/Project name/), {
       target: { value: "Q3 brief" },
     })
+    flush()
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
 
     expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+  })
+
+  it("pages through chat questions without losing answers or submitting early", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+    const view = render(() => <GenUICard value={formCard} pageQuestions />)
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    expect(view.queryByLabelText(/Headcount/)).toBeNull()
+    click(/Next/)
+    expect(
+      await view.findByText("Project name is required.")
+    ).toBeInTheDocument()
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3" },
+    })
+    flush()
+    click(/Next/)
+    fireEvent.input(view.getByLabelText(/Headcount/), {
+      target: { value: "12" },
+    })
+    flush()
+    click(/Back/)
+    expect(view.getByLabelText(/Project name/)).toHaveValue("Q3")
+    expect(seen).toHaveLength(0)
+    click(/Next/)
+    click(/Approve/)
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Project name: Q3")
+    expect(seen[0]).toContain("Headcount: 12")
   })
 
   it("appends the filled values to the response the action sends", async () => {
@@ -312,8 +399,11 @@ describe("GenUICard structured inputs", () => {
     fireEvent.input(getByLabelText(/Project name/), {
       target: { value: "Q3 brief" },
     })
+    flush()
     fireEvent.input(getByLabelText(/Headcount/), { target: { value: "12" } })
+    flush()
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Project name: Q3 brief")
@@ -327,9 +417,11 @@ describe("GenUICard structured inputs", () => {
     )
 
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
     expect(await findByText("Project name is required.")).toBeInTheDocument()
 
     fireEvent.input(getByLabelText(/Project name/), { target: { value: "Q" } })
+    flush()
     await waitFor(() =>
       expect(queryByText("Project name is required.")).toBeNull()
     )
@@ -342,6 +434,7 @@ describe("GenUICard structured inputs", () => {
 
     const { getByRole } = render(() => <GenUICard value={reviewCard} />)
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toBe(
@@ -389,6 +482,7 @@ describe("GenUICard draft persistence", () => {
     fireEvent.input(first.getByLabelText(/Project name/), {
       target: { value: "Q3 brief" },
     })
+    flush()
     first.unmount()
 
     const second = render(() => <GenUICard value={draftCard} />)
@@ -408,6 +502,7 @@ describe("GenUICard draft persistence", () => {
     fireEvent.input(first.getByLabelText(/Project name/), {
       target: { value: "" },
     })
+    flush()
     first.unmount()
 
     const second = render(() => <GenUICard value={seeded} />)
@@ -456,7 +551,9 @@ describe("GenUICard draft persistence", () => {
     }
     const first = render(() => <GenUICard value={choiceCard} />)
     fireEvent.click(first.getByRole("button", { name: /Pull/ }))
+    flush()
     fireEvent.click(first.getByRole("button", { name: /Not today/ }))
+    flush()
     first.unmount()
 
     const second = render(() => <GenUICard value={choiceCard} />)
@@ -482,7 +579,9 @@ describe("GenUICard draft persistence", () => {
     fireEvent.input(first.getByLabelText(/Project name/), {
       target: { value: "Q3 brief" },
     })
+    flush()
     fireEvent.click(first.getByRole("button", { name: /Approve/ }))
+    flush()
     await waitFor(() => expect(seen).toHaveLength(1))
     first.unmount()
 
@@ -505,7 +604,9 @@ describe("GenUICard draft persistence", () => {
     fireEvent.input(view.getByLabelText(/Project name/), {
       target: { value: "Q3 brief" },
     })
+    flush()
     fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    flush()
     await waitFor(() => expect(seen).toHaveLength(1))
 
     // Wiping the field the moment it sends reads as losing the answer.
@@ -526,6 +627,7 @@ describe("GenUICard draft persistence", () => {
     fireEvent.input(first.getByRole("textbox"), {
       target: { value: "half an answer" },
     })
+    flush()
     first.unmount()
 
     const second = render(() => <GenUICard value={replyCard} />)
@@ -552,6 +654,7 @@ describe("GenUICard in-flight feedback", () => {
       <GenUICard value={reviewCard} />
     ))
     fireEvent.click(getByRole("button", { name: /Approve/ }))
+    flush()
 
     expect(await findByText("Sending…")).toBeInTheDocument()
 
@@ -638,6 +741,7 @@ describe("GenUICard single submit", () => {
 
     const { getByRole } = render(() => <GenUICard value={choiceCard} />)
     fireEvent.click(getByRole("button", { name: "Hold" }))
+    flush()
 
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(seen).toHaveLength(0)
@@ -657,7 +761,9 @@ describe("GenUICard single submit", () => {
 
     const { getByRole } = render(() => <GenUICard value={choiceCard} />)
     fireEvent.click(getByRole("button", { name: "Hold" }))
+    flush()
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toEqual({ actionId: "hold", response: "Hold it." })
@@ -675,6 +781,7 @@ describe("GenUICard single submit", () => {
       <GenUICard value={choiceCard} />
     ))
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     expect(await findByText("Choose an option first.")).toBeInTheDocument()
     expect(seen).toHaveLength(0)
@@ -711,10 +818,13 @@ describe("GenUICard single submit", () => {
       <GenUICard value={formChoiceCard} />
     ))
     fireEvent.click(getByRole("button", { name: "Hold" }))
+    flush()
     fireEvent.input(getByLabelText(/Why/), {
       target: { value: "Perf is over budget" },
     })
+    flush()
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Hold it.")
@@ -754,7 +864,9 @@ describe("GenUICard single submit", () => {
       <GenUICard value={pureForm} />
     ))
     fireEvent.input(getByLabelText(/Name/), { target: { value: "Q3" } })
+    flush()
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0].actionId).toBe("form_submit")
@@ -807,8 +919,11 @@ describe("GenUICard options sections", () => {
 
     const { getByRole } = render(() => <GenUICard value={hobbiesCard} />)
     fireEvent.click(getByRole("button", { name: /Reading/ }))
+    flush()
     fireEvent.click(getByRole("button", { name: /Cooking/ }))
+    flush()
     fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Here are the hobbies I enjoy.")
@@ -822,8 +937,10 @@ describe("GenUICard options sections", () => {
     const reading = getByRole("button", { name: /Reading/ })
     expect(reading).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(reading)
+    flush()
     expect(reading).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(reading)
+    flush()
     expect(reading).toHaveAttribute("aria-pressed", "false")
   })
 
@@ -840,6 +957,7 @@ describe("GenUICard options sections", () => {
       <GenUICard value={hobbiesCard} />
     ))
     fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+    flush()
 
     expect(
       await findByText("Pick at least one option first.")
@@ -912,7 +1030,9 @@ describe("GenUICard options sections", () => {
 
     const { getByRole } = render(() => <GenUICard value={bothCard} />)
     fireEvent.click(getByRole("button", { name: "Log pull day" }))
+    flush()
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toBe("Log a pull day.")
@@ -949,7 +1069,9 @@ describe("GenUICard options sections", () => {
 
     const { getByRole } = render(() => <GenUICard value={bothCard} />)
     fireEvent.click(getByRole("button", { name: /Music/ }))
+    flush()
     fireEvent.click(getByRole("button", { name: "Submit" }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Music")
@@ -963,13 +1085,15 @@ describe("GenUICard options sections", () => {
       <GenUICard value={hobbiesCard} />
     ))
     fireEvent.click(getByRole("button", { name: /Reading/ }))
+    flush()
     fireEvent.click(getByRole("button", { name: /Share hobbies/ }))
+    flush()
 
     await waitFor(() =>
       expect(getByRole("button", { name: "Sent" })).toBeInTheDocument()
     )
     expect(
-      container.querySelectorAll(".v2-gen-ui-item.is-selectable")
+      container.querySelectorAll(".gen-ui-item.is-selectable")
     ).toHaveLength(0)
     stop()
   })
@@ -993,6 +1117,7 @@ describe("local card actions", () => {
     }
     const view = render(() => <GenUICard value={card} />)
     fireEvent.click(view.getByRole("button", { name: "Open settings" }))
+    flush()
     await waitFor(() =>
       expect(invokeHost.openSettingsTab).toHaveBeenCalledWith("general")
     )
@@ -1015,11 +1140,90 @@ describe("local card actions", () => {
     }
     const view = render(() => <GenUICard value={card} />)
     fireEvent.click(view.getByRole("button", { name: "Stop" }))
+    flush()
     const confirm = await view.findByRole("button", { name: "Confirm stop" })
     expect(invokeHost.cancelTask).not.toHaveBeenCalled()
     fireEvent.click(confirm)
+    flush()
     await waitFor(() =>
       expect(invokeHost.cancelTask).toHaveBeenCalledExactlyOnceWith("job-1")
     )
   })
+})
+
+it("shows a ready reply, reveals its earlier source and asks in one tap", async () => {
+  const request = vi.fn(async () => ({
+    status: "queued" as const,
+    turnID: "turn",
+  }))
+  const stop = onGenUIResponse(request)
+  try {
+    const mount = () =>
+      render(() => (
+        <GenUICard
+          value={{
+            ...reviewCard,
+            uiId: "gmail-recall-mail-123",
+            state: "attention",
+            sections: [
+              {
+                type: "text",
+                title: "Suggested reply",
+                body: "I’ll include pricing on slide one.",
+                items: [],
+              },
+              {
+                type: "text",
+                title: "Dec 1 · Atlas",
+                body: "Please include pricing on slide one.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                kind: "respond",
+                label: "What else should I know?",
+                response: "Show earlier context.",
+                style: "primary",
+                id: "recall_context",
+              },
+            ],
+          }}
+        />
+      ))
+    let view = mount()
+    expect(view.getByText("I’ll include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByText("Dec 1 · Atlas"))
+    expect(view.getByText("Please include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    flush()
+    await fireEvent.input(view.getByLabelText("Edit reply"), {
+      target: { value: "Unsent edit" },
+    })
+    flush()
+    view.unmount()
+    view = mount()
+    expect(view.getByText("Unsent edit")).toBeTruthy()
+    await fireEvent.click(view.getByText("Copy reply"))
+    await waitFor(() => expect(copied).toHaveBeenCalledWith("Unsent edit"))
+    expect(tracked).toHaveBeenCalledWith("Gmail Recall Copied", {
+      source: "mail",
+    })
+    expect(request).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByText("What else should I know?"))
+    await waitFor(() =>
+      expect(tracked).toHaveBeenCalledWith("Gmail Recall Follow Up", {
+        source: "mail",
+      })
+    )
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId: "recall_context",
+        response: "Show earlier context.",
+      })
+    )
+  } finally {
+    stop()
+  }
 })

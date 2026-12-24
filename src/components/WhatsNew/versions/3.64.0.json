@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect an inbox with confidence",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review inbox connections before reconnecting",
+          "description": "When an agent asks you to recover an inbox, Ditto shows the previous inbox and the current connection before you approve. Confirming lets the current connection receive future messages and read retained ones; the previous connection then loses access."
+        }
+      ]
+    }
+  ]
+}

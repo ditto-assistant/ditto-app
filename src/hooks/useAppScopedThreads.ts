@@ -9,6 +9,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
 } from "solid-js"
 
 import {
@@ -60,6 +61,8 @@ export function useAppScopedThreads(options: {
   router?: Accessor<string>
   /** An agent's own chats, including its main/default chat. */
   agentId?: Accessor<string>
+  /** Thread status lane ("active" by default, or "archived"). */
+  status?: Accessor<"active" | "archived">
   /** Raw search box text; debounced here. */
   search: Accessor<string>
   enabled?: Accessor<boolean>
@@ -70,20 +73,23 @@ export function useAppScopedThreads(options: {
   const [debounced, setDebounced] = createSignal("")
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  createEffect(() => {
-    const next = options.search().trim().slice(0, 128)
-    clearTimeout(timer)
-    if (!next) {
-      setDebounced("")
-      return
+  createEffect(
+    () => options.search().trim().slice(0, 128),
+    (next) => {
+      clearTimeout(timer)
+      if (!next) {
+        setDebounced("")
+        return
+      }
+      timer = setTimeout(() => setDebounced(next), 250)
     }
-    timer = setTimeout(() => setDebounced(next), 250)
-  })
+  )
   onCleanup(() => clearTimeout(timer))
 
   const provider = () => options.provider().trim()
   const router = () => options.router?.().trim() ?? ""
   const agentId = () => options.agentId?.().trim() ?? ""
+  const status = (): "active" | "archived" => options.status?.() ?? "active"
   const scoped = () => !!(provider() || router() || agentId())
   const enabled = () =>
     (options.enabled?.() ?? true) &&
@@ -94,19 +100,32 @@ export function useAppScopedThreads(options: {
   // The key carries the scope AND the query, so switching app or typing
   // starts a distinct lane instead of appending to the previous one. The
   // "sessions" prefix keeps it inside the existing graph-scoped invalidation.
-  const queryKey = () =>
-    [
-      "sessions",
-      activeKgID() ?? "",
-      user()?.uid ?? "",
-      "app-scoped",
-      agentId()
-        ? `agent:${agentId()}`
-        : router()
-          ? `router:${router()}`
-          : `provider:${provider()}`,
-      debounced().toLowerCase(),
-    ] as const
+  const queryKey = () => {
+    const scope = agentId()
+      ? `agent:${agentId()}`
+      : router()
+        ? `router:${router()}`
+        : `provider:${provider()}`
+    const queryText = debounced().toLowerCase()
+    return status() === "archived"
+      ? ([
+          "sessions",
+          activeKgID() ?? "",
+          user()?.uid ?? "",
+          "app-scoped",
+          scope,
+          queryText,
+          "archived",
+        ] as const)
+      : ([
+          "sessions",
+          activeKgID() ?? "",
+          user()?.uid ?? "",
+          "app-scoped",
+          scope,
+          queryText,
+        ] as const)
+  }
 
   let observedKey = ""
   const query = useInfiniteQuery(() => {
@@ -122,10 +141,13 @@ export function useAppScopedThreads(options: {
           throw new Error("Workspace scope is not resolved")
         const cursor = pageParam as ScopedCursor
         const scope = key[4]
+        const laneStatus: "active" | "archived" =
+          key[6] === "archived" ? "archived" : "active"
         const page = await fetchDittoAPIOrThrow(
           () =>
             chatSidebarListUrl(uid, {
               kgID,
+              status: laneStatus,
               provider: scope.startsWith("router:")
                 ? "router"
                 : scope.startsWith("provider:")
@@ -135,11 +157,12 @@ export function useAppScopedThreads(options: {
               agentId: scope.startsWith("agent:") ? scope.slice(6) : undefined,
               q: key[5] || undefined,
               limit: APP_SCOPED_PAGE_SIZE,
-              pinnedLimit: APP_SCOPED_PAGE_SIZE,
+              pinnedLimit: laneStatus === "archived" ? 1 : APP_SCOPED_PAGE_SIZE,
               cursor: cursor.recent || undefined,
               pinnedCursor: cursor.pinned || undefined,
             }),
-          ChatSidebarListSchema
+          ChatSidebarListSchema,
+          { expectedUserID: uid }
         )
         // The endpoint returns two independent lanes. Once either is exhausted,
         // ignore its default first page while continuing the other cursor.
@@ -168,15 +191,22 @@ export function useAppScopedThreads(options: {
     }
   })
 
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
   onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      // Query-cache notifications can fire synchronously while another
-      // observer is detaching. The owning Show may already be false; never
-      // re-enter its props/accessors from this external subscription.
-      if (JSON.stringify(event.query.queryKey) === observedKey)
-        setRevision((value) => value + 1)
-    })
+    client.getQueryCache().subscribe((event) =>
+      untrack(() => {
+        if (event.type !== "updated" && event.type !== "removed") return
+        // Query-cache notifications can fire synchronously while another
+        // observer is detaching. The owning Show may already be false; never
+        // re-enter its props/accessors from this external subscription.
+        if (JSON.stringify(event.query.queryKey) === observedKey)
+          setRevision((value) => value + 1)
+      })
+    )
   )
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }

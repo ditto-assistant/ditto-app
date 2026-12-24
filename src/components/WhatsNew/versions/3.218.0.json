@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your Discord sidebar easy to scan",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show the DMs you need, when you need them",
+          "description": "The Discord sidebar starts with a shorter list of direct messages that you can expand or trim, and you can collapse the DM section when it’s not in use. Your server directory stays available while Ditto Bot sessions load."
+        }
+      ]
+    }
+  ]
+}

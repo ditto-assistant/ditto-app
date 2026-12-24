@@ -1,4 +1,5 @@
-import "./V2UsageSettings.css"
+import { queryData } from "@/lib/queryData"
+import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -6,19 +7,18 @@ import {
   CreditCard,
   ExternalLink,
   Loader2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type CreditPack,
   getCreditPacks,
@@ -26,42 +26,64 @@ import {
 } from "@/api/creditPacks"
 import {
   DEFAULT_TOKEN_TOPUP_USD,
+  estimateCreditCheckoutTotalCents,
+  estimateCreditProcessingFeeCents,
   estimateTokenTopUpTokens,
+  MAX_TOKEN_TOPUP_USD,
   MIN_TOKEN_TOPUP_USD,
+  setupCreditFunding,
   startTokenCheckout,
 } from "@/api/buyTokens"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import { formatCredits, formatTokenBalance } from "@/lib/billingFormat"
 import {
+  isNativeAndroidPlatform,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
+import {
+  getRevenueCatOwnershipConflictMessage,
+  getRevenueCatStoreName,
   isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts,
   type NativeCreditProduct,
   purchaseRevenueCatCreditProduct,
-  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   REVENUECAT_TRANSACTION_PENDING_CODE,
   REVENUECAT_VERIFICATION_UNAVAILABLE_CODE,
   revenueCatPurchaseErrorSummary,
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
+import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { track } from "@/lib/analytics"
+import PayWithTaoSection from "./PayWithTaoCard"
+import type { JSX } from "@solidjs/web"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100, 250, 500, 1000] as const
+
+function formatUsdCents(cents: number) {
+  return new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    style: "currency",
+  }).format(cents / 100)
+}
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -83,29 +105,33 @@ function creditPurchaseFailureMessage(
   error: unknown,
   purchaseCompleted: boolean
 ): string {
+  const storeName = getRevenueCatStoreName()
   if (isRevenueCatOwnershipConflict(error)) {
     return purchaseCompleted
       ? t(
           msg(
-            "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
-          )
+            "{{store}} completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+          ),
+          { store: storeName }
         )
-      : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+      : getRevenueCatOwnershipConflictMessage()
   }
 
   const code = getErrorCode(error)
   if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
-      )
+        "{{store}} completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseCompleted && code === REVENUECAT_VERIFICATION_UNAVAILABLE_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
-      )
+        "{{store}} completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+      ),
+      { store: storeName }
     )
   }
 
@@ -113,8 +139,9 @@ function creditPurchaseFailureMessage(
   if (purchaseCompleted) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
-      )
+        "{{store}} completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseErrorSummary)
@@ -239,8 +266,8 @@ export const NativeCreditTopUpSection: Component<{
   }))
 
   const creditPacks = createMemo(() => {
-    if (packsQuery.isLoading || packsQuery.isPending) return []
-    return [...(packsQuery.data?.packs ?? [])].sort(sortCreditPacks)
+    if (packsQuery.isPending) return []
+    return [...(queryData(packsQuery)?.packs ?? [])].sort(sortCreditPacks)
   })
   const productIds = createMemo(() =>
     creditPacks().map((pack) => pack.revenueCatProductId)
@@ -254,17 +281,13 @@ export const NativeCreditTopUpSection: Component<{
       queryKey: ["revenuecat-credit-products", appUserID, ...ids],
       queryFn: () => loadRevenueCatCreditProducts(appUserID, ids),
       staleTime: CREDIT_PACK_STALE_TIME_MS,
-      enabled:
-        !!appUserID &&
-        !packsQuery.isLoading &&
-        !packsQuery.isPending &&
-        ids.length > 0,
+      enabled: !!appUserID && !packsQuery.isPending && ids.length > 0,
     }
   })
 
   const nativeProducts = createMemo(() => {
-    if (productsQuery.isLoading || productsQuery.isPending) return []
-    return productsQuery.data ?? []
+    if (productsQuery.isPending) return []
+    return queryData(productsQuery) ?? []
   })
   const productsById = createMemo(() => {
     const entries = nativeProducts().map(
@@ -284,10 +307,7 @@ export const NativeCreditTopUpSection: Component<{
       null
   )
   const isNativeCreditPackLoading = createMemo(
-    () =>
-      packsQuery.isLoading ||
-      packsQuery.isPending ||
-      (hasProductIds() && (productsQuery.isLoading || productsQuery.isPending))
+    () => packsQuery.isPending || (hasProductIds() && productsQuery.isPending)
   )
   const isNativeCreditPackError = createMemo(
     () => packsQuery.isError || (hasProductIds() && productsQuery.isError)
@@ -300,7 +320,7 @@ export const NativeCreditTopUpSection: Component<{
       toast.error(t(msg("You must be signed in to buy credits")))
       return
     }
-    if (userQuery.isPending || userQuery.isError || !userQuery.data) {
+    if (userQuery.isPending || userQuery.isError || !queryData(userQuery)) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
     }
@@ -308,8 +328,8 @@ export const NativeCreditTopUpSection: Component<{
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
     let purchaseCompleted = false
-    const startingBalance = finiteBalance(userQuery.data?.balance)
-    const startingTestBalance = finiteBalance(userQuery.data?.testBalance)
+    const startingBalance = finiteBalance(queryData(userQuery)?.balance)
+    const startingTestBalance = finiteBalance(queryData(userQuery)?.testBalance)
     try {
       const purchase = await purchaseRevenueCatCreditProduct(
         appUserID,
@@ -410,7 +430,7 @@ export const NativeCreditTopUpSection: Component<{
                             : ""
                         )}
                         disabled={isBusy()}
-                        aria-pressed={isSelected()}
+                        aria-pressed={isSelected() ? "true" : "false"}
                         onClick={() =>
                           setSelectedProductId(pack.revenueCatProductId)
                         }
@@ -464,7 +484,7 @@ export const NativeCreditTopUpSection: Component<{
                 !selectedPack() ||
                 userQuery.isPending ||
                 userQuery.isError ||
-                !untrack(() => userQuery.data)
+                !untrack(() => queryData(userQuery))
               }
               onClick={() => {
                 const pack = selectedPack()
@@ -476,7 +496,12 @@ export const NativeCreditTopUpSection: Component<{
                 fallback={
                   <>
                     <CreditCard class="h-4 w-4" />
-                    <T>Purchase with Apple</T>
+                    <Show
+                      when={isNativeAndroidPlatform()}
+                      fallback={<T>Purchase with Apple</T>}
+                    >
+                      <T>Purchase with Google Play</T>
+                    </Show>
                   </>
                 }
               >
@@ -507,26 +532,32 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
+const CreditTopUpCard: Component<{
+  showBalance?: boolean
+  companyId?: string
+  embedded?: boolean
+}> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
-    String(DEFAULT_TOKEN_TOPUP_USD)
+    String(props.embedded ? WEB_TOP_UP_AMOUNTS_USD[0] : DEFAULT_TOKEN_TOPUP_USD)
   )
   const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
+  const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
+  const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
   const isNativeIOS = isNativeIOSPlatform()
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
   const balance = createMemo(() => {
-    if (userQuery.isLoading || userQuery.isPending || userQuery.isError)
-      return undefined
+    if (userQuery.isPending || userQuery.isError) return undefined
     void userQuery.dataUpdatedAt
-    return untrack(() => userQuery.data)?.balance
+    return untrack(() => queryData(userQuery))?.balance
   })
   const isUserReady = (): boolean => {
+    if (props.companyId) return true
     if (userQuery.isPending || userQuery.isError) return false
     void userQuery.dataUpdatedAt
-    return !!untrack(() => userQuery.data)
+    return !!untrack(() => queryData(userQuery))
   }
   const webTopUpUsd = createMemo(() => {
     const value = webTopUpUsdInput().trim()
@@ -541,18 +572,46 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
         min: MIN_TOKEN_TOPUP_USD,
       })
     }
+    if (amount > MAX_TOKEN_TOPUP_USD) {
+      return t(msg("Enter a whole-dollar amount of at most ${{max}}."), {
+        max: MAX_TOKEN_TOPUP_USD.toLocaleString("en-US"),
+      })
+    }
     return null
   })
   const estimatedWebTopUpTokens = createMemo(() => {
     const amount = webTopUpUsd()
-    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) return null
+    if (
+      amount === null ||
+      amount < MIN_TOKEN_TOPUP_USD ||
+      amount > MAX_TOKEN_TOPUP_USD
+    )
+      return null
     return estimateTokenTopUpTokens(amount)
   })
+  // Show credit packs in B credits (no dollar-value conversion on credits).
   const estimatedWebTopUpLabel = createMemo(() => {
     const tokens = estimatedWebTopUpTokens()
-    return tokens === null
-      ? t(msg("Select amount"))
-      : formatTokenBalance(tokens, t)
+    return tokens === null ? t(msg("Select amount")) : formatCredits(tokens, t)
+  })
+  const estimatedCheckoutSummary = createMemo(() => {
+    const amount = webTopUpUsd()
+    const tokens = estimatedWebTopUpTokens()
+    if (
+      amount === null ||
+      tokens === null ||
+      amount < MIN_TOKEN_TOPUP_USD ||
+      amount > MAX_TOKEN_TOPUP_USD
+    )
+      return null
+    const feeCents = estimateCreditProcessingFeeCents(amount)
+    const totalCents = estimateCreditCheckoutTotalCents(amount)
+    return {
+      creditsLabel: formatCredits(tokens, t),
+      packPriceLabel: formatUsdCents(amount * 100),
+      feeLabel: formatUsdCents(feeCents),
+      subtotalLabel: formatUsdCents(totalCents),
+    }
   })
   const isBusy = () => isStartingWebCheckout()
 
@@ -568,54 +627,96 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
       return
     }
 
+    setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
+      track("credit_top_up", {
+        action: "checkout",
+        method: "card",
+        amount_usd: amount,
+      })
       // false: the simulator opened the demo handoff instead of leaving.
-      if ((await startTokenCheckout(amount)) === false)
+      if (
+        (await (props.companyId
+          ? startTokenCheckout(amount, props.companyId)
+          : startTokenCheckout(amount))) === false
+      )
         setIsStartingWebCheckout(false)
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Unable to start credit checkout"))
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
       )
+        setFundingUnavailable(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to start credit checkout")),
+          where: "Settings › Billing",
+        })
       setIsStartingWebCheckout(false)
     }
   }
 
-  return (
-    <V2SettingsGroup
-      class="v2-credit-top-up-settings"
-      title={
-        <span class="flex items-center gap-2">
-          <Coins class="h-4 w-4 text-muted-foreground" />
-          <T>Top up credits</T>
-        </span>
+  const prepareFunding = async () => {
+    if (isStartingWebCheckout()) return
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
+    setIsStartingWebCheckout(true)
+    try {
+      if (import.meta.env.VITE_SIMULATOR) {
+        const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+        showDemoHandoff()
+        setIsStartingWebCheckout(false)
+        return
       }
-      description={
-        <T>Add one-time credits when your Ditto balance runs low.</T>
-      }
-    >
-      <Show when={props.showBalance !== false}>
-        <V2SettingsRow
+      const result = await (props.companyId
+        ? setupCreditFunding(props.companyId)
+        : setupCreditFunding())
+      setNeedsBillingDetails(false)
+      window.location.assign(result.url)
+    } catch (error) {
+      setIsStartingWebCheckout(false)
+      const code = getErrorCode(error)
+      if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      ) {
+        setNeedsBillingDetails(false)
+        setFundingUnavailable(true)
+      } else
+        notifyError(error, t, {
+          operation: t(msg("Unable to prepare billing details")),
+          where: "Settings › Billing",
+        })
+    }
+  }
+
+  const content = () => (
+    <>
+      <Show when={!props.companyId && props.showBalance !== false}>
+        <SettingsRow
           title={<T>Current balance</T>}
           action={
             <Show
               when={!userQuery.isPending}
               fallback={<Skeleton class="h-4 w-16 rounded" />}
             >
-              <span class="text-sm font-medium">
+              <span class="text-sm font-medium tabular-nums">
                 {userQuery.isError
                   ? t(msg("Unavailable"))
-                  : formatDollarBalance(balance())}
+                  : formatCredits(balance(), t)}
               </span>
             </Show>
           }
         />
       </Show>
 
-      <Show when={userQuery.isError}>
-        <V2SettingsRow
+      <Show when={!props.companyId && userQuery.isError}>
+        <SettingsRow
           tone="warning"
           role="alert"
           title={<T>Balance unavailable</T>}
@@ -639,15 +740,40 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
         />
       </Show>
 
-      <div class="v2-credit-top-up-body p-4">
+      <div class="credit-top-up-body p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
               <div class="space-y-3">
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
+                    {(amount) => (
+                      <Button
+                        type="button"
+                        aria-pressed={
+                          webTopUpUsd() === amount ? "true" : "false"
+                        }
+                        variant={
+                          webTopUpUsd() === amount ? "default" : "outline"
+                        }
+                        class="min-h-11 rounded-full px-1 font-semibold tabular-nums"
+                        onClick={() => {
+                          setWebTopUpUsdInput(String(amount))
+                          track("credit_top_up", {
+                            action: "preset",
+                            amount_usd: amount,
+                          })
+                        }}
+                      >
+                        ${amount.toLocaleString("en-US")}
+                      </Button>
+                    )}
+                  </For>
+                </div>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
-                      <T>Amount</T>
+                      <T>Pack price (USD)</T>
                     </Label>
                     <div class="relative mt-2">
                       <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
@@ -657,11 +783,12 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                         id="credit-top-up-usd"
                         type="number"
                         min={MIN_TOKEN_TOPUP_USD}
+                        max={MAX_TOKEN_TOPUP_USD}
                         step="1"
-                        inputMode="numeric"
+                        inputmode="numeric"
                         value={webTopUpUsdInput()}
                         class="pl-7"
-                        aria-invalid={!!webTopUpError() || undefined}
+                        aria-invalid={webTopUpError() ? "true" : undefined}
                         aria-describedby={
                           webTopUpError() ? "credit-top-up-error" : undefined
                         }
@@ -672,45 +799,129 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                     </div>
                   </div>
                   <div class="shrink-0 sm:min-w-32 sm:text-right">
-                    <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      <T>Credits</T>
+                    <div class="text-xs font-medium text-muted-foreground">
+                      <T>You get</T>
                     </div>
-                    <div class="mt-1 text-sm font-medium">
+                    <div class="mt-1 text-sm font-semibold tabular-nums">
                       {estimatedWebTopUpLabel()}
                     </div>
                   </div>
-                </div>
-                <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
-                    {(amount) => (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={
-                          webTopUpUsd() === amount ? "secondary" : "outline"
-                        }
-                        class="px-2"
-                        onClick={() => setWebTopUpUsdInput(String(amount))}
-                      >
-                        ${amount}
-                      </Button>
-                    )}
-                  </For>
                 </div>
                 <Show when={webTopUpError()}>
                   {(error) => (
                     <div
                       id="credit-top-up-error"
+                      role="alert"
                       class="text-xs text-destructive"
                     >
                       {error()}
                     </div>
                   )}
                 </Show>
+                <Show when={estimatedCheckoutSummary()}>
+                  {(summary) => (
+                    <div
+                      data-testid="credit-top-up-fee-summary"
+                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs tabular-nums"
+                    >
+                      <Show
+                        when={props.embedded}
+                        fallback={
+                          <>
+                            {" "}
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>You receive</T>
+                              </span>
+                              <span class="font-semibold text-foreground">
+                                {summary().creditsLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Pack price</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().packPriceLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Payment processing fee (Stripe)</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().feeLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
+                              <span>
+                                <T>Checkout total (before tax)</T>
+                              </span>
+                              <span>{summary().subtotalLabel}</span>
+                            </div>
+                            <p class="pt-0.5 text-pretty text-[11px] text-muted-foreground">
+                              <T>
+                                One-time charge only — does not enable
+                                auto-refill. Processing fees and sales tax do
+                                not add credits.
+                              </T>
+                            </p>
+                          </>
+                        }
+                      >
+                        <div class="flex flex-wrap items-baseline justify-between gap-1">
+                          <span class="font-medium">
+                            <T>Card total before tax</T>
+                          </span>
+                          <span class="text-sm font-semibold">
+                            {summary().subtotalLabel}
+                          </span>
+                        </div>
+                        <p class="text-muted-foreground">
+                          <T>
+                            Includes a <Var>{summary().feeLabel}</Var> Stripe
+                            fee. This one-time payment won’t enable auto-refill.
+                          </T>
+                        </p>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
               </div>
+              <Show when={needsBillingDetails()}>
+                <p role="status" class="text-sm">
+                  <T>
+                    Save your billing address and supported payment method with
+                    Stripe, then return to buy credits. This does not enable
+                    auto-refill.
+                  </T>
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={isBusy()}
+                  onClick={prepareFunding}
+                >
+                  <T>Prepare billing details</T>
+                </Button>
+              </Show>
+              <Show when={fundingUnavailable()}>
+                <p role="alert" class="text-sm">
+                  <T>
+                    Credit purchases are paused because the payment or tax
+                    policy could not be verified. No credits or charges were
+                    created. Try again after billing support confirms
+                    availability.
+                  </T>
+                </p>
+              </Show>
               <Button
                 class="w-full"
-                disabled={isBusy() || !!webTopUpError() || !isUserReady()}
+                disabled={
+                  isBusy() ||
+                  !!webTopUpError() ||
+                  !isUserReady() ||
+                  needsBillingDetails()
+                }
                 onClick={handleWebCheckout}
               >
                 <Show
@@ -718,7 +929,9 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                   fallback={
                     <>
                       <CreditCard class="h-4 w-4" />
-                      <T>Buy credits</T>
+                      <Show when={props.embedded} fallback={<T>Buy credits</T>}>
+                        <T>Pay by card</T>
+                      </Show>
                     </>
                   }
                 >
@@ -726,7 +939,20 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
                   <T>Opening checkout</T>
                 </Show>
               </Button>
+              <Show when={props.embedded && !props.companyId}>
+                <PayWithTaoSection
+                  usd={webTopUpError() ? null : webTopUpUsd()}
+                />
+              </Show>
             </div>
+          </Match>
+
+          <Match when={isNativePlatform() && !!props.companyId}>
+            <p role="status">
+              <T>
+                Org credit purchases are available in the web billing controls.
+              </T>
+            </p>
           </Match>
 
           <Match when={isOtherNative}>
@@ -742,13 +968,49 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
               <T>Buy credits on web</T>
             </Button>
           </Match>
-
           <Match when={isNativeIOS}>
             <NativeCreditTopUpSection />
           </Match>
         </Switch>
       </div>
-    </V2SettingsGroup>
+    </>
+  )
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={<div class="credit-top-up-settings">{content()}</div>}
+    >
+      <SettingsGroup
+        class="credit-top-up-settings"
+        title={
+          <span class="flex items-center gap-2">
+            <Coins class="h-4 w-4 text-muted-foreground" />
+            <T>Buy credits</T>
+          </span>
+        }
+        description={
+          // App Store packs can cost less than the web minimum.
+          <Show
+            when={!isNativeIOS}
+            fallback={
+              <T>
+                A one-time purchase. It does not start a subscription or
+                auto-refill.
+              </T>
+            }
+          >
+            <T>
+              A one-time credit pack from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus
+              a Stripe processing fee. It does not start a subscription or
+              auto-refill.
+            </T>
+          </Show>
+        }
+      >
+        {content()}
+      </SettingsGroup>
+    </Show>
   )
 }
 

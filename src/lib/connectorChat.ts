@@ -3,7 +3,7 @@
  *
  * The v5 connector-threads API returns per-message rows (newest-first pages).
  * This module turns those pages into the flat, decorated list the
- * V2ConnectorChatSurface renders: oldest→newest order, same-sender
+ * ConnectorChatSurface renders: oldest→newest order, same-sender
  * continuation grouping, day separators, run-boundary timestamps, plus the
  * composer gating matrix and the native-vs-legacy surface decision. Pure so
  * every branch is unit-testable without mounting the surface.
@@ -27,6 +27,8 @@ import {
   parseTranscriptHeader,
 } from "@/lib/connectorTranscript"
 import type { Memory } from "@/api/memories"
+import { parseGroupMeReactionKey } from "./connectorReactionIdentity"
+import { msg, type TranslateFn } from "@/i18n"
 
 /** Imported transcript batches are context, not private prompt/response turns. */
 export function isConnectorBatchPair(
@@ -39,9 +41,20 @@ export function isConnectorBatchPair(
     .join("\n")
   const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
   if (parseTranscriptHeader(firstLine)?.channel) return true
-  return /^(?:Telegram|Slack|Discord|WhatsApp) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+  return /^(?:Telegram|Slack|Discord|WhatsApp|GroupMe|Google Messages) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
     firstLine
   )
+}
+
+/**
+ * The native view requests server-filtered private history. Retain a source-only
+ * guard for optimistic/cache updates; quoted transcript headers are user text,
+ * not proof of an imported batch. Device attribution is filtered by the server.
+ */
+export function connectorPrivateHistoryMessages<
+  T extends Pick<Memory, "source">,
+>(messages: readonly T[]): T[] {
+  return messages.filter((message) => !message.source?.startsWith("chat:"))
 }
 
 /** Same sender within this window renders as a continuation (no name/avatar). */
@@ -55,12 +68,14 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "telegram",
   "discord",
   "whatsapp",
+  "groupme",
+  "googlemessages",
 ]
 
 export function connectorPlatformForProvider(
   provider: string | undefined
 ): ConnectorPlatform {
-  const raw = provider?.toLowerCase() ?? ""
+  const raw = provider?.toLowerCase().replace(/[^a-z0-9]/g, "") ?? ""
   return (PLATFORMS as readonly string[]).includes(raw)
     ? (raw as ConnectorPlatform)
     : "unknown"
@@ -173,6 +188,7 @@ export function connectorDayLabel(date: Date, now: Date = new Date()): string {
 }
 
 export function connectorTimeLabel(date: Date): string {
+  if (date.getTime() === 0) return ""
   return date.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
@@ -217,7 +233,7 @@ export function buildConnectorChatItems(
   let prevDay: Date | null = null
   for (const message of messages) {
     const sentAt = parseSentAt(message.sentAt)
-    const newDay = !prevDay || !sameDay(prevDay, sentAt)
+    const newDay = !sentAt.getTime() || !prevDay || !sameDay(prevDay, sentAt)
     const previous = items[items.length - 1]
     const continuation =
       !!previous &&
@@ -229,7 +245,8 @@ export function buildConnectorChatItems(
       message,
       sentAt,
       continuation,
-      daySeparator: newDay ? connectorDayLabel(sentAt, now) : null,
+      daySeparator:
+        newDay && sentAt.getTime() ? connectorDayLabel(sentAt, now) : null,
       endOfRun: true,
     })
     if (previous && continuation) previous.endOfRun = false
@@ -244,8 +261,6 @@ export function buildConnectorChatItems(
 
 export type ConnectorComposerReason =
   | "ready"
-  | "flag-off" // chat_connectors off — surface shouldn't even exist, belt+braces
-  | "send-flag-off" // chat_connectors_send off
   | "cannot-send" // connection capabilities.canSend false
   | "no-connection" // no live connection matches the thread's provider
 
@@ -256,29 +271,12 @@ export interface ConnectorComposerState {
   hint: string
 }
 
-/**
- * The full composer gating matrix. Order matters: the feature flags own the
- * rollout story, so they win over per-connection capability hints.
- */
+/** The composer gating matrix: a live connection that can send. */
 export function connectorComposerState(opts: {
-  connectorsEnabled: boolean
-  sendEnabled: boolean
+  provider?: string
+  threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
-  if (!opts.connectorsEnabled) {
-    return {
-      enabled: false,
-      reason: "flag-off",
-      hint: "Chat connectors are not enabled for this account",
-    }
-  }
-  if (!opts.sendEnabled) {
-    return {
-      enabled: false,
-      reason: "send-flag-off",
-      hint: "Sending not enabled",
-    }
-  }
   if (!opts.connection) {
     return {
       enabled: false,
@@ -338,6 +336,16 @@ export function connectorAttachmentLabel(
   attachment: ConnectorAttachment
 ): string {
   return attachment.name || "Attachment"
+}
+
+/** Compact human-readable byte size for attachment chips and upload trays. */
+export function formatAttachmentSize(bytes?: number): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0)
+    return ""
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024)
+    return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 // ---------------------------------------------------------------------------
@@ -413,7 +421,12 @@ export function connectorMessageWasEdited(
  * everyone is likewise the author's; anyone can remove their own copy.
  */
 export function connectorMessageActions(
-  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>
+  message: Partial<
+    Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text" | "sentAt">
+  >,
+  provider?: string,
+  now = Date.now(),
+  threadKind?: string
 ): {
   canReply: boolean
   canReact: boolean
@@ -422,14 +435,33 @@ export function connectorMessageActions(
   canDeleteForEveryone: boolean
 } {
   // A message with no provider id has not landed yet (an optimistic bubble
-  // mid-send): nothing can act on it until it exists remotely.
-  const exists = (message.messageId ?? "").trim().length > 0
+  // mid-send): nothing can act on it until it exists remotely. Local Discord
+  // supports reply, react, edit, and delete; local Telegram/iMessage remain
+  // text-send-only for now.
+  const messageId = (message.messageId ?? "").trim()
+  const isLocal = messageId.startsWith("desktop-local:")
+  const isLocalDiscord = messageId.startsWith("desktop-local:discord:")
+  const exists = messageId.length > 0 && (!isLocal || isLocalDiscord)
+  const normalizedProvider = provider?.trim().toLowerCase() ?? ""
+  const groupMe = normalizedProvider === "groupme"
+  const isDiscord = normalizedProvider === "discord" || isLocalDiscord
+  const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true
   return {
     canReply: exists,
     canReact: exists,
-    canEdit: exists && mine && (message.text ?? "").trim().length > 0,
-    canDelete: exists,
+    canEdit:
+      exists &&
+      (isLocalDiscord ||
+        !groupMe ||
+        threadKind?.trim().toLowerCase() !== "dm") &&
+      (isLocalDiscord ||
+        !groupMe ||
+        (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
+      mine &&
+      (message.text ?? "").trim().length > 0,
+    // Discord has no "delete for me only" — deleting removes the message for everyone.
+    canDelete: exists && !groupMe && !isDiscord,
     canDeleteForEveryone: exists && mine,
   }
 }
@@ -454,8 +486,14 @@ export function connectorVisibleReactions(
 }
 
 /** The label on a reaction pill; a custom emoji has no glyph to show. */
-export function connectorReactionLabel(reaction: ConnectorReaction): string {
-  return reaction.emoji || "⭐"
+export function connectorReactionLabel(
+  reaction: ConnectorReaction,
+  t: TranslateFn = (key) => key
+): string {
+  if (reaction.emoji) return reaction.emoji
+  if (parseGroupMeReactionKey(reaction.customEmojiId))
+    return t(msg("GroupMe emoji"))
+  return "⭐"
 }
 
 /**
@@ -604,14 +642,22 @@ export function activeConnectorMentions(
 // Outbound attachments (composer)
 // ---------------------------------------------------------------------------
 
+const IMAGE_FILE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i
+const VIDEO_FILE_EXT = /\.(?:mp4|mov|webm|m4v|ogv|mkv)$/i
+const AUDIO_FILE_EXT = /\.(?:mp3|wav|ogg|oga|opus|m4a|flac|aac)$/i
+
 /** The chip/preview class the composer and the sent bubble render a file as. */
 export function connectorAttachmentTypeForFile(
   file: Pick<File, "type" | "name">
 ): ConnectorAttachment["type"] {
-  const mime = file.type.toLowerCase()
+  const mime = (file.type || "").split(";")[0].trim().toLowerCase()
   if (mime.startsWith("image/")) return "image"
   if (mime.startsWith("video/")) return "video"
   if (mime.startsWith("audio/")) return "audio"
+  const name = (file.name || "").trim()
+  if (IMAGE_FILE_EXT.test(name)) return "image"
+  if (VIDEO_FILE_EXT.test(name)) return "video"
+  if (AUDIO_FILE_EXT.test(name)) return "audio"
   return "file"
 }
 
@@ -639,8 +685,32 @@ export function connectorPastedFileName(
 export interface ConnectorFileSelection {
   /** The files to keep — the existing ones plus everything that fit. */
   files: File[]
-  /** Why some files were dropped, ready to show as a toast. "" when all fit. */
-  rejection: string
+  /** Stable reason for rejected files; the UI translates it. */
+  rejection: "" | "file-too-large" | "too-large" | "too-many"
+  /** First file name rejected for exceeding the per-file size limit, if any. */
+  rejectedFileName?: string
+  /** The exact caps that admitted this selection, for actionable feedback. */
+  limits: { maxFiles: number; maxBytes: number; maxFileBytes?: number }
+}
+
+export function connectorFileRejectionMessage(
+  selection: ConnectorFileSelection,
+  t: TranslateFn
+): string {
+  const { rejection: reason, limits, rejectedFileName } = selection
+  if (reason === "file-too-large" && limits.maxFileBytes) {
+    const cap = `${limits.maxFileBytes / (1024 * 1024)} MB`
+    return rejectedFileName
+      ? `"${rejectedFileName}" ${t(msg("exceeds the {{value}} per-file upload limit."), { value: cap })}`
+      : `${t(msg("File is too large to upload."))} (${t(msg("max {{value}}"), { value: cap })})`
+  }
+  return reason === "too-large"
+    ? `${t(msg("Files are too large to upload."))} (${t(msg("max {{value}}"), { value: `${limits.maxBytes / (1024 * 1024)} MB` })})`
+    : reason === "too-many"
+      ? t(msg("You can attach up to {{count}} files per message."), {
+          count: limits.maxFiles,
+        })
+      : ""
 }
 
 /**
@@ -651,16 +721,26 @@ export interface ConnectorFileSelection {
 export function addConnectorFiles(
   current: readonly File[],
   incoming: readonly File[],
-  limits: { maxFiles: number; maxBytes: number }
+  limits: { maxFiles: number; maxBytes: number; maxFileBytes?: number }
 ): ConnectorFileSelection {
   const files = [...current]
   let bytes = files.reduce((total, file) => total + file.size, 0)
   let overCount = false
+  let overFileSize = false
+  let rejectedFileName: string | undefined
   let overSize = false
 
   for (const file of incoming) {
     if (files.length >= limits.maxFiles) {
       overCount = true
+      continue
+    }
+    if (
+      typeof limits.maxFileBytes === "number" &&
+      file.size > limits.maxFileBytes
+    ) {
+      overFileSize = true
+      if (!rejectedFileName) rejectedFileName = file.name || undefined
       continue
     }
     if (bytes + file.size > limits.maxBytes) {
@@ -671,15 +751,20 @@ export function addConnectorFiles(
     bytes += file.size
   }
 
-  let rejection = ""
-  if (overSize) {
-    rejection = `Files are too large to send together (max ${Math.round(
-      limits.maxBytes / (1024 * 1024)
-    )} MB per message)`
+  let rejection: ConnectorFileSelection["rejection"] = ""
+  if (overFileSize) {
+    rejection = "file-too-large"
+  } else if (overSize) {
+    rejection = "too-large"
   } else if (overCount) {
-    rejection = `You can attach up to ${limits.maxFiles} files per message`
+    rejection = "too-many"
   }
-  return { files, rejection }
+  return {
+    files,
+    rejection,
+    ...(rejectedFileName ? { rejectedFileName } : {}),
+    limits: { ...limits },
+  }
 }
 
 /**

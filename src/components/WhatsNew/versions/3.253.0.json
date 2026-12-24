@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Review and control computer actions",
+      "features": [
+        {
+          "type": "new",
+          "title": "Approve actions and manage computer access",
+          "description": "When Local Computers is available, review computer action approvals in chat or notifications and see recent computer activity. Scoped access controls let you manage grants, disable or revoke a device, or stop all computer activity."
+        },
+        {
+          "type": "new",
+          "title": "Set computer approval preferences",
+          "description": "Local Computer settings include stricter approval requirements and audit screenshots, so you can review each action before confirming it."
+        }
+      ]
+    }
+  ]
+}
