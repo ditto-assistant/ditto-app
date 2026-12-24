@@ -6397,6 +6397,31 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // A send started offline cannot reach the server, so refuse it before the
+  // draft leaves the box. Dispatching it anyway drew the message and a Stop
+  // button for a reply that could not start, then ended in "Couldn't confirm
+  // your message was sent" (DITTO-4051). Attachments still uploading keep
+  // their own explanation of what happens to them.
+  const offlineSendBlock = (
+    attachments: Array<string | File>
+  ): ComposeSubmitReceipt | null => {
+    if (typeof navigator === "undefined" || navigator.onLine !== false)
+      return null
+    const reason = composerAttachmentUploads.hasPending(attachments)
+      ? t(
+          msg(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
+      : t(
+          msg(
+            "You're offline. Your message is still in the box; send it when you reconnect."
+          )
+        )
+    toast.error(reason, { id: "composer-offline" })
+    return { status: "blocked", reason }
+  }
+
   const runHandleSubmit = async (
     options: { targetThreadID?: string; voiceAgent?: boolean },
     singleSendGuard: boolean
@@ -6448,6 +6473,12 @@ export default function SendMessage(props: SendMessageProps) {
       if (!text && !hasAttachments) {
         return { status: "blocked", reason: "There is no message to send." }
       }
+      const offlineBlocked = offlineSendBlock([
+        ...attachments.images,
+        ...attachments.documents,
+        ...attachments.audios,
+      ])
+      if (offlineBlocked) return offlineBlocked
       // Say why before sending rather than let a file silently drop out of
       // the turn (DITTO-834).
       if (attachments.images.length > 0 && rejectUnsupportedImageInput()) {
@@ -6593,6 +6624,12 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       return { status: "blocked", reason: "There is no message to send." }
     }
+    const offlineBlocked = offlineSendBlock([
+      ...images(),
+      ...documents(),
+      ...audios(),
+    ])
+    if (offlineBlocked) return offlineBlocked
     const submittedUser = authUser()
     const userID = submittedUser?.uid
     if (!userID) {
