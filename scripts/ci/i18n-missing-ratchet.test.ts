@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   addedMissingStrings,
   collectMissingStrings,
+  parseTranslationCheckResult,
   ratchetMissingStrings,
   type TranslationCheckReport,
 } from "./i18n-missing-ratchet"
@@ -43,5 +44,17 @@ describe("i18n missing-string ratchet", () => {
         baseline
       )
     ).toEqual(["Garden ratchet probe"])
+  })
+
+  test("reports i18n:check stderr when exit 1 produces no JSON", () => {
+    expect(() =>
+      parseTranslationCheckResult({
+        status: 1,
+        stdout: "",
+        stderr: "VersionNotesSchema.parse failed",
+      })
+    ).toThrow(
+      "i18n:check exited 1 without a parseable report: VersionNotesSchema.parse failed"
+    )
   })
 })

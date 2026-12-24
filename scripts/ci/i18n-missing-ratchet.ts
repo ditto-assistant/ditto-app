@@ -55,23 +55,54 @@ export function loadBaseline(path = baselinePath): string[] {
   return parsed
 }
 
+export function parseTranslationCheckResult(result: {
+  status: number | null
+  stdout: string
+  stderr: string
+  error?: Error
+}): TranslationCheckReport {
+  if (result.error) {
+    throw new Error(
+      `i18n:check failed operationally: ${result.error.message}${
+        result.stderr ? `\n${result.stderr}` : ""
+      }`
+    )
+  }
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(
+      `i18n:check failed operationally (exit ${result.status}): ${result.stderr}`
+    )
+  }
+  let report: TranslationCheckReport
+  try {
+    report = JSON.parse(result.stdout) as TranslationCheckReport
+  } catch (error) {
+    throw new Error(
+      `i18n:check exited ${result.status} without a parseable report: ${result.stderr}`,
+      { cause: error }
+    )
+  }
+  if (typeof report?.fresh !== "boolean" || !report.lock || !report.locales) {
+    throw new Error("i18n:check --json did not return the expected report")
+  }
+  return report
+}
+
 export function readTranslationCheckReport(
   cwd = process.cwd()
 ): TranslationCheckReport {
   const result = spawnSync("bun", ["run", "i18n:check", "--json"], {
     cwd,
     encoding: "utf8",
+    // check --json includes every source key and can exceed the 1 MiB default.
+    maxBuffer: 32 * 1024 * 1024,
   })
-  if (result.status !== 0 && result.status !== 1) {
-    throw new Error(
-      `i18n:check failed operationally (exit ${result.status}): ${result.stderr}`
-    )
-  }
-  const report = JSON.parse(result.stdout) as TranslationCheckReport
-  if (typeof report?.fresh !== "boolean" || !report.lock || !report.locales) {
-    throw new Error("i18n:check --json did not return the expected report")
-  }
-  return report
+  return parseTranslationCheckResult({
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    error: result.error,
+  })
 }
 
 export function ratchetMissingStrings(
