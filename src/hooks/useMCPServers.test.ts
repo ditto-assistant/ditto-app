@@ -35,11 +35,13 @@ vi.mock("@/api/mcpServers", async (importOriginal) => ({
 
 import {
   getNotification,
+  getNotificationIds,
   resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { DittoBackendError } from "@/types/errors"
 import {
+  useCreateMCPServer,
   useDisconnectMCPServerOAuth,
   useRefreshMCPServerTools,
 } from "./useMCPServers"
@@ -53,6 +55,33 @@ beforeEach(() => {
   mocks.queryClient.setQueryData.mockReset()
   resetNotificationsForTest()
   resetErrorInboxForTest()
+})
+
+describe("useCreateMCPServer", () => {
+  it("shows a refused create with notifyError, not the raw backend text", () => {
+    const refused = new DittoBackendError({
+      status: 502,
+      message: "dial tcp 10.0.0.8:8443: connect: connection refused",
+      ref: "req-mcp-create-502",
+    })
+    const mutation = useCreateMCPServer() as unknown as {
+      onError: (error: Error) => void
+    }
+    mutation.onError(refused)
+
+    const entry = getNotificationIds()
+      .map((id) => getNotification(id))
+      .find((item) => item?.kind === "error")
+    expect(entry?.error?.ref).toBe("req-mcp-create-502")
+    expect(`${entry?.title} ${entry?.body}`).not.toMatch(
+      /10\.0\.0\.8|connection refused|HTTP \d/
+    )
+    for (const call of mocks.toast.error.mock.calls) {
+      expect(JSON.stringify(call)).not.toMatch(
+        /10\.0\.0\.8|connection refused|HTTP \d/
+      )
+    }
+  })
 })
 
 describe("useDisconnectMCPServerOAuth", () => {

@@ -1842,6 +1842,118 @@ const noLoadingDisabledButtonRule = {
   },
 }
 
+const rawErrorMessageBaseline = loadRawErrorMessageBaseline()
+
+function loadRawErrorMessageBaseline() {
+  try {
+    const path = join(
+      dirname(fileURLToPath(import.meta.url)),
+      "raw-error-message-baseline.json"
+    )
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch {
+    return {}
+  }
+}
+
+function isToastErrorCall(node) {
+  const callee = node?.callee
+  if (!isMemberExpression(callee)) return false
+  return (
+    isNamedIdentifier(callee.object, "toast") &&
+    (callee.property?.name === "error" || callee.property?.value === "error")
+  )
+}
+
+function containsRawErrorMessage(node) {
+  const stack = [node]
+  const seen = new Set()
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (!current || typeof current !== "object" || seen.has(current)) continue
+    seen.add(current)
+    if (
+      isMemberExpression(current) &&
+      current.property?.name === "message" &&
+      /^(?:e|err|error|caught|failure|reason)$/i.test(
+        current.object?.name ?? ""
+      )
+    ) {
+      return true
+    }
+    if (
+      current.type === "CallExpression" &&
+      (current.callee?.name === "getErrorMessage" ||
+        current.callee?.property?.name === "getErrorMessage")
+    ) {
+      return true
+    }
+    for (const [key, value] of Object.entries(current)) {
+      if (key === "parent" || key === "range" || key === "loc") continue
+      if (Array.isArray(value)) {
+        for (const item of value) stack.push(item)
+      } else if (value && typeof value === "object" && value.type) {
+        stack.push(value)
+      }
+    }
+  }
+  return false
+}
+
+const noRawErrorMessageRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow toasting raw error.message; use notifyError so copy comes from machine fields.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          ignoreBaseline: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      rawErrorMessage:
+        "Do not toast raw error.message. User-facing errors must go through notifyError(error, t, { operation }) or toUserFacingError so copy comes from backend code/action/status, not backend text (AGENTS.md; PRs #3868 and #4198).",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context).replaceAll("\\", "/")
+    if (/\.test\.[cm]?[jt]sx?$/.test(filename)) return {}
+    const relative = (() => {
+      const markers = ["/src/", "/desktop/", "/apps/"]
+      for (const marker of markers) {
+        const index = filename.lastIndexOf(marker)
+        if (index >= 0) return filename.slice(index + 1)
+      }
+      return filename
+    })()
+    const hits = []
+
+    return {
+      CallExpression(node) {
+        if (!isToastErrorCall(node)) return
+        if (
+          (node.arguments ?? []).some((arg) => containsRawErrorMessage(arg))
+        ) {
+          hits.push(node)
+        }
+      },
+      "Program:exit"() {
+        const allowed = Number(rawErrorMessageBaseline[relative] ?? 0)
+        if (hits.length <= allowed) return
+        for (const node of hits) {
+          context.report({ node, messageId: "rawErrorMessage" })
+        }
+      },
+    }
+  },
+}
+
 const noLocalFocusRestoreRule = {
   meta: {
     type: "problem",
@@ -1921,6 +2033,8 @@ export const rules = {
   "no-local-focus-restore": noLocalFocusRestoreRule,
 
   "no-loading-disabled-button": noLoadingDisabledButtonRule,
+
+  "no-raw-error-message": noRawErrorMessageRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

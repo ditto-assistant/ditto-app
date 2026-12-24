@@ -89,7 +89,9 @@ export function useCreateMCPServer(copy: MutationCopy = {}) {
       if (!copy.silent) toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create MCP server")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to create MCP server")),
+      })
     },
   }))
 }
@@ -121,12 +123,15 @@ export function useUpdateMCPServer(copy: MutationCopy = {}) {
       if (!copy.silent) toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update MCP server")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to update MCP server")),
+      })
     },
   }))
 }
 
 export function useStartMCPServerOAuth() {
+  const t = useT()
   const { user } = useAuth()
 
   return useMutation(() => ({
@@ -139,7 +144,7 @@ export function useStartMCPServerOAuth() {
       return result.ok
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to start OAuth flow")
+      notifyError(error, t, { operation: t(msg("Failed to start OAuth flow")) })
     },
   }))
 }
@@ -197,7 +202,9 @@ export function useDeleteMCPServer(copy: MutationCopy = {}) {
       if (!copy.silent) toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to delete MCP server")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to delete MCP server")),
+      })
     },
   }))
 }
