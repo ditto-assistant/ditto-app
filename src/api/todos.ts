@@ -197,10 +197,13 @@ const TodoEventSchema = z.object({
   source: TodoSourceSchema.optional(),
   at: z.string(),
   actorUid: z.string().optional(),
+  // The actor's profile name or handle, when the backend knows one.
+  actorName: z.string().optional(),
   field: z.string(),
   from: z.string().optional(),
   to: z.string().optional(),
 })
+export type TodoEvent = z.infer<typeof TodoEventSchema>
 export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
 export function commentTodo(id: string, body: string, expectedUserID?: string) {
   return fetchDittoAPIOrThrow(

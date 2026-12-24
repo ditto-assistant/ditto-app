@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
 const QUERY_HOOK_NAMES = new Set([
   "createInfiniteQuery",
   "createQuery",
@@ -1752,6 +1756,92 @@ function isLocalFocusRestoreName(name) {
   )
 }
 
+const LOADING_DISABLED_EXPR =
+  /Loading|Pending|Busy|Fetching|Saving|Submitting|Uploading|Mutating/i
+
+const loadingDisabledButtonBaseline = loadLoadingDisabledButtonBaseline()
+
+function loadLoadingDisabledButtonBaseline() {
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "loading-disabled-button-baseline.json"
+  )
+  try {
+    return JSON.parse(readFileSync(path, "utf8"))
+  } catch (error) {
+    throw new Error(
+      `Failed to load loading-disabled-button-baseline.json: ${String(error)}`
+    )
+  }
+}
+
+function repoRelativeLintPath(filename) {
+  const normalized = String(filename ?? "").replaceAll("\\", "/")
+  if (normalized.startsWith("src/") || normalized.startsWith("apps/")) {
+    return normalized
+  }
+  const markers = ["/src/", "/apps/", "/scripts/"]
+  for (const marker of markers) {
+    const index = normalized.lastIndexOf(marker)
+    if (index >= 0) return normalized.slice(index + 1)
+  }
+  return normalized
+}
+
+function loadingDisabledExpression(element) {
+  const expression = jsxAttributeExpression(element, "disabled")
+  if (!expression) return null
+  return expression
+}
+
+const noLoadingDisabledButtonRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow native disabled on buttons while they load; native disabled drops keyboard focus to body.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          ignoreBaseline: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      loadingDisabledButton:
+        "Do not set native disabled on a <button> while it loads. Native disabled drops keyboard focus to <body> (PR #5729). Keep the control focusable with aria-disabled and aria-busy (busyControlAttrs from @/lib/busyControlAttrs), and ignore clicks while busy. Shared <Button> already holds focus when a focused button becomes disabled.",
+    },
+  },
+  create(context) {
+    const ignoreBaseline = context.options?.[0]?.ignoreBaseline === true
+    const filename = repoRelativeLintPath(lintFilename(context))
+    const hits = []
+
+    return {
+      JSXElement(node) {
+        if (jsxElementName(node) !== "button") return
+        const expression = loadingDisabledExpression(node)
+        if (!expression) return
+        const source = context.sourceCode.getText(expression)
+        if (!LOADING_DISABLED_EXPR.test(source)) return
+        hits.push(node)
+      },
+      "Program:exit"() {
+        const allowed = ignoreBaseline
+          ? 0
+          : Number(loadingDisabledButtonBaseline[filename] ?? 0)
+        if (hits.length <= allowed) return
+        for (const node of hits) {
+          context.report({ node, messageId: "loadingDisabledButton" })
+        }
+      },
+    }
+  },
+}
+
 const noLocalFocusRestoreRule = {
   meta: {
     type: "problem",
@@ -1829,6 +1919,8 @@ export const rules = {
   "no-for-key-map-lookup": noForKeyMapLookupRule,
 
   "no-local-focus-restore": noLocalFocusRestoreRule,
+
+  "no-loading-disabled-button": noLoadingDisabledButtonRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

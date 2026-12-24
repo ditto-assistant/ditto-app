@@ -1,0 +1,221 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { notifyError } from "@/lib/errors"
+import Todos from "./Todos"
+
+// The real hooks run against this board, so cards are refetched and redrawn as
+// they are in the app (DITTO-4311).
+type Row = { id: string; title: string; status: string; position: number }
+const server = vi.hoisted(() => ({
+  rows: [] as Row[],
+  fail: false,
+  // Holds writes until released, to look at the page while one is pending.
+  gate: undefined as Promise<void> | undefined,
+}))
+
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
+  fetchDittoAPIOrThrow: async (
+    url: string,
+    schema: { parse: (value: unknown) => unknown },
+    init?: { method?: string; body?: Partial<Row> }
+  ) => {
+    const method = init?.method ?? "GET"
+    const id = /todos\/([^/?]+)/.exec(url)?.[1]
+    if (method !== "GET") {
+      await server.gate
+      if (server.fail) throw new Error("refused")
+    }
+    if (url.endsWith("/history")) return schema.parse({ events: [] })
+    if (method === "GET") return schema.parse({ items: server.rows })
+    if (method === "DELETE") {
+      server.rows = server.rows.filter((row) => row.id !== id)
+      return schema.parse({})
+    }
+    if (method === "PATCH") {
+      server.rows = server.rows.map((row) =>
+        row.id === id ? { ...row, ...init?.body } : row
+      )
+      return schema.parse(server.rows.find((row) => row.id === id))
+    }
+    const position = server.rows.length
+    const row = {
+      status: "open",
+      title: "",
+      ...init?.body,
+      id: `n${position}`,
+      position,
+    }
+    server.rows = [...server.rows, row]
+    return schema.parse(row)
+  },
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "alice" }),
+    isAuthLoading: () => false,
+  }),
+}))
+vi.mock("@solidjs/router", () => ({ useSearchParams: () => [{}, vi.fn()] }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    status: "main",
+    kgID: "",
+    alias: "main",
+  }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemoryBySourcePairID: vi.fn(),
+    isSourcePairLoading: () => false,
+  }),
+}))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isSuccess: true,
+    data: { knowledgeGraphs: [] },
+  }),
+}))
+
+const focusedName = () => document.activeElement?.getAttribute("aria-label")
+const press = (role: string, name: string) => {
+  const control = screen.getByRole(role, { name })
+  control.focus()
+  fireEvent.click(control)
+  flush()
+}
+const deleteCard = async (title: string) => {
+  press("button", `Details for ${title}`)
+  press("button", `Delete ${title}`)
+  const confirm = await screen.findByRole("button", { name: "Delete" })
+  confirm.focus()
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.queryByText(title)).toBeNull())
+}
+const type = (field: HTMLElement, value: string) => {
+  fireEvent.input(field, { target: { value } })
+  flush()
+}
+
+beforeEach(async () => {
+  server.fail = false
+  server.gate = undefined
+  server.rows = [
+    { id: "a", title: "Alpha", status: "open", position: 0 },
+    { id: "b", title: "Bravo", status: "open", position: 1 },
+    { id: "c", title: "Charlie", status: "done", position: 2 },
+  ]
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <ConfirmationDialogProvider>
+        <Todos />
+      </ConfirmationDialogProvider>
+    </QueryClientProvider>
+  ))
+  await screen.findByText("Alpha")
+})
+afterEach(cleanup)
+
+it("keeps focus in the add box, so several to-dos can be typed in a row", async () => {
+  let release = () => {}
+  server.gate = new Promise((resolve) => (release = resolve))
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  box.focus()
+  type(box, "Delta")
+  fireEvent.submit(box.closest("form")!)
+  await waitFor(() => expect(box.readOnly).toBe(true))
+  // A disabled field loses focus in a browser, though not in jsdom.
+  expect(box.disabled).toBe(false)
+  release()
+  await screen.findByText("Delta")
+  await waitFor(() => expect(box.value).toBe(""))
+  expect(box.readOnly).toBe(false)
+  expect(document.activeElement === box).toBe(true)
+})
+
+it("moves focus from the Add button to the box", async () => {
+  type(screen.getByLabelText("New to-do"), "Delta")
+  const add = screen.getByRole("button", { name: "Add" })
+  add.focus()
+  fireEvent.submit(add.closest("form")!)
+  await screen.findByText("Delta")
+  expect(document.activeElement?.id).toBe("todo-new")
+})
+
+it("follows a card to its new column", async () => {
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as not done"))
+})
+
+it("moves to the next card, then the previous one, then any, then the heading", async () => {
+  for (const [title, next] of [
+    ["Alpha", "Mark Bravo as done"],
+    ["Bravo", "Mark Charlie as not done"],
+  ]) {
+    await deleteCard(title)
+    await waitFor(() => expect(focusedName()).toBe(next))
+  }
+  await deleteCard("Charlie")
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("To-dos")
+  )
+  expect(document.activeElement?.tagName).toBe("H1")
+})
+
+it("moves to a neighbour when a card leaves the board as won't do", async () => {
+  press("button", "Details for Bravo")
+  press("button", "Mark Bravo won't do")
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
+})
+
+it("focuses the title to edit, and Edit details after saving or cancelling", async () => {
+  press("button", "Details for Alpha")
+  const edit = async () => {
+    press("button", "Edit details")
+    const title = screen.getByLabelText("Issue title")
+    await waitFor(() => expect(document.activeElement === title).toBe(true))
+    return title
+  }
+  await edit()
+  press("button", "Cancel")
+  await waitFor(() => expect(focusedName()).toBe("Edit details"))
+
+  type(await edit(), "Alpha two")
+  const save = screen.getByRole("button", { name: "Save changes" })
+  save.focus()
+  fireEvent.submit(save.closest("form")!)
+  await waitFor(() => expect(focusedName()).toBe("Edit details"))
+  expect(screen.getByText("Alpha two")).toBeTruthy()
+})
+
+it("leaves focus alone when the person has moved on", async () => {
+  press("checkbox", "Mark Alpha as done")
+  const search = screen.getByLabelText("Search to-dos")
+  search.focus()
+  await screen.findByRole("checkbox", { name: "Mark Alpha as not done" })
+  expect(document.activeElement === search).toBe(true)
+})
+
+it("stays on the pressed control when the change fails", async () => {
+  server.fail = true
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(notifyError).toHaveBeenCalled())
+  expect(focusedName()).toBe("Mark Alpha as done")
+})

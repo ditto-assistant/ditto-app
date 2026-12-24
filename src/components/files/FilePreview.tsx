@@ -32,6 +32,7 @@ import {
   Loader2,
   MessagesSquare,
   Pencil,
+  TriangleAlert,
   WandSparkles,
   X,
 } from "lucide-solid"
@@ -270,6 +271,7 @@ export default function FilePreview(props: {
     | undefined
   const [renaming, setRenaming] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [deleteError, setDeleteError] = createSignal("")
   const [documentOutlineHost, setDocumentOutlineHost] =
     createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
@@ -336,7 +338,14 @@ export default function FilePreview(props: {
   )
   const updateArtifact = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
-  const deleteArtifact = useDeleteAgentArtifact()
+  // The open dialog hides toasts, so it shows its own failures.
+  const reportDeleteError = (message: string): void => {
+    if (!disposed && confirmingDelete()) setDeleteError(message)
+    else toast.error(message)
+  }
+  const deleteArtifact = useDeleteAgentArtifact({
+    onFailure: reportDeleteError,
+  })
   const shareQuery = useAgentArtifactShare(
     () => props.target.agentId,
     () => props.target.artifactId
@@ -2224,6 +2233,7 @@ export default function FilePreview(props: {
   }
 
   const remove = async (): Promise<void> => {
+    setDeleteError("")
     const file = artifact()
     if (!file) return
     const scope = draftScope()
@@ -2238,7 +2248,7 @@ export default function FilePreview(props: {
       (file.kgId ?? "") !== kg ||
       (kg && (!uid || !activeGraph().canWrite || !file.revision))
     ) {
-      toast.error(
+      reportDeleteError(
         t(
           msg(
             "Check your Space access and reopen this file before deleting it."
@@ -2850,7 +2860,10 @@ export default function FilePreview(props: {
                 icon="trash"
                 label="Delete"
                 danger
-                onSelect={() => setConfirmingDelete(true)}
+                onSelect={() => {
+                  setDeleteError("")
+                  setConfirmingDelete(true)
+                }}
               />
             </div>
           </Show>
@@ -3251,6 +3264,12 @@ export default function FilePreview(props: {
                 </Show>
               </DialogDescription>
             </DialogHeader>
+            <Show when={deleteError()}>
+              <div role="alert" class="feedback-dialog-error">
+                <TriangleAlert size={20} aria-hidden="true" />
+                <p>{deleteError()}</p>
+              </div>
+            </Show>
             <DialogFooter class="flex-row gap-2 sm:flex-row">
               <Button
                 variant="outline"

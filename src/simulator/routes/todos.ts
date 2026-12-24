@@ -22,7 +22,34 @@ const PERSONAL = [
   todo(4, "Renew the domain", "done"),
 ]
 
+// Activity from the signed-in person, a member, an agent and Ditto itself.
+const HISTORY = [
+  { at: "2026-11-13T15:00:00.000Z", field: "created", to: "extracted" },
+  {
+    at: "2026-11-13T15:20:00.000Z",
+    actorUid: "sim-member-sam",
+    actorName: "Sam Lee",
+    field: "priority",
+    from: "3",
+    to: "2",
+  },
+  {
+    at: "2026-11-14T09:05:00.000Z",
+    actorUid: "sim-member-unnamed",
+    field: "due",
+    to: "2026-11-20",
+  },
+  {
+    at: "2026-11-14T16:42:00.000Z",
+    actorUid: "sim-member-sam",
+    actorName: "Sam Lee",
+    field: "comment",
+    to: "The morning flight has two seats left.",
+  },
+]
+
 export const todoRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/todos/:id/history", () => ({ events: HISTORY })),
   route("GET", "/api/v5/todos", ({ query }) => ({
     items: query.get("graph")?.startsWith("app_") ? [] : PERSONAL,
     extractionEnabled: false,

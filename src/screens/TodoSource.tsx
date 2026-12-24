@@ -1,4 +1,5 @@
 import { TodoGlyph } from "./TodoGlyph"
+import { todoEventTime } from "./todoEvent"
 import { createSignal, onCleanup, Show } from "solid-js"
 import { agentArtifactContentPath } from "@/api/agentArtifacts"
 import { originalIssue, type TodoSource } from "@/api/todos"
@@ -19,10 +20,6 @@ const providers = new Map([
   ["linear", "Linear"],
   ["github", "GitHub"],
 ])
-const date = (value?: string) =>
-  value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleString()
-    : undefined
 
 export function SourceBadge(props: { source: TodoSource; detail: boolean }) {
   const t = useT()
@@ -67,7 +64,7 @@ export function SourceBadge(props: { source: TodoSource; detail: boolean }) {
             })}
           </span>
         </Show>
-        <Show when={date(props.source.updatedAt)}>
+        <Show when={todoEventTime(props.source.updatedAt)}>
           {(stamp) => (
             <span>
               {t(msg("Updated at source · {{stamp}}"), { stamp: stamp() })}
@@ -108,7 +105,7 @@ export function ImportedEvent(props: {
           </span>
         </span>
         <span class="text-muted-foreground">
-          {date(props.source.createdAt) ?? date(props.at)}
+          {todoEventTime(props.source.createdAt) ?? todoEventTime(props.at)}
         </span>
       </div>
       <Show when={!screenshot() && !fileCaption()}>
@@ -331,7 +328,7 @@ export function CodeHandoff(props: {
     <div class="my-3 flex flex-wrap items-center gap-2">
       <Button
         size="sm"
-        class="h-10 rounded-xl px-4"
+        class="h-auto min-h-10 max-w-full shrink whitespace-normal rounded-xl px-4 py-1"
         aria-describedby={"ship-" + props.issue}
         disabled={
           !validKey() || pending() || !!(props.graph !== "main" && !props.alias)

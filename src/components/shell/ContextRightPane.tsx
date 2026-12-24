@@ -1,8 +1,6 @@
 import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import ConversationContext, {
-  ConversationMemories,
-} from "./ConversationContext"
+import { ConversationMemories } from "./ConversationContext"
 import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
@@ -374,15 +372,6 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
-        <Loading
-          fallback={
-            <p role="status">
-              <T>Loading context…</T>
-            </p>
-          }
-        >
-          <ConversationContext threadId={activeThreadId() ?? "main"} />
-        </Loading>
         <ThreadSubagents threadId={activeThreadId() ?? "main"} />
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />

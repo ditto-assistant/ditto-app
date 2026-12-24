@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read to-do activity more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See who made each change",
+          "description": "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app."
+        }
+      ]
+    }
+  ]
+}

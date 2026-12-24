@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.443.2",
+  "version": "3.448.11",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -52,6 +52,7 @@
     "i18n:extract": "bun scripts/release/prepare-release-i18n.ts && solid-translate extract",
     "i18n:translate": "bun scripts/release/prepare-release-i18n.ts && solid-translate translate",
     "i18n:check": "bun scripts/release/prepare-release-i18n.ts && solid-translate check",
+    "i18n:ratchet": "bun scripts/ci/i18n-missing-ratchet.ts",
     "generate:whats-new": "bun scripts/generate-whats-new.ts",
     "generate:icons": "bun scripts/generate-icons.ts",
     "capabilities:build": "bun scripts/build-capability-manifest.ts",
