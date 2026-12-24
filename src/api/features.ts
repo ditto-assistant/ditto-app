@@ -23,6 +23,7 @@ export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_APP_PAGE_URLS = "app_page_urls"
 export const FLAG_DISCORD = "discord"
 export const FLAG_GOOGLE_MESSAGES = "google_messages"
+export const FLAG_YOUTUBE_GRACEFUL_FALLBACK = "youtube_graceful_fallback"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
 // its main chat, which asks for the Terms and AI-processing consent as chat
@@ -392,6 +393,12 @@ export const FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC =
 // roster and optional attested enclave quorum. Ships OFF globally; Standard
 // Protection is unchanged while it is off.
 export const FLAG_SOVEREIGN_MEMORY = "sovereign_memory"
+
+// Card ask (DITTO-2144): once a new account has finished chat setup and Ditto
+// has answered usefully, one card above Main's composer asks to save a payment
+// card, then separately offers auto top-up. Web only. Ships OFF globally; fails
+// closed while unresolved, or while the backend has no row for it.
+export const FLAG_ONBOARDING_CARD_ASK = "onboarding_card_ask"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

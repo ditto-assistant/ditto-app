@@ -8,6 +8,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import { formatMessageCost } from "@/lib/billingFormat"
 import { AuthRequiredError } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
@@ -61,17 +62,7 @@ export function TaskRecoveryStatus(props: {
     setDownloading(true)
     try {
       const blob = await downloadTaskRecovery(props.job)
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = `workspace-${props.job.id.slice(0, 8)}.tar.gz`
-      document.body.appendChild(anchor)
-      try {
-        anchor.click()
-      } finally {
-        anchor.remove()
-        setTimeout(() => URL.revokeObjectURL(url), 30_000)
-      }
+      downloadBlob(blob, `workspace-${props.job.id.slice(0, 8)}.tar.gz`)
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Couldn't download saved work")),
