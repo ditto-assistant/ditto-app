@@ -12,6 +12,7 @@ import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { msg, T, useT } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
 import {
   type ChatSearchHit,
@@ -314,8 +315,10 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
         <button
           type="button"
           class="context-load-more"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
+          {...busyControlAttrs(query.isFetchingNextPage)}
+          onClick={() => {
+            if (!query.isFetchingNextPage) void query.fetchNextPage()
+          }}
         >
           {query.isFetchingNextPage
             ? t(msg("Loading more…"))
