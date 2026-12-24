@@ -23,11 +23,13 @@ import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useT } from "@/i18n"
 import {
   lastRunText,
   nextCheckText,
   topicStatusText,
 } from "@/lib/instructionLearning"
+import { queryData } from "@/lib/queryData"
 import {
   isControlledResponseStyle,
   RESPONSE_STYLE_CONTROLS,
@@ -39,11 +41,17 @@ import {
   takeRequestedInstructionScope,
 } from "@/lib/settingsDeepLinks"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { InstructionScopePicker } from "./InstructionScopePicker"
+import {
+  buildInstructionScopes,
+  instructionStyleHelp,
+} from "./instructionScopes"
 import PersonalityInstruction from "./PersonalityInstruction"
 import DittoCodeInstructionsEditor from "./DittoCodeInstructionsEditor"
 
 export default function InstructionExtensionsSection() {
   const auth = useAuth()
+  const t = useT()
   const agents = useChatAgents()
   const surfaces = useSurfaceCoordinator()
   // Ditto Code's page opens this tab on its own scope (DITTO-2124).
@@ -58,16 +66,19 @@ export default function InstructionExtensionsSection() {
   const [draft, setDraft] = createStore<{ view: InstructionView | null }>({
     view: null,
   })
-  const choices = createMemo(() =>
-    agents.isPending
-      ? []
-      : (agents.data?.agents ?? []).filter(
-          (a) =>
-            a.kgId === "" &&
-            a.id !== "main" &&
-            a.id !== LEGACY_INSTRUCTION_KEEPER_ID
-        )
+  const scopes = createMemo(() =>
+    buildInstructionScopes(
+      (queryData(agents)?.agents ?? []).filter(
+        (a) =>
+          a.kgId === "" &&
+          a.id !== "main" &&
+          a.id !== LEGACY_INSTRUCTION_KEEPER_ID
+      ),
+      t
+    )
   )
+  const scopeType = () =>
+    scopes().find((scope) => scope.id === agentId())?.type ?? "agent"
   const url = () => instructionUrl(agentId())
   const query = useDittoQuery({
     queryKey: () => ["instructionExtensions", agentId()],
@@ -289,20 +300,15 @@ export default function InstructionExtensionsSection() {
         >
           Apply to
         </label>
-        <ThemedSelect
+        <InstructionScopePicker
           id="instruction-scope"
-          aria-labelledby="instruction-scope-label"
+          labelId="instruction-scope-label"
           value={agentId()}
           disabled={dirty() || dittoCodeDirty() || save.isPending}
-          options={[
-            { value: "", label: "Your account" },
-            { value: "main", label: "Main Agent" },
-            { value: DITTO_CODE_INSTRUCTION_SCOPE, label: "Ditto Code" },
-            ...choices().map((agent) => ({
-              value: agent.id,
-              label: agent.name || "Untitled Ditto",
-            })),
-          ]}
+          options={scopes()}
+          loading={agents.isPending}
+          error={agents.isError}
+          onRetry={() => void agents.refetch()}
           onChange={(value) => {
             setAgentId(value)
             setMessage("")
@@ -364,9 +370,7 @@ export default function InstructionExtensionsSection() {
                   id="instruction-style-help"
                   class="text-xs text-muted-foreground"
                 >
-                  {agentId()
-                    ? "Default uses your account's choice. A choice here applies to this agent only."
-                    : "Default leaves it to Ditto. Agents can override each choice."}
+                  {instructionStyleHelp(scopeType(), t)}
                 </p>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <For each={RESPONSE_STYLE_CONTROLS}>
@@ -684,7 +688,7 @@ export default function InstructionExtensionsSection() {
                 <div class="space-y-3 pt-3">
                   <p class="text-sm text-muted-foreground">
                     {agentId()
-                      ? "Main Ditto learns this agent's preferences from its conversations on this schedule (Hero and Legend). Pausing learning on Your account pauses it here too. Your own edits take priority."
+                      ? "Main Ditto learns preferences from the conversations here on this schedule (Hero and Legend). Pausing learning on Your account pauses it here too. Your own edits take priority."
                       : "Main Ditto checks your memories on a schedule and keeps your preferences updated from clear evidence (Hero and Legend). This applies across your personal agents; each agent can still turn learning off or add its own instructions. Your own edits take priority."}
                   </p>
                   <label class="flex min-h-11 items-center gap-3 text-sm">
