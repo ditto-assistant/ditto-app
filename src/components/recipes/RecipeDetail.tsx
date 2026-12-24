@@ -1,5 +1,7 @@
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
@@ -44,6 +46,7 @@ import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { GoalText } from "@/components/workflows/GoalText"
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -65,6 +68,11 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import {
+  missingApps,
+  stepToolNames,
+  usesConnectableApp,
+} from "@/components/workflows/workflowConnections"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
@@ -77,6 +85,7 @@ import {
   typedDraftFrom,
   typedProblem,
 } from "@/components/workflows/typedInputs"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
@@ -185,6 +194,34 @@ export const RecipeDetail: Component<{
   const preauthorize = usePreauthorizeRecipeStep()
   const isWritable = () => props.writable ?? true
   const isArchived = () => Boolean(recipe().archivedAt)
+
+  // An app can be disconnected after the workflow was saved. Runs then leave
+  // its tools out without saying so, so the step says what is missing.
+  // Runs use the owner's apps, so only the owner is told: anyone else's
+  // catalog says nothing about this workflow. The catalog is large, so it is
+  // read only when a step names an app.
+  const auth = useAuth()
+  const checksApps = createMemo(
+    () =>
+      recipe().userId === auth.user()?.uid &&
+      isWritable() &&
+      !isArchived() &&
+      !isGuide() &&
+      usesConnectableApp((recipe().steps ?? []).flatMap(stepToolNames))
+  )
+  const toolCatalog = useAutomationTools(checksApps)
+  const missingAppsFor = (step: Recipe["steps"][number]) => {
+    if (!checksApps()) return []
+    // An empty catalog is one that has not loaded, not a lost app. Reading the
+    // last answer keeps a slow catalog refresh from holding up the page.
+    const tools = latestQueryData(toolCatalog)?.tools ?? []
+    return tools.length > 0
+      ? missingApps(
+          stepToolNames(step),
+          tools.map((tool) => tool.name)
+        )
+      : []
+  }
 
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
@@ -682,6 +719,27 @@ export const RecipeDetail: Component<{
                         />
                       </Show>
                     </p>
+                    {/* Keyed by app: a catalog refresh mid-connect must not
+                        remount the button that is waiting on it. */}
+                    <For
+                      each={missingAppsFor(s)}
+                      keyed={(requirement) => requirement.app}
+                    >
+                      {(requirement) => (
+                        <p
+                          class="mt-2 text-sm"
+                          data-connect-app={requirement().app}
+                        >
+                          <ConnectAppButton
+                            requirement={requirement()}
+                            look="text"
+                          />{" "}
+                          <span class="text-muted-foreground">
+                            <T>so this step can use it.</T>
+                          </span>
+                        </p>
+                      )}
+                    </For>
                   </div>
                 </div>
               )}
