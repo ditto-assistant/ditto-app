@@ -287,6 +287,48 @@ it("keeps personal setup separate and requires an explicit refill choice", async
     },
   })
 })
+it("authorizes $5 refills at the exact charge when the quote offers them", async () => {
+  mocks.signedIn = true
+  mocks.start
+    .mockResolvedValueOnce({
+      quote: {
+        quoteId: "q",
+        grossCents: 500,
+        feeReserveCents: 0,
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        minimumAutoTopupBudgetCents: 3250,
+        minimumAutoTopupAmountCents: 500,
+        autoTopupProcessingFeeCents: 98,
+        minimumAutoTopupBudgetWithFeeCents: 778,
+      },
+    })
+    .mockResolvedValueOnce({ slug: "personal" })
+  mount()
+  fireEvent.click(await screen.findByText("Personal · Flex"))
+  fireEvent.click(await screen.findByText("Start personal setup"))
+  fireEvent.click(
+    await screen.findByRole("checkbox", {
+      name: /automatically charge \$5\.98 \(\$5 of credits plus a \$0\.98 processing fee\) plus applicable tax when my balance falls below \$2/,
+    })
+  )
+  const input = await screen.findByLabelText("Monthly refill limit (USD)")
+  expect(screen.getByText(/Enter \$\s*7\.78 to \$10,000/)).toBeTruthy()
+  fireEvent.input(input, { target: { value: "20" } })
+  await waitFor(() => expect(input).toHaveValue("20"))
+  fireEvent.click(screen.getByText("Continue to Stripe"))
+  expect(await screen.findByText("Your personal copy is ready")).toBeTruthy()
+  expect(mocks.start).toHaveBeenLastCalledWith("pilot", "", false, "buyer", {
+    personal: true,
+    quoteId: "q",
+    autoTopup: {
+      consent: true,
+      amountCents: 500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 2000,
+      acceptProcessingFee: true,
+    },
+  })
+})
 it("resumes a personal deposit without creating an organization", async () => {
   mocks.signedIn = true
   sessionStorage.setItem("storefront:pilot:buyer:personal", "pending")

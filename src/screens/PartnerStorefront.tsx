@@ -1,4 +1,4 @@
-import type { PaygQuote } from "@/api/payg"
+import { type PaygQuote, paygRefill, paygRefillConsent } from "@/api/payg"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
@@ -54,8 +54,8 @@ export default function PartnerStorefront() {
   const [quote, setQuote] = createSignal<PaygQuote>()
   const [refill, setRefill] = createSignal(false)
   const [limit, setLimit] = createSignal("50")
-  const minimum = () =>
-    Math.max(3250, quote()?.minimumAutoTopupBudgetCents ?? 0)
+  const refillTerms = () => paygRefill(quote())
+  const minimum = () => refillTerms().minimumBudgetCents
   const cap = () => Math.round(Number(limit()) * 100)
   const valid = () =>
     /^\d+(\.\d{1,2})?$/.test(limit()) && cap() >= minimum() && cap() <= 1000000
@@ -110,12 +110,10 @@ export default function PartnerStorefront() {
                   quoteId: currentQuote.quoteId,
                   ...(refill()
                     ? {
-                        autoTopup: {
-                          consent: true,
-                          amountCents: 2500,
-                          thresholdCents: 200,
-                          monthlyBudgetCents: cap(),
-                        },
+                        autoTopup: paygRefillConsent(
+                          paygRefill(currentQuote),
+                          cap()
+                        ),
                       }
                     : {}),
                 }
@@ -378,9 +376,30 @@ export default function PartnerStorefront() {
                                     setRefill(e.currentTarget.checked)
                                   }
                                 />{" "}
-                                Save my card and automatically refill $25 plus
-                                applicable tax when my balance falls below $2
-                                until I turn this off in Billing.
+                                Save my card and automatically{" "}
+                                <Show
+                                  when={refillTerms().feeCents > 0}
+                                  fallback={
+                                    <>
+                                      refill ${refillTerms().amountCents / 100}{" "}
+                                      plus applicable tax
+                                    </>
+                                  }
+                                >
+                                  charge $
+                                  {(
+                                    (refillTerms().amountCents +
+                                      refillTerms().feeCents) /
+                                    100
+                                  ).toFixed(2)}{" "}
+                                  (${refillTerms().amountCents / 100} of credits
+                                  plus a $
+                                  {(refillTerms().feeCents / 100).toFixed(2)}{" "}
+                                  processing fee) plus applicable tax
+                                </Show>{" "}
+                                when my balance falls below $
+                                {refillTerms().thresholdCents / 100} until I
+                                turn this off in Billing.
                               </label>
                               <Show when={refill()}>
                                 <label>
@@ -397,8 +416,8 @@ export default function PartnerStorefront() {
                                   />
                                 </label>
                                 <p>
-                                  Includes tax on refills. Excludes today’s
-                                  deposit and manual purchases. Enter $
+                                  Includes fees and tax on refills. Excludes
+                                  today’s deposit and manual purchases. Enter $
                                   {(minimum() / 100).toFixed(2)} to $10,000.
                                 </p>
                               </Show>
