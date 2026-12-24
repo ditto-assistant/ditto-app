@@ -124,6 +124,52 @@ function hasBroadNonSubjectHas(selector: string): boolean {
   return parts.slice(firstHas + 1).some(isBroadCompound)
 }
 
+/** Whether only elements with some class or id can match the compound. */
+function needsClass(compound: string): boolean {
+  let own = ""
+  scan(compound, (ch, depth) => {
+    if (depth === 0) own += ch
+  })
+  if (/[.#]/.test(own)) return true
+  if (!/^:(?:is|where)\(/.test(compound)) return false
+  return pseudoArguments(compound).every((argument) =>
+    needsClass(compounds(argument).at(-1) ?? "")
+  )
+}
+
+/**
+ * Whether a selector has `X ~ *` or `X + *` where X is not tied to a class
+ * (`* + *`, `[role="switch"] ~ *`, `:has(.a) ~ *`). Chromium then restyles
+ * every element after an insertion, with all its contents: the whole model
+ * list for each row added to it.
+ */
+function restylesLaterSiblings(selector: string): boolean {
+  let combinator = ""
+  let current = ""
+  const steps: { combinator: string; compound: string }[] = []
+  const push = () => {
+    if (current)
+      steps.push({ combinator: combinator || " ", compound: current })
+    if (current) combinator = ""
+    current = ""
+  }
+  scan(selector, (ch, depth) => {
+    if (depth === 0 && /[\s>+~]/.test(ch)) {
+      push()
+      if (ch.trim()) combinator = ch
+    } else current += ch
+  })
+  push()
+  return steps.some(
+    ({ combinator: joined, compound }, i) =>
+      (/[+~]/.test(joined) &&
+        compound.startsWith("*") &&
+        i > 0 &&
+        !needsClass(steps[i - 1].compound)) ||
+      pseudoArguments(compound).some(restylesLaterSiblings)
+  )
+}
+
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
@@ -135,7 +181,7 @@ function cssFiles(dir: string): string[] {
   })
 }
 
-function broadRules(): string[] {
+function rulesMatching(test: (selector: string) => boolean): string[] {
   const found: string[] = []
   for (const file of cssFiles("src")) {
     // Blank comments out, keeping newlines so line numbers stay right.
@@ -146,11 +192,11 @@ function broadRules(): string[] {
       .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (q) =>
         q.replace(/[^\n]/g, "_")
       )
-    const prelude = /(^|[{};])([^{};@]*:has\([^{};]*)\{/g
+    const prelude = /(^|[{};])([^{};@]+)\{/g
     let match: RegExpExecArray | null
     while ((match = prelude.exec(css))) {
       const selector = match[2].replace(/\s+/g, " ").trim()
-      if (!splitSelectorList(selector).some(hasBroadNonSubjectHas)) continue
+      if (!splitSelectorList(selector).some(test)) continue
       const offset = match.index + match[1].length
       const leading = /^\s*/.exec(match[2])?.[0] ?? ""
       const line = css.slice(0, offset + leading.length).split("\n").length
@@ -191,6 +237,19 @@ describe(":has() invalidation cost", () => {
   })
 
   it("no app stylesheet styles bare tags to the right of a :has()", () => {
-    expect(broadRules()).toEqual([])
+    expect(rulesMatching(hasBroadNonSubjectHas)).toEqual([])
+  })
+
+  it("recognises the shapes that restyle every later sibling", () => {
+    expect(restylesLaterSiblings(".list > * + *")).toBe(true)
+    expect(restylesLaterSiblings('.a > b:not([role="switch"] ~ *)')).toBe(true)
+    expect(restylesLaterSiblings(".a:not(:is(.b, :has(.b)) ~ *)")).toBe(true)
+    expect(restylesLaterSiblings(".a:not(.b ~ *)")).toBe(false)
+    expect(restylesLaterSiblings(":is(.a, .b) + *")).toBe(false)
+    expect(restylesLaterSiblings(".a > * > *")).toBe(false)
+  })
+
+  it("no app stylesheet restyles every later sibling", () => {
+    expect(rulesMatching(restylesLaterSiblings)).toEqual([])
   })
 })

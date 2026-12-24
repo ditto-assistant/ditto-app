@@ -26,6 +26,7 @@ import {
   removeAppDomain,
   suggestPlatformLabel,
 } from "@/api/appDomains"
+import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -48,6 +49,8 @@ interface AppDomainsDialogProps {
   /** null while closed; captured when the dialog was opened. */
   target: AppDomainTarget | null
   projectName: string
+  /** Closes a window that hosts this dialog and would cover Settings. */
+  onViewPlans?: () => void
 }
 
 type AddMode = "platform" | "custom"
@@ -105,6 +108,13 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     setCustomInput("")
     setCfFormOpenFor(null)
     setCfToken("")
+  }
+
+  const close = () => {
+    // A draft typed for one app must not be submitted to the next app this
+    // dialog opens for.
+    resetOnClose()
+    props.onClose()
   }
 
   createEffect(
@@ -452,11 +462,7 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
     <Dialog
       open={props.open}
       onOpenChange={(open) => {
-        if (open) return
-        // A draft typed for one app must not be submitted to the next app
-        // this dialog opens for.
-        resetOnClose()
-        props.onClose()
+        if (!open) close()
       }}
     >
       <DialogContent class="max-w-lg max-h-[90vh] overflow-y-auto">
@@ -601,13 +607,22 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
                         </Show>
                       }
                     >
-                      <p class="rounded-md border border-border bg-muted/40 p-2 text-foreground">
-                        <T>
-                          Custom domains require a paid Ditto plan. Upgrade your
-                          plan or use a free <Var>{platformDomain()}</Var>{" "}
-                          address.
-                        </T>
-                      </p>
+                      <div class="space-y-2 rounded-md border border-border bg-muted/40 p-2 text-foreground">
+                        <p>
+                          <T>
+                            Custom domains require a paid Ditto plan. Upgrade
+                            your plan or use a free{" "}
+                            <Var>{platformDomain()}</Var> address.
+                          </T>
+                        </p>
+                        <ViewPlansButton
+                          leave={(open) => {
+                            close()
+                            props.onViewPlans?.()
+                            open()
+                          }}
+                        />
+                      </div>
                     </Show>
                   )}
                 </Show>

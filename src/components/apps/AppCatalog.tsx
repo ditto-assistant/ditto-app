@@ -177,7 +177,10 @@ export type NativeCatalogApp = {
   status?: SettingsAppStatus
   /** Bundle issues are counted by their individual catalog services. */
   attentionCountedInCatalog?: boolean
-  icon?: JSX.Element
+  /** The app's own icon image. */
+  iconUrl?: string
+  /** A drawn icon. A component, so refreshing the list keeps the row's icon. */
+  icon?: Component
   onManage?: () => void
   onConnect?: () => void
   /**
@@ -446,7 +449,7 @@ export const AppCatalog: Component<{
       )
     },
     categories: ["Sports"],
-    icon: <AppIcon url={TEAMSNAP_ICON_URL} alt="" />,
+    iconUrl: TEAMSNAP_ICON_URL,
     connected: false,
     status: "coming-soon",
   }
@@ -494,7 +497,7 @@ export const AppCatalog: Component<{
             name: app.name,
             description: app.description,
             categories: app.categories,
-            icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
+            iconUrl: nativeAppIconURL(app),
             manageOnly: !app.enabled,
             builtIn,
             connected: app.enabled && app.connectionStatus === "connected",
@@ -2810,7 +2813,7 @@ export const AppCatalog: Component<{
                           <SettingsAppRow
                             statusInSummary
                             icon={
-                              app.icon ?? (
+                              <NativeAppIcon app={app}>
                                 <ConnectorLogo
                                   avatar
                                   logoKey={app.logoKey}
@@ -2818,7 +2821,7 @@ export const AppCatalog: Component<{
                                   provider={app.slug}
                                   size={22}
                                 />
-                              )
+                              </NativeAppIcon>
                             }
                             name={app.name}
                             summary={
@@ -3054,6 +3057,23 @@ const nativeConnectActionLabel = (
       ? t(msg("Check {{name}} connection"), { name: app.name })
       : t(msg("Connect {{name}}"), { name: app.name })
 
+/** The app's own icon, or the logo passed as children when it has none. */
+const NativeAppIcon: Component<{
+  app: NativeCatalogApp
+  children: JSX.Element
+}> = (props) => (
+  <Show
+    when={props.app.iconUrl !== undefined}
+    fallback={
+      <Show when={props.app.icon} keyed fallback={props.children}>
+        {(Icon) => <Icon />}
+      </Show>
+    }
+  >
+    <AppIcon url={props.app.iconUrl} alt="" />
+  </Show>
+)
+
 const NativeCatalogAppRow: Component<{
   app: NativeCatalogApp
   view: CatalogView
@@ -3091,25 +3111,20 @@ const NativeCatalogAppRow: Component<{
             props.view === "list" ? "h-10 w-10" : "h-12 w-12 rounded-xl"
           )}
         >
-          <Show
-            when={props.app.icon || props.app.slug !== "github"}
-            fallback={<Github class="h-5 w-5" aria-hidden="true" />}
-          >
+          <NativeAppIcon app={props.app}>
             <Show
-              when={props.app.icon}
-              fallback={
-                <ConnectorLogo
-                  logoKey={props.app.logoKey}
-                  logoUrl={props.app.logoUrl}
-                  provider={props.app.slug}
-                  size={22}
-                  aria-label={`${props.app.name} logo`}
-                />
-              }
+              when={props.app.slug !== "github"}
+              fallback={<Github class="h-5 w-5" aria-hidden="true" />}
             >
-              {props.app.icon}
+              <ConnectorLogo
+                logoKey={props.app.logoKey}
+                logoUrl={props.app.logoUrl}
+                provider={props.app.slug}
+                size={22}
+                aria-label={`${props.app.name} logo`}
+              />
             </Show>
-          </Show>
+          </NativeAppIcon>
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex min-w-0 flex-wrap items-center gap-2">

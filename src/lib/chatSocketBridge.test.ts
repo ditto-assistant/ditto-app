@@ -2848,6 +2848,24 @@ describe("provider authentication recovery", () => {
       )
     ).toContain("organization license")
   })
+
+  it("names the person's own key, not Ditto usage or throttling, when it can't pay", () => {
+    for (const [code, text] of [
+      ["provider_insufficient_credits", "out of credits"],
+      ["provider_key_limit_reached", "reached its spending limit"],
+    ] as const) {
+      const message = streamErrorDisplayMessage(
+        event({
+          type: "stream.error",
+          code,
+          error: "429 insufficient_quota: check your quota",
+        })
+      )
+      expect(message).toContain(text)
+      expect(message).toContain("Settings → Models")
+      expect(message).not.toMatch(/limiting requests|out of usage/)
+    }
+  })
 })
 
 describe("neutral stream.done terminals (chat_failure_classification_v2)", () => {

@@ -492,10 +492,13 @@ export function NewThreadModal() {
     setEditingSession(null)
   }
 
-  const handleRequestClose = () => {
+  const handleRequestClose = () => requestClose()
+  /** Closes after any discard confirmation, then runs `afterClose`. */
+  const requestClose = (afterClose?: () => void) => {
     if (isSaving() || confirmingDiscard) return
     if (!hasUnsavedDraft()) {
       handleClose()
+      afterClose?.()
       return
     }
     const returnFocusTarget =
@@ -522,6 +525,7 @@ export function NewThreadModal() {
         if (disposed) return
         if (confirmed) {
           handleClose()
+          afterClose?.()
           return
         }
         if (returnFocusTarget?.isConnected) {
@@ -1207,7 +1211,10 @@ export function NewThreadModal() {
                     <AgentPublishSection agentId={sessionAgentId(session())} />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
-                    <AgentEmailSection agentId={sessionAgentId(session())} />
+                    <AgentEmailSection
+                      agentId={sessionAgentId(session())}
+                      onViewPlans={requestClose}
+                    />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
                       agentId={sessionAgentId(session())}

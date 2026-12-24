@@ -21,6 +21,8 @@ import { type CompanyMember } from "@/api/companies"
 import {
   getPayg,
   type PaygQuote,
+  paygRefill,
+  paygRefillConsent,
   previewPaygDeposit,
   startPaygCheckout,
 } from "@/api/payg"
@@ -55,10 +57,6 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 // Whole dollars where exact, as heyditto.ai/pricing writes them ($19, not $19.00).
 const planPrice = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : money(cents)
-// The refill terms a Flex deposit authorizes. Checkout sends exactly these, so
-// the consent text must read them rather than repeat the numbers.
-const PAYG_REFILL_CENTS = 2500
-const PAYG_REFILL_BELOW_CENTS = 200
 const PAYG_LIMIT_MAX_CENTS = 1_000_000
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
 // The org owner's Pro plan, with its included and extra seats, funds an org.
@@ -102,8 +100,11 @@ const WebResourcePlanCard: Component<{
   const [paygConsent, setPaygConsent] = createSignal(false)
   const [paygMonthlyLimit, setPaygMonthlyLimit] = createSignal("100")
   const paygLimitValidationID = createUniqueId()
-  const paygLimitMinCents = () =>
-    paygQuote()?.minimumAutoTopupBudgetCents ?? 3250
+  // The refill terms a Flex deposit authorizes. Checkout sends exactly these,
+  // so the consent text must read them rather than repeat the numbers.
+  const paygTerms = () => paygRefill(paygQuote())
+  const paygChargeCents = () => paygTerms().amountCents + paygTerms().feeCents
+  const paygLimitMinCents = () => paygTerms().minimumBudgetCents
   const paygLimitError = () => {
     const raw = paygMonthlyLimit().trim()
     const limit = Number(raw)
@@ -453,12 +454,10 @@ const WebResourcePlanCard: Component<{
     setFundingRecoveryIntent("deposit")
     setBusy(true)
     try {
-      const session = await startPaygCheckout(authorizedQuote.quoteId, {
-        consent: true,
-        amountCents: PAYG_REFILL_CENTS,
-        thresholdCents: PAYG_REFILL_BELOW_CENTS,
-        monthlyBudgetCents: paygLimitCents(),
-      })
+      const session = await startPaygCheckout(
+        authorizedQuote.quoteId,
+        paygRefillConsent(paygRefill(authorizedQuote), paygLimitCents())
+      )
       if (owner === identity) {
         if (import.meta.env.VITE_SIMULATOR) {
           const { showDemoHandoff } = await import("@/simulator/demoHandoff")
@@ -1588,12 +1587,12 @@ const WebResourcePlanCard: Component<{
                                 one{" "}
                                 <Var>
                                   {formatCredits(
-                                    (PAYG_REFILL_CENTS / 100) *
+                                    (paygTerms().amountCents / 100) *
                                       plans().creditUnitsPerUSD,
                                     t
                                   )}
                                 </Var>{" "}
-                                (<Var>{planPrice(PAYG_REFILL_CENTS)}</Var>)
+                                (<Var>{planPrice(paygChargeCents())}</Var>)
                                 refill plus tax.
                               </T>
                             </p>
@@ -1604,7 +1603,7 @@ const WebResourcePlanCard: Component<{
                                   balance drops below{" "}
                                   <Var>
                                     {formatCredits(
-                                      (PAYG_REFILL_BELOW_CENTS / 100) *
+                                      (paygTerms().thresholdCents / 100) *
                                         plans().creditUnitsPerUSD,
                                       t
                                     )}
@@ -1617,20 +1616,28 @@ const WebResourcePlanCard: Component<{
                                   Refill size:{" "}
                                   <Var>
                                     {formatCredits(
-                                      (PAYG_REFILL_CENTS / 100) *
+                                      (paygTerms().amountCents / 100) *
                                         plans().creditUnitsPerUSD,
                                       t
                                     )}
                                   </Var>{" "}
-                                  (<Var>{planPrice(PAYG_REFILL_CENTS)}</Var>{" "}
+                                  (<Var>{planPrice(paygChargeCents())}</Var>{" "}
                                   plus tax).
                                 </T>
+                                <Show when={paygTerms().feeCents > 0}>
+                                  {" "}
+                                  <T>
+                                    Each charge includes a{" "}
+                                    <Var>{money(paygTerms().feeCents)}</Var>{" "}
+                                    processing fee, which adds no credits.
+                                  </T>
+                                </Show>
                               </li>
                               <li>
                                 <T>
-                                  Monthly cap: includes tax and resets on the
-                                  1st of each month (UTC). Change or turn off
-                                  anytime below.
+                                  Monthly cap: includes fees and tax and resets
+                                  on the 1st of each month (UTC). Change or turn
+                                  off anytime below.
                                 </T>
                               </li>
                             </ul>
@@ -1650,16 +1657,18 @@ const WebResourcePlanCard: Component<{
                                     {planPrice(payment().depositAmountCents)}
                                   </Var>{" "}
                                   starter pack and let Ditto save my card for{" "}
-                                  <Var>{planPrice(PAYG_REFILL_CENTS)}</Var>{" "}
-                                  auto-refills when my balance drops below{" "}
+                                  <Var>{planPrice(paygChargeCents())}</Var>{" "}
+                                  auto-refills (plus tax) when my balance drops
+                                  below{" "}
                                   <Var>
                                     {formatCredits(
-                                      (PAYG_REFILL_BELOW_CENTS / 100) *
+                                      (paygTerms().thresholdCents / 100) *
                                         plans().creditUnitsPerUSD,
                                       t
                                     )}
                                   </Var>
-                                  , up to my monthly refill cap including tax.
+                                  , up to my monthly refill cap including fees
+                                  and tax.
                                 </T>
                               </span>
                             </label>

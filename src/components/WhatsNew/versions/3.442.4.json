@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep conversations working with saved tool activity",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open conversations with saved tool activity",
+          "description": "Fixed an issue that could cause a conversation to crash when it included saved tool activity."
+        }
+      ]
+    }
+  ]
+}

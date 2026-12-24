@@ -6,6 +6,8 @@ vi.mock("@/lib/platform", () => ({ isNativePlatform: () => platform.native }))
 import {
   getPayg,
   PaygQuoteSchema,
+  paygRefill,
+  paygRefillConsent,
   previewPaygDeposit,
   startPaygCheckout,
 } from "./payg"
@@ -75,6 +77,52 @@ describe("settled PAYG deposit and immutable quote", () => {
       quoteId: "displayed-quote",
       returnUrl: `${window.location.origin}/settings/usage`,
       autoTopup: terms,
+    })
+  })
+  it("offers $5 refills with the quoted fee only when the server reports them", () => {
+    const quote = {
+      quoteId: "q",
+      currency: "usd",
+      expiresAt: "2026-12-27T23:00:00Z",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
+      minimumAutoTopupBudgetCents: 3250,
+    }
+    const before = paygRefill(PaygQuoteSchema.parse(quote))
+    expect(before).toEqual({
+      amountCents: 2500,
+      feeCents: 0,
+      thresholdCents: 200,
+      minimumBudgetCents: 3250,
+    })
+    expect(paygRefillConsent(before, 5000)).toEqual({
+      consent: true,
+      amountCents: 2500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 5000,
+    })
+    const after = paygRefill(
+      PaygQuoteSchema.parse({
+        ...quote,
+        minimumAutoTopupAmountCents: 500,
+        autoTopupProcessingFeeCents: 98,
+        minimumAutoTopupBudgetWithFeeCents: 778,
+      })
+    )
+    expect(after).toEqual({
+      amountCents: 500,
+      feeCents: 98,
+      thresholdCents: 200,
+      minimumBudgetCents: 778,
+    })
+    expect(paygRefillConsent(after, 5000)).toEqual({
+      consent: true,
+      amountCents: 500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 5000,
+      acceptProcessingFee: true,
     })
   })
   it("accepts a full $5 grant with no collection-fee deduction", () => {

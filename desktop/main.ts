@@ -154,6 +154,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  DESKTOP_CONNECTOR_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
@@ -1783,7 +1784,10 @@ async function clearDesktopAuthProviderSessionData(): Promise<void> {
   await session.defaultSession.clearData({
     dataTypes: ["cookies", "localStorage", "indexedDB", "serviceWorkers"],
     originMatchingMode: "third-parties-included",
-    origins: [...DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS],
+    origins: [
+      ...DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+      ...DESKTOP_CONNECTOR_SESSION_ORIGINS,
+    ],
   })
 }
 

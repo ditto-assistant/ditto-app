@@ -8,6 +8,9 @@
  *    plain, wrapped, multiline, trailing-newline, and inline-markdown drafts.
  * 2. Editor and ghost overlay padding, font size, and line height stay aligned.
  * 3. Tab accepts and Escape dismisses the completion at phone and desktop widths.
+ * 4. A mouse click on a follow-up suggestion in the empty composer only focuses
+ *    the field, its key hint still accepts, and a tap on touch still inserts
+ *    (DITTO-4303).
  *
  * Usage:
  *   SIMULATOR_URL=http://127.0.0.1:4173 bun scripts/tests/simulator-completion-layout.ts
@@ -229,6 +232,34 @@ async function typeDraft(page: Page, text: string): Promise<void> {
   }
 }
 
+/** Send a message, so its finished reply offers a follow-up suggestion. */
+async function showFollowUp(page: Page): Promise<string> {
+  await typeDraft(page, "Summarize the decisions.")
+  await page.getByLabel("Send message").click()
+  await page
+    .locator(
+      '[data-testid="prompt-suggestion-ghost"][data-mode="followup"][data-streaming="false"]'
+    )
+    .waitFor({ state: "visible", timeout: 30_000 })
+  // Start as a reader does: away from the composer.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
+  await page.waitForTimeout(250)
+  return page.getByTestId("prompt-suggestion-text").innerText()
+}
+
+const followUpCases = [
+  {
+    name: "desktop-1280-followup-click",
+    viewport: { width: 1280, height: 800 },
+    hasTouch: false,
+  },
+  {
+    name: "phone-390-followup-tap",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  },
+]
+
 const layoutCases = [
   {
     name: "desktop-1280-plain",
@@ -395,6 +426,74 @@ try {
       console.log(
         `PASS ${testCase.name} (${testCase.viewport.width}x${testCase.viewport.height}, overlaps=${result.overlaps.length})`
       )
+    } finally {
+      await context.close()
+    }
+  }
+
+  for (const testCase of followUpCases) {
+    const context = await browser.newContext({
+      viewport: testCase.viewport,
+      hasTouch: testCase.hasTouch,
+      isMobile: testCase.hasTouch,
+      deviceScaleFactor: 2,
+    })
+    const page = await context.newPage()
+    try {
+      await openPromptAutocompleteChat(page)
+      const suggestion = await showFollowUp(page)
+      const editor = page.getByTestId("chat-composer-textarea")
+      const box = await page.getByTestId("prompt-suggestion-text").boundingBox()
+      assert(box, `${testCase.name}: suggestion has no box`)
+      const x = box.x + Math.min(60, box.width / 2)
+      const y = box.y + 11
+
+      if (testCase.hasTouch) {
+        await page.touchscreen.tap(x, y)
+        await page.waitForTimeout(100)
+        assert.equal(
+          await readComposerValue(editor),
+          suggestion,
+          `${testCase.name}: tapping the suggestion should insert it`
+        )
+      } else {
+        await page.mouse.click(x, y)
+        await page.waitForTimeout(100)
+        assert.equal(
+          await readComposerValue(editor),
+          "",
+          `${testCase.name}: clicking to focus inserted the suggestion`
+        )
+        assert(
+          await editor.evaluate((node) =>
+            node.contains(document.activeElement)
+          ),
+          `${testCase.name}: the click did not focus the composer`
+        )
+        if (artifactDir) {
+          await page
+            .locator(".composer-form-body")
+            .screenshot({ path: resolve(artifactDir, `${testCase.name}.png`) })
+        }
+        await page.getByTestId("prompt-suggestion-key").click()
+        assert.equal(
+          await readComposerValue(editor),
+          suggestion,
+          `${testCase.name}: the key hint should still accept`
+        )
+
+        await page.reload({ waitUntil: "domcontentloaded" })
+        await openPromptAutocompleteChat(page)
+        await showFollowUp(page)
+        await page.mouse.click(x, y)
+        await page.keyboard.type("Say hi")
+        assert.equal(
+          await readComposerValue(editor),
+          "Say hi",
+          `${testCase.name}: typing should replace the suggestion`
+        )
+      }
+      console.log(`PASS ${testCase.name}`)
     } finally {
       await context.close()
     }
