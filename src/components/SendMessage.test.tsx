@@ -16316,6 +16316,33 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps the message in the box when Send is pressed offline, then sends it once (DITTO-4051)", async () => {
+      let online = false
+      const onLine = vi
+        .spyOn(window.navigator, "onLine", "get")
+        .mockImplementation(() => online)
+      try {
+        mockMessage[1]("Are you there?")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your message is still in the box; send it when you reconnect.",
+            { id: "composer-offline" }
+          )
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Are you there?")
+        expect(screen.queryByLabelText(/stop/i)).not.toBeInTheDocument()
+
+        online = true
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      } finally {
+        onLine.mockRestore()
+      }
+    })
+
     it("recovers an upload interrupted by going offline and sends it once", async () => {
       let online = false
       const onLine = vi
@@ -16355,7 +16382,8 @@ describe("SendMessage", () => {
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() =>
           expect(toast.error).toHaveBeenCalledWith(
-            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then.",
+            { id: "composer-offline" }
           )
         )
         expect(mockPrompt).not.toHaveBeenCalled()
