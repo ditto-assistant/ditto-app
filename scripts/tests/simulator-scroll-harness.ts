@@ -3497,9 +3497,6 @@ async function main() {
               const stage = header.closest(".shell-stage")!
               const stageBox = stage.getBoundingClientRect()
               const edge = getComputedStyle(stage, "::before")
-              const shell = stage.closest(".product-shell")!
-              const shellStyle = getComputedStyle(shell)
-              const outerCorner = getComputedStyle(shell, "::after")
               const composerLayer = field.closest(
                 ".primary-compose-shell, .chat-compose-boundary"
               )
@@ -3563,20 +3560,9 @@ async function main() {
                 opaqueCover:
                   headerStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
-                outerCorner: {
-                  radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--app-shell-corner-radius")
-                  ),
-                  sidebarRadius: Number.parseFloat(
-                    getComputedStyle(sidebar).borderBottomRightRadius
-                  ),
-                  width: Number.parseFloat(outerCorner.width),
-                  height: Number.parseFloat(outerCorner.height),
-                  gridColumnStart: outerCorner.gridColumnStart,
-                  gridColumnEnd: outerCorner.gridColumnEnd,
-                  right: Number.parseFloat(outerCorner.right),
-                  bottom: Number.parseFloat(outerCorner.bottom),
-                },
+                sidebarCornerRadius: Number.parseFloat(
+                  getComputedStyle(sidebar).borderBottomRightRadius
+                ),
                 edge: {
                   position: edge.position,
                   left: Number.parseFloat(edge.left),
@@ -3708,24 +3694,14 @@ async function main() {
                 original.toggle.y + original.toggle.height / 2
               )
             const edge = original.edge
-            const corner = original.outerCorner
-            const cornerExtent = corner.radius + 1
             if (
-              !Number.isFinite(corner.radius) ||
-              corner.radius <= 0 ||
-              corner.sidebarRadius !== corner.radius ||
-              corner.width !== cornerExtent ||
-              corner.height !== cornerExtent ||
-              corner.gridColumnStart !== "1" ||
-              corner.gridColumnEnd !== "2" ||
-              corner.right !== -1 ||
-              corner.bottom !== 0 ||
+              original.sidebarCornerRadius !== 0 ||
               edge.position !== "absolute" ||
               edge.left !== 0 ||
               edge.top !== 0 ||
-              edge.bottom !== cornerExtent ||
+              edge.bottom !== 0 ||
               edge.width !== 1 ||
-              Math.abs(edge.height + cornerExtent - edge.stageHeight) > 1 ||
+              Math.abs(edge.height - edge.stageHeight) > 1 ||
               edge.color === "rgba(0, 0, 0, 0)" ||
               !edge.matchesHeaderStroke ||
               edge.composerZIndex === null ||
@@ -3735,7 +3711,7 @@ async function main() {
               edge.pointerEvents !== "none"
             )
               throw new Error(
-                `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
+                `desktop stage edge does not run straight to the bottom: ${JSON.stringify({ edge, corner: original.sidebarCornerRadius })}`
               )
             await toggleAtSamePosition()
             await expand.waitFor({ state: "visible" })

@@ -1210,6 +1210,9 @@ export const NotificationsPopover: Component<{
   const t = useT()
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
+  // The docked panel leaves a notch for the header's own actions, as wide as
+  // they are: the bell alone, or with Live beside it.
+  const [barActionsWidth, setBarActionsWidth] = createSignal<number>()
   const active = () => notificationsPopoverOpen() && !props.suppressed
   // The drawer frame is chrome; its body reads query-backed notification
   // state. Mounting the body in the bell's own flush entangled the click with
@@ -1232,6 +1235,10 @@ export const NotificationsPopover: Component<{
   // it, so keyboard users return to the control that opened the drawer.
   createEffect(active, (open) => {
     if (!open) return
+    setBarActionsWidth(
+      document.querySelector<HTMLElement>(".shell-header > .header-actions")
+        ?.offsetWidth || undefined
+    )
     const revision = focusRevision
     queueMicrotask(() => {
       if (revision === focusRevision && active())
@@ -1292,6 +1299,9 @@ export const NotificationsPopover: Component<{
       style={{
         "--details-size": notificationsDock()?.width
           ? `${notificationsDock()?.width}px`
+          : undefined,
+        "--bar-actions-width": barActionsWidth()
+          ? `${barActionsWidth()}px`
           : undefined,
       }}
       inert={!active()}

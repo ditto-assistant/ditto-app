@@ -17,7 +17,6 @@
     --app-desktop-icon-rail-width: 60px;
     --app-bar-pill-height: 34px;
     --app-bar-side-reserve: 140px;
-    --app-shell-corner-radius: 16px;
     grid-template-columns: var(--app-desktop-sidebar-width, 288px) minmax(
         0,
         1fr
@@ -33,7 +32,7 @@
     min-height: 0;
     overflow: hidden;
     border: 0;
-    border-radius: 0 0 var(--app-shell-corner-radius) 0;
+    border-radius: 0;
     margin: 0;
     background: var(--app-studio-sidebar, var(--app-raised));
   }

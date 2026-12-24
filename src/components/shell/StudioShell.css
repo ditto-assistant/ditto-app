@@ -1318,8 +1318,7 @@ html .product-shell.studio-shell .settings-header-trigger {
     --app-desktop-header-height: 48px;
     /* No icon rail (DITTO-1753): tools live in the pane's launcher. */
     --app-desktop-rail-width: 0px;
-    --app-shell-corner-radius: 16px;
-    --app-header-join-radius: var(--app-shell-corner-radius);
+    --app-header-join-radius: 16px;
     grid-template-columns: var(--app-desktop-sidebar-width, 248px) minmax(
         0,
         1fr
@@ -1336,34 +1335,16 @@ html .product-shell.studio-shell .settings-header-trigger {
     position: absolute;
     z-index: 39;
     top: 0;
-    bottom: calc(var(--app-shell-corner-radius) + 1px);
+    bottom: 0;
     left: 0;
     width: 1px;
     pointer-events: none;
     background: var(--app-bar-border);
   }
-  /* Anchor the outer curve to the actual grid track, including while its
-     width transitions. It extends one pixel to meet the stage's edge. */
-  .studio-shell.product-shell::after {
-    content: "";
-    position: absolute;
-    grid-column: 1 / 2;
-    grid-row: 1 / 2;
-    right: -1px;
-    bottom: 0;
-    z-index: 40;
-    width: calc(var(--app-shell-corner-radius) + 1px);
-    height: calc(var(--app-shell-corner-radius) + 1px);
-    border-right: 1px solid var(--app-bar-border);
-    border-bottom: 1px solid var(--app-bar-border);
-    border-bottom-right-radius: calc(var(--app-shell-corner-radius) + 1px);
-    background: var(--app-studio-sidebar, var(--app-raised));
-    pointer-events: none;
-  }
   .studio-shell .desktop-sidebar {
     display: block;
     border: 0;
-    border-radius: 0 0 var(--app-shell-corner-radius) 0;
+    border-radius: 0;
     overflow: hidden;
     margin: 0;
     background: var(--app-studio-sidebar, var(--app-raised));
@@ -2084,28 +2065,19 @@ html[data-interface-input="keyboard"]
     padding-inline: 0;
     overflow-x: hidden;
   }
-  .studio-shell.product-shell.is-desktop-rail-only .desktop-sidebar {
-    border-radius: 0;
-  }
   /* Held back (onboarding), the pane takes no width: the stage's own edge
-     and outer curve belong to the panel and stand down with it. */
-  .studio-shell.product-shell.is-desktop-rail-only:not(
-      .is-desktop-icon-rail
-    )::after,
+     belongs to the panel and stands down with it. */
   .studio-shell.product-shell.is-desktop-rail-only:not(.is-desktop-icon-rail)
     .shell-stage::before {
     display: none;
   }
   /* Folded by the person, the pane is an icon rail (StudioRail.css): a
-     narrow track that keeps the panel's edge and outer curve. */
+     narrow track that keeps the panel's edge. */
   .studio-shell.product-shell {
     --app-desktop-icon-rail-width: 60px;
   }
   .studio-shell.product-shell.is-desktop-rail-only.is-desktop-icon-rail {
     grid-template-columns: var(--app-desktop-icon-rail-width) minmax(0, 1fr);
-  }
-  .studio-shell.product-shell.is-desktop-icon-rail .desktop-sidebar {
-    border-radius: 0 0 var(--app-shell-corner-radius) 0;
   }
 
   .studio-panel {
@@ -3218,7 +3190,7 @@ html:not(.dark) .studio-shell.product-shell {
   border-radius: 0 !important;
   box-shadow: none;
   --notch-right: calc(100% - 56px);
-  --notch-left: calc(100% - 136px);
+  --notch-left: calc(100% - var(--bar-actions-width, 66px) - 70px);
   --notch-bottom: calc(env(safe-area-inset-top, 0px) + 50px);
   clip-path: polygon(
     0 0,
@@ -3247,19 +3219,46 @@ html:not(.dark) .studio-shell.product-shell {
   border-left-color: var(--app-bar-border, var(--app-line));
   background: var(--app-studio-sidebar, var(--app-raised)) !important;
 }
+/* One row: the two actions, the bar's bell in the notch, close. */
 .header-notifications-drawer[data-docked="true"] .notifications-header-actions {
+  container: notifications-actions / inline-size;
+  grid-area: 1 / 1;
+  flex-wrap: nowrap;
   justify-content: flex-start;
-  margin-inline: -8px;
+  gap: 6px;
+  margin-left: -8px;
+  /* From the close button's track to 6px short of the notch. */
+  margin-right: calc(var(--bar-actions-width, 66px) + 12px);
+}
+.header-notifications-drawer[data-docked="true"] .notifications-view-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+@container notifications-actions (max-width: 168px) {
+  .header-notifications-drawer[data-docked="true"] .notifications-view-all {
+    padding: 0 3px;
+  }
+}
+/* The panel is named for screen readers; its row has no room for a title. */
+.header-notifications-drawer[data-docked="true"] .notifications-header h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 #v2-top-drawer-root
   .header-notifications-drawer[data-docked="true"]
   .notifications-view-all {
-  min-height: 32px;
-  padding: 0 8px;
   border-color: transparent;
   background: transparent;
   color: var(--app-muted);
-  font-size: 12px;
 }
 #v2-top-drawer-root
   .header-notifications-drawer[data-docked="true"]
@@ -3335,10 +3334,14 @@ html:not(.dark) .studio-shell.product-shell {
 }
 
 .header-notifications-drawer[data-docked="true"] .notifications-header {
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 0;
   flex: none;
   padding: 6px 20px 10px;
 }
 .header-notifications-drawer[data-docked="true"] .top-drawer-icon-button {
+  grid-area: 1 / 2;
   justify-self: end;
   margin-right: -10px;
 }
