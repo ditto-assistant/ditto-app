@@ -379,6 +379,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
@@ -411,6 +412,7 @@ import {
   runAside,
 } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
 import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
@@ -5617,7 +5619,50 @@ export default function SendMessage(props: SendMessageProps) {
       if (stopRequest() === request) setStopRequest(null)
     }
   }
-  const handleStopGeneration = () => stopGeneration()
+  const focusableComposer = () =>
+    canFocusTextareaNode(textAreaRef) ? textAreaRef : null
+
+  const handleStopGeneration = (event: MouseEvent) => {
+    // Stop is disabled as soon as it is pressed, which drops keyboard focus to
+    // the top of the page. Pointer presses are left alone: focusing the
+    // composer would open the on-screen keyboard.
+    if (event.detail === 0) {
+      ignoreHeldKey()
+      focusableComposer()?.focus({ preventScroll: true })
+      // While files upload the composer is disabled until the send is undone.
+      holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+    }
+    void stopGeneration()
+  }
+
+  // Stop also goes away when the reply ends by itself. If the keyboard was on
+  // it (Send becomes Stop in place, so sending by keyboard counts), move on to
+  // the composer.
+  createEffect(showStopInSendSlot, (shown) => {
+    if (!shown) return
+    const isKeyboardOnStop = (element: Element | null) =>
+      !!element?.closest(".composer-send-slot") &&
+      element.matches(":focus-visible")
+    let keyboardOnStop = isKeyboardOnStop(document.activeElement)
+    const onFocusIn = (event: FocusEvent) => {
+      keyboardOnStop =
+        event.target instanceof Element && isKeyboardOnStop(event.target)
+    }
+    const onPointerDown = () => {
+      keyboardOnStop = false
+    }
+    document.addEventListener("focusin", onFocusIn)
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => {
+      document.removeEventListener("focusin", onFocusIn)
+      document.removeEventListener("pointerdown", onPointerDown, true)
+      if (keyboardOnStop)
+        holdFocusWhileDropped(focusableComposer, {
+          preventScroll: true,
+          windowMs: 1000,
+        })
+    }
+  })
 
   const uploadFiles = async (fileArrays: {
     images: Array<string | File>
@@ -10356,9 +10401,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const focusAfterAttachmentRemoval = (e: MouseEvent) =>
-    moveFocusAfterAttachmentRemoval(e, () =>
-      canFocusTextareaNode(textAreaRef) ? textAreaRef : null
-    )
+    moveFocusAfterAttachmentRemoval(e, focusableComposer)
 
   const createImageClearHandler = (image: string | File) => (e: MouseEvent) => {
     e.preventDefault()
@@ -13403,9 +13446,9 @@ export default function SendMessage(props: SendMessageProps) {
                               <Tooltip>
                                 <TooltipTrigger
                                   type="button"
-                                  onClick={() => {
+                                  onClick={(event: MouseEvent) => {
                                     if (showStopInSendSlot()) {
-                                      handleStopGeneration()
+                                      handleStopGeneration(event)
                                       return
                                     }
                                     handleSubmit()

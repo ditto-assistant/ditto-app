@@ -10968,6 +10968,46 @@ describe("SendMessage", () => {
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
+    it("moves keyboard focus to the composer when Stop is pressed", () => {
+      mockCancelPrompt.mockImplementation(() => new Promise(() => {}))
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      fireEvent.keyDown(stop, { key: "Enter" })
+      stop.focus()
+      fireEvent.click(stop, { detail: 0 })
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveFocus()
+      expect(mockCancelPrompt).toHaveBeenCalledOnce()
+    })
+
+    it("leaves focus alone when Stop is pressed with a pointer", () => {
+      mockCancelPrompt.mockImplementation(() => new Promise(() => {}))
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      fireEvent.keyDown(stop, { key: "Shift" })
+      stop.focus()
+      fireEvent.click(stop, { detail: 1 })
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveFocus()
+    })
+
+    it("moves keyboard focus to the composer when the reply ends while Stop has it", async () => {
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      // jsdom never matches :focus-visible.
+      vi.spyOn(stop, "matches").mockReturnValue(true)
+      fireEvent.keyDown(stop, { key: "Tab" })
+      stop.focus()
+      mockIsWaitingForResponse[1](false)
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Stop generation")).toBeNull()
+      )
+      await waitFor(() =>
+        expect(screen.getByTestId("chat-composer-textarea")).toHaveFocus()
+      )
+    })
+
     it("stops only the open Ditto's thread, not every stream (ditto-app#2243)", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company",
