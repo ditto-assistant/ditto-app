@@ -286,8 +286,8 @@ describe("native permission changes in device settings", () => {
   })
 })
 
-// backend#2833: a redacted push says "A file was shared with you" / "Open Ditto
-// to see it." and carries identifiers only. Its text must come from the inbox.
+// A redacted push says "A file was shared with you" / "Open Ditto to see it."
+// and carries identifiers only. Its text must come from the inbox.
 describe("redacted foreground pushes (#2928)", () => {
   function receiveRedacted(id: string, type: string, extra = {}) {
     mocks.listeners.get("notificationReceived")!({
@@ -318,6 +318,37 @@ describe("redacted foreground pushes (#2928)", () => {
     )
     expect(mocks.refreshInboxNotification).toHaveBeenCalledWith("n-share", "qa")
     expect(handleIncomingNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("resolves an encrypted Space's push, link included, from the inbox row", async () => {
+    mocks.refreshInboxNotification.mockResolvedValue(
+      NotificationSchema.parse({
+        notificationId: "n-sealed",
+        type: "workflow_needs_you",
+        kind: "workflow_needs_you",
+        title: "Approve the supplier email",
+        body: "Outreach is waiting for you.",
+        href: "/workflows/recipe/runs/run",
+      })
+    )
+    await mount()
+
+    receiveRedacted("n-sealed", "workflow_needs_you", {
+      schemaVersion: "1",
+      kind: "workflow_needs_you",
+      actorName: "Ditto",
+      title: "",
+      body: "",
+      href: "",
+    })
+
+    await waitFor(() =>
+      expect(getNotification("srv:n-sealed")).toMatchObject({
+        title: "Approve the supplier email",
+        body: "Outreach is waiting for you.",
+        feedback: { actions: [{ id: "open", label: "Open", role: "primary" }] },
+      })
+    )
   })
 
   it("never seeds the share flow from the generic copy when the row is missing", async () => {

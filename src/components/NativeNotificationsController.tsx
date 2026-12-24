@@ -286,7 +286,11 @@ export default function NativeNotificationsController() {
     // Without the row the generic copy is still true, just uninformative. The
     // socket frame for the same id can still bring the sender and text, so the
     // toast must not claim the id that alert is deduplicated by.
-    presentPush(push, row, row ?? push, { provisional: !row })
+    // An encrypted Space's push omits the link too, so take it from the row.
+    const target = row?.href
+      ? { ...push, data: { ...data, href: row.href } }
+      : push
+    presentPush(target, row, row ?? push, { provisional: !row })
   }
 
   onSettled(() => {

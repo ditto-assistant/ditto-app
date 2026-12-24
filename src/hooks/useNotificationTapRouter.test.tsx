@@ -237,8 +237,7 @@ it.each(["", "  ", "/chat/main"])(
   }
 )
 
-// backend#2833 redacts device pushes: the visible title and body become
-// generic copy and `data` keeps identifiers only, plus `schemaVersion: "2"`.
+// A redacted push shows generic copy and its `data` keeps identifiers only.
 describe("parsing a redacted push (#2928)", () => {
   const redactedShare = {
     notificationId: "n-share",
@@ -259,6 +258,31 @@ describe("parsing a redacted push (#2928)", () => {
     expect(parsed.success).toBe(true)
     expect(parsed.data).toMatchObject({
       notificationId: "n-share",
+      type: "file_shared",
+      actorName: "",
+      title: "",
+      body: "",
+      artifactId: "artifact-1",
+    })
+  })
+
+  it("reads nothing from the push of an encrypted Space's notification", () => {
+    // What enqueue_user_notification_native_push sends for a sealed row.
+    const parsed = parseNotification(
+      "fcm-1",
+      "A file was shared with you",
+      "Open Ditto to see it.",
+      {
+        ...redactedShare,
+        schemaVersion: "1",
+        actorName: "Ditto",
+        title: "",
+        body: "",
+        href: "",
+      }
+    )
+
+    expect(parsed.data).toMatchObject({
       type: "file_shared",
       actorName: "",
       title: "",
@@ -290,6 +314,9 @@ describe("parsing a redacted push (#2928)", () => {
     [{ schemaVersion: "" }, false],
     [{ schemaVersion: "v2" }, false],
     [{ schemaVersion: 2 }, true],
+    [{ schemaVersion: "1", actorName: "Ditto", title: "", body: "" }, true],
+    [{ schemaVersion: "1", actorName: "Ada", title: "", body: "" }, false],
+    [{ schemaVersion: "1", actorName: "Ditto", title: "Done" }, false],
     [{}, false],
     [null, false],
   ])("isRedactedPush(%j) is %s", (data, expected) => {
