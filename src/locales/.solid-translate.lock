@@ -82457,6 +82457,130 @@
     "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets.": {
       "hash": "45f88fa8db128b11",
       "source": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
+    },
+    "Focus the Back button when opening a topic": {
+      "source": "Focus the Back button when opening a topic",
+      "hash": "76c1c7651f94f096"
+    },
+    "Navigate memory topics more easily": {
+      "source": "Navigate memory topics more easily",
+      "hash": "28f99c4f91bc9e2a"
+    },
+    "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.": {
+      "source": "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.",
+      "hash": "9f4feaea374d4c51"
+    },
+    "{{count}} more. Type to narrow the list.": {
+      "hash": "100a1639a8c750a5",
+      "source": "{{count}} more. Type to narrow the list."
+    },
+    "Check for app updates more reliably": {
+      "hash": "35a0099e1fb1883e",
+      "source": "Check for app updates more reliably"
+    },
+    "Checking files...": {
+      "hash": "c598d3e1771f38ca",
+      "source": "Checking files..."
+    },
+    "Complete TeamSnap, GroupMe, and Tailscale sign-in": {
+      "hash": "f871682c14cd92d2",
+      "source": "Complete TeamSnap, GroupMe, and Tailscale sign-in"
+    },
+    "Connect desktop apps reliably": {
+      "hash": "93036eee69aeb3f8",
+      "source": "Connect desktop apps reliably"
+    },
+    "Could not play this audio. Try again.": {
+      "hash": "71e489fd49e9dade",
+      "source": "Could not play this audio. Try again."
+    },
+    "Couldn't download the file": {
+      "hash": "e9a54e6aa5f14556",
+      "source": "Couldn't download the file"
+    },
+    "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed.": {
+      "hash": "498dbd751039a166",
+      "source": "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed."
+    },
+    "Download files from storage": {
+      "hash": "069f2b56b165457f",
+      "source": "Download files from storage"
+    },
+    "Download Word document: {{name}}": {
+      "hash": "019e36f348835b6b",
+      "source": "Download Word document: {{name}}"
+    },
+    "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file.": {
+      "hash": "8911fcbefb757751",
+      "source": "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file."
+    },
+    "Exported PDFs now retain inline images from your documents.": {
+      "hash": "febc78b149783a0d",
+      "source": "Exported PDFs now retain inline images from your documents."
+    },
+    "Files are still being checked.": {
+      "hash": "ae8f793ee01411e0",
+      "source": "Files are still being checked."
+    },
+    "Find updates and repositories more easily": {
+      "hash": "f108e1889c20b9ca",
+      "source": "Find updates and repositories more easily"
+    },
+    "Keep chat attachments accessible": {
+      "hash": "3624ad994f56cc0c",
+      "source": "Keep chat attachments accessible"
+    },
+    "Keep images in PDF exports": {
+      "hash": "5a7838ddcf2602ab",
+      "source": "Keep images in PDF exports"
+    },
+    "Only {0} of {1} PDF pages could be displayed.": {
+      "hash": "ff705544c0436de1",
+      "source": "Only {0} of {1} PDF pages could be displayed."
+    },
+    "Open Word document: {{name}}": {
+      "hash": "8dbe09f4497ddd15",
+      "source": "Open Word document: {{name}}"
+    },
+    "Pause audio: {{name}}": {
+      "hash": "5d9cd716e6b716d9",
+      "source": "Pause audio: {{name}}"
+    },
+    "Play audio: {{name}}": {
+      "hash": "8fcc1902f81acf35",
+      "source": "Play audio: {{name}}"
+    },
+    "Retry audio: {{name}}": {
+      "hash": "0ed330d91cd42efc",
+      "source": "Retry audio: {{name}}"
+    },
+    "See Word and audio attachments in chat": {
+      "hash": "84acf2781bd7c7b9",
+      "source": "See Word and audio attachments in chat"
+    },
+    "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown.": {
+      "hash": "487f3a4de57227ad",
+      "source": "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown."
+    },
+    "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection.": {
+      "hash": "d7757c6d3a2e1bed",
+      "source": "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection."
+    },
+    "Understand repository picker results": {
+      "hash": "cb618ad0394698f8",
+      "source": "Understand repository picker results"
+    },
+    "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails.": {
+      "hash": "fc48e302dd454557",
+      "source": "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails."
+    },
+    "Word Document": {
+      "hash": "1931491100e0456e",
+      "source": "Word Document"
+    },
+    "Work with saved files and PDFs": {
+      "hash": "55419b0cba8cd082",
+      "source": "Work with saved files and PDFs"
     }
   }
 }
