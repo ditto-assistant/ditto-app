@@ -63,6 +63,7 @@ describe("buildDesktopMenuTemplate", () => {
       isPackaged: true,
       onOpenDocs: vi.fn(),
       onCommand: vi.fn(),
+      onTraverseHistory: vi.fn(),
       onStopLocalComputer: stop,
     }
     expect(
@@ -201,6 +202,7 @@ describe("buildDesktopMenuTemplate", () => {
       isMac: false,
       isPackaged: true,
       onCommand: vi.fn(),
+      onTraverseHistory: vi.fn(),
       onOpenDocs: vi.fn(),
       onCheckUpdates: onCheckWinUpdates,
     })
