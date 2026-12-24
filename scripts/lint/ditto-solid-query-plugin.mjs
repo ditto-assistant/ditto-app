@@ -1756,7 +1756,8 @@ function isLocalFocusRestoreName(name) {
   )
 }
 
-const LOADING_DISABLED_EXPR = /load|pending|busy|fetch|sav|submit|upload|mutat/i
+const LOADING_DISABLED_EXPR =
+  /load|pending|busy|fetch|saving|submit|upload|mutat/i
 
 const loadingDisabledButtonBaseline = loadLoadingDisabledButtonBaseline()
 
