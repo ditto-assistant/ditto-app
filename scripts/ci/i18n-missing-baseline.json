@@ -11,10 +11,15 @@
   "Each refill: {0} of credits, {1} charged each time, plus tax.",
   "I authorize Ditto to charge my saved payment method {0} plus tax for each {1} refill automatically, including while I am away, up to the monthly budget I set.",
   "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills (plus tax) when my balance drops below {2}, up to my monthly refill cap including fees and tax.",
+  "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
   "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC). Change or turn off anytime below.",
   "Monthly refill cap must cover one refill with its processing fee ({{amount}}).",
+  "Open image: {{name}}",
   "Play video: {{name}}",
   "Refill amount must be a whole dollar from {{min}} to $1,000.",
+  "Remote browser changed. Try copying again.",
+  "Remote browser changed. Try pasting again.",
+  "Resize notifications",
   "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
   "Subtitle uploads are disabled for this account.",
   "The Ditto bot is unavailable for this account.",
@@ -25,6 +30,7 @@
   "View plans",
   "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).",
   "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.",
+  "You're offline. Your message is still in the box; send it when you reconnect.",
   "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.",
   "Your refills have no processing fee. Changing the top-up amount adds one."
 ]
