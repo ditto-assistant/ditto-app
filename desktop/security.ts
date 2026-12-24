@@ -164,6 +164,17 @@ export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
   "https://x.com",
 ] as const
 
+/**
+ * Slack and Discord sign in inside connection popups that share the app's
+ * session, so sign-out clears them too: the next Ditto account on this computer
+ * must not find the last person still signed in there. Kept apart from the list
+ * above, which also decides who may ask for a passkey.
+ */
+export const DESKTOP_CONNECTOR_SESSION_ORIGINS = [
+  "https://discord.com",
+  "https://slack.com",
+] as const
+
 const DESKTOP_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "base-uri 'self'",
