@@ -136,7 +136,9 @@ import {
   startOAuthLoopback,
   stopOAuthLoopback,
 } from "./oauthLoopback"
+import { installUnloadConfirmation } from "./unloadConfirmation"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
+import { isClosingForRestart } from "./updateRestart"
 import {
   normalizeThreadWindowId,
   THREAD_WINDOW_MIN_SIZE,
@@ -2220,6 +2222,11 @@ function createMainWindow(
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
+
+  installUnloadConfirmation(mainWindow, {
+    confirm: (window, options) => dialog.showMessageBoxSync(window, options),
+    isHandledElsewhere: isClosingForRestart,
+  })
 
   // A pop-out's size is its own; the main window's saved bounds stay put.
   if (!threadWindow) installWindowStatePersistence(mainWindow)
