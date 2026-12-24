@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { Check, Loader2, MousePointerClick, ShieldAlert, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { confirmBrowserAction } from "@/api/browserSessions"
@@ -42,6 +43,7 @@ export const BrowserActionApprovalCard: Component<{
     }
   }
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () => state() === "completed" || state() === "cancelled"
   )

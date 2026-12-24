@@ -4025,6 +4025,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       pendingModerationText={live()?.pendingModerationText}
       timestamp={props.message.timestamp}
       isUser={false}
+      isLatestReply={isPending() || props.message.id === props.latestMessageId}
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}

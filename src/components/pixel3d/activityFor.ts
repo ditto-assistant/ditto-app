@@ -12,6 +12,7 @@ export type PixelActivity =
   | "message"
   | "computer"
   | "workflow"
+  | "question"
 
 const BY_ICON: Record<string, PixelActivity> = {
   web: "web",

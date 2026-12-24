@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   Check,
   Loader2,
@@ -266,6 +267,7 @@ export const FeedbackApprovalCard: Component<{
     </div>
   )
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () =>
       state() === "sent" || state() === "cancelled" || state() === "superseded"

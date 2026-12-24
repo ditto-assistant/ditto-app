@@ -51,6 +51,7 @@ import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import ReplyPixel from "@/components/pixel3d/ReplyPixel"
+import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -162,6 +163,8 @@ interface ChatMessageProps {
    * streaming its assistant response.
    */
   isLatestMessagePair?: boolean
+  /** The newest reply in the chat. Only this one can still wait for an answer. */
+  isLatestReply?: boolean
   /**
    * True when this "user" row was not typed by the user: a finalized
    * one-sided pair saved by an agent (MCP save_memory, passport import…).
@@ -266,6 +269,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     rawProps
   )
   const isStreaming = () => props.isStreaming ?? props.isOptimistic
+  const cards = createWaiting()
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -1029,7 +1033,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     </div>
   )
 
-  return (
+  const row = () => (
     // Outer wrapper: stack messages vertically, align left/right
     <div
       ref={setRowElement}
@@ -1336,6 +1340,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                                 streaming={isStreaming()}
                                                 written={hasAnswerText()}
                                                 progress={liveProgress()}
+                                                waiting={
+                                                  !!props.isLatestReply &&
+                                                  cards.waiting()
+                                                }
                                               />
                                             </Show>
                                             <span>
@@ -1629,4 +1637,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {props.afterReply}
     </div>
   )
+
+  return <WaitingContext value={cards.join}>{row()}</WaitingContext>
 }

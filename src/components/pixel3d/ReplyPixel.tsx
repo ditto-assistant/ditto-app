@@ -14,8 +14,9 @@ const MOOD_HOLD_MS = 7500
 /**
  * The profile picture beside a reply from Ditto or an agent. While the reply
  * is on its way it is also the typing indicator: Pixel acts out what is being
- * done, then stands still beside the finished reply. Decorative; the name and
- * the status next to it say the same in words.
+ * done, holds up a question sign while the person has something to decide, and
+ * then stands still beside the finished reply. Decorative; the name, the status
+ * and the cards next to it say the same in words.
  */
 export default function ReplyPixel(props: {
   /** The agent that wrote the reply, when it isn't the chat's own. */
@@ -28,6 +29,8 @@ export default function ReplyPixel(props: {
   /** Some of the answer is already on screen. */
   written?: boolean
   progress?: ChatProgressState
+  /** Something in the reply needs an answer or approval first. */
+  waiting?: boolean
 }) {
   const lookFor = useContext(TypingPixelLookContext)
   const look = () => lookFor(props.agentId)
@@ -52,6 +55,7 @@ export default function ReplyPixel(props: {
     return emote && emote.phase !== "draft" ? emote.mood : undefined
   }
   const activity = () => {
+    if (props.waiting) return "question"
     if (!props.streaming) return undefined
     const { progress } = props
     if (props.written && !progress?.resumedAfterContent) return "writing"
@@ -71,7 +75,7 @@ export default function ReplyPixel(props: {
         hideProp
         active={fresh()}
         pose={props.replyId ?? ""}
-        working={props.streaming}
+        working={props.streaming || props.waiting}
         activity={activity()}
         mood={mood()}
       />

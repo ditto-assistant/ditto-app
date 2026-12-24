@@ -1,9 +1,10 @@
 import { render, screen } from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { TypingPixelLookContext } from "./PixelTyping"
 import ReplyPixel from "./ReplyPixel"
+import { createWaiting, useWaiting, WaitingContext } from "./waiting"
 
 const activity = () => screen.getByTestId("reply-pixel").dataset.activity
 const face = () =>
@@ -25,6 +26,37 @@ describe("ReplyPixel", () => {
     flush()
     expect(activity()).toBe("writing")
     setStreaming(false)
+    flush()
+    expect(activity()).toBeUndefined()
+  })
+
+  it("holds up the question sign until every card is decided", () => {
+    const [first, setFirst] = createSignal(true)
+    const [second, setSecond] = createSignal(true)
+    const Card = (props: { undecided: boolean }) => {
+      useWaiting(() => props.undecided)
+      return null
+    }
+    const Reply = () => {
+      const cards = createWaiting()
+      return (
+        <WaitingContext value={cards.join}>
+          <ReplyPixel waiting={cards.waiting()} />
+          <Card undecided={first()} />
+          <Show when={second()}>
+            <Card undecided />
+          </Show>
+        </WaitingContext>
+      )
+    }
+    render(() => <Reply />)
+    flush()
+    expect(activity()).toBe("question")
+    setFirst(false)
+    flush()
+    expect(activity()).toBe("question")
+    // A card that goes away no longer counts.
+    setSecond(false)
     flush()
     expect(activity()).toBeUndefined()
   })

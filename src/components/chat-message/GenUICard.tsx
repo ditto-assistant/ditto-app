@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   ArrowRight,
   Check,
@@ -493,6 +494,15 @@ export const GenUICard: Component<{
       (["complete", "failed"].includes(props.value.state) ||
         Boolean(priorAnswer())) &&
       !props.value.actions.some((action) => action.kind === "invoke")
+  )
+  // A card with nothing to fill in or pick is only telling the person something.
+  useWaiting(
+    () =>
+      !isResolved() &&
+      !sent() &&
+      !props.value.settingControl &&
+      !props.value.billingControl &&
+      (props.value.inputs.length > 0 || hasChoiceSection())
   )
   // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
   // a task, open a file, connect GitHub — rather than sending a chat message.
