@@ -3053,68 +3053,50 @@ html:not(.dark) .studio-shell.product-shell {
 
 /* Cloud computer, in chat details. */
 .cloud-computer-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 16px 0 12px;
-  padding: 12px;
-  border: 1px solid var(--app-line);
-  border-radius: 14px;
-  background: color-mix(in oklab, var(--app-raised) 45%, transparent);
+  min-height: 52px;
+  margin-top: 16px;
+  padding: var(--context-row-padding);
+  border-radius: var(--context-row-radius);
+}
+.cloud-computer-row:hover {
+  background: var(--context-row-hover);
 }
 .cloud-computer-row__icon {
   display: inline-flex;
   flex: none;
-  align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: color-mix(in oklab, var(--app-ink) 10%, transparent);
-  color: var(--app-ink);
+  width: var(--context-icon-column);
+  color: var(--app-muted);
 }
 .cloud-computer-row__copy {
   display: grid;
   flex: 1 1 auto;
-  gap: 2px;
   min-width: 0;
 }
 .cloud-computer-row__copy strong {
   color: var(--app-ink);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 20px;
 }
 .cloud-computer-row__copy small {
   overflow: hidden;
   color: var(--app-muted);
   font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Covers the row, so the whole row opens the computer. */
 .cloud-computer-row__action {
-  flex: none;
-  min-width: 44px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--app-line);
-  border-radius: 999px;
-  background: var(--app-surface);
-  color: var(--app-ink);
-  font-size: 13px;
-  font-weight: 600;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   cursor: pointer;
-}
-.cloud-computer-row__action:hover {
-  background: var(--app-control-hover);
-}
-.cloud-computer-row__action:focus-visible {
-  outline: 2px solid var(--app-studio-accent, var(--app-ink));
-  outline-offset: 2px;
-}
-@media (pointer: coarse) {
-  .cloud-computer-row__action {
-    min-height: 44px;
-  }
 }
 
 /* Mobile menus stay clear of the bottom search dock on Mobile Home and clear of
@@ -3292,6 +3274,29 @@ html:not(.dark) .studio-shell.product-shell {
     border-radius: 0;
     background: var(--app-surface);
     box-shadow: none;
+  }
+  /* Its overview mirrors the left sidebar: the same surface, edge and outer
+     curve. A file preview keeps the document surface. */
+  .studio-shell.product-shell
+    .shell-stage
+    .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-docked="true"]:not(
+      [data-fullscreen="true"],
+      [data-file-preview="true"]
+    ) {
+    border-left-color: var(--app-bar-border);
+    border-bottom-left-radius: var(--app-shell-corner-radius);
+    background: var(--app-studio-sidebar, var(--app-raised));
+  }
+  /* The floating pane's glass layer would tint that surface. */
+  .studio-shell.product-shell
+    .shell-stage
+    .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-docked="true"]:not(
+      [data-fullscreen="true"],
+      [data-file-preview="true"]
+    )::before {
+    display: none;
   }
   .studio-shell .shell-header[data-device="desktop"] > .header-actions {
     /* The panel's title row: 20px inset, 44px buttons overlapping by 2px, and

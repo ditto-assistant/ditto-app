@@ -50,7 +50,9 @@ export default function CloudComputerRow(props: { onOpen?: () => void }) {
               props.onOpen?.()
             }}
           >
-            {browserOpen() ? t(msg("Show")) : t(msg("Open"))}
+            <span class="sr-only">
+              {browserOpen() ? t(msg("Show")) : t(msg("Open"))}
+            </span>
           </button>
         </section>
       }

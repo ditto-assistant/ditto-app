@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 import ConversationContext, {
@@ -14,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   openFile: vi.fn(),
   loadMore: vi.fn(),
   refetch: vi.fn(),
+  stored: [] as unknown[],
+  storedError: false,
+  storedRefetch: vi.fn(),
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
@@ -30,6 +34,18 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.openFile }),
 }))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactsInfinite: () => ({
+    isPending: false,
+    isSuccess: !mocks.storedError,
+    isError: mocks.storedError,
+    hasNextPage: false,
+    isFetchingNextPage: false,
+    fetchNextPage: vi.fn(),
+    refetch: mocks.storedRefetch,
+    data: { pages: [{ items: mocks.stored }] },
+  }),
+}))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({ viewMemory: mocks.openMemory }),
 }))
@@ -45,12 +61,14 @@ describe("compact conversation details", () => {
     mocks.loading = false
     mocks.error = false
     mocks.more = false
+    mocks.stored = []
+    mocks.storedError = false
     vi.clearAllMocks()
   })
   it("uses one empty state instead of empty sections and a repeated memory selector", () => {
-    render(() => <ConversationContext />)
+    render(() => <ConversationContext threadId="main" view="files" />)
     expect(
-      screen.getByText("No files, links, or memories used in this chat yet.")
+      screen.getByText("Files sent in this chat will appear here.")
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading")).toBeNull()
     expect(screen.queryByText("Active memory")).toBeNull()
@@ -67,7 +85,9 @@ describe("compact conversation details", () => {
         ],
       }),
     ]
-    const context = render(() => <ConversationContext />)
+    const context = render(() => (
+      <ConversationContext threadId="main" view="files" />
+    ))
     expect(context.container.querySelector(".context-recall")).toBeNull()
     const memories = render(() => <ConversationMemories />)
     const disclosure = memories.container.querySelector("details")!
@@ -165,18 +185,58 @@ describe("compact conversation details", () => {
         ],
       }),
     ]
-    render(() => <ConversationContext />)
-    expect(
-      screen.getByRole("button", { name: "Files 1", pressed: true })
-    ).toBeInTheDocument()
+    const [view, setView] = createSignal<"files" | "links">("files")
+    render(() => <ConversationContext threadId="main" view={view()} />)
     await fireEvent.click(screen.getByRole("button", { name: /Plan/ }))
     expect(mocks.openFile).toHaveBeenCalledWith("doc-1", "agent-1")
     expect(screen.queryByRole("link")).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Links 1" }))
+    setView("links")
+    flush()
+    expect(screen.queryByRole("button", { name: /Plan/ })).toBeNull()
     expect(screen.getByRole("link", { name: /Reference/ })).toHaveAttribute(
       "href",
       "https://example.com/ref"
     )
+  })
+  it("lists stored files once beside the ones the messages mention", async () => {
+    mocks.messages = [
+      message({
+        input: [
+          { type: "text", content: "[Plan](ditto://artifact/agent-1/doc-1)" },
+        ],
+      }),
+    ]
+    mocks.stored = [
+      {
+        id: "doc-1",
+        title: "Plan",
+        path: "plan.md",
+        contentType: "text/markdown",
+        fileType: "md",
+      },
+      {
+        id: "doc-2",
+        title: "Budget",
+        path: "budget.csv",
+        contentType: "text/csv",
+        fileType: "csv",
+      },
+    ]
+    render(() => <ConversationContext threadId="thread-1" view="files" />)
+    expect(screen.getAllByRole("button", { name: /^Plan/ })).toHaveLength(1)
+    await fireEvent.click(screen.getByRole("button", { name: /^Budget/ }))
+    expect(mocks.openFile).toHaveBeenCalledWith("doc-2", "thread-1")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Spreadsheets 1" })
+    )
+    expect(screen.queryByRole("button", { name: /^Plan/ })).toBeNull()
+  })
+  it("offers a retry when the stored files fail to load", async () => {
+    mocks.storedError = true
+    render(() => <ConversationContext threadId="main" view="files" />)
+    expect(screen.queryByText(/will appear here/)).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.storedRefetch).toHaveBeenCalledOnce()
   })
   it("groups aliases by service without matching lookalike hosts and bounds long lists", async () => {
     mocks.messages = [
@@ -199,7 +259,7 @@ describe("compact conversation details", () => {
         ],
       }),
     ]
-    render(() => <ConversationContext />)
+    render(() => <ConversationContext threadId="main" view="links" />)
     expect(screen.getAllByRole("link")).toHaveLength(4)
     await fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     expect(screen.getAllByRole("link")).toHaveLength(7)
@@ -212,11 +272,11 @@ describe("compact conversation details", () => {
   })
   it("shows an actionable retry instead of claiming a failed load is empty", async () => {
     mocks.error = true
-    render(() => <ConversationContext />)
+    render(() => <ConversationContext threadId="main" view="files" />)
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Chat details could not load."
     )
-    expect(screen.queryByText(/No files, links/)).toBeNull()
+    expect(screen.queryByText(/will appear here/)).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetch).toHaveBeenCalledOnce()
   })
