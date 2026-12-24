@@ -120,22 +120,26 @@ export const downloadBlob = (blob: Blob, filename: string) => {
 
 const decodeMarkdownEntities = (value: string) =>
   value
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    // Last, so "&amp;lt;" reads "&lt;" and is not decoded a second time.
+    .replace(/&amp;/g, "&")
 
+// Tags are removed before entities are decoded: "&lt;b&gt;" is text the author
+// escaped, not a tag. The result is drawn as PDF text and never parsed as HTML.
 const markdownLineToText = (line: string) =>
-  decodeMarkdownEntities(line)
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .trim()
+  decodeMarkdownEntities(
+    line
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/(\*\*|__)(.*?)\1/g, "$2")
+      .replace(/(\*|_)(.*?)\1/g, "$2")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/~~(.*?)~~/g, "$1")
+      .replace(/<[^>]+>/g, "")
+  ).trim()
 
 const wrapText = (text: string, maxChars: number) => {
   if (!text) return [""]
