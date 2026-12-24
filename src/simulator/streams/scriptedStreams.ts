@@ -25,6 +25,7 @@ type Step =
   | { kind: "text"; text: string; split: Split; ms: number; jitter?: number }
   | { kind: "reasoning"; text: string; ms: number }
   | { kind: "tool"; name: string; args: string; result: string; ms: number }
+  | { kind: "part"; part: ContentV2 }
   | { kind: "usage" }
   | { kind: "fail"; status: number; message: string }
 
@@ -351,6 +352,79 @@ export const STREAM_SCRIPTS: StreamScript[] = [
     ],
   },
   {
+    name: "invoice-open",
+    description:
+      "Invoice demo, turn 1: Ditto opens a vendor portal on its own computer and hits the sign-in page, so it hands the person the live view.",
+    steps: [
+      { kind: "routing" },
+      {
+        kind: "text",
+        text: "Opening the Acme Supply portal on my computer.",
+        split: "word",
+        ms: 30,
+      },
+      {
+        kind: "tool",
+        name: "computer_browser",
+        args: '{"action":"open","url":"https://billing.acmesupply.example/login"}',
+        result: JSON.stringify({
+          kind: "browser_login",
+          status: "no_saved_login",
+          host: "billing.acmesupply.example",
+          url: "https://billing.acmesupply.example/login",
+          id: "sim-invoice-browser",
+          viewUrl:
+            "/api/v5/browser/sessions/sim-invoice-browser/view/?ticket=sim-ticket",
+          mode: "desktop",
+          page: {
+            title: "Sign in · Acme Supply",
+            url: "https://billing.acmesupply.example/login",
+          },
+        }),
+        ms: 900,
+      },
+      {
+        kind: "text",
+        text: "\n\nIt wants a sign-in. Tap Take control, sign in yourself, and hand it back to me.",
+        split: "word",
+        ms: 30,
+      },
+      { kind: "usage" },
+    ],
+  },
+  {
+    name: "invoice-done",
+    description:
+      "Invoice demo, turn 2: signed in, Ditto downloads the invoice PDF and drops it in chat.",
+    steps: [
+      { kind: "routing" },
+      { kind: "text", text: "Thanks. Grabbing it now.", split: "word", ms: 30 },
+      {
+        kind: "tool",
+        name: "computer_browser",
+        args: '{"action":"navigate","url":"https://billing.acmesupply.example/invoices"}',
+        result: JSON.stringify({
+          id: "sim-invoice-browser",
+          viewUrl:
+            "/api/v5/browser/sessions/sim-invoice-browser/view/?ticket=sim-ticket",
+          mode: "desktop",
+          page: {
+            title: "Invoices · Acme Supply",
+            url: "https://billing.acmesupply.example/invoices",
+          },
+        }),
+        ms: 900,
+      },
+      {
+        kind: "text",
+        text: "\n\nHere's the November invoice from Acme Supply. $1,284.50, due Dec 30.\n\n[Acme-Supply-Invoice-Nov-2026.pdf](ditto://artifact/main/sim-invoice-pdf)",
+        split: "word",
+        ms: 30,
+      },
+      { kind: "usage" },
+    ],
+  },
+  {
     name: "browser-code",
     description:
       "Code Mode drives the remote browser: cold-start about:blank (rendered: false), then a small envelope and one at the 64 KiB output cap (FB-112, FB-113).",
@@ -559,6 +633,11 @@ export async function runScriptedStream(
         )
         break
       }
+      case "part":
+        if (text) output.push({ type: "text", content: text })
+        text = ""
+        output.push(step.part)
+        break
       case "usage":
         usageDue = true
         break
