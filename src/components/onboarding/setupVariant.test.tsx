@@ -1,12 +1,13 @@
 import { render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { setTestFlags } from "@/test/featureFlags"
+import * as testFlags from "@/test/featureFlags"
 import ConversationalWelcome from "./ConversationalWelcome"
 import {
   exposureHeldForTests,
   ExposureMark,
   resetSetupVariantForTests,
+  useInboxFirstSetup,
 } from "./setupVariant"
 
 // The holdout gate and exposure calls (DITTO-2989): what the server answers,
@@ -62,15 +63,10 @@ vi.mock("@/lib/queryClient", () => ({
     }),
   },
 }))
-vi.mock("@/hooks/useFeatures", async () => {
-  const mock = (await import("@/test/featureFlags")).featuresMock
-  return {
-    ...mock,
-    // Flags a test marks stale have not answered for this mount yet.
-    useFeaturesCurrent: () => () => !flagsStale.value,
-  }
-})
-const flagsStale = vi.hoisted(() => ({ value: false }))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 const account = vi.hoisted(() => ({ uid: "u1" }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: account.uid }) }),
@@ -106,6 +102,18 @@ vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
 }))
 
 const ROLLOUT = "inbox-first-setup-2026-12"
+
+// Flush each change, so a render after it never starts from the old flags.
+const setTestFlags = (flags: Record<string, boolean>) => {
+  testFlags.setTestFlags(flags)
+  flush()
+}
+const setTestFeaturesAnswer = (
+  answer: Parameters<typeof testFlags.setTestFeaturesAnswer>[0]
+) => {
+  testFlags.setTestFeaturesAnswer(answer)
+  flush()
+}
 const askAnything = () => screen.queryByText(/Ask me anything to get started/)
 
 let isInViewport = true
@@ -157,7 +165,7 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     rollouts.throwAssignment = false
     rollouts.holdExposure = undefined
     invalidated.length = 0
-    flagsStale.value = false
+    setTestFeaturesAnswer("current")
     account.uid = "u1"
     setVisibility("visible")
     setTestFlags({})
@@ -398,7 +406,7 @@ describe("setup variant and exposure (DITTO-2989)", () => {
   })
 
   it("waits for current flags before asking or reporting", async () => {
-    flagsStale.value = true
+    setTestFeaturesAnswer("waiting")
     setTestFlags({ inbox_first_setup_holdout: true })
     render(() => <ConversationalWelcome phase="agreed" />)
     await Promise.resolve()
@@ -407,6 +415,67 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     // Neither setup is drawn on flags that may be stale.
     expect(askAnything()).toBeNull()
     expect(screen.queryByTestId("setup-inbox")).toBeNull()
+  })
+
+  it("flags that cannot be read leave the last known flag in charge, unreported", async () => {
+    setTestFeaturesAnswer("unreadable")
+    setTestFlags({ inbox_first_setup_holdout: true })
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(askAnything()).toBeInTheDocument())
+    expect(rollouts.assignments).toEqual([])
+    expect(rollouts.exposures).toEqual([])
+  })
+
+  it("re-reading the flags keeps the setup already on screen", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ConversationalWelcome phase="agreed" />)
+    const setup = await screen.findByTestId("setup-inbox")
+    setTestFeaturesAnswer("waiting")
+    expect(screen.getByTestId("setup-inbox")).toBe(setup)
+    setTestFeaturesAnswer("current")
+    expect(screen.getByTestId("setup-inbox")).toBe(setup)
+  })
+
+  it("what changes with the setup reads the arm, and stays off while it is asked", async () => {
+    setTestFlags({ inbox_first_setup: true, inbox_first_setup_holdout: true })
+    rollouts.hold = true
+    rollouts.answer = { variant: "control", arm: "holdout" }
+    const Probe = () => {
+      const setupChat = useInboxFirstSetup()
+      return <p data-testid="probe">{setupChat() ? "on" : "off"}</p>
+    }
+    render(() => (
+      <>
+        <ConversationalWelcome phase="agreed" />
+        <Probe />
+      </>
+    ))
+    await waitFor(() => expect(rollouts.assignments).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.getByTestId("probe")).toHaveTextContent("off")
+    )
+    rollouts.resolveAssignment?.()
+    await waitFor(() => expect(askAnything()).toBeInTheDocument())
+    expect(screen.getByTestId("probe")).toHaveTextContent("off")
+  })
+
+  it("sends a report again when the first one stalls", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.holdExposure = Promise.withResolvers<void>()
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      // 15 s until it counts as failed, then the usual 15 s between attempts.
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(rollouts.exposures).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(rollouts.exposures).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rollouts.exposures).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("reports only after the actual setup element enters the viewport", async () => {

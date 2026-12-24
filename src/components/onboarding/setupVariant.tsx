@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 import {
   type AssignmentAnswer,
   INBOX_FIRST_SETUP_ROLLOUT,
@@ -14,7 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import {
   featuresQueryKey,
   useFeature,
-  useFeaturesCurrent,
+  useFeaturesAnswer,
 } from "@/hooks/useFeatures"
 import { queryClient } from "@/lib/queryClient"
 
@@ -30,7 +30,8 @@ import { queryClient } from "@/lib/queryClient"
  * versions, because the server pins `inbox_first_setup` to it everywhere.
  * While that answer is out, neither setup is drawn ("pending"), so nobody
  * sees one variant and is then counted in the other. A server that cannot
- * answer (an older backend) leaves the flag in charge.
+ * answer (an older backend), or flags that cannot be read, leave the flag in
+ * charge.
  */
 export type SetupVariant = RolloutVariant | "pending"
 
@@ -93,9 +94,12 @@ function requestAssignment(uid: string): void {
     })
 }
 
+const entryFor = (uid: string | undefined): Entry | undefined =>
+  uid ? answers()[entryKey(uid)] : undefined
+
 /** The variant uid's arm is served, once the gate answered with one. */
 function assignedVariant(uid: string | undefined): RolloutVariant | undefined {
-  const entry = uid ? answers()[entryKey(uid)] : undefined
+  const entry = entryFor(uid)
   if (!entry || entry.pending) return undefined
   const { answer } = entry
   return answer && answer !== "unavailable" ? answer.variant : undefined
@@ -104,32 +108,35 @@ function assignedVariant(uid: string | undefined): RolloutVariant | undefined {
 /**
  * Whether which setup the signed-in account is in is still unknown: the
  * flags are not current yet, or the holdout's gate has not answered. Until
- * it is known, no rule may act on it.
+ * it is known, no rule may act on it. Flags that cannot be read at all stop
+ * the wait: the last known flag is what setup is drawn from then.
  */
 export function useSetupAssignmentPending(): Accessor<boolean> {
   const { user } = useAuth()
   const holdout = useFeature(FLAG_INBOX_FIRST_SETUP_HOLDOUT)
-  const current = useFeaturesCurrent()
+  const flags = useFeaturesAnswer()
   return () => {
     // Stale flags may not show the gate yet: nothing is decided until they
     // are current.
-    if (!current()) return true
-    const uid = user()?.uid
-    const entry = uid ? answers()[entryKey(uid)] : undefined
-    return holdout() && (!entry || entry.pending)
+    if (flags() === "waiting") return true
+    const entry = entryFor(user()?.uid)
+    if (entry) return entry.pending
+    return flags() === "current" && holdout()
   }
 }
 
 /**
  * The account's arm, when the gate has answered with one: what everything
  * that changes with `inbox_first_setup` should read in its place until the
- * refetched flags agree.
+ * refetched flags agree. Off while the gate is being asked.
  */
 export function useInboxFirstSetup(): Accessor<boolean> {
   const { user } = useAuth()
   const flag = useFeature(FLAG_INBOX_FIRST_SETUP)
   return () => {
-    const assigned = assignedVariant(user()?.uid)
+    const uid = user()?.uid
+    if (entryFor(uid)?.pending) return false
+    const assigned = assignedVariant(uid)
     return assigned ? assigned === "treatment" : flag()
   }
 }
@@ -147,28 +154,44 @@ export function useSetupVariant(active: Accessor<boolean>): {
   const { user } = useAuth()
   const inboxFirst = useInboxFirstSetup()
   const holdout = useFeature(FLAG_INBOX_FIRST_SETUP_HOLDOUT)
-  const current = useFeaturesCurrent()
+  const flags = useFeaturesAnswer()
 
   createEffect(
     () => {
       const uid = user()?.uid
-      return active() && holdout() && current() && uid ? uid : null
+      return active() && holdout() && flags() === "current" && uid ? uid : null
     },
     (uid) => {
       if (uid) requestAssignment(uid)
     }
   )
 
-  const variant = (): SetupVariant => {
+  type Drawn = { uid?: string; active: boolean; variant: SetupVariant }
+  const drawn = createMemo<Drawn>((previous) => {
     const uid = user()?.uid
+    const next = (variant: SetupVariant): Drawn => ({
+      uid,
+      active: active(),
+      variant,
+    })
     const assigned = assignedVariant(uid)
-    if (assigned) return assigned
-    const entry = uid ? answers()[entryKey(uid)] : undefined
-    // Flags that are not current yet may not show the gate: draw nothing.
-    if (active() && !current()) return "pending"
-    if (active() && holdout() && (!entry || entry.pending)) return "pending"
-    return inboxFirst() ? "treatment" : "control"
-  }
+    if (assigned) return next(assigned)
+    const flagged = () => next(inboxFirst() ? "treatment" : "control")
+    if (!active()) return flagged()
+    const entry = entryFor(uid)
+    const waiting =
+      flags() === "waiting" ||
+      (entry ? entry.pending : flags() === "current" && holdout())
+    if (!waiting) return flagged()
+    // Flags are read again in the background: a setup already on screen
+    // stays there meanwhile. Otherwise draw nothing until the answer is known.
+    return previous?.active &&
+      previous.uid === uid &&
+      previous.variant !== "pending"
+      ? previous
+      : next("pending")
+  })
+  const variant = () => drawn().variant
   return {
     variant,
     // Reported only when the variant is the account's real answer. A gated
@@ -176,15 +199,10 @@ export function useSetupVariant(active: Accessor<boolean>): {
     // not reported: an exposure would make it ineligible for its arm on the
     // next visit, when the gate can answer.
     settled: () => {
-      if (!current() || variant() === "pending") return false
-      const uid = user()?.uid
-      const entry = uid ? answers()[entryKey(uid)] : undefined
-      return !(
-        holdout() &&
-        entry &&
-        !entry.pending &&
-        entry.answer === "unavailable"
-      )
+      if (flags() !== "current" || variant() === "pending") return false
+      const entry = entryFor(user()?.uid)
+      if (!holdout()) return true
+      return !!entry && !entry.pending && entry.answer !== "unavailable"
     },
   }
 }
@@ -201,6 +219,9 @@ const senders = new Map<string, Set<() => void>>()
 // all, by whichever mark for it is still on screen; a later mount retries too.
 const RETRY_DELAY_MS = 15_000
 const MAX_ATTEMPTS = 4
+// A report still out after this long counts as failed. Sending it again is
+// safe: the server keeps the first one.
+const REPORT_TIMEOUT_MS = 15_000
 
 function sendReport(
   key: string,
@@ -212,10 +233,18 @@ function sendReport(
     return
   reported.add(key)
   attempts.set(key, attempted + 1)
-  void reportRolloutExposure(exposure.rollout, uid, {
-    variant: exposure.variant,
-    surface: exposure.surface,
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<"retry">((resolve) => {
+    timer = setTimeout(() => resolve("retry"), REPORT_TIMEOUT_MS)
   })
+  void Promise.race([
+    reportRolloutExposure(exposure.rollout, uid, {
+      variant: exposure.variant,
+      surface: exposure.surface,
+    }),
+    timeout,
+  ])
+    .finally(() => clearTimeout(timer))
     .catch(() => "retry" as const)
     .then((outcome) => {
       if (outcome !== "retry") return

@@ -120,7 +120,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useFeatures", () => ({
   featuresQueryKey: (uid: string | undefined) => ["features", uid],
   useFeature: (key: string) => () => mocks.flags[key] === true,
-  useFeaturesCurrent: () => () => true,
+  useFeaturesAnswer: () => () => "current",
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
