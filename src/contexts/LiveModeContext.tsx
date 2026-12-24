@@ -2710,6 +2710,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function cameraAvailable(): boolean {
     return (
+      !isDesktopApp() &&
       isActive() &&
       mode() === "live" &&
       (state() === "listening" ||

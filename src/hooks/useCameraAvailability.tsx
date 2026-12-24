@@ -1,4 +1,5 @@
 import { Accessor, createEffect, createSignal } from "solid-js"
+import { isDesktopApp } from "@/lib/platform"
 
 // Camera type classification
 type CameraType =
@@ -229,16 +230,19 @@ function categorizeCameras(devices: MediaDeviceInfo[]): CategorizedCameras {
 }
 
 export function useCameraAvailability(): CameraInfoResult {
+  // Electron only grants microphone access, even when a video device enumerates.
+  const desktop = isDesktopApp()
   const [info, setInfo] = createSignal<CameraInfoData>({
     hasCamera: false,
     cameraCount: 0,
     hasMultipleCameras: false,
     devices: [],
     categorized: { frontCameras: [], backCameras: [] },
-    isLoading: true,
+    isLoading: !desktop,
   })
 
   const checkCameraAvailability = async () => {
+    if (desktop) return
     if (!navigator.mediaDevices?.enumerateDevices) {
       // SolidJS handles state updates in effects - no setTimeout needed
       setInfo((prev) => ({
@@ -287,6 +291,7 @@ export function useCameraAvailability(): CameraInfoResult {
   createEffect(
     () => undefined,
     () => {
+      if (desktop) return
       // SolidJS handles state updates in effects - no setTimeout needed
       checkCameraAvailability()
 
