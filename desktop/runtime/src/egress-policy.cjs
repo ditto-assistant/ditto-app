@@ -189,7 +189,10 @@ function isBlockedIP(ip) {
  */
 function ownNetworkBlockList(interfaces) {
   const list = new net.BlockList()
-  for (const { address, family } of Object.values(interfaces).flat()) {
+  for (const { address, family, internal } of Object.values(interfaces).flat()) {
+    // isBlockedIP already rejects loopback. Its ::1/64 would also match every
+    // IPv4 address here, because Node compares those as ::ffff:a.b.c.d.
+    if (internal) continue
     if (family === "IPv4") list.addAddress(address, "ipv4")
     else list.addSubnet(address.split("%")[0], 64, "ipv6")
   }

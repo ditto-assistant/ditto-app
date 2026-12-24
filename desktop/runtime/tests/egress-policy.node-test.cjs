@@ -150,7 +150,10 @@ test("safeDial rejects DNS rebinding (private or mixed public+private DNS result
 
 test("safeDial never reaches this computer's own public addresses or its IPv6 network", async () => {
   const networkInterfaces = () => ({
-    lo0: [{ address: "127.0.0.1", family: "IPv4" }],
+    lo0: [
+      { address: "127.0.0.1", family: "IPv4", internal: true },
+      { address: "::1", family: "IPv6", internal: true },
+    ],
     en0: [
       { address: "93.184.216.34", family: "IPv4" },
       { address: "fe80::1%en0", family: "IPv6" },
