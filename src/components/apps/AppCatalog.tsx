@@ -2451,13 +2451,12 @@ export const AppCatalog: Component<{
 
       <Show when={reviewApp()}>
         {(app) => {
-          const notFinishedAttempt = () => {
+          const attempt = () => {
             const uid = authUser()?.uid
-            const attempt = uid
-              ? pendingComposioAppConnect(uid, app().slug)
-              : undefined
-            return attempt?.notFinished ? attempt : undefined
+            return uid ? pendingComposioAppConnect(uid, app().slug) : undefined
           }
+          const notFinishedAttempt = () =>
+            attempt()?.notFinished ? attempt() : undefined
           return (
             <section
               ref={connectionReview}
@@ -2518,6 +2517,14 @@ export const AppCatalog: Component<{
                   connection window.
                 </T>
               </p>
+              <Show when={attempt()?.checking}>
+                <p
+                  class="text-xs leading-5 text-muted-foreground"
+                  role="status"
+                >
+                  <T>Checking sign-in…</T>
+                </p>
+              </Show>
               <Show when={notFinishedAttempt()}>
                 <p
                   class="text-xs leading-5 text-muted-foreground"
@@ -3286,7 +3293,8 @@ const CatalogApp: Component<{
     onlyPendingConnections() &&
     (pendingAttempt()?.notFinished === true ||
       (props.app.connectionStatus === "connecting" &&
-        !pendingAttempt()?.authorizing))
+        !pendingAttempt()?.authorizing &&
+        !pendingAttempt()?.checking))
   const issueReason = () => {
     const reasons = new Set<string>()
     for (const connection of props.app.connections) {
@@ -3455,6 +3463,8 @@ const CatalogApp: Component<{
               <span class="connection-account-summary block">
                 {signInNotFinished() ? (
                   <T>Sign-in wasn't finished</T>
+                ) : pendingAttempt()?.checking ? (
+                  <T>Checking sign-in…</T>
                 ) : (
                   <T>Waiting for sign-in…</T>
                 )}
@@ -3611,7 +3621,8 @@ const AccountManagerDialog: Component<{
               const isAbandonedInitial = () =>
                 isPendingInitial() &&
                 (connectAttempt()?.notFinished === true ||
-                  !connectAttempt()?.authorizing)
+                  (!connectAttempt()?.authorizing &&
+                    !connectAttempt()?.checking))
               return (
                 <ConnectionAccountRow
                   appName={props.app.name}

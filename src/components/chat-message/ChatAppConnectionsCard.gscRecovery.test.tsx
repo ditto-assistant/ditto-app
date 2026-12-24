@@ -276,9 +276,10 @@ describe("Google Search Console connector recovery in ChatAppConnectionsCard", (
       ).toBeVisible()
     )
 
-    // Popup closes before OAuth finishes -> card unlocks to actionable retry.
+    // Popup closes before OAuth finishes -> card unlocks to actionable retry
+    // once a check confirms nothing was connected.
     popup.closed = true
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(3_600)
 
     await waitFor(() =>
       expect(
