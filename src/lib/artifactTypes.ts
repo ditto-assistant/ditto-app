@@ -2,7 +2,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
-import { DOCX_CONTENT_TYPE } from "@/lib/docx"
+import { DOCX_CONTENT_TYPE } from "@/lib/docxFile"
 
 export type ArtifactDisplayKind =
   | "html"

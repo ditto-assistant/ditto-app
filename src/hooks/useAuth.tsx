@@ -78,10 +78,6 @@ import {
   clearAllTermsConsentSnapshots,
   clearTermsConsentSnapshot,
 } from "@/lib/tosConsentSnapshot"
-import {
-  initRevenueCatPurchases,
-  logOutRevenueCatPurchases,
-} from "../lib/revenueCatPurchases"
 import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { markDeviceSignedIn } from "@/lib/desktopInstantStart"
@@ -97,6 +93,9 @@ import {
   clearSubjectUnlock,
   syncSubjectUnlockAccount,
 } from "@/lib/subjectUnlock"
+
+/** Native store billing. The web app never needs it, so it loads on use. */
+const revenueCatPurchases = () => import("../lib/revenueCatPurchases")
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -507,11 +506,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
   )
 
   createEffect(user, (currentUser) => {
-    if (!currentUser) return
+    if (!currentUser || !Capacitor.isNativePlatform()) return
 
-    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
-      console.warn("[RevenueCat] Unable to initialize purchases", err)
-    })
+    revenueCatPurchases()
+      .then(({ initRevenueCatPurchases }) =>
+        initRevenueCatPurchases(currentUser.uid, currentUser.email)
+      )
+      .catch((err) => {
+        console.warn("[RevenueCat] Unable to initialize purchases", err)
+      })
   })
 
   const resetAccountScopedState = (
@@ -556,9 +559,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const logOutNativePurchases = async (action: string) => {
     if (!Capacitor.isNativePlatform()) return
 
-    await logOutRevenueCatPurchases().catch((err) => {
-      console.warn(`[RevenueCat] Unable to log out ${action}`, err)
-    })
+    await revenueCatPurchases()
+      .then(({ logOutRevenueCatPurchases }) => logOutRevenueCatPurchases())
+      .catch((err) => {
+        console.warn(`[RevenueCat] Unable to log out ${action}`, err)
+      })
   }
 
   const unregisterNativeNotifications = async (action: string) => {
@@ -713,7 +718,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
     await unregisterNativeNotifications("during sign out")
     if (Capacitor.isNativePlatform()) {
-      await logOutRevenueCatPurchases()
+      await logOutNativePurchases("during sign out")
       await resetNativeAuthSession("during sign out")
     }
 

@@ -5,13 +5,14 @@ import {
 } from "@/components/workflows/workflowNavigation"
 import { Dynamic } from "@solidjs/web"
 import { requestWorkflowQuestion } from "@/components/workflows/workflowQuestionNavigation"
-import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import {
   type Component,
   createEffect,
   createSignal,
   createUniqueId,
   For,
+  lazy,
   Loading,
   onCleanup,
   onSettled,
@@ -123,6 +124,12 @@ import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 
+/** Its form fields are only needed by a notification that asks a question. */
+const NotificationRunQuestion = lazy(
+  () => import("@/components/workflows/NotificationRunQuestion"),
+  { export: "NotificationRunQuestion" }
+)
+
 export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
   if (closedWorkflowRequest(entry) && entry.severity === "warning")
@@ -225,12 +232,38 @@ const WorkflowQuestionActions: Component<{
       </Show>
       <div id={formId} class="w-full min-w-0" hidden={!expanded()}>
         <Show when={!props.compact || disclosure() !== "initial"}>
-          <NotificationRunQuestion
-            recipeId={question.recipeId}
-            runId={question.runId}
-            stepRunId={question.stepRunId}
-            onAnswered={answered}
-          />
+          <OptionalLazyBoundary
+            name="NotificationRunQuestion"
+            fallback={(retry) => (
+              <p class="text-xs text-muted-foreground" role="status">
+                {t(msg("Couldn't load this."))}{" "}
+                <button
+                  type="button"
+                  class="min-h-11 underline underline-offset-4"
+                  onClick={() => retry()}
+                >
+                  {t(msg("Retry"))}
+                </button>
+              </p>
+            )}
+          >
+            <Loading
+              fallback={
+                <div
+                  class="h-24 w-full animate-skeleton-pulse rounded-lg bg-muted/45"
+                  role="status"
+                  aria-label={t(msg("Loading…"))}
+                />
+              }
+            >
+              <NotificationRunQuestion
+                recipeId={question.recipeId}
+                runId={question.runId}
+                stepRunId={question.stepRunId}
+                onAnswered={answered}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         </Show>
       </div>
     </div>

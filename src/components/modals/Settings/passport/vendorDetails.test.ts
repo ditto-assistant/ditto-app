@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { PassportVendorIDSchema } from "@/api/passport"
 import { fileMatchesAccept } from "./accept"
-import { NOTE_EXTENSIONS } from "@/lib/zipFolder"
+import { NOTE_EXTENSIONS } from "@/lib/noteExtensions"
 import { isVendorEnabled, orderVendors, VENDOR_DETAILS } from "./vendorDetails"
 
 describe("vendorDetails", () => {

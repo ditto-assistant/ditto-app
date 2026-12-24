@@ -42,7 +42,7 @@ import {
   DOCX_CONTENT_TYPE,
   DOCX_MAX_COMPRESSED_BYTES,
   validateDocxFilename,
-} from "@/lib/docx"
+} from "@/lib/docxFile"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { isDocxFile } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
