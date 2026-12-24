@@ -108,6 +108,7 @@ describe("useTaskCards", () => {
     rows.jobs[0].prompt = "# Workflow context\nInspect the billing webhook"
     rows.jobs[0].subjobLabel = "Audit backend"
     client.setQueryData(key(), rows)
+    api.list.mockResolvedValue(rows)
     mount(client)
     await screen.findByText("Audit backend")
     const result = await provideCard("show details for task billing webhook")
@@ -184,6 +185,24 @@ describe("useTaskCards", () => {
     await waitFor(() =>
       expect(screen.getByText("Latest task")).toBeInTheDocument()
     )
+    client.clear()
+  })
+
+  it("reads the jobs again when a message asks about them", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(key(), list("Old task"))
+    api.list.mockResolvedValue(list("New task"))
+    mount(client)
+    await screen.findByText("Old task")
+
+    await provideCard("show dark mode settings")
+    expect(api.list).not.toHaveBeenCalled()
+
+    const result = await provideCard("show my tasks")
+    expect(api.list).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(result?.card)).toContain("New task")
     client.clear()
   })
 })

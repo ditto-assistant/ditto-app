@@ -25,6 +25,7 @@ import {
 import { T } from "@/i18n"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import {
+  captureDialogOpener,
   getModalReturnFocusDefault,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
@@ -48,24 +49,6 @@ export const DrawerDialogContext = createContext<{
   isUnmounted?: () => boolean
   returnFocusTo?: () => HTMLElement | null
 } | null>(null)
-
-function captureDialogOpener(): HTMLElement | null {
-  if (typeof document === "undefined") return null
-  const active = document.activeElement
-  const menuTriggerId = active
-    ?.closest("[role=menu]")
-    ?.getAttribute("aria-labelledby")
-  const opener =
-    (menuTriggerId && document.getElementById(menuTriggerId)) || active
-  if (
-    opener instanceof HTMLElement &&
-    opener !== document.body &&
-    opener !== document.documentElement
-  ) {
-    return opener
-  }
-  return null
-}
 
 function Dialog(
   props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }

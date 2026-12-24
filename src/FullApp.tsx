@@ -853,128 +853,128 @@ const FullApp = () => {
                     <ComposeProvider>
                       <ReadAloudProvider>
                         <MemoryNodeViewerProvider>
-                          <ModalProvider registry={modalRegistry}>
-                            <BookmarkProvider>
-                              <SimulatorSnapshotController />
-                              <DesktopCommandController />
-                              <WakeWordController />
-                              <PlayInstallReferrerConsent />
-                              <Show
-                                when={
-                                  window.dittoDesktop?.capabilities
-                                    ?.omnisynthRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopMusicController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.capabilities
-                                    ?.obsidianRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopObsidianController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.computerLive}>
-                                <Loading fallback={null}>
-                                  <DesktopComputerController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.xLocalAuth}>
-                                <Loading fallback={null}>
-                                  <XLocalChatAccountsController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={window.dittoDesktop?.egressTunnel?.link}
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopEgressController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.macRunner}>
-                                <Loading fallback={null}>
-                                  <DesktopMacComputeController />
-                                </Loading>
-                              </Show>
+                          <ModalProvider
+                            registry={modalRegistry}
+                            contentProvider={BookmarkProvider}
+                          >
+                            <SimulatorSnapshotController />
+                            <DesktopCommandController />
+                            <WakeWordController />
+                            <PlayInstallReferrerConsent />
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities
+                                  ?.omnisynthRelayLink
+                              }
+                            >
                               <Loading fallback={null}>
-                                <MobileEgressController />
+                                <DesktopMusicController />
                               </Loading>
-                              <Show
-                                when={window.dittoDesktop?.computerRelay?.link}
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopComputerRelayController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.channels
-                                    ?.channelRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopChannelRelayController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.securityKeyBridge?.link
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopSecurityKeyController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.instagramWrite
-                                    ?.setFeatureEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopInstagramSchedulerController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.identity
-                                    ?.setSessionPersistenceEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopSessionPersistenceController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.channels
-                                    ?.connectorGrantsSetEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopMachineConnectorsController />
-                                </Loading>
-                              </Show>
-                              <NativeNotificationsController />
-                              <AutoUpdateResumeGuard />
-                              <AwayDigestController />
-                              <WebPushNotificationsController />
-                              <TimezoneSync />
-                              <ProfileNameSync />
-                              <BrowserEnvironmentSync />
-                              <TermsSendHoldSync />
-                              <ReferralClaimSync />
-                              <MemoryLinkHandler />
-                              <ComposeModal />
-                              <FullAppRouter />
-                              <FeedbackCommentModalHost />
-                              <MCPOAuthPasteHost />
-                            </BookmarkProvider>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities
+                                  ?.obsidianRelayLink
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopObsidianController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.computerLive}>
+                              <Loading fallback={null}>
+                                <DesktopComputerController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.xLocalAuth}>
+                              <Loading fallback={null}>
+                                <XLocalChatAccountsController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={window.dittoDesktop?.egressTunnel?.link}
+                            >
+                              <Loading fallback={null}>
+                                <DesktopEgressController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.macRunner}>
+                              <Loading fallback={null}>
+                                <DesktopMacComputeController />
+                              </Loading>
+                            </Show>
+                            <Loading fallback={null}>
+                              <MobileEgressController />
+                            </Loading>
+                            <Show
+                              when={window.dittoDesktop?.computerRelay?.link}
+                            >
+                              <Loading fallback={null}>
+                                <DesktopComputerRelayController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.channels?.channelRelayLink
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopChannelRelayController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.securityKeyBridge?.link
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopSecurityKeyController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.instagramWrite
+                                  ?.setFeatureEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopInstagramSchedulerController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.identity
+                                  ?.setSessionPersistenceEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopSessionPersistenceController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.channels
+                                  ?.connectorGrantsSetEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopMachineConnectorsController />
+                              </Loading>
+                            </Show>
+                            <NativeNotificationsController />
+                            <AutoUpdateResumeGuard />
+                            <AwayDigestController />
+                            <WebPushNotificationsController />
+                            <TimezoneSync />
+                            <ProfileNameSync />
+                            <BrowserEnvironmentSync />
+                            <TermsSendHoldSync />
+                            <ReferralClaimSync />
+                            <MemoryLinkHandler />
+                            <ComposeModal />
+                            <FullAppRouter />
+                            <FeedbackCommentModalHost />
+                            <MCPOAuthPasteHost />
                           </ModalProvider>
                         </MemoryNodeViewerProvider>
                       </ReadAloudProvider>

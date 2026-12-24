@@ -8,7 +8,7 @@ import { parseCsv } from "@/lib/csvUtils"
 
 export default function TextAttachmentPreview(props: {
   url: string
-  kind: "markdown" | "csv" | "json"
+  kind: "markdown" | "csv" | "json" | "subtitle"
 }) {
   const [content, setContent] = createSignal("")
   const [loading, setLoading] = createSignal(true)
@@ -85,6 +85,9 @@ export default function TextAttachmentPreview(props: {
         </Match>
         <Match when={props.kind === "json"}>
           <pre class="whitespace-pre-wrap break-all text-sm">{content()}</pre>
+        </Match>
+        <Match when={props.kind === "subtitle"}>
+          <pre class="whitespace-pre-wrap break-words">{content()}</pre>
         </Match>
         <Match when={props.kind === "csv"}>
           <table class="w-full text-sm border-collapse">

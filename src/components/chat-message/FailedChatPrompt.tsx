@@ -20,7 +20,9 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
+  isOrgFundingErrorCode,
   isOutOfCreditsErrorCode,
+  isProviderKeyFundsErrorCode,
   isSpendLimitErrorCode,
   notifyError,
   sendErrorFeedback,
@@ -90,18 +92,20 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isSpendLimitFailure = createMemo(() =>
     isSpendLimitErrorCode(props.message.code)
   )
-  const isProviderCreditFailure = createMemo(
-    () => props.message.code === "provider_insufficient_credits"
+  const isProviderCreditFailure = createMemo(() =>
+    isProviderKeyFundsErrorCode(props.message.code)
   )
   // Out-of-credits and spend-limit turns can always be retried once credits,
   // a BYOK key or a raised limit are in place, even when a row omits the
-  // optional retryable flag. So can a turn that failed on the person's own
-  // key: a fixed key or Ditto Fallback answers it.
+  // optional retryable flag. So can a turn the organization couldn't fund, once
+  // an owner or admin fixes it, and one that failed on the person's own key: a
+  // fixed key or Ditto Fallback answers it.
   const canRetry = createMemo(
     () =>
       props.message.retryable ||
       isOutOfCreditsFailure() ||
       isSpendLimitFailure() ||
+      isOrgFundingErrorCode(props.message.code) ||
       props.message.byokFallback === true
   )
   const providerAuthFailure = createMemo(() => {
@@ -151,12 +155,14 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     () =>
       props.message.code === "resource_payment_hold" ||
       props.message.code === "resource_subscription_expired" ||
-      props.message.code === "resource_subscription_required"
+      props.message.code === "resource_subscription_required" ||
+      props.message.code === "saved_workflow_limit_reached" ||
+      props.message.code === "active_workflow_limit_reached"
   )
   const failureTitle = createMemo(() => {
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
     if (isSpendLimitFailure()) return failure().title
-    if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
+    if (isProviderCreditFailure()) return failure().title
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
     if (props.message.code === "generation_failed")
@@ -267,20 +273,14 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                         "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
                       )
                     )
-                  : isProviderCreditFailure()
+                  : providerAuthFailure()
                     ? t(
                         msg(
-                          "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
-                        )
+                          "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
+                        ),
+                        { provider: providerName() }
                       )
-                    : providerAuthFailure()
-                      ? t(
-                          msg(
-                            "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
-                          ),
-                          { provider: providerName() }
-                        )
-                      : failure().message}
+                    : failure().message}
               </p>
             </CardContent>
 

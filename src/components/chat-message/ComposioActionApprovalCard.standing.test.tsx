@@ -154,6 +154,11 @@ describe("ComposioActionApprovalCard post-approval Always approve", () => {
 
     fireEvent.click(approveBtn)
 
+    // Resolved card collapses by default; expand to access the Always approve panel.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
+
     await waitFor(() =>
       expect(
         screen.getByText("Always approve Send Message for #ops?")

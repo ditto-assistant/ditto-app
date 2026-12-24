@@ -3,6 +3,7 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 
 type EmailState = {
@@ -157,13 +158,13 @@ vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection() {
+function renderSection(onViewPlans?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentEmailSection agentId="main" />
+      <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
     </QueryClientProvider>
   ))
 }
@@ -224,7 +225,26 @@ describe("AgentEmailSection", () => {
     expect(
       screen.getByTestId("agent-email-limit-banner").textContent
     ).not.toContain("Upgrade to Pro")
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
   })
+
+  it.each([
+    { planKey: "free", used: 0, limit: 0 },
+    { planKey: "solo", used: 1, limit: 1 },
+  ])(
+    "offers the plans on $planKey only after the editor has closed",
+    async (quota) => {
+      Object.assign(state, quota)
+      let open: (() => void) | undefined
+      renderSection((next) => {
+        open = next
+      })
+      fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
+      expect(requestSettings).not.toHaveBeenCalled()
+      open!()
+      expect(requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    }
+  )
 
   it("supports allowlist entry during creation and sends status-only PATCH on pause", async () => {
     renderSection()

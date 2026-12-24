@@ -82101,6 +82101,750 @@
     "Understand Discord connection issues": {
       "hash": "2887cb39a70a9680",
       "source": "Understand Discord connection issues"
+    },
+    "Access paused. Lock this device and reconnect to check permissions.": {
+      "source": "Access paused. Lock this device and reconnect to check permissions.",
+      "hash": "8add1d967020ba74"
+    },
+    "Allow a paired device to ask questions and receive answers while this chat is open and unlocked. Changes to paired devices require approval again.": {
+      "source": "Allow a paired device to ask questions and receive answers while this chat is open and unlocked. Changes to paired devices require approval again.",
+      "hash": "d2ab428edabbde25"
+    },
+    "Allow access": {
+      "source": "Allow access",
+      "hash": "e87c3e4e43160f9d"
+    },
+    "Better matches with Ditto's server": {
+      "source": "Better matches with Ditto's server",
+      "hash": "312bd5b937ceab5a"
+    },
+    "Card total before tax": {
+      "source": "Card total before tax",
+      "hash": "9abcfc1451a2c20f"
+    },
+    "Chat is paused because Ditto could not verify memory privacy.": {
+      "source": "Chat is paused because Ditto could not verify memory privacy.",
+      "hash": "b9fce8bdcc7056a7"
+    },
+    "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.": {
+      "source": "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.",
+      "hash": "ac00bcaea034500d"
+    },
+    "Check for changed memories": {
+      "source": "Check for changed memories",
+      "hash": "216f697db9b3f948"
+    },
+    "Checking memories": {
+      "source": "Checking memories",
+      "hash": "da49e9cd3b5d1f53"
+    },
+    "Checking memory privacy. Chat is paused until Ditto can verify your settings.": {
+      "source": "Checking memory privacy. Chat is paused until Ditto can verify your settings.",
+      "hash": "977307771704c080"
+    },
+    "Choose the desktop that allowed this device. Only messages sent here will appear on this screen.": {
+      "source": "Choose the desktop that allowed this device. Only messages sent here will appear on this screen.",
+      "hash": "398234c48f86a3d3"
+    },
+    "Cloud encryption for this Space": {
+      "source": "Cloud encryption for this Space",
+      "hash": "4611309ee78b0738"
+    },
+    "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay in the cloud. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "source": "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay in the cloud. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.",
+      "hash": "672f4a3529327cf9"
+    },
+    "Copy, verify and turn on automatic recall": {
+      "source": "Copy, verify and turn on automatic recall",
+      "hash": "56eb906742034aae"
+    },
+    "Couldn’t verify the wallet balance and fee. Review your wallet before paying.": {
+      "source": "Couldn’t verify the wallet balance and fee. Review your wallet before paying.",
+      "hash": "d9029d6ffeb5ef9d"
+    },
+    "Delete them from my devices too": {
+      "source": "Delete them from my devices too",
+      "hash": "79027cd407aea733"
+    },
+    "Existing cloud memories by Space": {
+      "source": "Existing cloud memories by Space",
+      "hash": "0ac05208b5ea46b6"
+    },
+    "Finish account setup before sending a message.": {
+      "source": "Finish account setup before sending a message.",
+      "hash": "e0c1cf4b099e0153"
+    },
+    "Includes a {0} Stripe fee. This one-time payment won’t enable auto-refill.": {
+      "source": "Includes a {0} Stripe fee. This one-time payment won’t enable auto-refill.",
+      "hash": "47096933ffa1be6a"
+    },
+    "Looking for an unlocked desktop…": {
+      "source": "Looking for an unlocked desktop…",
+      "hash": "6e79613a70db83b5"
+    },
+    "Memories copied to your devices": {
+      "source": "Memories copied to your devices",
+      "hash": "130c4c23a8412827"
+    },
+    "Memories you deleted from the cloud that your devices still have": {
+      "source": "Memories you deleted from the cloud that your devices still have",
+      "hash": "1e8ca8c965270e37"
+    },
+    "No matching memories": {
+      "source": "No matching memories",
+      "hash": "d80cc44dc205ff4f"
+    },
+    "Off by default. When on, this device sends your message and up to 20 excerpts it found to Ditto's server, which picks the best five. Ditto does not store them or share the rest with a model provider. This setting applies to this device only.": {
+      "source": "Off by default. When on, this device sends your message and up to 20 excerpts it found to Ditto's server, which picks the best five. Ditto does not store them or share the rest with a model provider. This setting applies to this device only.",
+      "hash": "0b0335b69bd7e96b"
+    },
+    "On your desktop, open Sovereign Memory chat, unlock it and allow this device under Paired device access.": {
+      "source": "On your desktop, open Sovereign Memory chat, unlock it and allow this device under Paired device access.",
+      "hash": "54bf6136a3b9da39"
+    },
+    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from.": {
+      "source": "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from.",
+      "hash": "4816580bc75c1e2b"
+    },
+    "Paired device access": {
+      "source": "Paired device access",
+      "hash": "dcbe10e61536d70f"
+    },
+    "Paired devices can’t reach this desktop. Check that you are signed in and your plan is active.": {
+      "source": "Paired devices can’t reach this desktop. Check that you are signed in and your plan is active.",
+      "hash": "9d26d0283f815cbe"
+    },
+    "Pay by card": {
+      "source": "Pay by card",
+      "hash": "40c5f174c552d5c6"
+    },
+    "Pay with TAO · {0} TAO": {
+      "source": "Pay with TAO · {0} TAO",
+      "hash": "c7e232554d2fbb87"
+    },
+    "Payment details changed. Review them and try again.": {
+      "source": "Payment details changed. Review them and try again.",
+      "hash": "d8e6b4eb906ddb98"
+    },
+    "Refresh TAO quote": {
+      "source": "Refresh TAO quote",
+      "hash": "e110a7b42874ddd8"
+    },
+    "Search personal facts and memories on this device. Only completion is shared. Results disappear after one minute.": {
+      "source": "Search personal facts and memories on this device. Only completion is shared. Results disappear after one minute.",
+      "hash": "ae730980c877d3bb"
+    },
+    "Share once": {
+      "source": "Share once",
+      "hash": "5e36788f37cd723b"
+    },
+    "Share this exact query with Ditto’s web search provider? It may contain private information.": {
+      "source": "Share this exact query with Ditto’s web search provider? It may contain private information.",
+      "hash": "0ae1d4103f4574fc"
+    },
+    "Shorten this message to 1,024 characters.": {
+      "source": "Shorten this message to 1,024 characters.",
+      "hash": "2a9119ab9837882b"
+    },
+    "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. New memories saved by connected apps are copied when you open a chat.": {
+      "source": "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. New memories saved by connected apps are copied when you open a chat.",
+      "hash": "93493e997a593529"
+    },
+    "Stop access": {
+      "source": "Stop access",
+      "hash": "7c918105c08fdedc"
+    },
+    "Syncing messages…": {
+      "source": "Syncing messages…",
+      "hash": "19d35b68c2534163"
+    },
+    "Thinking…": {
+      "source": "Thinking…",
+      "hash": "a02f1cea3c1d6c6e"
+    },
+    "This desktop": {
+      "source": "This desktop",
+      "hash": "00ed88ba7d922127"
+    },
+    "This Space is unavailable. Select another Space in the sidebar to continue.": {
+      "source": "This Space is unavailable. Select another Space in the sidebar to continue.",
+      "hash": "940f493bb51b16a9"
+    },
+    "Unable to verify Sovereign Memory. Check your connection and unlock a trusted device.": {
+      "source": "Unable to verify Sovereign Memory. Check your connection and unlock a trusted device.",
+      "hash": "50663416017a570d"
+    },
+    "Use paired device": {
+      "source": "Use paired device",
+      "hash": "1be8f8d411e0a763"
+    },
+    "Wallet & payment details": {
+      "source": "Wallet & payment details",
+      "hash": "feea27f873e983f0"
+    },
+    "You can also unlock Sovereign Memory on this device.": {
+      "source": "You can also unlock Sovereign Memory on this device.",
+      "hash": "acda099dae74dc94"
+    },
+    "Your desktop received this message but could not answer. On the desktop, check that Sovereign Memory chat is open, unlocked and online, then send again.": {
+      "source": "Your desktop received this message but could not answer. On the desktop, check that Sovereign Memory chat is open, unlocked and online, then send again.",
+      "hash": "5ffcbe020daa423d"
+    },
+    "Your devices sync these facts in encrypted form. In private chat, this device picks the few excerpts that fit your question and shares only those with the model.": {
+      "source": "Your devices sync these facts in encrypted form. In private chat, this device picks the few excerpts that fit your question and shares only those with the model.",
+      "hash": "bc53ad58dfc65e00"
+    },
+    "Choose what private memories you share": {
+      "hash": "758269403de1e80b",
+      "source": "Choose what private memories you share"
+    },
+    "Keep settings steady while they load": {
+      "hash": "10521cb4bcd4c5bb",
+      "source": "Keep settings steady while they load"
+    },
+    "Move between screens more smoothly": {
+      "hash": "21e3361e50acfee1",
+      "source": "Move between screens more smoothly"
+    },
+    "Opening screens takes less styling work, and Profile and Billing stay in place while their information loads instead of jumping around.": {
+      "hash": "47681ac27a8bcb12",
+      "source": "Opening screens takes less styling work, and Profile and Billing stay in place while their information loads instead of jumping around."
+    },
+    "Recall memories across conversations": {
+      "hash": "ddd005191aa3e15b",
+      "source": "Recall memories across conversations"
+    },
+    "Review memory excerpts before sending": {
+      "hash": "3bec827d253c5026",
+      "source": "Review memory excerpts before sending"
+    },
+    "Top up with a TAO wallet": {
+      "hash": "6b1ca00d0e147c23",
+      "source": "Top up with a TAO wallet"
+    },
+    "Use familiar credit amounts with detected wallets": {
+      "hash": "e7b1c22616bccb79",
+      "source": "Use familiar credit amounts with detected wallets"
+    },
+    "When Pay with TAO is available, credit top-ups can now use the same preset amounts with detected TAO wallets, making it easier to choose how much to add.": {
+      "hash": "b23ab4a1b7eb012d",
+      "source": "When Pay with TAO is available, credit top-ups can now use the same preset amounts with detected TAO wallets, making it easier to choose how much to add."
+    },
+    "When Sovereign Memory is available, chats with a personal agent can find relevant memories on your device and let you review selected excerpts before sharing them. Ditto checks your sharing choice again before sending, and keeps private chat turns encrypted across devices paired for recall.": {
+      "hash": "43de44576ec13af9",
+      "source": "When Sovereign Memory is available, chats with a personal agent can find relevant memories on your device and let you review selected excerpts before sharing them. Ditto checks your sharing choice again before sending, and keeps private chat turns encrypted across devices paired for recall."
+    },
+    "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps.": {
+      "hash": "5876ad149a2e647e",
+      "source": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
+    },
+    "A smoother chat composer": {
+      "source": "A smoother chat composer",
+      "hash": "d645e75410a53fc7"
+    },
+    "Find memories more reliably": {
+      "source": "Find memories more reliably",
+      "hash": "1e18efdd870777ab"
+    },
+    "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.": {
+      "source": "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.",
+      "hash": "857d6d5bafe526fc"
+    },
+    "Keep long chats in view": {
+      "source": "Keep long chats in view",
+      "hash": "dbe830073a74dd38"
+    },
+    "Load on-device search on the published site": {
+      "source": "Load on-device search on the published site",
+      "hash": "bf4d19fcec39306a"
+    },
+    "See when a reply used many input tokens": {
+      "source": "See when a reply used many input tokens",
+      "hash": "b2b8ce95410701e0"
+    },
+    "Stay at the latest turn as chat history loads": {
+      "source": "Stay at the latest turn as chat history loads",
+      "hash": "d006233260e33355"
+    },
+    "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected.": {
+      "source": "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected.",
+      "hash": "6f565e275b00fb8d"
+    },
+    "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.": {
+      "source": "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.",
+      "hash": "ea6fb777bceb4e99"
+    },
+    "Type without slowing the sidebar": {
+      "source": "Type without slowing the sidebar",
+      "hash": "3bb1e8e488c846c4"
+    },
+    "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write.": {
+      "source": "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write.",
+      "hash": "dc09e005a604a435"
+    },
+    "Understand long-chat costs": {
+      "source": "Understand long-chat costs",
+      "hash": "74bb90fe39db0e41"
+    },
+    "When you open a long chat, the newest messages now stay at the bottom while earlier messages load, instead of jumping down after they appear.": {
+      "source": "When you open a long chat, the newest messages now stay at the bottom while earlier messages load, instead of jumping down after they appear.",
+      "hash": "a2847f9a3e894561"
+    },
+    "A smoother first inbox setup": {
+      "hash": "efab9375ff65ab08",
+      "source": "A smoother first inbox setup"
+    },
+    "Finish setup after connecting Gmail or Calendar": {
+      "hash": "fbc9a38ddd237e19",
+      "source": "Finish setup after connecting Gmail or Calendar"
+    },
+    "If the setup chat changes while Gmail or Calendar is connecting, Ditto now recognizes the connection and continues with the encryption offer. If setup stops before that happens, Ditto can pick up the connection the next time you visit.": {
+      "hash": "9cc03d1b415def9e",
+      "source": "If the setup chat changes while Gmail or Calendar is connecting, Ditto now recognizes the connection and continues with the encryption offer. If setup stops before that happens, Ditto can pick up the connection the next time you visit."
+    },
+    "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on.": {
+      "hash": "f5df6e5938ac6be4",
+      "source": "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on."
+    },
+    "Bot verified and saved. Choose Connect bot, then pair privately.": {
+      "hash": "bebd2503b536a2fa",
+      "source": "Bot verified and saved. Choose Connect bot, then pair privately."
+    },
+    "Choose an unused uppercase name and a specific project in Details.": {
+      "hash": "066ffedad753eac4",
+      "source": "Choose an unused uppercase name and a specific project in Details."
+    },
+    "Couldn’t verify and save. Check your token, vault access and whether this name is already used.": {
+      "hash": "cfdefc5e2be12b06",
+      "source": "Couldn’t verify and save. Check your token, vault access and whether this name is already used."
+    },
+    "Discard the pasted credentials? Choose Cancel to keep editing.": {
+      "hash": "573e6231a110c64a",
+      "source": "Discard the pasted credentials? Choose Cancel to keep editing."
+    },
+    "Enter your bot token in a secure chat form": {
+      "hash": "e25d64d0055cd7f3",
+      "source": "Enter your bot token in a secure chat form"
+    },
+    "Need a BotFather token?": {
+      "hash": "1e52f3e631e5da4c",
+      "source": "Need a BotFather token?"
+    },
+    "Saved. Select the verified bot below after its identity refreshes.": {
+      "hash": "810a0f1bb9a01b09",
+      "source": "Saved. Select the verified bot below after its identity refreshes."
+    },
+    "Saving verifies the bot. Connect and pair privately next. Group Q&A needs separate approval.": {
+      "hash": "719e9f56c6d0fba7",
+      "source": "Saving verifies the bot. Connect and pair privately next. Group Q&A needs separate approval."
+    },
+    "Set up Telegram bots from chat": {
+      "hash": "320c598ffe99e6c7",
+      "source": "Set up Telegram bots from chat"
+    },
+    "Use next available name": {
+      "hash": "c8424db613bac1a2",
+      "source": "Use next available name"
+    },
+    "Use the masked fields only. Never send credentials or pairing codes in chat.": {
+      "hash": "3c9f687b8c808d57",
+      "source": "Use the masked fields only. Never send credentials or pairing codes in chat."
+    },
+    "Verify and save": {
+      "hash": "42090fcbfc19b52c",
+      "source": "Verify and save"
+    },
+    "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets.": {
+      "hash": "45f88fa8db128b11",
+      "source": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
+    },
+    "{{count}} more. Type to narrow the list.": {
+      "source": "{{count}} more. Type to narrow the list.",
+      "hash": "100a1639a8c750a5"
+    },
+    "Attachments now stay with the conversation where you added them, even while Ditto checks a Word document or a new agent, Space, or thread loads. This keeps files with the right conversation and includes them when you send.": {
+      "source": "Attachments now stay with the conversation where you added them, even while Ditto checks a Word document or a new agent, Space, or thread loads. This keeps files with the right conversation and includes them when you send.",
+      "hash": "6c8323f5884ac379"
+    },
+    "Check for app updates more reliably": {
+      "source": "Check for app updates more reliably",
+      "hash": "35a0099e1fb1883e"
+    },
+    "Checking files...": {
+      "source": "Checking files...",
+      "hash": "c598d3e1771f38ca"
+    },
+    "Complete TeamSnap, GroupMe, and Tailscale sign-in": {
+      "source": "Complete TeamSnap, GroupMe, and Tailscale sign-in",
+      "hash": "f871682c14cd92d2"
+    },
+    "Connect desktop apps reliably": {
+      "source": "Connect desktop apps reliably",
+      "hash": "93036eee69aeb3f8"
+    },
+    "Could not play this audio. Try again.": {
+      "source": "Could not play this audio. Try again.",
+      "hash": "71e489fd49e9dade"
+    },
+    "Couldn't download the file": {
+      "source": "Couldn't download the file",
+      "hash": "e9a54e6aa5f14556"
+    },
+    "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed.": {
+      "source": "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed.",
+      "hash": "498dbd751039a166"
+    },
+    "Download files from storage": {
+      "source": "Download files from storage",
+      "hash": "069f2b56b165457f"
+    },
+    "Download Word document: {{name}}": {
+      "source": "Download Word document: {{name}}",
+      "hash": "019e36f348835b6b"
+    },
+    "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file.": {
+      "source": "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file.",
+      "hash": "8911fcbefb757751"
+    },
+    "Exported PDFs now retain inline images from your documents.": {
+      "source": "Exported PDFs now retain inline images from your documents.",
+      "hash": "febc78b149783a0d"
+    },
+    "Files are still being checked.": {
+      "source": "Files are still being checked.",
+      "hash": "ae8f793ee01411e0"
+    },
+    "Find updates and repositories more easily": {
+      "source": "Find updates and repositories more easily",
+      "hash": "f108e1889c20b9ca"
+    },
+    "Focus the Back button when opening a topic": {
+      "source": "Focus the Back button when opening a topic",
+      "hash": "76c1c7651f94f096"
+    },
+    "Keep attachments with the right conversation": {
+      "source": "Keep attachments with the right conversation",
+      "hash": "e6516dbbac885da9"
+    },
+    "Keep chat attachments accessible": {
+      "source": "Keep chat attachments accessible",
+      "hash": "3624ad994f56cc0c"
+    },
+    "Keep images in PDF exports": {
+      "source": "Keep images in PDF exports",
+      "hash": "5a7838ddcf2602ab"
+    },
+    "Keep unsent files with their chat": {
+      "source": "Keep unsent files with their chat",
+      "hash": "c621eb5a7ead4ccc"
+    },
+    "Navigate memory topics more easily": {
+      "source": "Navigate memory topics more easily",
+      "hash": "28f99c4f91bc9e2a"
+    },
+    "Only {0} of {1} PDF pages could be displayed.": {
+      "source": "Only {0} of {1} PDF pages could be displayed.",
+      "hash": "ff705544c0436de1"
+    },
+    "Open Word document: {{name}}": {
+      "source": "Open Word document: {{name}}",
+      "hash": "8dbe09f4497ddd15"
+    },
+    "Pause audio: {{name}}": {
+      "source": "Pause audio: {{name}}",
+      "hash": "5d9cd716e6b716d9"
+    },
+    "Play audio: {{name}}": {
+      "source": "Play audio: {{name}}",
+      "hash": "8fcc1902f81acf35"
+    },
+    "Retry audio: {{name}}": {
+      "source": "Retry audio: {{name}}",
+      "hash": "0ed330d91cd42efc"
+    },
+    "See Word and audio attachments in chat": {
+      "source": "See Word and audio attachments in chat",
+      "hash": "84acf2781bd7c7b9"
+    },
+    "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown.": {
+      "source": "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown.",
+      "hash": "487f3a4de57227ad"
+    },
+    "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection.": {
+      "source": "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection.",
+      "hash": "d7757c6d3a2e1bed"
+    },
+    "Understand repository picker results": {
+      "source": "Understand repository picker results",
+      "hash": "cb618ad0394698f8"
+    },
+    "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails.": {
+      "source": "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails.",
+      "hash": "fc48e302dd454557"
+    },
+    "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.": {
+      "source": "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.",
+      "hash": "9f4feaea374d4c51"
+    },
+    "Word Document": {
+      "source": "Word Document",
+      "hash": "1931491100e0456e"
+    },
+    "Work with saved files and PDFs": {
+      "source": "Work with saved files and PDFs",
+      "hash": "55419b0cba8cd082"
+    },
+    "Idle catalogs now refresh when you bring Ditto back into focus, rather than polling in the background. Agent task status refreshes while the Tasks view is visible, keeping updates relevant to what you’re viewing.": {
+      "hash": "012aa123e5d1764b",
+      "source": "Idle catalogs now refresh when you bring Ditto back into focus, rather than polling in the background. Agent task status refreshes while the Tasks view is visible, keeping updates relevant to what you’re viewing."
+    },
+    "Keep task and catalog information current": {
+      "hash": "c6c223b8c5bbfe68",
+      "source": "Keep task and catalog information current"
+    },
+    "Refresh catalogs when you return": {
+      "hash": "2618dfc7b19a2f4c",
+      "source": "Refresh catalogs when you return"
+    },
+    "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.": {
+      "source": "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.",
+      "hash": "415b0b4d5bd9f366"
+    },
+    "After you approve or reject an action, its card now collapses to a compact summary while keeping the outcome visible. Expand it whenever you want to review the details again.": {
+      "source": "After you approve or reject an action, its card now collapses to a compact summary while keeping the outcome visible. Expand it whenever you want to review the details again.",
+      "hash": "a0b98ebc48132e89"
+    },
+    "Ask an organization owner or admin to assign you a license, then try again.": {
+      "source": "Ask an organization owner or admin to assign you a license, then try again.",
+      "hash": "6c825a740f4bdfc3"
+    },
+    "Browser action approval": {
+      "source": "Browser action approval",
+      "hash": "d130491a4d3a339e"
+    },
+    "Clearer browser approval failures": {
+      "source": "Clearer browser approval failures",
+      "hash": "ae17f88a6e61af4f"
+    },
+    "Clearer Slack bot settings": {
+      "source": "Clearer Slack bot settings",
+      "hash": "71c99daaf896ef8a"
+    },
+    "Collapse resolved approval cards": {
+      "source": "Collapse resolved approval cards",
+      "hash": "98bbcb67dbca4532"
+    },
+    "Connect a missing app without leaving a workflow": {
+      "source": "Connect a missing app without leaving a workflow",
+      "hash": "c8dcbf71817f0374"
+    },
+    "Couldn't check your workflow allowance": {
+      "source": "Couldn't check your workflow allowance",
+      "hash": "34024f63e6f70dd4"
+    },
+    "Couldn't complete the browser action": {
+      "source": "Couldn't complete the browser action",
+      "hash": "f03a6b03b5617c37"
+    },
+    "Delete a workflow you no longer need or upgrade your plan, then try again.": {
+      "source": "Delete a workflow you no longer need or upgrade your plan, then try again.",
+      "hash": "b2571c0c7da7065c"
+    },
+    "Ditto can't tell whether the action went through. Check the page before you ask for it again.": {
+      "source": "Ditto can't tell whether the action went through. Check the page before you ask for it again.",
+      "hash": "62ea158473428f19"
+    },
+    "Finish approvals when a browser action fails": {
+      "source": "Finish approvals when a browser action fails",
+      "hash": "fe8b60824b1ca929"
+    },
+    "Fixed an issue that could cause a conversation to crash when it included saved tool activity.": {
+      "source": "Fixed an issue that could cause a conversation to crash when it included saved tool activity.",
+      "hash": "72694bd22a483ad4"
+    },
+    "Get a clear path to verify your account": {
+      "source": "Get a clear path to verify your account",
+      "hash": "8578db5c909c3bea"
+    },
+    "Get clearer guidance when a limit blocks a turn": {
+      "source": "Get clearer guidance when a limit blocks a turn",
+      "hash": "c6ab57ecdbda130d"
+    },
+    "Get to your agents sooner on mobile": {
+      "source": "Get to your agents sooner on mobile",
+      "hash": "0616e66e65afdace"
+    },
+    "If an organization license blocks a turn, members can retry it after an owner or admin resolves the issue. Provider-key credit or spending limits now point you to that provider or another model instead of your Ditto balance, and workflow limit refusals have their own explanation.": {
+      "source": "If an organization license blocks a turn, members can retry it after an owner or admin resolves the issue. Provider-key credit or spending limits now point you to that provider or another model instead of your Ditto balance, and workflow limit refusals have their own explanation.",
+      "hash": "00b2f9808c59a11b"
+    },
+    "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value.": {
+      "source": "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value.",
+      "hash": "3c371f109983b560"
+    },
+    "Keep completed approvals compact": {
+      "source": "Keep completed approvals compact",
+      "hash": "422edda53d4029e4"
+    },
+    "Keep conversations working with saved tool activity": {
+      "source": "Keep conversations working with saved tool activity",
+      "hash": "53b941ce6cf9c359"
+    },
+    "Keep keyboard focus on the opener": {
+      "source": "Keep keyboard focus on the opener",
+      "hash": "ed05ee394ae9b118"
+    },
+    "Know why Ditto restored a Slack setting": {
+      "source": "Know why Ditto restored a Slack setting",
+      "hash": "3b11a0796a23eca0"
+    },
+    "Load settings as you need them": {
+      "source": "Load settings as you need them",
+      "hash": "aaa961076132bd78"
+    },
+    "More reliable update notifications": {
+      "source": "More reliable update notifications",
+      "hash": "807b22c62b4c2f2d"
+    },
+    "Nothing was changed. Try again in a moment, or send feedback if it keeps happening.": {
+      "source": "Nothing was changed. Try again in a moment, or send feedback if it keeps happening.",
+      "hash": "9c40ec3dd56ea754"
+    },
+    "On mobile, the agents list now appears before the chat finishes loading, so you can get to your agents sooner.": {
+      "source": "On mobile, the agents list now appears before the chat finishes loading, so you can get to your agents sooner.",
+      "hash": "3d0e67f0902d836a"
+    },
+    "Open conversations with saved tool activity": {
+      "source": "Open conversations with saved tool activity",
+      "hash": "bdfcbbb55e9d5c70"
+    },
+    "Open settings faster": {
+      "source": "Open settings faster",
+      "hash": "b3127012334df392"
+    },
+    "Pause a workflow you no longer need or upgrade your plan, then try again.": {
+      "source": "Pause a workflow you no longer need or upgrade your plan, then try again.",
+      "hash": "b782d4a156b3077e"
+    },
+    "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved.": {
+      "source": "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved.",
+      "hash": "e38ccd43f3ff584b"
+    },
+    "Reconnect apps from workflow steps": {
+      "source": "Reconnect apps from workflow steps",
+      "hash": "2da9e9f69df6603f"
+    },
+    "Return to where you started after closing a modal": {
+      "source": "Return to where you started after closing a modal",
+      "hash": "b3bddaecbd324d31"
+    },
+    "See your agents while chat loads": {
+      "source": "See your agents while chat loads",
+      "hash": "caea454855da88ef"
+    },
+    "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner.": {
+      "source": "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner.",
+      "hash": "dd634b8859667c3d"
+    },
+    "Show update events from fallback sources": {
+      "source": "Show update events from fallback sources",
+      "hash": "2bcef713fd24e7ac"
+    },
+    "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.": {
+      "source": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.",
+      "hash": "90264a5cc8327970"
+    },
+    "so this step can use it.": {
+      "source": "so this step can use it.",
+      "hash": "543e3d490a2b6555"
+    },
+    "This approval expired or was already used. Ask Ditto to propose the action again.": {
+      "source": "This approval expired or was already used. Ask Ditto to propose the action again.",
+      "hash": "8b03a34949f88945"
+    },
+    "Too many verification emails have been requested. Please try again later.": {
+      "source": "Too many verification emails have been requested. Please try again later.",
+      "hash": "c429a3b8d78042f5"
+    },
+    "Understand why a chat turn stopped": {
+      "source": "Understand why a chat turn stopped",
+      "hash": "d0b6736253c9a972"
+    },
+    "Update notifications now accept events from Ditto's fallback update sources, helping you see when an update is available.": {
+      "source": "Update notifications now accept events from Ditto's fallback update sources, helping you see when an update is available.",
+      "hash": "3c02a13a617ce711"
+    },
+    "Verify your email when you sign up": {
+      "source": "Verify your email when you sign up",
+      "hash": "0159c67430592967"
+    },
+    "When a browser action fails during approval, Ditto now closes the approval and continues the conversation instead of leaving a stale confirmation on screen.": {
+      "source": "When a browser action fails during approval, Ditto now closes the approval and continues the conversation instead of leaving a stale confirmation on screen.",
+      "hash": "a0b431f61100c50e"
+    },
+    "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.": {
+      "source": "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.",
+      "hash": "1469cb5489744c48"
+    },
+    "You've reached your active workflow limit": {
+      "source": "You've reached your active workflow limit",
+      "hash": "b8a8930a0af733ba"
+    },
+    "You've reached your saved workflow limit": {
+      "source": "You've reached your saved workflow limit",
+      "hash": "d3eac99b39aa3011"
+    },
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.": {
+      "source": "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.",
+      "hash": "0121d4c8ca753124"
+    },
+    "Your API key reached its spending limit": {
+      "source": "Your API key reached its spending limit",
+      "hash": "d98429e2449ee819"
+    },
+    "Bookmark changes now stay in sync when you open memory views from different parts of Ditto.": {
+      "hash": "aadb788301fc6e4b",
+      "source": "Bookmark changes now stay in sync when you open memory views from different parts of Ditto."
+    },
+    "Finish app sign-in started from chat": {
+      "hash": "b69504de37fbb776",
+      "source": "Finish app sign-in started from chat"
+    },
+    "Get faster answers from private memories": {
+      "hash": "e1646e11d9b6d8c7",
+      "source": "Get faster answers from private memories"
+    },
+    "Keep memory bookmarks in sync": {
+      "hash": "bb8d3151a3c61548",
+      "source": "Keep memory bookmarks in sync"
+    },
+    "Manage app connections more safely": {
+      "hash": "4d8011ad659f3b67",
+      "source": "Manage app connections more safely"
+    },
+    "Private memory searches get ready earlier, and Ditto can reuse saved search data after you unlock. Answers appear as soon as they’re ready, while Ditto saves the first copy of your memories in larger batches.": {
+      "hash": "fdb66e6213728f26",
+      "source": "Private memory searches get ready earlier, and Ditto can reuse saved search data after you unlock. Answers appear as soon as they’re ready, while Ditto saves the first copy of your memories in larger batches."
+    },
+    "Search private memories sooner": {
+      "hash": "4ed8081975b48cce",
+      "source": "Search private memories sooner"
+    },
+    "See consistent bookmark state across views": {
+      "hash": "9c095105472c6726",
+      "source": "See consistent bookmark state across views"
+    },
+    "Sign out of Slack and Discord with Ditto": {
+      "hash": "f1cf7f73daa434d1",
+      "source": "Sign out of Slack and Discord with Ditto"
+    },
+    "Signing out of Slack or Discord in Ditto now also ends the session in its connection window, helping keep your account separate from the next person using the computer.": {
+      "hash": "0d40676ba5a2209c",
+      "source": "Signing out of Slack or Discord in Ditto now also ends the session in its connection window, helping keep your account separate from the next person using the computer."
+    },
+    "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app.": {
+      "hash": "30eb5b7f0ebaac52",
+      "source": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
     }
   }
 }

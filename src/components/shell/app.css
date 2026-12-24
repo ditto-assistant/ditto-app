@@ -15050,7 +15050,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 }
 
-html:has(.product-shell) .solid-grab-badge {
+html[data-studio-shell] .solid-grab-badge {
   display: none !important;
 }
 
@@ -20250,8 +20250,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 /* The connector owns its draft inside the transcript surface, while the dock
    stays mounted in ChatFeed. Their adjoining edges form one command region. */
 @media (max-width: 1023px) {
-  html:is(.dark, :not(.dark))
-    .product-shell:has(.connector-composer)
+  html
+    .product-shell
+    .chat-feed-container:has(.connector-composer)
     .mobile-command-region {
     border-top: 0;
     border-radius: 0;
@@ -22129,11 +22130,8 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   > :is([data-slot="dialog-header"], [data-slot="dialog-footer"]) {
   flex-shrink: 0;
 }
-body:has(
-    #v2-top-drawer-root .top-drawer-peek,
-    #v2-top-drawer-root .top-drawer-dialog:not([hidden])
-  )
-  .shell-header {
+/* Set by observeTopDrawerGeometry(). */
+html[data-top-drawer-open] #root .shell-header {
   border-bottom-color: transparent;
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;

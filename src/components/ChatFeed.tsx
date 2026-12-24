@@ -152,6 +152,7 @@ import {
   type RequestedThread,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
@@ -2217,6 +2218,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     return start ? rows.slice(start) : rows
   })
   const hasLocalHistory = () => renderWindow().start > 0
+  const hasEarlierTurns = () =>
+    renderedMessages().length > 0 &&
+    (hasLocalHistory() || !!conversationHistory.hasNextPage())
   const revealLocalHistory = (trimTo?: string) =>
     setReveal((current) => ({ revision: current.revision + 1, trimTo }))
 
@@ -2789,6 +2793,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   <ChatScroller
                     class={cn(
                       "messages-container",
+                      hasEarlierTurns() && "has-earlier-turns",
                       showHome() &&
                         !historyChat.current() &&
                         "home-surface-active"
@@ -3294,11 +3299,17 @@ const SettingsSurface: Component = () => {
     >
       <div class="main-surface-body">
         <LazyShow
-          load={() =>
-            import("@/components/modals/Settings").then((mod) => ({
+          load={() => {
+            // The page's own code, alongside the frame it opens in.
+            const tab = untrack(settingsSurfaceTab)
+            import("@/components/modals/Settings/settingsPages")
+              .then(({ preloadSettingsPage }) => preloadSettingsPage(tab))
+              // The frame below reports a failed load.
+              .catch(() => {})
+            return import("@/components/modals/Settings").then((mod) => ({
               default: mod.SettingsSurfaceContent,
             }))
-          }
+          }}
           cacheKey="settings-surface"
           fallback={<SettingsSkeleton />}
         >
@@ -4008,6 +4019,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}
+      isLatestMessagePair={isLatestEditablePair()}
       imagePartial={live()?.generatedImagePartial}
       // Ditto tuning the request shows only while the reply starts; a
       // finished reply keeps the details in its ⋯ menu instead.
