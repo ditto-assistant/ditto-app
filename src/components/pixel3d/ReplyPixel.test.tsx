@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
+import {
+  applyChatEmoteEvent,
+  beginDraftEmoteRequest,
+  invalidateDraftEmote,
+  resetChatEmotes,
+} from "@/lib/chatEmote"
 import { TypingPixelLookContext } from "./PixelTyping"
 import ReplyPixel from "./ReplyPixel"
 import { selectableReply } from "./selectedReply"
@@ -98,6 +103,33 @@ describe("ReplyPixel", () => {
     vi.advanceTimersByTime(8000)
     flush()
     expect(face().pixelFace).toBe("calm")
+  })
+
+  it("feels along with what is being typed, beside the newest reply only", () => {
+    render(() => (
+      <>
+        <ReplyPixel graphId="kg" sessionId="chat" latest />
+        <ReplyPixel graphId="kg" sessionId="chat" streaming />
+      </>
+    ))
+    const faces = () => {
+      flush()
+      return screen
+        .getAllByTestId("reply-pixel")
+        .map(
+          (slot) =>
+            slot.querySelector<HTMLElement>(".pixel-avatar")!.dataset.pixelFace
+        )
+    }
+    const [calm, busy] = faces()
+    beginDraftEmoteRequest("kg", "chat")
+    applyChatEmoteEvent("chat", "kg", { mood: "sad", phase: "draft" })
+    const [typed, other] = faces()
+    expect(typed).not.toBe(calm)
+    expect(other).toBe(busy)
+    // The draft was sent or deleted.
+    invalidateDraftEmote("kg", "chat")
+    expect(faces()).toEqual([calm, busy])
   })
 
   it("stands beside the newest reply and the selected one only", () => {

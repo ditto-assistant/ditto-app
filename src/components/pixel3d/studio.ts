@@ -2,7 +2,7 @@ import * as THREE from "three"
 import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { faceFor } from "./faces"
-import type { Frame } from "./frames"
+import { type Frame, frame, mixFrames } from "./frames"
 import { type AtEase, atEase, posedAs } from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
@@ -55,7 +55,7 @@ export type PixelSeat = {
   leave: () => void
 }
 
-const { smoothstep, lerp, degToRad } = THREE.MathUtils
+const { clamp, smoothstep, lerp, degToRad } = THREE.MathUtils
 const FOV = 20
 /** How far above Pixel the camera looks down from. */
 const UP = degToRad(8)
@@ -507,6 +507,9 @@ class Seat {
   private shown?: HTMLCanvasElement
   private player?: Player
   private body?: Body
+  /** How it stands for its mood, and how far it has got there. */
+  private felt?: Frame
+  private feels = 0
   /** Drops the player once Pixel has put its things away. */
   private until = Infinity
 
@@ -571,6 +574,7 @@ class Seat {
     const { next } = ease
     if (!ease.key) {
       this.shown = undefined
+      ease.frame = this.feeling(ease.frame, now, dt)
       studio.rest(wish, ease, ease.open, canvas)
       return next
     }
@@ -582,6 +586,21 @@ class Seat {
       ctx?.drawImage(picture, 0, 0)
     }
     return next
+  }
+
+  /** Stops what it was doing for a mood that was asked for, then goes on. */
+  private feeling(at: Frame, now: number, dt: number): Frame {
+    const { mood } = this.wish
+    const asked = mood !== "happy"
+    if (asked) {
+      const to = feltAs(mood, now)
+      this.felt = this.feels
+        ? mixFrames(this.felt ?? to, to, 1 - Math.exp(-dt / 0.12))
+        : to
+    }
+    this.feels = clamp(this.feels + (asked ? dt : -dt) / BLEND, 0, 1)
+    if (!this.felt || !this.feels) return at
+    return mixFrames(at, this.felt, smoothstep(this.feels, 0, 1))
   }
 
   private refresh() {
@@ -639,6 +658,21 @@ function resting(now: number, { posed, seed = 0 }: PixelWish): Resting {
     open: Math.round((1 - shut) * 3) / 3,
     next: shut > 0 ? 0 : 0.08,
   }
+}
+/** How Pixel stands to go with a feeling, so its arms agree with its face. */
+function feltAs(mood: string, now: number): Frame {
+  const air = Math.sin(now * 1.9)
+  const breathing = { squash: -0.025 * air, lean: 0.8 * air }
+  const arms = armPoseFor(mood, false)
+  if (arms === "up") {
+    const cheer = 34 + 7 * Math.sin(now * 5)
+    return frame({ ...breathing, la: cheer, ra: cheer, lf: 0.05, rf: 0.05 })
+  }
+  if (arms === "droop") {
+    const hang = { la: -70, ra: -70, lf: 0.05, rf: 0.05 }
+    return frame({ ...hang, lean: -2, nod: 4, squash: 0.04 - 0.015 * air })
+  }
+  return frame(breathing)
 }
 /** A mood that was asked for wins over the one that suits the position. */
 const moodAtEase = (wish: PixelWish, ease: AtEase) =>
