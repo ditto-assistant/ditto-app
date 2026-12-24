@@ -877,6 +877,72 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
   ],
 })
 
+tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
+  valid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" aria-disabled={isMemoryLoading() ? "true" : undefined} aria-busy={isMemoryLoading() ? "true" : undefined}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<Button disabled={isMemoryLoading()}>Open</Button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!title.trim()}>Save</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!document.saved()}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!canSubmit()}>Save</button>`,
+    },
+    {
+      filename: "src/desktop/chat-sync.tsx",
+      code: `<button type="button" disabled={isLoading()}>Sync</button>`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/PastSubjectSurface.tsx",
+      code: `<button type="button" disabled={isMemoryLoading(memory().pairId)}>View</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={busy()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSaving()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSubmitting()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={status === "PENDING"}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]
