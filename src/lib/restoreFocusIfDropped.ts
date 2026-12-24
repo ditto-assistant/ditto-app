@@ -43,21 +43,49 @@ export function scheduleRestoreFocusIfDropped(
   return () => cancelAnimationFrame(frame)
 }
 
+/** Keys that are part of typing a letter: capitals, accents and IMEs. */
+const TYPING_KEYS = new Set([
+  "Shift",
+  "CapsLock",
+  "AltGraph",
+  "Dead",
+  "Process",
+  "Unidentified",
+])
+
 /**
  * For a view that swaps in place: focuses the target once it mounts, and again
  * if a later remount (its queries settling) drops focus. Stops at the person's
  * next key or press, or after `windowMs`. Returns a cancel.
+ *
+ * With `waitThroughTyping`, letters typed before the target mounts don't end
+ * the wait. Use it when the target is a text field that people type into as
+ * soon as they ask for it.
  */
 export function holdFocusWhileDropped(
   resolveTarget: () => HTMLElement | null | undefined,
-  options?: { preventScroll?: boolean; windowMs?: number }
+  options?: {
+    preventScroll?: boolean
+    windowMs?: number
+    extraDropped?: (active: HTMLElement) => boolean
+    waitThroughTyping?: boolean
+  }
 ): () => void {
   const deadline = performance.now() + (options?.windowMs ?? 5000)
   let frame = 0
   const stop = () => {
     cancelAnimationFrame(frame)
-    document.removeEventListener("keydown", stop, true)
+    document.removeEventListener("keydown", onKeyDown, true)
     document.removeEventListener("pointerdown", stop, true)
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (
+      options?.waitThroughTyping &&
+      (event.key.length === 1 || TYPING_KEYS.has(event.key)) &&
+      !resolveTarget()?.isConnected
+    )
+      return
+    stop()
   }
   const watch = () => {
     if (performance.now() > deadline) {
@@ -67,7 +95,7 @@ export function holdFocusWhileDropped(
     restoreFocusIfDropped(resolveTarget(), options)
     frame = requestAnimationFrame(watch)
   }
-  document.addEventListener("keydown", stop, true)
+  document.addEventListener("keydown", onKeyDown, true)
   document.addEventListener("pointerdown", stop, true)
   frame = requestAnimationFrame(watch)
   return stop

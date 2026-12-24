@@ -17,7 +17,10 @@ import {
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
-import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  isFocusDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -1513,6 +1516,27 @@ export default function FilePreview(props: {
     else rootRef?.focus({ preventScroll: true })
   })
 
+  // A file the person just created opens ready to type in: the cursor goes to
+  // the page, or to the first cell of a spreadsheet, once the editor loads.
+  createEffect(
+    () => (props.target.startTyping ? props.target.artifactId : null),
+    (artifactId) => {
+      if (!artifactId) return
+      return holdFocusWhileDropped(
+        () =>
+          rootRef?.querySelector<HTMLElement>(
+            '.document-editor .ProseMirror[contenteditable="true"], .workbook-grid .is-selected'
+          ),
+        {
+          preventScroll: true,
+          windowMs: 15_000,
+          waitThroughTyping: true,
+          extraDropped: (active) => active === rootRef,
+        }
+      )
+    }
+  )
+
   onSettled(() => {
     if (lastFocusDocument) {
       cancelFilePreviewFocusReturn()
@@ -1616,6 +1640,9 @@ export default function FilePreview(props: {
 
   const hasExplicitFileExtension = (base: string): boolean =>
     base.lastIndexOf(".") > 0 && /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(base)
+
+  const extensionOf = (base: string): string =>
+    base.slice(base.lastIndexOf("."))
 
   createEffect(renaming, (isRenaming, previous) => {
     if (previous === undefined) return
@@ -2112,11 +2139,19 @@ export default function FilePreview(props: {
     return undefined
   }
 
-  const commitRename = (nextPath: string): void => {
+  // Renaming edits the title people see, not the storage path: a new document's
+  // path carries a generated ID. A title with a slash would read as a folder,
+  // so that one still edits the path.
+  const renameValue = (): string => {
+    const name = title()
+    return name.includes("/") ? (artifact()?.path ?? name) : name
+  }
+
+  const commitRename = (nextName: string): void => {
     const file = artifact()
-    const trimmed = nextPath.trim()
+    const trimmed = nextName.trim()
     setRenaming(false)
-    if (!file || !trimmed) return
+    if (!file || !trimmed || trimmed === renameValue()) return
     const currentPath = file.path
     const currentSlash = currentPath.lastIndexOf("/")
     const currentDir =
@@ -2135,13 +2170,21 @@ export default function FilePreview(props: {
       resolvedSlash >= 0 ? resolvedPath.slice(resolvedSlash + 1) : resolvedPath
     if (!resolvedBase) return
     const userProvidedExt = hasExplicitFileExtension(resolvedBase)
-    if (!userProvidedExt && currentExt) {
+    // An uploaded "notes.txt" is stored as "notes.txt.md": an extension that was
+    // already in the name doesn't ask for a different file type.
+    const shownName = renameValue()
+    const keepsShownExt =
+      userProvidedExt &&
+      hasExplicitFileExtension(shownName) &&
+      extensionOf(resolvedBase) === extensionOf(shownName) &&
+      extensionOf(resolvedBase) !== currentExt
+    if ((!userProvidedExt || keepsShownExt) && currentExt) {
       resolvedPath = `${resolvedPath}${currentExt}`
     }
-    if (resolvedPath === currentPath) return
     const nextTitle = userProvidedExt
       ? resolvedBase
       : trimmed.split("/").pop() || resolvedBase
+    if (resolvedPath === currentPath && nextTitle === file.title) return
     renameArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
@@ -2362,8 +2405,8 @@ export default function FilePreview(props: {
                 renameInputRef = element
               }}
               class="preview-rename"
-              value={artifact()?.path ?? ""}
-              aria-label="File path"
+              value={renameValue()}
+              aria-label={t(msg("File name"))}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault()

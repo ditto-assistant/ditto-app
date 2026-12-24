@@ -251,6 +251,8 @@ export interface FilePreviewTarget {
   project?: Pick<ProjectSummary, "projectDir" | "agentId">
   /** The request opened the file inside the Chat details drawer. */
   inChatDetails?: boolean
+  /** Just created: open with the cursor in the page or the first cell. */
+  startTyping?: boolean
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -1195,9 +1197,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const openArtifact = (
     artifact: AgentArtifact,
-    project?: FilePreviewTarget["project"]
+    project?: FilePreviewTarget["project"],
+    startTyping?: boolean
   ): void => {
-    if (deferSurfaceLeave(() => openArtifact(artifact, project))) return
+    if (deferSurfaceLeave(() => openArtifact(artifact, project, startTyping)))
+      return
     invalidateProjectOpen()
     // `fileURL` is the durable storage address with its signature stripped,
     // so private buckets answer it with 403 (DITTO-2388). Show the signed or
@@ -1251,6 +1255,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: detached.agentId,
       artifact: detached,
       project,
+      startTyping,
     })
     setView("editor")
     surfaces.openFiles({
@@ -1417,7 +1422,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       content: "",
     })
     if (user()?.uid === uid && activeGraphKgID() === kgID)
-      openArtifact(artifact)
+      openArtifact(artifact, undefined, true)
   }
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {

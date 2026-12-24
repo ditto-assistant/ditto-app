@@ -122,6 +122,31 @@ describe("holdFocusWhileDropped", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it("can wait through letters typed before the target mounts", async () => {
+    let target: HTMLElement | undefined
+    const press = (key: string) =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true })
+      )
+    const stop = holdFocusWhileDropped(() => target, {
+      waitThroughTyping: true,
+    })
+    press("Shift")
+    press("H")
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(target)
+    stop()
+
+    target.remove()
+    target = undefined
+    holdFocusWhileDropped(() => target, { waitThroughTyping: true })
+    press("Tab")
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it("ends when its window runs out", async () => {
     let target: HTMLElement | undefined
     holdFocusWhileDropped(() => target, { windowMs: 0 })
