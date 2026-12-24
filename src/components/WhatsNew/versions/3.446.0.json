@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose $5 top-ups",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set auto top-ups to $5",
+          "description": "When supported for your account, you can choose $5 automatic credit refills. Before you authorize a refill, Ditto shows the full charge, including the processing fee, and asks you to confirm if that charge changes."
+        }
+      ]
+    }
+  ]
+}
