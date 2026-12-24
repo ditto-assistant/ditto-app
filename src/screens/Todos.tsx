@@ -18,6 +18,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -52,8 +53,10 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { todoBoardRequests } from "@/hooks/useHomeScreen"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
@@ -308,7 +311,15 @@ function Board(props: {
   const parentItem = () => parents().find((i) => i.id === parent())
   const create = useCreateTodo()
   const update = useUpdateTodo()
-  const remove = useDeleteTodo()
+  // Its own page has nothing left to show once it is deleted.
+  const remove = useDeleteTodo(() => {
+    if (!left && props.issue) props.onBack()
+  })
+  const { showConfirmationDialog } = useConfirmationDialog()
+  let left = false
+  onCleanup(() => {
+    left = true
+  })
   // The same memory sheet About you opens from "See the memory".
   const memoryViewer = useMemoryViewer()
   const [draft, setDraft] = createSignal(
@@ -370,6 +381,31 @@ function Board(props: {
 
   const setStatus = (item: Todo, status: TodoStatus) => {
     void update.mutate({ id: item.id, patch: { status } }).catch(() => {})
+  }
+
+  // Deleting is permanent and takes the to-dos under an epic with it. The
+  // board only holds one page, so the copy can't count them.
+  const confirmDelete = ({ id, title }: Todo) => {
+    showConfirmationDialog({
+      title: t(msg("Delete this to-do?")),
+      content: t(
+        msg(
+          "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+        ),
+        { title }
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          await remove.mutate({ id })
+        } catch {
+          // notifyError in the hook shows the reason; the to-do is kept.
+          return
+        }
+        toast.success(t(msg("To-do deleted")))
+      },
+    })
   }
 
   return (
@@ -705,11 +741,7 @@ function Board(props: {
                                 void memoryViewer.viewMemoryBySourcePairID(id)
                             }}
                             onStatus={(s) => setStatus(item(), s)}
-                            onDelete={() =>
-                              void remove
-                                .mutate({ id: item().id })
-                                .catch(() => {})
-                            }
+                            onDelete={() => confirmDelete(item())}
                           />
                         )}
                       </For>

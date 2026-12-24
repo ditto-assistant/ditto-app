@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   setParams: vi.fn(),
   active: { status: "main", kgID: "", alias: "main" },
   update: vi.fn(() => Promise.resolve({})),
-  remove: vi.fn(() => Promise.resolve({})),
+  remove: vi.fn((_vars: { id: string }) => Promise.resolve({})),
   space: "",
   issue: "",
   single: undefined as object | undefined,
@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
   viewSource: vi.fn(() => Promise.resolve()),
+  confirm: vi.fn(),
+  toast: vi.fn(),
   query: {
     isPending: false,
     isSuccess: true,
@@ -75,6 +77,10 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.active,
 }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
+}))
+vi.mock("@/lib/toast", () => ({ toast: { success: mocks.toast } }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
     viewMemoryBySourcePairID: mocks.viewSource,
@@ -111,7 +117,13 @@ vi.mock("@/hooks/useTodos", () => ({
   },
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
-  useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
+  useDeleteTodo: (onDeleted?: () => void) => ({
+    mutate: async (vars: { id: string }) => {
+      await mocks.remove(vars)
+      onDeleted?.()
+    },
+    isPending: false,
+  }),
   useAddTodoLink: () => ({ mutate: mocks.addLink, isPending: false }),
   useRemoveTodoLink: () => ({ mutate: mocks.removeLink, isPending: false }),
 }))
@@ -243,7 +255,7 @@ describe("Todos", () => {
     })
   })
 
-  it("preserves long titles and deletes an issue", async () => {
+  it("preserves long titles", () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
     const title = "  " + "Call the dentist ".repeat(50) + "  "
@@ -252,11 +264,59 @@ describe("Todos", () => {
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
     expect(mocks.create).toHaveBeenCalledWith({ title })
-    expand("Book the venue")
-    fireEvent.click(
-      screen.getByRole("button", { name: "Delete Book the venue" })
-    )
-    expect(mocks.remove).toHaveBeenCalledWith({ id: "x2" })
+  })
+
+  describe("deleting", () => {
+    type Dialog = {
+      title: string
+      content: string
+      onConfirm: () => Promise<void>
+    }
+    const askToDelete = (title: string): Dialog => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete " + title }))
+      expect(mocks.confirm).toHaveBeenCalledOnce()
+      return mocks.confirm.mock.calls[0][0]
+    }
+    beforeEach(() => {
+      mocks.confirm.mockClear()
+      mocks.toast.mockClear()
+      mocks.setParams.mockClear()
+    })
+    afterEach(() => {
+      mocks.issue = ""
+    })
+
+    it("asks first, then deletes and says so", async () => {
+      render(() => <Todos />)
+      expand("Book the venue")
+      const dialog = askToDelete("Book the venue")
+      expect(dialog.title).toBe("Delete this to-do?")
+      expect(dialog.content).toContain("Book the venue")
+      expect(mocks.remove).not.toHaveBeenCalled()
+
+      await dialog.onConfirm()
+      expect(mocks.remove).toHaveBeenCalledExactlyOnceWith({ id: "x2" })
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith("To-do deleted")
+      expect(mocks.setParams).not.toHaveBeenCalled()
+    })
+
+    it("doesn't say it was deleted when the request fails", async () => {
+      mocks.remove.mockRejectedValueOnce(new Error("offline"))
+      mocks.issue = "LIFE-1"
+      render(() => <Todos />)
+      await askToDelete("Send Dana the deck").onConfirm()
+      expect(mocks.toast).not.toHaveBeenCalled()
+      expect(mocks.setParams).not.toHaveBeenCalled()
+    })
+
+    it("returns to the board after deleting the to-do a link opened", async () => {
+      mocks.issue = "LIFE-1"
+      render(() => <Todos />)
+      await askToDelete("Send Dana the deck").onConfirm()
+      expect(mocks.setParams).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ issue: undefined })
+      )
+    })
   })
 
   it("shows a due date on the user's own calendar day east of UTC", () => {

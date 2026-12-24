@@ -82845,6 +82845,18 @@
     "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app.": {
       "hash": "30eb5b7f0ebaac52",
       "source": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
+    },
+    "Delete this to-do?": {
+      "hash": "a858416bdc00206d",
+      "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
+      "hash": "b90bfe36b921df37",
+      "source": "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+    },
+    "To-do deleted": {
+      "hash": "93ed7217a2a8182c",
+      "source": "To-do deleted"
     }
   }
 }
