@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { captureDialogOpener } from "@/lib/modal-accessibility"
 import {
   applyUpdate,
   updateApplyError,
@@ -59,6 +60,12 @@ interface SingleModalState {
   component: () => JSX.Element
   initialTabId?: string
   openingContext?: "agent"
+  /**
+   * What had focus when the modal was opened. A cold open mounts the modal more
+   * than once (its loading view, then the real one), and by the second mount
+   * focus has left the opener, so the modal can't capture it itself.
+   */
+  openedFrom?: HTMLElement | null
 }
 
 interface ModalContextType {
@@ -115,6 +122,9 @@ export function ModalProvider(props: ModalProviderProps) {
             console.error(`No modal registered for id: ${id}`)
             return
           }
+          // Opening again while open comes from inside the modal: keep the
+          // control that first opened it.
+          const openedFrom = modals[id]?.openedFrom ?? captureDialogOpener()
           // Store the component factory function to be called during render
           setModals((draft) => {
             draft[id] = {
@@ -123,6 +133,7 @@ export function ModalProvider(props: ModalProviderProps) {
               initialTabId: tabId,
               // Always write this key so a normal reopen clears agent copy.
               openingContext,
+              openedFrom,
             }
           })
         },
