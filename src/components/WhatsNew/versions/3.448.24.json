@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer upload confirmations",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm uploads by file name",
+          "description": "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path."
+        }
+      ]
+    }
+  ]
+}
