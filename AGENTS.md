@@ -13,6 +13,8 @@ Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paus
 
 To measure every screen, run `bun run perf:screens` (options are at the top of `scripts/tests/screen-perf-sweep.mjs`).
 
+To measure Sovereign Memory on the device, run `bun run perf:sovereign` (options are at the top of `scripts/tests/sovereign-perf/run.mjs`).
+
 For navigation, feed, composer or shell work, compare `bun run perf:navigation` before and after on the same machine. Install Chromium once with `bunx playwright install chromium --only-shell`. The command builds the simulator and checks 25 switches offline with a seeded cache. To repeat against that build, run `node scripts/tests/navigation-budget.mjs`. Compare visible text presentation, DOM readiness, request counts and simulated response bytes. Investigate actions at or above 100 ms and report outliers separately. Shared CI uses wider failure ceilings. See Daily navigation performance in Actions for the scheduled run and manual dispatch. For packaged startup and @ search, run `bun run perf:desktop`. It reports shell and option DOM readiness, visible mention label presentation, script count and file searches over three fresh browser contexts. The simulator cannot verify installed Mac presentation.
 
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
