@@ -45,6 +45,7 @@ export function AgentActivityNote(props: {
     props.onOpenChange?.(next)
   }
   let trigger: HTMLButtonElement | undefined
+  let dialog: HTMLElement | undefined
   // Spoken only: the row itself is the control, so there is no visible link.
   const action = () =>
     props.kind === "exchange"
@@ -93,8 +94,17 @@ export function AgentActivityNote(props: {
       </button>
       <Dialog open={open()} onOpenChange={setOpen}>
         <DialogContent
-          class="agent-activity-dialog max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+          class="agent-activity-dialog max-h-[85vh] overflow-y-auto focus-visible:outline-none sm:max-w-2xl"
           data-testid="agent-activity-dialog"
+          ref={(element: HTMLElement) => {
+            dialog = element
+          }}
+          onOpenAutoFocus={(event) => {
+            // Start on the dialog, so its title is read first: the first
+            // control is a message's Copy button.
+            event.preventDefault()
+            dialog?.focus({ preventScroll: true })
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             restoreFocusAfterModalClose(trigger)
@@ -107,8 +117,8 @@ export function AgentActivityNote(props: {
                 when={props.kind === "exchange"}
                 fallback={
                   <T>
-                    An agent saved this to memory. It is kept out of the chat so
-                    the conversation stays yours.
+                    This was saved to memory from outside this conversation, so
+                    it is kept out of the chat.
                   </T>
                 }
               >

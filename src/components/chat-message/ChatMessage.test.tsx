@@ -490,6 +490,31 @@ describe("ChatMessage", () => {
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
+  it("never shows an agent-saved memory as the viewer's own message (DITTO-4349)", () => {
+    render(() => (
+      <ChatMessage
+        content="A file was shared with you."
+        timestamp={new Date("2026-12-14T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="notification"
+        userAvatarSrc="https://example.com/profile.png"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByAltText("User Avatar")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("img", { name: "User message" })
+    ).not.toBeInTheDocument()
+    const mark = screen.getByRole("img", {
+      name: "Saved to memory by notification",
+    })
+    const row = mark.closest(".chat-message-row")
+    expect(row).toHaveClass("items-start")
+    expect(row).not.toHaveClass("items-end")
+  })
+
   it("uses recorded MCP branding without a rollout flag", () => {
     render(() => (
       <ChatMessage

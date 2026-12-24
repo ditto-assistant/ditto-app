@@ -518,6 +518,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       )
     )
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
+  // A saved memory sits in the prompt slot, but nobody typed it: it reads from
+  // the incoming side, under its source's mark (DITTO-4349).
+  const isOwnSide = () => props.isUser && !isAgentMemory()
   // A connector transcript draws each message as its own bubble. Only the
   // reply's answer is bubbled (`.chat-answer-bubble`); its memories, Details
   // and cards sit unframed above it.
@@ -867,7 +870,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     <div
       class={cn(
         "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
-        props.isUser ? "flex-row-reverse" : "flex-row",
+        isOwnSide() ? "flex-row-reverse" : "flex-row",
         usesCompactMessageMeta() && "is-compact-message-meta"
       )}
     >
@@ -881,15 +884,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           aria-label={
             !props.isUser
               ? t(msg("Ditto assistant message"))
-              : senderIdentity()?.resolved
-                ? t(msg("Message from {{name}}"), {
-                    name: senderIdentity()!.label,
+              : isAgentMemory()
+                ? t(msg("Saved to memory by {{agent}}"), {
+                    agent: agentMemorySourceLabel(),
                   })
-                : t(msg("User message"))
+                : senderIdentity()?.resolved
+                  ? t(msg("Message from {{name}}"), {
+                      name: senderIdentity()!.label,
+                    })
+                  : t(msg("User message"))
           }
         >
           <Show
-            when={!props.isUser}
+            when={!isOwnSide()}
             fallback={
               <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
                 <Show when={!senderIdentity()}>
@@ -927,7 +934,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             }
           >
             <span class="message-glyph-avatar" aria-hidden="true">
-              <AppMark size={20} />
+              <Show when={isAgentMemory()} fallback={<AppMark size={20} />}>
+                <Bot size={16} />
+              </Show>
             </span>
           </Show>
         </div>
@@ -940,7 +949,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           // narrow phone. Without it the automatic minimum size keeps the row
           // at full content width and the action rail overhangs the viewport.
           "chat-message-utility-content flex items-center gap-1.5 flex-1 min-w-0",
-          props.isUser ? "flex-row-reverse" : "flex-row"
+          isOwnSide() ? "flex-row-reverse" : "flex-row"
         )}
       >
         {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
@@ -1033,7 +1042,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       class={[
         cn(
           "chat-message-row flex flex-col w-full min-w-0", // stack each message
-          props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+          isOwnSide() ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
         ),
         {
           "is-user": props.isUser,

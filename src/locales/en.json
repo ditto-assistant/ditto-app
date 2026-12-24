@@ -1788,7 +1788,7 @@
   "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.": "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours.",
   "An agent created a dedicated workspace": "An agent created a dedicated workspace",
   "An agent lives in one space. Moving it takes its chats along.": "An agent lives in one space. Moving it takes its chats along.",
-  "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.",
+  "This was saved to memory from outside this conversation, so it is kept out of the chat.": "This was saved to memory from outside this conversation, so it is kept out of the chat.",
   "An agent that turns selected Google Docs into organized Notion pages.": "An agent that turns selected Google Docs into organized Notion pages.",
   "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices.": "An agent waiting for your decision now shows a “Needs you” indicator in the sidebar, distinct from its unread count. Approving or dismissing the request clears the indicator across your devices.",
   "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.",
