@@ -11590,6 +11590,18 @@
       "hash": "3cc3767e7032c703",
       "source": "Uploaded"
     },
+    "Uploaded {{count}} files": {
+      "hash": "785113f7f50979de",
+      "source": "Uploaded {{count}} files"
+    },
+    "Uploaded {{name}}": {
+      "hash": "1ae0c1ed56efe23f",
+      "source": "Uploaded {{name}}"
+    },
+    "Uploaded {{name}} and queued indexing for Course Coach": {
+      "hash": "852b7d6b478e0800",
+      "source": "Uploaded {{name}} and queued indexing for Course Coach"
+    },
     "Uploading": {
       "hash": "8b898ca34ce71371",
       "source": "Uploading"
