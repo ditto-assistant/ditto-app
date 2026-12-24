@@ -1423,6 +1423,7 @@ vi.mock("@/components/ui/button", () => ({
     size?: string
     type?: string
     title?: string
+    "data-attachment-remove"?: string
     onPointerDown?: (event: PointerEvent) => void
     onPointerMove?: (event: PointerEvent) => void
     onPointerUp?: (event: PointerEvent) => void
@@ -1440,6 +1441,7 @@ vi.mock("@/components/ui/button", () => ({
       onKeyDown={props.onKeyDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      data-attachment-remove={props["data-attachment-remove"]}
       aria-pressed={
         props["aria-pressed"] === undefined
           ? undefined
@@ -3534,23 +3536,86 @@ describe("SendMessage", () => {
     expect(switched).toBe(true)
   })
 
+  it("names each attachment's remove button and keeps focus in the composer after a removal", async () => {
+    mockImages[1]([
+      createTestFile("image.png", "image/png"),
+      createTestFile("image.png", "image/png"),
+    ])
+    mockDocuments[1]([createTestFile("notes.pdf", "application/pdf")])
+    mockAudios[1]([createTestFile("memo.mp3", "audio/mpeg")])
+    renderSendMessage()
+    flush()
+    const removeNames = () =>
+      screen
+        .queryAllByRole("button", { name: /^Remove / })
+        .map((button) => button.getAttribute("aria-label"))
+    expect(removeNames()).toEqual([
+      "Remove image.png (1 of 2)",
+      "Remove image.png (2 of 2)",
+      "Remove notes.pdf",
+      "Remove memo.mp3",
+    ])
+    expect(screen.getByAltText("image.png (2 of 2)")).toBeInTheDocument()
+
+    const press = (name: string) => {
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      fireEvent.keyDown(button, { key: "Enter" })
+      fireEvent.click(button)
+      fireEvent.keyUp(button, { key: "Enter" })
+      flush()
+    }
+    const expectFocusOn = (name: string) =>
+      waitFor(() =>
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(name)
+      )
+    press("Remove image.png (2 of 2)")
+    await expectFocusOn("Remove notes.pdf")
+    press("Remove notes.pdf")
+    await expectFocusOn("Remove memo.mp3")
+    press("Remove memo.mp3")
+    await expectFocusOn("Remove image.png")
+    press("Remove image.png")
+    expect(removeNames()).toEqual([])
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("data-testid")).toBe(
+        "chat-composer-textarea"
+      )
+    )
+  })
+
+  it("numbers the same image URL attached twice", () => {
+    mockImages[1](["https://a.test/x.png", "https://a.test/x.png"])
+    renderSendMessage()
+    flush()
+    expect(screen.getByLabelText("Remove Image 1")).toBeInTheDocument()
+    expect(screen.getByLabelText("Remove Image 2")).toBeInTheDocument()
+    expect(screen.getByAltText("Image 2")).toBeInTheDocument()
+  })
+
   it("removes old attachment controls from the accessibility tree before publishing the next account", async () => {
     mockMessage[1]("old draft")
     mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
     renderSendMessage()
     flush()
-    expect(screen.getByLabelText("Remove document")).toBeInTheDocument()
+    expect(screen.getByLabelText("Remove private.pdf")).toBeInTheDocument()
     await runAccountTransition(() => {
-      expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Remove private.pdf")
+      ).not.toBeInTheDocument()
       mockAuthUser[1]({ uid: "other-account" })
     })
-    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Remove private.pdf")
+    ).not.toBeInTheDocument()
     mockDocuments[1]([])
     mockMessage[1]("")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
     flush()
-    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Remove private.pdf")
+    ).not.toBeInTheDocument()
   })
 
   it("keeps the old field isolated during auth preparation and restores it on abort", async () => {
