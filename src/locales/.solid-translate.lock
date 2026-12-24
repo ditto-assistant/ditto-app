@@ -83437,6 +83437,82 @@
     "To-do deleted": {
       "hash": "93ed7217a2a8182c",
       "source": "To-do deleted"
+    },
+    "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration.": {
+      "hash": "a4c6dadcbfab9b48",
+      "source": "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration."
+    },
+    "Buttons that are busy now keep keyboard focus, so you can continue from the same place when an action finishes.": {
+      "hash": "abc0f823c0d2937d",
+      "source": "Buttons that are busy now keep keyboard focus, so you can continue from the same place when an action finishes."
+    },
+    "Confirm before deleting a to-do": {
+      "hash": "142a4e799a96b781",
+      "source": "Confirm before deleting a to-do"
+    },
+    "Ditto now asks you to confirm before deleting a to-do and its related comments, links, and nested to-dos. Deleting from a to-do’s page returns you to the board.": {
+      "hash": "cfaa3d6429e1f5fb",
+      "source": "Ditto now asks you to confirm before deleting a to-do and its related comments, links, and nested to-dos. Deleting from a to-do’s page returns you to the board."
+    },
+    "Fit card buttons in narrow board columns": {
+      "hash": "4860802849dec019",
+      "source": "Fit card buttons in narrow board columns"
+    },
+    "Follow workflow run times": {
+      "hash": "8024466ee0e07a7d",
+      "source": "Follow workflow run times"
+    },
+    "Keep elapsed time accurate": {
+      "hash": "9c67f602f2066c23",
+      "source": "Keep elapsed time accurate"
+    },
+    "Keep keyboard focus as you work": {
+      "hash": "a4369c5c12db905e",
+      "source": "Keep keyboard focus as you work"
+    },
+    "Keep to-do actions in view": {
+      "hash": "c7f2baf9801bda1d",
+      "source": "Keep to-do actions in view"
+    },
+    "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again.": {
+      "hash": "6fb3389044e0a5c6",
+      "source": "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again."
+    },
+    "Load workflow pages without errors": {
+      "hash": "07ed2dd1c4725519",
+      "source": "Load workflow pages without errors"
+    },
+    "Open workflow links reliably": {
+      "hash": "1f20b8a61d63e231",
+      "source": "Open workflow links reliably"
+    },
+    "Restore keyboard focus after workflow actions": {
+      "hash": "cea92be5f1259552",
+      "source": "Restore keyboard focus after workflow actions"
+    },
+    "Return focus after editing a workflow": {
+      "hash": "b158ba626a4be40b",
+      "source": "Return focus after editing a workflow"
+    },
+    "Review a to-do deletion first": {
+      "hash": "d35b332e963cc1a4",
+      "source": "Review a to-do deletion first"
+    },
+    "Stay on focused controls while they load": {
+      "hash": "7d26f6d01efe75d4",
+      "source": "Stay on focused controls while they load"
+    },
+    "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.": {
+      "hash": "d83109618ae22576",
+      "source": "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use."
+    },
+    "When you save or cancel edits on a workflow page, focus returns to Edit. Opening the schedule form moves focus to its title.": {
+      "hash": "a3f37c483a544177",
+      "source": "When you save or cancel edits on a workflow page, focus returns to Edit. Opening the schedule form moves focus to its title."
+    },
+    "Workflow links now open reliably, including when your access is still refreshing.": {
+      "hash": "2b5dc40467d69400",
+      "source": "Workflow links now open reliably, including when your access is still refreshing."
     }
   }
 }

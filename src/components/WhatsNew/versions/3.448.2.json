@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in workflows",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore keyboard focus after workflow actions",
+          "description": "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again."
+        }
+      ]
+    }
+  ]
+}
