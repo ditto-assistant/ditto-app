@@ -136,6 +136,9 @@ describe("chat status sent receipt", () => {
     ))
     const receipt = container.querySelector('[data-email-sent-receipt="true"]')
     expect(receipt).not.toBeNull()
+    // A sent card starts collapsed; its receipt is one tap away.
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
     expect(screen.getByText("Gmail reply")).toBeInTheDocument()
     expect(screen.getByText("Sent from me@example.com")).toBeInTheDocument()
     expect(screen.getByText("To sam@example.com")).toBeInTheDocument()

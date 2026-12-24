@@ -169,6 +169,7 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({

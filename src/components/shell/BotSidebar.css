@@ -850,7 +850,7 @@
   border-radius: 999px;
   background: var(--app-attention);
   color: var(--app-attention-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.01em;

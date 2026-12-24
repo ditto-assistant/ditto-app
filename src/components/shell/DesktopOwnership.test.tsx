@@ -2,6 +2,7 @@ vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
     available: () => false,
+    agentsAvailable: () => false,
     sectionOf: () => undefined,
     create: async () => null,
     rename: async () => {},
@@ -157,6 +158,19 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     profile: () => ({ exists: false, steps: {}, completedAt: null }),
     settled: () => false,
     unavailable: () => false,
+  }),
+}))
+
+// The account menu's usage forecast loads only once the menu opens on a plan.
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQuery: () => ({ data: undefined, isSuccess: false, isPending: false }),
+}))
+
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { data: undefined },
+    snapshot: () => undefined,
   }),
 }))
 
@@ -324,6 +338,11 @@ vi.mock("@/hooks/useHomeScreen", async () => {
     },
     fileSuggestionReviewRequest: () => null,
     filesMemoryView,
+    filesRouteState: () => ({
+      category: "recents",
+      artifactId: null,
+      ownerAgentId: null,
+    }),
     filesReturnSurface: () => mocks.filesReturnSurface,
     mainSurface: () => mocks.mainSurface,
     memoriesTab: () => "subjects",
@@ -1127,9 +1146,13 @@ describe("V2 desktop content ownership", () => {
           level: 2,
         })
         expect(heading).toBeVisible()
+        // The shell header titles the page; the list names itself only once.
+        expect(
+          screen.getByRole("heading", { name: "Memories", level: 1 })
+        ).toHaveAttribute("data-header-page-title")
         expect(
           screen.getAllByRole("heading", { name: "Memories" })
-        ).toHaveLength(1)
+        ).toHaveLength(2)
         const header = heading.closest("header")!
         expect(
           within(header).getByRole("button", { name: "Back to Library" })

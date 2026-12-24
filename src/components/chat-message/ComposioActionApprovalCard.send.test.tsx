@@ -702,6 +702,11 @@ describe("Gmail sent receipt (Composio)", () => {
     flush()
 
     await screen.findByText("Sent from founder@gmail.com")
+    // A sent card starts collapsed; its receipt is one tap away.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
+    flush()
     expect(screen.getByText("Gmail reply")).toBeInTheDocument()
     expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
     expect(
