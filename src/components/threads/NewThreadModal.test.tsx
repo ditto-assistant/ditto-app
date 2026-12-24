@@ -793,6 +793,32 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it("asks for a name instead of creating an unnamed agent (DITTO-3766)", async () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    const create = screen.getByRole("button", { name: "Create agent" })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(create).toBeEnabled()
+
+    fireEvent.input(name, { target: { value: "   " } })
+    flush()
+    fireEvent.click(create)
+    flush()
+    await Promise.resolve()
+    expect(mockCreateThread).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Give this agent a name."
+    )
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveFocus()
+
+    fireEvent.input(name, { target: { value: "Research" } })
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(create).toBeEnabled()
+  })
+
   it("does not count picking an avatar and then the original back as an edit", () => {
     mockEditingSession = { ...editableAgent(), agentId: "main" }
     render(() => <NewThreadModal />)
@@ -1128,6 +1154,13 @@ describe("NewThreadModal", () => {
 
     render(() => <NewThreadModal />)
 
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     flush()
     await Promise.resolve()
@@ -1183,11 +1216,18 @@ describe("NewThreadModal", () => {
     expect(input).toHaveValue("")
     expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
 
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
     flush()
     await vi.waitFor(() =>
       expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
-        title: undefined,
+        title: "Research",
         thoughtTrainItems: [
           {
             type: "note",
@@ -1232,6 +1272,13 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByRole("button", { name: /Enable Get File Contents/i })
     ).toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     flush()
     await Promise.resolve()
