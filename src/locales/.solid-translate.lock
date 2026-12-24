@@ -83689,6 +83689,30 @@
     "Show errors in the delete dialog": {
       "hash": "c00c9d87334eb7fb",
       "source": "Show errors in the delete dialog"
+    },
+    "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.": {
+      "source": "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.",
+      "hash": "721466522ee9bc09"
+    },
+    "Clearer attachment controls": {
+      "source": "Clearer attachment controls",
+      "hash": "6edd0f08470b1a72"
+    },
+    "Manage attachments accessibly": {
+      "source": "Manage attachments accessibly",
+      "hash": "95bd94c97d076f15"
+    },
+    "Attach files from paste": {
+      "hash": "438350bce5f86038",
+      "source": "Attach files from paste"
+    },
+    "Paste files into the composer": {
+      "hash": "9708ad485a81ccfc",
+      "source": "Paste files into the composer"
+    },
+    "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": {
+      "hash": "1dd353bb36c95c08",
+      "source": "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text."
     }
   }
 }
