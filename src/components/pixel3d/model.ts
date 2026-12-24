@@ -20,6 +20,8 @@ import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
 const DEG = Math.PI / 180
 const OUTLINE = 1.9
+/** Far enough back that the body's outline never crosses the top of a leg. */
+const BEHIND_LIMBS = 16
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -849,6 +851,8 @@ export class PixelModel {
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
+  /** The body's own outline, which stays behind the arms and legs. */
+  private readonly bodyShell: THREE.ShaderMaterial
   /** A lighter line outside the outline, so it still reads on dark. */
   private readonly glow: THREE.ShaderMaterial
   private readonly limbGlow: THREE.ShaderMaterial
@@ -884,6 +888,8 @@ export class PixelModel {
     this.skin = this.toon(false)
     this.bodySkin = this.toon(true)
     this.shell = shellMaterial(this.ink, OUTLINE)
+    this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
+    this.bodyShell.uniforms.width = this.shell.uniforms.width
     this.glow = shellMaterial(this.glowInk, OUTLINE + 0.8, 120)
     this.groundShadow = new THREE.Mesh(
       new THREE.CircleGeometry(1, 64),
@@ -930,17 +936,14 @@ export class PixelModel {
   private part(
     geo: THREE.BufferGeometry,
     skin: THREE.Material,
-    shell: THREE.BufferGeometry = geo
+    shell: THREE.BufferGeometry = geo,
+    line = this.shell
   ) {
     const g = new THREE.Group()
     const mesh = new THREE.Mesh(geo, skin)
     mesh.castShadow = true
     mesh.receiveShadow = true
-    g.add(
-      mesh,
-      new THREE.Mesh(shell, this.shell),
-      new THREE.Mesh(shell, this.glow)
-    )
+    g.add(mesh, new THREE.Mesh(shell, line), new THREE.Mesh(shell, this.glow))
     return g
   }
 
@@ -1054,7 +1057,7 @@ export class PixelModel {
   private headParts(headPath: string) {
     const parts = new THREE.Group()
     const { body, ear } = bodyFor(headPath, this.o, this.ground)
-    parts.add(this.part(body, this.bodySkin))
+    parts.add(this.part(body, this.bodySkin, body, this.bodyShell))
     if (ear) {
       for (const side of [-1, 1]) {
         const g = this.part(earGeometry(), this.skin)
@@ -1359,6 +1362,7 @@ export class PixelModel {
     this.skin.dispose()
     this.bodySkin.dispose()
     this.shell.dispose()
+    this.bodyShell.dispose()
     this.glow.dispose()
     this.ramp.dispose()
     this.face?.map.dispose()
