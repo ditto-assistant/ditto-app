@@ -275,7 +275,7 @@ describe("AgentToolPicker company MCP access", () => {
         /As the company owner, your MCP connections are available/
       )
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("switch", { name: "Descript tools" }))
+    fireEvent.click(screen.getByRole("switch", { name: "Descript" }))
     expect(selected).toHaveBeenCalledWith([])
   })
 
@@ -329,5 +329,55 @@ describe("AgentToolPicker company MCP access", () => {
       await screen.findByRole("button", { name: "Enable Create Space" })
     )
     expect(selected).toHaveBeenCalledWith(["create_space"])
+  })
+
+  it("names each built-in app's source and switch after the app", () => {
+    const selected = vi.fn()
+    const tool = (
+      name: string,
+      connectionId: string,
+      connectionName: string
+    ) => ({
+      name,
+      label: name,
+      description: "",
+      group: "ditto",
+      connectionId,
+      connectionName,
+      personalConnection: Boolean(connectionId),
+      available: true,
+      blockedReason: "",
+    })
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          workspaceKind: "personal",
+          personalConnectionPolicy: "allow_all",
+          companyId: "",
+          companyRole: "",
+          connections: [],
+          tools: [
+            tool("search_web", "", ""),
+            tool("slack_send", "slack", "Slack"),
+            tool("save_chats", "chat_memory", "Chat memory"),
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["search_web", "slack_send", "save_chats"]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    expect(
+      screen
+        .getAllByRole("switch")
+        .map((element) => element.getAttribute("aria-label"))
+    ).toEqual(["Ditto tools", "Slack", "Chat memory"])
+    expect(screen.getAllByText("Ditto tools")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("switch", { name: "Slack" }))
+    expect(selected).toHaveBeenCalledWith(["search_web", "save_chats"])
   })
 })
