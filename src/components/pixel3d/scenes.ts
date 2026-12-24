@@ -223,7 +223,7 @@ const signHeld =
     face.add(...build(m))
     face.scale.setScalar(1.05)
     sign.add(put(m.softPart(rod(3.7, 65), TINT.shell), 0, 13.5, 0), face)
-    group.add(sign)
+    group.add(m.joinParts(sign, 5))
     return {
       group,
       // A touch further back, so a wave never leaves the picture.

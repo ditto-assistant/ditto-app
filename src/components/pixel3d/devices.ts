@@ -351,7 +351,7 @@ const phone =
     const made = icons.map((icon) => {
       const g = new THREE.Group()
       const badge = icon(m)
-      g.add(airborne(badge.body))
+      g.add(m.joinParts(airborne(badge.body), 8))
       group.add(g)
       return { g, badge }
     })
@@ -506,7 +506,7 @@ const laptop =
     )
     const badge = icon(m)
     const float = new THREE.Group()
-    float.add(airborne(badge.body))
+    float.add(m.joinParts(airborne(badge.body), 8))
     group.add(lid, float)
 
     const rest = deck + 1.9

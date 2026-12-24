@@ -22,6 +22,8 @@ const DEG = Math.PI / 180
 const OUTLINE = 1.9
 /** Far enough back that the body's outline never crosses the top of a leg. */
 const BEHIND_LIMBS = 16
+/** Just enough that an arm's line ends cleanly where it meets the body. */
+const BEHIND_BODY = 4
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -851,6 +853,8 @@ export class PixelModel {
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
+  /** Outlines for things made of several parts, by how far back they sit. */
+  private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
   /** The body's own outline, which stays behind the arms and legs. */
   private readonly bodyShell: THREE.ShaderMaterial
   /** A lighter line outside the outline, so it still reads on dark. */
@@ -916,7 +920,13 @@ export class PixelModel {
     const skin = this.toon(false, this.rim, uniforms)
     // The same colours and line as the rest of Pixel, now and later.
     skin.color = this.skin.color
-    const shell = shellMaterial(this.ink, OUTLINE, 0, undefined, uniforms)
+    const shell = shellMaterial(
+      this.ink,
+      OUTLINE,
+      BEHIND_BODY,
+      undefined,
+      uniforms
+    )
     shell.uniforms.width = this.shell.uniforms.width
     this.limbGlow = shellMaterial(this.glowInk, 0, 120, undefined, uniforms)
     this.limbGlow.uniforms.width = this.glow.uniforms.width
@@ -975,6 +985,25 @@ export class PixelModel {
       this.softSkins.set(color, skin)
     }
     return this.part(geo, skin, joinedShell(geo))
+  }
+
+  /**
+   * Draws one line around all of `o`, and none where its own parts meet.
+   * `behind` is about how thick it is. Any more, and what is close behind it
+   * covers its outline.
+   */
+  joinParts<T extends THREE.Object3D>(o: T, behind: number) {
+    let line = this.joinedLines.get(behind)
+    if (!line) {
+      line = shellMaterial(this.ink, OUTLINE, behind)
+      line.uniforms.width = this.shell.uniforms.width
+      this.joinedLines.set(behind, line)
+    }
+    o.traverse((part) => {
+      if (part instanceof THREE.Mesh && part.material === this.shell)
+        part.material = line
+    })
+    return o
   }
 
   private toon(withFace: boolean, rim = this.rim, limbs?: LimbUniforms) {
@@ -1363,6 +1392,7 @@ export class PixelModel {
     this.bodySkin.dispose()
     this.shell.dispose()
     this.bodyShell.dispose()
+    for (const line of this.joinedLines.values()) line.dispose()
     this.glow.dispose()
     this.ramp.dispose()
     this.face?.map.dispose()
