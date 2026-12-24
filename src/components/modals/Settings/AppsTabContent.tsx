@@ -505,6 +505,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       // The catalog opens the manager from the service's own route.
       syncedRouteWhileEnabled = true
       setOpenAppIdRaw(null)
+      setReviewedGoogleSlug("")
       setAppDetailRouteState({
         appId: canonicalAppDetailSlug(slug),
         connectionId: null,
