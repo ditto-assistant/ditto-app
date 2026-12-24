@@ -375,10 +375,7 @@ export const ChatAppDialog: Component<{
                           </Show>
                         }
                       >
-                        <T>
-                          Using the Ditto bot in this app requires a paid plan.
-                          Compare plans in Settings › Usage.
-                        </T>
+                        <T>The Ditto bot is unavailable for this account.</T>
                       </Show>
                     </p>
                   }

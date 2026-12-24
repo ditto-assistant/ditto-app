@@ -214,6 +214,9 @@ const VoiceSettingsContent: Component = () => {
 
   createEffect(
     () => {
+      // An empty refresh leaves no catalog to compare with, so it cannot show
+      // that a search hid the voice. Keep the preview.
+      if (retainedVoices.length === 0) return false
       const visibleNames = new Set(
         Object.values(voicesByGender())
           .flat()

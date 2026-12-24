@@ -560,6 +560,21 @@ button.connector-attachment-state {
   cursor: pointer;
 }
 
+.connector-attachment-state.is-play {
+  min-height: 44px;
+  color: var(--foreground);
+}
+
+.connector-attachment-state.is-play > svg {
+  flex: none;
+}
+
+.connector-attachment-state.is-play > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .connector-attachment-state.is-error:hover {
   color: var(--foreground);
   border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));

@@ -113,8 +113,14 @@ vi.mock("@/lib/toast", () => ({
   toast: { error: mocks.toastError },
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
+  featuresQueryKey: (uid: string | undefined) => ["features", uid],
   useFeature: (key: string) => () => mocks.flags[key] === true,
+  useFeaturesAnswer: () => () => "current",
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
@@ -591,6 +597,36 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         ).toBeNull()
         expect(requestSettings).not.toHaveBeenCalled()
       } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("offers no action during setup while the holdout's arm is unknown (DITTO-2989)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      mocks.flags.inbox_first_setup = true
+      mocks.flags.inbox_first_setup_holdout = true
+      mocks.keysInSetup = true
+      try {
+        render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+      } finally {
+        mocks.flags.inbox_first_setup_holdout = false
         setSettingsHeld(false)
       }
     })

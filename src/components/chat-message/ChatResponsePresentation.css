@@ -1235,10 +1235,16 @@ html:not(.dark) .chat-memory-card-badge--hint {
   font-size: 14px;
 }
 
+@media (pointer: coarse) {
+  .chat-reply-interrupted__retry {
+    min-height: 44px;
+  }
+}
+
 .chat-reply-interrupted__retry:hover {
   background: var(--app-control-hover, var(--muted));
 }
 
-.chat-reply-interrupted__retry:disabled {
+.chat-reply-interrupted__retry:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
 }

@@ -322,11 +322,17 @@ export function useChatApps(
       forcePopup?: boolean
     } = {}
   ): Promise<ConnectStep> => {
+    const actorID = user()?.uid
     let billingSnapshot = resourceBilling.snapshot()
-    if (!billingSnapshot) {
+    // A cached refusal can predate a plan or seat change, so ask the server
+    // before refusing. An unknown answer counts as restricted here too.
+    if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
       const result = await resourceBilling.query.refetch()
-      if (signal?.aborted) return { kind: "error" }
-      if (!result.data) {
+      // The answer belongs to the account that asked. After a switch, the same
+      // details must not connect to the other account.
+      if (signal?.aborted || user()?.uid !== actorID) return { kind: "error" }
+      // A failed refetch still carries the old data; it is not an answer.
+      if (result.isError || !result.data) {
         toast.error(t(msg("Unable to load billing status. Try again.")))
         return { kind: "error" }
       }

@@ -35,6 +35,12 @@ export function buildDesktopMenuTemplate({
   onResumeLocalComputer,
   onStopLocalComputer,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
+  // The renderer owns the user-editable Settings shortcut.
+  const settingsItem: MenuItemConstructorOptions = {
+    click: () => onCommand("settings"),
+    label: "Settings",
+  }
+
   return [
     ...(isMac
       ? [
@@ -46,11 +52,7 @@ export function buildDesktopMenuTemplate({
                 ? [{ label: "Check for Updates…", click: onCheckUpdates }]
                 : []),
               { type: "separator" as const },
-              {
-                accelerator: "CmdOrCtrl+,",
-                click: () => onCommand("settings"),
-                label: "Settings",
-              },
+              settingsItem,
               ...(onStopLocalComputer || onResumeLocalComputer
                 ? [
                     { type: "separator" as const },
@@ -82,15 +84,7 @@ export function buildDesktopMenuTemplate({
           click: () => onCommand("new-chat"),
           label: "New Chat",
         },
-        ...(!isMac
-          ? [
-              {
-                accelerator: "CmdOrCtrl+,",
-                click: () => onCommand("settings"),
-                label: "Settings",
-              },
-            ]
-          : []),
+        ...(!isMac ? [settingsItem] : []),
         { type: "separator" as const },
         isMac ? { role: "close" as const } : { role: "quit" as const },
       ],

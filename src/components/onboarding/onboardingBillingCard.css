@@ -1,0 +1,33 @@
+/* The card ask above Main's composer (DITTO-2144). */
+.onboarding-billing-card {
+  width: 100%;
+  margin: 0 auto 8px;
+}
+
+@media (min-width: 1024px) {
+  /* The same rail as the composer below it. */
+  .onboarding-billing-card {
+    width: min(calc(100% - 24px), var(--app-message-rail-max, 740px));
+  }
+
+  /* A focused composer raises its Memory / Model deck over whatever sits above
+     it (.composer-context-deck in app.css). The card steps up to clear it, so
+     the deck never covers its buttons; the composer itself does not move. */
+  .onboarding-billing-card:has(
+    ~ *
+      .composer-form-body:is(
+        [data-v2-composer-layout="context"],
+        [data-v2-composer-layout="model"]
+      )
+  ) {
+    margin-bottom: 63px;
+  }
+}
+
+/* Pixel stands on the composer's right edge, on top of Not now. Tuck it away
+   while there is a question to answer, as PixelCompanion.css does for tall
+   composer drawers. */
+.onboarding-billing-card ~ * .pixel-companion-clip,
+.onboarding-billing-card ~ * .pixel-companion-ledge {
+  visibility: hidden;
+}

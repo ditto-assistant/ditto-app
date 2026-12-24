@@ -18,6 +18,7 @@ import {
   sourceGroup,
   sourceLabel,
 } from "./conversationLibrary"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import "./ConversationContext.css"
 
 export default function ConversationContext(props: { threadId?: string } = {}) {
@@ -68,6 +69,7 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
     setFilter(group)
     setLimit(4)
   }
+  const followDesktopLink = useDesktopAppLink()
   const hasContent = () =>
     context().files.length +
       context().sources.length +
@@ -104,6 +106,7 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
         <section
           class="chat-library"
           aria-label={t(msg("Shared in this chat"))}
+          onClick={followDesktopLink}
         >
           <div class="library-switch">
             <button

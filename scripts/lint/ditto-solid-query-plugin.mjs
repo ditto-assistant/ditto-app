@@ -89,7 +89,7 @@ const FUNCTION_TYPES = new Set([
 const HOOK_RESULT_CALLEE = /^(?:use|create)[A-Z]/
 
 function escapeIdentifierForRegex(name) {
-  return name.replace(/\$/g, "\\$")
+  return name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
 }
 
 function jsxElementName(node) {

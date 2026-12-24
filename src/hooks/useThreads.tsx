@@ -47,6 +47,7 @@ import {
   CreateSessionParams,
   isSearchCardSession,
   Session,
+  type SessionList,
   SessionSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
@@ -119,6 +120,15 @@ const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
 const searchSessionsKey = (kgID: string, uid: string, q: string) =>
   ["sessions", kgID, uid, "search", q] as const
+/**
+ * The Archive page's list. It is not under the `["sessions", kgID, uid]` prefix
+ * the sidebar lanes share, so writes here must refresh it by name (DITTO-4242).
+ * `useDittoQuery` appends the uid to the base key.
+ */
+export const archivedSessionsBaseKey = (kgID: string | undefined) =>
+  ["sessions", "archived", kgID] as const
+const archivedSessionsKey = (kgID: string, uid: string) =>
+  [...archivedSessionsBaseKey(kgID), uid] as const
 type SidebarSearchPageParam = {
   cursor?: string
   pinnedCursor?: string
@@ -1062,6 +1072,12 @@ export function ThreadProvider(props: {
           queryKey: ["sessions", kgID, uid],
           refetchType: inScope() ? "active" : "none",
         })
+        if (params.status !== undefined) {
+          refreshArchivedSessions(kgID, uid, {
+            removedId: params.status === "archived" ? undefined : sessionId,
+            refetchType: inScope() ? "active" : "none",
+          })
+        }
       }
     }
   }
@@ -2219,6 +2235,31 @@ export function ThreadProvider(props: {
   const threadActivityAt = (sessionID: string): string | undefined =>
     cachedSessionById(sessionID)?.lastActivityAt
 
+  /**
+   * Refresh the Archive page's list after a write changed what belongs in it.
+   * `removedId` leaves the loaded list at once, so a failed or slow refetch
+   * cannot keep offering a row that is already gone.
+   */
+  const refreshArchivedSessions = (
+    kgID: string,
+    uid: string,
+    options: { removedId?: string; refetchType?: "active" | "none" } = {}
+  ) => {
+    const queryKey = archivedSessionsKey(kgID, uid)
+    const { removedId, refetchType = "active" } = options
+    if (removedId !== undefined) {
+      queryClient.setQueryData<SessionList>(queryKey, (old) =>
+        old?.items.some((session) => session.id === removedId)
+          ? {
+              ...old,
+              items: old.items.filter((session) => session.id !== removedId),
+            }
+          : undefined
+      )
+    }
+    queryClient.invalidateQueries({ queryKey, exact: true, refetchType })
+  }
+
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
@@ -2240,6 +2281,7 @@ export function ThreadProvider(props: {
       setActiveThreadIdSignal(null) // back to main thread
     }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    refreshArchivedSessions(kgID, uid, { removedId: sessionId })
     // Drop only the deleted thread's feed; every other thread's cache is still
     // valid and refetching all of them made the next few switches cold.
     queryClient.removeQueries({

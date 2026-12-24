@@ -1991,6 +1991,60 @@ describe("ThreadProvider", () => {
     ])
   })
 
+  it.each([
+    {
+      action: "deleting",
+      run: (threads: ThreadsContext) => threads.deleteThread("gone"),
+      ids: ["kept"],
+    },
+    {
+      action: "restoring",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("gone", { status: "active" }),
+      ids: ["kept"],
+    },
+    {
+      // The archived row's own data comes from the refetch.
+      action: "archiving",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("new", { status: "archived", pinned: false }),
+      ids: ["gone", "kept"],
+    },
+  ])(
+    "refreshes the Archive list after $action an agent (DITTO-4242)",
+    async ({ run, ids }) => {
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: true,
+        json: async () => ({}),
+      })
+      // The key the Archive page's query ends up with: useDittoQuery appends
+      // the uid after the graph.
+      const archiveKey = ["sessions", "archived", "", "user-1"]
+      const otherScopeKey = ["sessions", "archived", "other-space", "user-1"]
+      const list = {
+        items: [makeSession("gone"), makeSession("kept")],
+        nextCursor: "",
+      }
+      queryClient.setQueryData(archiveKey, list)
+      queryClient.setQueryData(otherScopeKey, list)
+      const threads = renderThreadProvider()
+
+      await run(threads())
+
+      flush()
+      expect(
+        queryClient
+          .getQueryData<typeof list>(archiveKey)
+          ?.items.map((session) => session.id)
+      ).toEqual(ids)
+      expect(queryClient.getQueryState(archiveKey)?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryData(otherScopeKey)).toEqual(list)
+      expect(queryClient.getQueryState(otherScopeKey)?.isInvalidated).toBe(
+        false
+      )
+    }
+  )
+
   it("prunes a registered search row once it is deleted or archived", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,
