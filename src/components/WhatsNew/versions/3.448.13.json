@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Attach files from paste",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Paste files into the composer",
+          "description": "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text."
+        }
+      ]
+    }
+  ]
+}
