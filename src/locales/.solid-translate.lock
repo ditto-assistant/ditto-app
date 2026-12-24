@@ -78810,9 +78810,21 @@
       "hash": "ff752fb5ffbdee13",
       "source": "Partner storefronts can now showcase real agents, connector branding, interactive examples, and customer quotes to help you see what each agent can do."
     },
-    "Paste an issue, PR or screenshot URL": {
-      "hash": "2cfb4446eb73249b",
-      "source": "Paste an issue, PR or screenshot URL"
+    "Paste an issue, PR or to-do link": {
+      "hash": "6b7ae5b9d91e8cd5",
+      "source": "Paste an issue, PR or to-do link"
+    },
+    "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": {
+      "hash": "4053c2669a6acaba",
+      "source": "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here."
+    },
+    "You can only link to another to-do that's in the same Space.": {
+      "hash": "92e626b14e26147f",
+      "source": "You can only link to another to-do that's in the same Space."
+    },
+    "This to-do has as many links as it can hold. Remove one to add another.": {
+      "hash": "4bab20ace4fccda3",
+      "source": "This to-do has as many links as it can hold. Remove one to add another."
     },
     "Project key": {
       "hash": "d37b096aaf1539fa",

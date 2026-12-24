@@ -61,6 +61,7 @@ import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
@@ -889,6 +890,8 @@ function TodoCard(props: {
   const [expanded, setExpanded] = createSignal(props.detail)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
+  const [linkProblem, setLinkProblem] = createSignal<string>()
+  let linkField: HTMLInputElement | undefined
   const holdFocus = useFocusHold()
   let linkAction: HTMLElement | undefined
   const done = () => todoColumn(props.item.status) === "done"
@@ -898,13 +901,22 @@ function TodoCard(props: {
     const value = url().trim()
     if (!value) return
     const pressed = pressedControl()
+    setLinkProblem(undefined)
     try {
       await addLink.mutate({ id: props.item.id, url: value })
       setUrl("")
       setLinking(false)
       holdFocus(() => linkAction)
-    } catch {
-      // notifyError in the hook shows the reason; the URL is kept.
+    } catch (error) {
+      // The URL is kept. A refused link is explained on the field; notifyError
+      // in the hook reports anything else.
+      const problem = todoLinkRefusal(error, t)
+      if (problem) {
+        setLinkProblem(problem)
+        if (pressed && document.activeElement === pressed) linkField?.focus()
+        else holdFocus(() => linkField)
+        return
+      }
       holdFocus(() => pressed)
     }
   }
@@ -1100,18 +1112,25 @@ function TodoCard(props: {
               </div>
             </Show>
             <Show when={props.writable && linking()}>
-              <form class="mt-2 flex gap-1" onSubmit={submitLink}>
+              <form class="mt-2 flex flex-wrap gap-1" onSubmit={submitLink}>
                 <label class="sr-only" for={`todo-link-${props.item.id}`}>
                   <T>Link URL</T>
                 </label>
                 <Input
+                  ref={(el) => {
+                    linkField = el
+                  }}
                   id={`todo-link-${props.item.id}`}
-                  class="h-8 w-full text-xs"
+                  class="h-8 w-0 flex-1 text-xs"
                   type="url"
-                  placeholder={t(msg("Paste an issue, PR or screenshot URL"))}
+                  aria-invalid={linkProblem() ? "true" : undefined}
+                  aria-describedby={`todo-link-problem-${props.item.id}`}
+                  placeholder={t(msg("Paste an issue, PR or to-do link"))}
                   value={url()}
+                  readonly={addLink.isPending}
                   onInput={(e) => {
                     setUrl(e.currentTarget.value)
+                    setLinkProblem(undefined)
                   }}
                 />
                 <Button
@@ -1121,6 +1140,13 @@ function TodoCard(props: {
                 >
                   <T>Link</T>
                 </Button>
+                <p
+                  id={`todo-link-problem-${props.item.id}`}
+                  role="alert"
+                  class="w-full text-xs text-destructive wrap-anywhere"
+                >
+                  {linkProblem()}
+                </p>
               </form>
             </Show>
           </Show>
@@ -1140,7 +1166,10 @@ function TodoCard(props: {
               })}
               hint={t(msg("Add link"))}
               expanded={linking()}
-              onClick={() => setLinking(!linking())}
+              onClick={() => {
+                setLinkProblem(undefined)
+                setLinking(!linking())
+              }}
             />
             <Show when={!done()}>
               <TodoAction
