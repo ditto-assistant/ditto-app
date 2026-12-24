@@ -20,9 +20,12 @@ import {
 import {
   type AutoTopUp,
   autoTopUpDollarsToCents,
+  autoTopUpSupportsFee,
+  autoTopUpTerms,
   getAutoTopUp,
   setupAutoTopUp,
   updateAutoTopUp,
+  validAutoTopUpAmount,
   validAutoTopUpLimits,
 } from "@/api/autoTopUp"
 import { Button } from "@/components/ui/button"
@@ -45,6 +48,8 @@ const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
 const DEFAULT_THRESHOLD_CENTS = 500
 const DEFAULT_AMOUNT_CENTS = 2500
+// Where the server supports refills with a processing fee.
+const DEFAULT_AMOUNT_WITH_FEE_CENTS = 500
 const DEFAULT_MONTHLY_BUDGET_CENTS = 10_000
 const DEFAULT_THRESHOLD_DOLLARS = String(DEFAULT_THRESHOLD_CENTS / 100)
 const DEFAULT_AMOUNT_DOLLARS = String(DEFAULT_AMOUNT_CENTS / 100)
@@ -55,14 +60,19 @@ const DEFAULT_MONTHLY_BUDGET_DOLLARS = String(
 /** Sensible prefilled limits for accounts that have not configured auto-top-up yet. */
 function baselineLimits(current: AutoTopUp) {
   const unconfigured = !current.enabled && current.monthlyBudgetCents === 0
+  // An account nobody has configured still reports the stored $25 default.
   const amountCents =
-    unconfigured && current.amountCents < DEFAULT_AMOUNT_CENTS
-      ? DEFAULT_AMOUNT_CENTS
+    unconfigured && current.amountCents <= DEFAULT_AMOUNT_CENTS
+      ? autoTopUpSupportsFee(current)
+        ? DEFAULT_AMOUNT_WITH_FEE_CENTS
+        : DEFAULT_AMOUNT_CENTS
       : current.amountCents
   const thresholdCents =
     unconfigured && current.thresholdCents === 0
       ? DEFAULT_THRESHOLD_CENTS
-      : current.thresholdCents
+      : unconfigured
+        ? Math.min(current.thresholdCents, amountCents)
+        : current.thresholdCents
   const monthlyBudgetCents =
     current.monthlyBudgetCents > 0
       ? current.monthlyBudgetCents
@@ -210,6 +220,16 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     thresholdCents: autoTopUpDollarsToCents(threshold()),
     monthlyBudgetCents: autoTopUpDollarsToCents(budget()),
   })
+  const terms = () => autoTopUpTerms(config(), limits().amountCents)
+  const chargeCents = () => (limits().amountCents ?? 0) + terms().feeCents
+  // Refills are on without a fee, and this edit would add one: ask again.
+  const addsFee = () =>
+    !!config()?.enabled && terms().acceptFee && !config()?.processingFeeAccepted
+  // The authorization names the charge, so a different charge needs a new one,
+  // whether the payer typed it or a refresh brought it.
+  createEffect(chargeCents, () => {
+    setConsent(false)
+  })
   const updateDirty = (
     field: "amountCents" | "thresholdCents" | "monthlyBudgetCents",
     value: string
@@ -235,12 +255,12 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       amount?: string
       budget?: string
     } = {}
-    if (
-      next.amountCents === null ||
-      next.amountCents < 2500 ||
-      next.amountCents > 100_000
-    ) {
-      errors.amount = t(msg("Refill amount must be between $25 and $1,000."))
+    const { minimumCents, feeCents } = terms()
+    if (!validAutoTopUpAmount(next.amountCents, minimumCents)) {
+      errors.amount = t(
+        msg("Refill amount must be a whole dollar from {{min}} to $1,000."),
+        { min: `$${minimumCents / 100}` }
+      )
     }
     if (next.thresholdCents === null || next.thresholdCents < 0) {
       errors.threshold = t(msg("Enter a balance threshold of $0 or more."))
@@ -264,14 +284,22 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       )
     } else if (
       next.amountCents !== null &&
-      next.monthlyBudgetCents < next.amountCents
+      next.monthlyBudgetCents < next.amountCents + feeCents
     ) {
-      errors.budget = t(
-        msg(
-          "Monthly refill cap must be at least the refill amount ({{amount}})."
-        ),
-        { amount: dollars(next.amountCents) }
-      )
+      errors.budget =
+        feeCents > 0
+          ? t(
+              msg(
+                "Monthly refill cap must cover one refill with its processing fee ({{amount}})."
+              ),
+              { amount: dollars(next.amountCents + feeCents) }
+            )
+          : t(
+              msg(
+                "Monthly refill cap must be at least the refill amount ({{amount}})."
+              ),
+              { amount: dollars(next.amountCents) }
+            )
     } else if (next.monthlyBudgetCents > 1_000_000) {
       errors.budget = t(msg("Monthly refill cap must be $10,000 or less."))
     }
@@ -282,7 +310,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     return validAutoTopUpLimits(
       next.amountCents,
       next.thresholdCents,
-      next.monthlyBudgetCents
+      next.monthlyBudgetCents,
+      terms()
     )
   }
   // "unavailable": billing sales are paused. No new refill starts, but the
@@ -322,13 +351,15 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     const uid = user()?.uid
     const queryKey = ["autoTopUp", uid, props.companyId ?? "personal"]
     const next = limits()
+    const { acceptFee } = terms()
     const wasEnabled = !!config()?.enabled
     const prevSpent = config()?.monthlySpentCents ?? 0
     if (
       enable &&
       (!valid() ||
         !config()?.paymentMethodReady ||
-        (wasEnabled ? !dirty() : !consent()))
+        (wasEnabled ? !dirty() : !consent()) ||
+        (addsFee() && !consent()))
     )
       return
     const wasPaused = paused()
@@ -344,6 +375,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
               amountCents: next.amountCents!,
               thresholdCents: next.thresholdCents!,
               monthlyBudgetCents: next.monthlyBudgetCents!,
+              ...(acceptFee ? { acceptProcessingFee: true as const } : {}),
             }
           : { enabled: false },
         props.companyId
@@ -391,6 +423,35 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     }
   }
   const prefix = () => `auto-top-up-${props.companyId ?? "personal"}`
+  const authorization = () => (
+    <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={consent()}
+        onChange={(e) => setConsent(e.currentTarget.checked)}
+        class="mt-1"
+      />
+      <span>
+        <Show
+          when={terms().feeCents > 0}
+          fallback={
+            <T>
+              I authorize Ditto to charge my saved payment method automatically,
+              including while I am away, up to the monthly budget I set.
+            </T>
+          }
+        >
+          <T>
+            I authorize Ditto to charge my saved payment method{" "}
+            <Var>{dollars(chargeCents())}</Var> plus tax for each{" "}
+            <Var>{dollars(limits().amountCents ?? 0)}</Var> refill
+            automatically, including while I am away, up to the monthly budget I
+            set.
+          </T>
+        </Show>
+      </span>
+    </label>
+  )
   const innerContent = () => (
     <div ref={root} class="space-y-3 p-4">
       <Show when={query.isPending && !config()}>
@@ -488,8 +549,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                 </Match>
                 <Match when={current().status === "refill_migration_required"}>
                   <T>
-                    Your refill amount is below the current $25 minimum. Raise
-                    the refill amount to keep auto-top-up running.
+                    Auto-top-up is off because your saved refill amount is below
+                    the minimum. Check the amount and turn auto-top-up back on.
                   </T>
                 </Match>
               </Switch>
@@ -599,8 +660,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                 <p class="text-sm text-muted-foreground">
                   <T>
                     When your balance falls below the threshold, add your chosen
-                    amount. The monthly limit includes tax and resets on the
-                    first day of each month (UTC).
+                    amount. The monthly limit includes fees and tax and resets
+                    on the first day of each month (UTC).
                   </T>
                 </p>
                 <div
@@ -702,18 +763,53 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                     </Show>
                   </div>
                 </Show>
+                <Show
+                  when={
+                    autoTopUpSupportsFee(current()) &&
+                    validAutoTopUpAmount(
+                      limits().amountCents,
+                      terms().minimumCents
+                    )
+                  }
+                >
+                  <p class="text-sm" data-testid="auto-top-up-charge">
+                    <T>
+                      Each refill:{" "}
+                      <Var>{dollars(limits().amountCents ?? 0)}</Var> of
+                      credits, <Var>{dollars(chargeCents())}</Var> charged each
+                      time, plus tax.
+                    </T>{" "}
+                    <Show
+                      when={terms().feeCents > 0}
+                      fallback={
+                        <T>
+                          Your refills have no processing fee. Changing the
+                          top-up amount adds one.
+                        </T>
+                      }
+                    >
+                      <T>
+                        The charge includes a{" "}
+                        <Var>{dollars(terms().feeCents)}</Var> processing fee,
+                        which adds no credits.
+                      </T>
+                    </Show>
+                  </p>
+                </Show>
                 <p class="text-xs text-muted-foreground">
                   <T>
-                    Top-ups must be $25–$1,000. Your monthly limit must cover at
-                    least one top-up, up to $10,000.
+                    Top-ups must be whole dollars from{" "}
+                    <Var>{`$${terms().minimumCents / 100}`}</Var> to $1,000.
+                    Your monthly limit must cover at least one top-up, up to
+                    $10,000.
                   </T>
                 </p>
                 <p class="text-xs text-muted-foreground">
                   <T>
                     This limit caps what auto-top-up charges your card each
-                    calendar month (UTC), tax included. A top-up runs only if
-                    its full charge fits in what is left. Spending credits
-                    already in your wallet is not limited.
+                    calendar month (UTC), fees and tax included. A top-up runs
+                    only if its full charge fits in what is left. Spending
+                    credits already in your wallet is not limited.
                   </T>
                 </p>
                 <Show
@@ -723,21 +819,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                       <h4 class="border-t pt-4 font-semibold">
                         <T>3. Turn on auto-top-up</T>
                       </h4>
-                      <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={consent()}
-                          onChange={(e) => setConsent(e.currentTarget.checked)}
-                          class="mt-1"
-                        />
-                        <span>
-                          <T>
-                            I authorize Ditto to charge my saved payment method
-                            automatically, including while I am away, up to the
-                            monthly budget I set.
-                          </T>
-                        </span>
-                      </label>
+                      {authorization()}
                       <div class="flex flex-wrap gap-2">
                         <Button
                           type="submit"
@@ -843,6 +925,7 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                         </p>
                       }
                     >
+                      <Show when={addsFee()}>{authorization()}</Show>
                       <div class="flex flex-wrap gap-2">
                         <Button
                           type="submit"
@@ -850,7 +933,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                           disabled={
                             !actionReady() ||
                             !valid() ||
-                            !current().paymentMethodReady
+                            !current().paymentMethodReady ||
+                            (addsFee() && !consent())
                           }
                         >
                           <T>Save changes</T>

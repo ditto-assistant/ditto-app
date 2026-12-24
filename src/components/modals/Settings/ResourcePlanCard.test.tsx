@@ -61,7 +61,8 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   previewResourceCheckout: mocks.checkoutPreview,
   assignOrgSeat: mocks.assign,
 }))
-vi.mock("@/api/payg", () => ({
+vi.mock("@/api/payg", async (original) => ({
+  ...(await original<typeof import("@/api/payg")>()),
   getPayg: mocks.payg,
   previewPaygDeposit: mocks.paygPreview,
   startPaygCheckout: mocks.paygCheckout,
@@ -1379,10 +1380,10 @@ describe("resource plans and voluntary migrations", () => {
       "Refill size: 25B credits ($25 plus tax)."
     )
     expect(screen.getByText(/Monthly cap:/)).toHaveTextContent(
-      "Monthly cap: includes tax and resets on the 1st of each month (UTC)."
+      "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC)."
     )
     const consent = screen.getByRole("checkbox", {
-      name: "I authorize the $7 starter pack and let Ditto save my card for $25 auto-refills when my balance drops below 2B credits, up to my monthly refill cap including tax.",
+      name: "I authorize the $7 starter pack and let Ditto save my card for $25 auto-refills (plus tax) when my balance drops below 2B credits, up to my monthly refill cap including fees and tax.",
     })
     // Invalid cap surfaces an explicit inline error rather than silently disabling.
     const capInput = screen.getByLabelText("Monthly refill cap (USD)")
@@ -1411,6 +1412,65 @@ describe("resource plans and voluntary migrations", () => {
           amountCents: 2500,
           thresholdCents: 200,
           monthlyBudgetCents: 10000,
+        }
+      )
+    )
+  })
+  it("shows and sends $5 refills with their fee when the quote offers them", async () => {
+    mocks.plans.mockResolvedValue(plansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.paygPreview.mockResolvedValue({
+      quoteId: "payg-fee-quote",
+      currency: "usd",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+      minimumAutoTopupBudgetCents: 3250,
+      minimumAutoTopupAmountCents: 500,
+      autoTopupProcessingFeeCents: 98,
+      minimumAutoTopupBudgetWithFeeCents: 778,
+    })
+    renderCard()
+    await choosePlan("Flex")
+    const preview = screen.getByRole("button", { name: "Preview starter pack" })
+    await waitFor(() => expect(preview).toBeEnabled())
+    fireEvent.click(preview)
+    flush()
+    await screen.findByText(/You get 5B credits/)
+    expect(screen.getByText(/Refill size:/).closest("li")).toHaveTextContent(
+      "Refill size: 5B credits ($5.98 plus tax). Each charge includes a $0.98 processing fee, which adds no credits."
+    )
+    const capInput = screen.getByLabelText("Monthly refill cap (USD)")
+    fireEvent.input(capInput, { target: { value: "7.77" } })
+    flush()
+    expect(screen.getByRole("alert")).toHaveTextContent("at least $7.78")
+    fireEvent.input(capInput, { target: { value: "50" } })
+    flush()
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /save my card for \$5\.98 auto-refills \(plus tax\)/,
+      })
+    )
+    flush()
+    const checkout = screen.getByRole("button", {
+      name: "Continue to Checkout",
+    })
+    await waitFor(() => expect(checkout).toBeEnabled())
+    fireEvent.click(checkout)
+    flush()
+    await waitFor(() =>
+      expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
+        "payg-fee-quote",
+        {
+          consent: true,
+          amountCents: 500,
+          thresholdCents: 200,
+          monthlyBudgetCents: 5000,
+          acceptProcessingFee: true,
         }
       )
     )
