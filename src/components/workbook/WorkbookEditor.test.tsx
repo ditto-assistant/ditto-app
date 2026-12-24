@@ -1297,6 +1297,32 @@ describe("Workbook editor persistence and permissions", () => {
       expect.objectContaining({ baseRevision: 4, title: "Budget.xlsx" })
     )
   })
+  it("holds unsaved edits back when a rename skipped a revision", async () => {
+    const [revision, setRevision] = createSignal(3)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={revision()}
+        initialFilename="QA.xlsx"
+        initialContent="# QA.xlsx"
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Mine" } })
+    await fireEvent.blur(formula)
+    // Revision 4 was someone else's edit, and this response has no body.
+    setRevision(5)
+    flush()
+    expect(screen.getByText(/Library version changed/i)).toBeVisible()
+    expect(save).toBeDisabled()
+  })
   it("shows the file's title and actions, but names an unsaved copy itself", async () => {
     await seedDraft(3, true, {
       isCopy: true,

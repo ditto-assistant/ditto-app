@@ -943,6 +943,19 @@ describe("FilePreview", () => {
       }
     )
 
+    it("leaves an older name without .xlsx alone when nothing is typed", async () => {
+      const { editor } = await openSheet({ ...sheet, title: "Budget" })
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Budget" })
+      )
+      await fireEvent.keyDown(
+        editor.getByRole("textbox", { name: "File name" }),
+        { key: "Enter" }
+      )
+      expect(editor.queryByRole("textbox", { name: "File name" })).toBeNull()
+      expect(mocks.rename).not.toHaveBeenCalled()
+    })
+
     it("cancels only the rename on Escape", async () => {
       const { editor, onBack } = await openSheet(sheet)
       await fireEvent.click(

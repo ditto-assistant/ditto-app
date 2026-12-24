@@ -2157,7 +2157,7 @@ export default function FilePreview(props: {
     let trimmed = nextName.trim()
     // A spreadsheet's name always ends in .xlsx, as it does when it is saved.
     const isSpreadsheet = !!file && isSpreadsheetArtifact(file)
-    if (isSpreadsheet) {
+    if (isSpreadsheet && trimmed !== renameValue()) {
       const stem = trimmed.replace(/(\.md|\.xlsx)+$/i, "")
       trimmed = stem && !stem.endsWith("/") ? `${stem}.xlsx` : ""
     }

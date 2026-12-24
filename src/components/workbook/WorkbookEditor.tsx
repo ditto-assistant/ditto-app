@@ -1200,6 +1200,8 @@ export default function WorkbookEditor(props: {
         return
       // A rename or move bumps the revision without touching the cells. Take
       // the new name and keep the open workbook, its undo history and edits.
+      // Only the very next revision qualifies: a rename's response carries no
+      // body, so a bigger jump could hide someone else's edit.
       if (
         hydrated() &&
         graph().ready &&
@@ -1208,7 +1210,8 @@ export default function WorkbookEditor(props: {
         !isCopy() &&
         !saveConflict() &&
         baseContent !== undefined &&
-        props.initialContent === baseContent
+        props.initialContent === baseContent &&
+        props.artifactRevision === (baseRevision() ?? NaN) + 1
       ) {
         setBaseRevision(props.artifactRevision)
         if (props.initialFilename) setName(props.initialFilename)
