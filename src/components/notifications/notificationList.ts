@@ -323,6 +323,8 @@ const [seenIds, setSeenIds, latestSeenIds] = storeSignal<ReadonlySet<string>>(
 const [popoverOpen, setPopoverOpen] = createSignal(false)
 /** Unread server rows older than the pages this client has loaded. */
 const [olderUnread, setOlderUnread, latestOlderUnread] = storeSignal<number>(0)
+/** When Mark all read last cleared `olderUnread`. */
+let olderUnreadClearedAt = 0
 const [peekQueue, setPeekQueue, latestPeekQueue] = storeSignal<
   readonly string[]
 >([])
@@ -1002,6 +1004,7 @@ export function markAllNotificationsSeen(): void {
     .map((entry) => entry.serverId as string)
   if (latestOlderUnread() > 0) {
     setOlderUnread(0)
+    olderUnreadClearedAt = Date.now()
     readSync?.(serverIds, { everything: true })
   } else if (serverIds.length > 0) readSync?.(serverIds)
 }
@@ -1036,7 +1039,12 @@ export function replaceServerNotifications(
   } = {}
 ): void {
   untrack(() => {
-    setOlderUnread(options.olderUnread ?? 0)
+    // A list asked for before Mark all read still counts the rows it cleared.
+    if (
+      options.requestedAt === undefined ||
+      options.requestedAt > olderUnreadClearedAt
+    )
+      setOlderUnread(options.olderUnread ?? 0)
     replaceServerNotificationsImpl(rows, options.requestedAt)
   })
 }
@@ -1262,5 +1270,6 @@ export function resetNotificationsForTest(): void {
   setEntries(new Map())
   setSeenIds(new Set<string>())
   setOlderUnread(0)
+  olderUnreadClearedAt = 0
   setPopoverOpen(false)
 }

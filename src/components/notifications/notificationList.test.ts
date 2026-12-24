@@ -479,6 +479,26 @@ describe("durable server notifications", () => {
     ).toEqual(["local:card", "srv:n2"])
   })
 
+  it("keeps the older unread count cleared when a list asked for before Mark all read lands", () => {
+    vi.useFakeTimers({ now: 1_000 })
+    try {
+      replaceServerNotifications([], { requestedAt: 900, olderUnread: 7 })
+      expect(unreadNotificationCount()).toBe(7)
+
+      markAllNotificationsSeen()
+      expect(unreadNotificationCount()).toBe(0)
+
+      replaceServerNotifications([], { requestedAt: 990, olderUnread: 7 })
+      expect(unreadNotificationCount()).toBe(0)
+
+      // A later list is the server's own answer.
+      replaceServerNotifications([], { requestedAt: 1_100, olderUnread: 2 })
+      expect(unreadNotificationCount()).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps a just-filed row and its toast when an older list lacks it", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
