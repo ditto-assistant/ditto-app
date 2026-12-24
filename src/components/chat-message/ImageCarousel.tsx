@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 import { ChatImageSlot } from "./ChatImageSlot"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
+  CHAT_IMAGE_BUTTON_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 
@@ -75,14 +76,29 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     })
   }
 
-  // Keyboard navigation
+  // When an image owns focus, arrows move focus as well as the slide. From the
+  // region or its navigation buttons they only scroll.
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault()
-      scrollToIndex(currentIndex() - 1)
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault()
-      scrollToIndex(currentIndex() + 1)
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+    e.preventDefault()
+    const slide =
+      e.target instanceof Element
+        ? e.target.closest<HTMLElement>("[data-carousel-image-index]")
+        : null
+    const from = slide
+      ? Number(slide.dataset.carouselImageIndex)
+      : currentIndex()
+    const next = Math.max(
+      0,
+      Math.min(from + (e.key === "ArrowLeft" ? -1 : 1), props.images.length - 1)
+    )
+    scrollToIndex(next)
+    if (slide) {
+      containerRef
+        ?.querySelector<HTMLButtonElement>(
+          `[data-carousel-image-index="${next}"] button`
+        )
+        ?.focus({ preventScroll: true })
     }
   }
 
@@ -123,6 +139,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         <For each={props.images}>
           {(image, index) => (
             <div
+              data-carousel-image-index={index()}
               class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1"
               aria-label={t(msg("Image {{index}} of {{count}}"), {
                 index: index() + 1,
@@ -132,23 +149,37 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
               <Show
                 when={androidRenderingStability()}
                 fallback={
-                  <img
-                    src={image.content}
-                    alt={
-                      image.alt ||
-                      t(msg("{{prefix}} image {{index}}"), {
-                        prefix: props.keyPrefix,
-                        index: index() + 1,
-                      })
-                    }
-                    loading="lazy"
-                    draggable={false}
-                    class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+                  <button
+                    type="button"
+                    tabindex={currentIndex() === index() ? 0 : -1}
+                    class={CHAT_IMAGE_BUTTON_CLASS}
+                    aria-label={t(msg("Open image: {{name}}"), {
+                      name:
+                        image.alt ||
+                        t(msg("{{prefix}} image {{index}}"), {
+                          prefix: props.keyPrefix,
+                          index: index() + 1,
+                        }),
+                    })}
                     onClick={(e) => {
                       e.stopPropagation()
                       props.onImageClick(image)
                     }}
-                  />
+                  >
+                    <img
+                      src={image.content}
+                      alt={
+                        image.alt ||
+                        t(msg("{{prefix}} image {{index}}"), {
+                          prefix: props.keyPrefix,
+                          index: index() + 1,
+                        })
+                      }
+                      loading="lazy"
+                      draggable={false}
+                      class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+                    />
+                  </button>
                 }
               >
                 <ChatImageSlot
@@ -162,6 +193,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                   }
                   kgID={props.kgID}
                   agentId={props.agentId}
+                  tabIndex={currentIndex() === index() ? 0 : -1}
                   onImageClick={props.onImageClick}
                 />
               </Show>
@@ -178,7 +210,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           "hidden md:flex items-center justify-center",
           "w-8 h-8 rounded-full",
           "bg-background/80 backdrop-blur-sm border border-border",
-          "opacity-0 group-hover:opacity-100 transition-opacity",
+          "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity",
           "hover:bg-background disabled:opacity-30 disabled:cursor-not-allowed"
         )}
         onClick={() => scrollToIndex(currentIndex() - 1)}
@@ -195,7 +227,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           "hidden md:flex items-center justify-center",
           "w-8 h-8 rounded-full",
           "bg-background/80 backdrop-blur-sm border border-border",
-          "opacity-0 group-hover:opacity-100 transition-opacity",
+          "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity",
           "hover:bg-background disabled:opacity-30 disabled:cursor-not-allowed"
         )}
         onClick={() => scrollToIndex(currentIndex() + 1)}

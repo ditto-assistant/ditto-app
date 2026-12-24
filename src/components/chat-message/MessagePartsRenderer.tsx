@@ -138,6 +138,7 @@ import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
+  CHAT_IMAGE_BUTTON_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ChatImageSlot } from "./ChatImageSlot"
@@ -4594,20 +4595,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       <Show
         when={androidRenderingStability()}
         fallback={
-          <img
-            src={image.content}
-            alt={
-              image.alt ||
-              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-            }
-            loading="lazy"
-            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-            draggable={false}
+          <button
+            type="button"
+            class={CHAT_IMAGE_BUTTON_CLASS}
+            aria-label={t(msg("Open image: {{name}}"), {
+              name:
+                image.alt ||
+                t(msg("{{prefix}} image"), { prefix: props.keyPrefix }),
+            })}
             onClick={(e) => {
               e.stopPropagation()
               openImagePart(image)
             }}
-          />
+          >
+            <img
+              src={image.content}
+              alt={
+                image.alt ||
+                t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
+              }
+              loading="lazy"
+              class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+              draggable={false}
+            />
+          </button>
         }
       >
         <ChatImageSlot
