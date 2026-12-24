@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Choose memories with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place while selecting memories",
+          "description": "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available."
+        },
+        {
+          "type": "improved",
+          "title": "See which fee is selected",
+          "description": "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance."
+        }
+      ]
+    }
+  ]
+}
