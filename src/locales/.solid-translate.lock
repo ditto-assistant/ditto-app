@@ -82401,6 +82401,62 @@
     "If the setup chat changes while Gmail or Calendar is connecting, Ditto now recognizes the connection and continues with the encryption offer. If setup stops before that happens, Ditto can pick up the connection the next time you visit.": {
       "hash": "9cc03d1b415def9e",
       "source": "If the setup chat changes while Gmail or Calendar is connecting, Ditto now recognizes the connection and continues with the encryption offer. If setup stops before that happens, Ditto can pick up the connection the next time you visit."
+    },
+    "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on.": {
+      "hash": "f5df6e5938ac6be4",
+      "source": "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on."
+    },
+    "Bot verified and saved. Choose Connect bot, then pair privately.": {
+      "hash": "bebd2503b536a2fa",
+      "source": "Bot verified and saved. Choose Connect bot, then pair privately."
+    },
+    "Choose an unused uppercase name and a specific project in Details.": {
+      "hash": "066ffedad753eac4",
+      "source": "Choose an unused uppercase name and a specific project in Details."
+    },
+    "Couldn’t verify and save. Check your token, vault access and whether this name is already used.": {
+      "hash": "cfdefc5e2be12b06",
+      "source": "Couldn’t verify and save. Check your token, vault access and whether this name is already used."
+    },
+    "Discard the pasted credentials? Choose Cancel to keep editing.": {
+      "hash": "573e6231a110c64a",
+      "source": "Discard the pasted credentials? Choose Cancel to keep editing."
+    },
+    "Enter your bot token in a secure chat form": {
+      "hash": "e25d64d0055cd7f3",
+      "source": "Enter your bot token in a secure chat form"
+    },
+    "Need a BotFather token?": {
+      "hash": "1e52f3e631e5da4c",
+      "source": "Need a BotFather token?"
+    },
+    "Saved. Select the verified bot below after its identity refreshes.": {
+      "hash": "810a0f1bb9a01b09",
+      "source": "Saved. Select the verified bot below after its identity refreshes."
+    },
+    "Saving verifies the bot. Connect and pair privately next. Group Q&A needs separate approval.": {
+      "hash": "719e9f56c6d0fba7",
+      "source": "Saving verifies the bot. Connect and pair privately next. Group Q&A needs separate approval."
+    },
+    "Set up Telegram bots from chat": {
+      "hash": "320c598ffe99e6c7",
+      "source": "Set up Telegram bots from chat"
+    },
+    "Use next available name": {
+      "hash": "c8424db613bac1a2",
+      "source": "Use next available name"
+    },
+    "Use the masked fields only. Never send credentials or pairing codes in chat.": {
+      "hash": "3c9f687b8c808d57",
+      "source": "Use the masked fields only. Never send credentials or pairing codes in chat."
+    },
+    "Verify and save": {
+      "hash": "42090fcbfc19b52c",
+      "source": "Verify and save"
+    },
+    "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets.": {
+      "hash": "45f88fa8db128b11",
+      "source": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
     }
   }
 }
