@@ -21966,6 +21966,15 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   box-shadow: none;
   font-family: inherit;
 }
+/* A pressed toggle keeps its selected fill; the neutral rule above would make
+   it look like its neighbours. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  button[data-slot="button"][aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-control-selected);
+  color: var(--app-control-selected-ink);
+}
 #v2-top-drawer-root
   .top-drawer-dialog
   button[data-slot="button"]:is(

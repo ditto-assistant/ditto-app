@@ -89,6 +89,11 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const feeInput = createMemo(() =>
     parseCreditsInput(draft()?.fee ?? "", maxFee())
   )
+  // Follows the typed amount too, so "10,000,000" selects $0.01.
+  const isCurrentFee = (credits: number) => {
+    const fee = feeInput()
+    return fee.ok && fee.credits === credits
+  }
   const dirty = createMemo(() => {
     const d = draft()
     const s = settings()
@@ -378,6 +383,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
                   type="button"
                   variant="outline"
                   size="sm"
+                  aria-pressed={
+                    isCurrentFee(usd * CREDITS_PER_USD) ? "true" : "false"
+                  }
                   disabled={save.isPending}
                   onClick={() => update({ fee: String(usd * CREDITS_PER_USD) })}
                 >
