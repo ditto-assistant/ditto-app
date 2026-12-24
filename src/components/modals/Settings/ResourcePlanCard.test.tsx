@@ -99,7 +99,7 @@ async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   })
   fireEvent.click(
     within(choices).getByRole("radio", {
-      name: new RegExp(`^(?:Choose|Manage) ${label}$`),
+      name: label,
     })
   )
   flush()
@@ -274,7 +274,7 @@ describe("resource plans and voluntary migrations", () => {
       const currentLabel =
         key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
       expect(
-        within(choices).getByRole("radio", { name: `Manage ${currentLabel}` })
+        within(choices).getByRole("radio", { name: currentLabel })
       ).toHaveTextContent("Manage")
     }
   )
@@ -410,9 +410,16 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(choices).getByText(FREE_TIER)).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
     const [payg, plus, pro] = within(choices).getAllByRole("radio")
-    expect(payg).toHaveAccessibleName("Manage Pay as you go")
-    expect(plus).toHaveAccessibleName("Choose Plus")
-    expect(pro).toHaveAccessibleName("Choose Pro")
+    expect(payg).toHaveAccessibleName("Pay as you go")
+    expect(plus).toHaveAccessibleName("Plus")
+    expect(pro).toHaveAccessibleName("Pro")
+    expect(payg).toHaveAccessibleDescription(
+      /^Current plan \$0\s?\/ month Start free .* included for free\.$/
+    )
+    expect(plus).toHaveAccessibleDescription(
+      /^\$19\s?\/ month Monthly usage included .* higher limits\.$/
+    )
+    expect(pro).toHaveAccessibleDescription(/^\$97\s?\/ month 6× .* models\.$/)
     expect(payg).toHaveTextContent("$0/ month")
     expect(payg).toHaveTextContent("Start free · Optional 5B starter pack ($5)")
     expect(payg).toHaveTextContent(
@@ -446,7 +453,7 @@ describe("resource plans and voluntary migrations", () => {
     })
     fireEvent.click(
       within(choices).getByRole("radio", {
-        name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+        name: FREE_TIER,
       })
     )
     flush()
@@ -487,7 +494,7 @@ describe("resource plans and voluntary migrations", () => {
       [FREE_TIER, FLEX_REVIEW],
     ]) {
       const button = within(choices).getByRole("radio", {
-        name: new RegExp(`^(?:Choose|Manage) ${name}$`),
+        name: name,
       })
       button.focus()
       fireEvent.click(button)
@@ -808,7 +815,7 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const flex = within(choices).getByRole("radio", {
-      name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+      name: FREE_TIER,
     })
     expect(flex).toHaveTextContent("Start free · add credits anytime")
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
@@ -880,9 +887,10 @@ describe("resource plans and voluntary migrations", () => {
       )
       renderCard()
       await screen.findByRole("heading", { name: `Review ${name}` })
-      expect(
-        screen.getByRole("radio", { name: `Choose ${name}` })
-      ).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByRole("radio", { name })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      )
       expect(mocks.hostedCheckout).not.toHaveBeenCalled()
     } finally {
       window.history.replaceState({}, "", previous)
