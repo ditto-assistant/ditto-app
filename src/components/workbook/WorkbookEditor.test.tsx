@@ -380,6 +380,60 @@ describe("Workbook editor persistence and permissions", () => {
     expect(findButton).toHaveFocus()
   })
 
+  it("cancels only the cell edit on Escape and returns to the cell", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const onWindowEscape = vi.fn((event: KeyboardEvent) => {
+      if (event.key === "Escape") return event.defaultPrevented
+    })
+    window.addEventListener("keydown", onWindowEscape)
+    try {
+      const cell = firstRow().getByRole("button", { name: "A1: 42" })
+      const formula = formulaBar().getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      cell.focus()
+      await fireEvent.keyDown(cell, { key: "q" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.input(formula, { target: { value: "qa" } })
+      flush()
+
+      // The file viewer closes on an Escape nobody claimed.
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+      expect(cell).toHaveAccessibleName("A1: 42")
+      expect(formula).toHaveValue("42")
+
+      await fireEvent.keyDown(cell, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(false)
+
+      // Entering the formula bar without typing is still one step back.
+      await fireEvent.keyDown(cell, { key: "F2" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+    } finally {
+      window.removeEventListener("keydown", onWindowEscape)
+    }
+  })
+
+  it("clears a half-typed cell address on Escape before the file can close", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const nameBox = formulaBar().getByRole("textbox", {
+      name: "Go to cell or range",
+    })
+    await fireEvent.input(nameBox, { target: { value: "B2" } })
+    flush()
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(false)
+    expect(nameBox).toHaveValue("")
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(true)
+  })
+
   it("returns focus to the matching cell when Find moved beyond the visible rows", async () => {
     const workbook = newWorkbook()
     const sheet = workbook.worksheets[0]
