@@ -2755,11 +2755,6 @@ html:not(.dark) .studio-shell.product-shell {
     backdrop-filter: blur(28px) saturate(1.4);
     pointer-events: none;
   }
-  .studio-shell
-    .header-context-drawer[data-presentation="side"]
-    .context-pane__header {
-    border-bottom-color: var(--app-bar-pane-edge);
-  }
 
   /* The space heads the agents pane: its name is the pane's title and the
      control that changes it. */
