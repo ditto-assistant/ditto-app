@@ -212,6 +212,8 @@ export default function WorkbookEditor(props: {
   const [nameBox, setNameBox] = createSignal("")
   const [findText, setFindText] = createSignal("")
   const [findOpen, setFindOpen] = createSignal(false)
+  const [findInput, setFindInput] = createSignal<HTMLInputElement>()
+  const [findReturnFocus, setFindReturnFocus] = createSignal<HTMLElement>()
   const [resizePreview, setResizePreview] = createSignal<{
     column: number
     pixels: number
@@ -463,6 +465,27 @@ export default function WorkbookEditor(props: {
       average: numbers.length ? sum / numbers.length : 0,
     }
   })
+  const openFind = (trigger: HTMLElement) => {
+    if (findOpen()) {
+      findInput()?.focus()
+      return
+    }
+    setFindReturnFocus(trigger)
+    setFindOpen(true)
+  }
+  const closeFind = () => {
+    const previous = findReturnFocus()
+    const target =
+      previous?.isConnected && !previous.closest(".workbook-grid")
+        ? previous
+        : findInput()
+            ?.closest(".workbook-preview")
+            ?.querySelector<HTMLButtonElement>(".workbook-grid .is-selected")
+    setFindReturnFocus(undefined)
+    setFindInput(undefined)
+    setFindOpen(false)
+    target?.focus()
+  }
   const findNext = () => {
     commit()
     const term = findText().trim().toLowerCase()
@@ -1230,39 +1253,41 @@ export default function WorkbookEditor(props: {
         if (text) pasteGrid(text)
       }}
       onKeyDown={(event) => {
+        const target = event.target
         if (
-          !(event.target instanceof HTMLElement) ||
-          !event.target.closest(".workbook-grid")
+          !(target instanceof HTMLElement) ||
+          !event.currentTarget.contains(target)
         )
           return
+
+        const key = event.key.toLowerCase()
         if (
-          (event.ctrlKey || event.metaKey) &&
-          ["d", "r", "f"].includes(event.key.toLowerCase())
+          key === "f" &&
+          event.metaKey !== event.ctrlKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.shiftKey
         ) {
           event.preventDefault()
-          if (event.key.toLowerCase() === "f") {
-            setFindOpen(true)
-            queueMicrotask(() =>
-              document
-                .querySelector<HTMLInputElement>(".workbook-find input")
-                ?.focus()
-            )
-          } else {
-            commit()
-            mutate(() =>
-              fillCellRange(
-                currentSheet(),
-                range(),
-                event.key.toLowerCase() === "d" ? "down" : "right"
-              )
-            )
-          }
+          openFind(target)
           return
         }
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === "z"
-        ) {
+
+        if (!target.closest(".workbook-grid")) return
+        if ((event.ctrlKey || event.metaKey) && (key === "d" || key === "r")) {
+          event.preventDefault()
+          commit()
+          mutate(() =>
+            fillCellRange(
+              currentSheet(),
+              range(),
+              key === "d" ? "down" : "right"
+            )
+          )
+          return
+        }
+        if ((event.ctrlKey || event.metaKey) && key === "z") {
           event.preventDefault()
           if (event.shiftKey) redo()
           else undo()
@@ -1717,7 +1742,10 @@ export default function WorkbookEditor(props: {
             <button
               class="doc-menu-trigger"
               aria-expanded={findOpen() ? "true" : "false"}
-              onClick={() => setFindOpen(!findOpen())}
+              onClick={(event) => {
+                if (findOpen()) closeFind()
+                else openFind(event.currentTarget)
+              }}
             >
               <Search size={16} />
               Find
@@ -1738,6 +1766,16 @@ export default function WorkbookEditor(props: {
       <Show when={findOpen()}>
         <form
           class="workbook-find"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              event.isComposing
+            )
+              return
+            event.preventDefault()
+            closeFind()
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             findNext()
@@ -1745,17 +1783,19 @@ export default function WorkbookEditor(props: {
         >
           <Search size={16} />
           <input
+            ref={(element) => {
+              setFindInput(element)
+              queueMicrotask(() => {
+                if (element.isConnected) element.focus()
+              })
+            }}
             aria-label="Find in sheet"
             placeholder="Find in this sheet"
             value={findText()}
             onInput={(event) => setFindText(event.currentTarget.value)}
           />
           <button type="submit">Find next</button>
-          <button
-            type="button"
-            aria-label="Close find"
-            onClick={() => setFindOpen(false)}
-          >
+          <button type="button" aria-label="Close find" onClick={closeFind}>
             <X size={16} />
           </button>
         </form>
