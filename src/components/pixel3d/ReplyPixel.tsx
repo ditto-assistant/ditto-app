@@ -1,9 +1,10 @@
-import { createEffect, createSignal, useContext } from "solid-js"
+import { createEffect, createSignal, Show, useContext } from "solid-js"
 import PixelAvatar from "@/components/shell/PixelAvatar"
 import { activeChatEmote } from "@/lib/chatEmote"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import { activityForProgress } from "./activityFor"
 import { TypingPixelLookContext } from "./PixelTyping"
+import { isSelectedReply } from "./selectedReply"
 import "./ReplyPixel.css"
 
 /** The size Pixel's props are designed to be read at. */
@@ -15,7 +16,9 @@ const MOOD_HOLD_MS = 7500
  * The profile picture beside a reply from Ditto or an agent. While the reply
  * is on its way it is also the typing indicator: Pixel acts out what is being
  * done, holds up a question sign while the person has something to decide, and
- * then stands still beside the finished reply. Decorative; the name, the status
+ * then stands still beside the finished reply. Only the newest reply and the
+ * selected one have Pixel; the others keep its place free, so nothing moves
+ * when it comes or goes. Decorative; the name, the status
  * and the cards next to it say the same in words.
  */
 export default function ReplyPixel(props: {
@@ -23,6 +26,8 @@ export default function ReplyPixel(props: {
   agentId?: string
   /** Gives each reply its own pose. */
   replyId?: string
+  /** The newest reply in the chat. */
+  latest?: boolean
   graphId?: string
   sessionId?: string
   streaming?: boolean
@@ -61,24 +66,30 @@ export default function ReplyPixel(props: {
     if (props.written && !progress?.resumedAfterContent) return "writing"
     return activityForProgress(progress)
   }
+  const shown = () =>
+    props.latest ||
+    props.streaming ||
+    (!!props.replyId && isSelectedReply(props.replyId))
   return (
     <span
-      class="reply-pixel"
+      class={["reply-pixel", { "is-empty": !shown() }]}
       data-testid="reply-pixel"
       data-activity={activity()}
       aria-hidden="true"
     >
-      <PixelAvatar
-        id={props.agentId ?? props.sessionId ?? "main"}
-        size={SIZE}
-        pixelLook={look()}
-        hideProp
-        active={fresh()}
-        pose={props.replyId ?? ""}
-        working={props.streaming || props.waiting}
-        activity={activity()}
-        mood={mood()}
-      />
+      <Show when={shown()}>
+        <PixelAvatar
+          id={props.agentId ?? props.sessionId ?? "main"}
+          size={SIZE}
+          pixelLook={look()}
+          hideProp
+          active={fresh()}
+          pose={props.replyId ?? ""}
+          working={props.streaming || props.waiting}
+          activity={activity()}
+          mood={mood()}
+        />
+      </Show>
     </span>
   )
 }

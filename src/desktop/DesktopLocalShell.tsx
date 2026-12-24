@@ -1,5 +1,6 @@
 import { Cloud, Lock } from "lucide-solid"
 import ReplyPixel from "@/components/pixel3d/ReplyPixel"
+import { selectableReply } from "@/components/pixel3d/selectedReply"
 import {
   createMemo,
   createSignal,
@@ -1954,7 +1955,16 @@ export default function DesktopLocalShell() {
                                         : "is-assistant is-assistant-bubble has-response-layout items-start",
                                     ]}
                                   >
-                                    <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                    <div
+                                      class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
+                                      ref={(element) => {
+                                        if (!isUser())
+                                          selectableReply(
+                                            element,
+                                            () => message.id
+                                          )
+                                      }}
+                                    >
                                       <Card class="chat-message-card py-0">
                                         <CardContent class="p-3 sm:p-4 relative">
                                           <Show
@@ -1962,7 +1972,13 @@ export default function DesktopLocalShell() {
                                             fallback={
                                               <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                                 <div class="chat-assistant-who not-prose">
-                                                  <ReplyPixel />
+                                                  <ReplyPixel
+                                                    replyId={message.id}
+                                                    latest={
+                                                      message.id ===
+                                                      messages().at(-1)?.id
+                                                    }
+                                                  />
                                                   <T>Ditto</T>
                                                 </div>
                                                 <MarkdownRenderer

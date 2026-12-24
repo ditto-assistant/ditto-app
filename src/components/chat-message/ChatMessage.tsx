@@ -51,6 +51,7 @@ import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import ReplyPixel from "@/components/pixel3d/ReplyPixel"
+import { selectableReply } from "@/components/pixel3d/selectedReply"
 import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
@@ -163,7 +164,10 @@ interface ChatMessageProps {
    * streaming its assistant response.
    */
   isLatestMessagePair?: boolean
-  /** The newest reply in the chat. Only this one can still wait for an answer. */
+  /**
+   * The newest reply in the chat. Pixel stands beside this one, and only this
+   * one can still wait for an answer.
+   */
   isLatestReply?: boolean
   /**
    * True when this "user" row was not typed by the user: a finalized
@@ -1085,6 +1089,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               },
               { capture: true }
             )
+            if (!rawProps.isUser) {
+              selectableReply(element, () => props.menuProps.id)
+            }
           }}
           onContextMenu={(event: MouseEvent) => {
             // Android fires contextmenu for the same hold; the sheet owns it.
@@ -1335,6 +1342,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                                   props.respondingAgent?.id
                                                 }
                                                 replyId={props.menuProps.id}
+                                                latest={props.isLatestReply}
                                                 graphId={props.kgID}
                                                 sessionId={props.sessionId}
                                                 streaming={isStreaming()}

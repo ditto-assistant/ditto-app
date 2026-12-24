@@ -1,6 +1,7 @@
 /* Pixel as the profile picture of a reply. On wide screens it has a column of
    its own to the left; on phones it stands in the name line, so the reply
-   keeps the full width. */
+   keeps the full width. Pixel comes and goes as replies are selected, so
+   neither place may change the height or the width of the text. */
 .reply-pixel {
   flex: none;
   line-height: 0;
@@ -13,8 +14,13 @@
 }
 
 @media (max-width: 767px) {
+  /* Taller than the name, so it reaches into the space above and below. */
   .chat-assistant-who > .reply-pixel {
-    margin: -4px 0 0 -4px;
+    margin: -16px 0 -7px -4px;
+  }
+
+  .chat-assistant-who > .reply-pixel.is-empty {
+    display: none;
   }
 }
 

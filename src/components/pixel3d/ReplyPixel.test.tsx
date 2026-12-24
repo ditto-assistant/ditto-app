@@ -1,9 +1,10 @@
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { TypingPixelLookContext } from "./PixelTyping"
 import ReplyPixel from "./ReplyPixel"
+import { selectableReply } from "./selectedReply"
 import { createWaiting, useWaiting, WaitingContext } from "./waiting"
 
 const activity = () => screen.getByTestId("reply-pixel").dataset.activity
@@ -70,7 +71,7 @@ describe("ReplyPixel", () => {
             : { color: "tide", shape: "round" }
         }
       >
-        <ReplyPixel agentId="research" />
+        <ReplyPixel agentId="research" latest />
       </TypingPixelLookContext>
     ))
     expect(face().pixelColor).toBe("coral")
@@ -82,7 +83,12 @@ describe("ReplyPixel", () => {
     applyChatEmoteEvent("chat", "kg", { mood: "sad", phase: "response" })
     const [streaming, setStreaming] = createSignal(true)
     render(() => (
-      <ReplyPixel graphId="kg" sessionId="chat" streaming={streaming()} />
+      <ReplyPixel
+        graphId="kg"
+        sessionId="chat"
+        streaming={streaming()}
+        latest
+      />
     ))
     flush()
     const sad = face().pixelFace
@@ -92,5 +98,37 @@ describe("ReplyPixel", () => {
     vi.advanceTimersByTime(8000)
     flush()
     expect(face().pixelFace).toBe("calm")
+  })
+
+  it("stands beside the newest reply and the selected one only", () => {
+    const Reply = (props: { id: string; latest?: boolean }) => (
+      <div ref={(element) => selectableReply(element, () => props.id)}>
+        <ReplyPixel replyId={props.id} latest={props.latest} />
+        <p>{props.id}</p>
+        <button type="button">copy {props.id}</button>
+      </div>
+    )
+    render(() => (
+      <>
+        <Reply id="old" />
+        <Reply id="older" />
+        <Reply id="new" latest />
+        <p>elsewhere</p>
+      </>
+    ))
+    const pixels = () => {
+      flush()
+      return screen
+        .getAllByTestId("reply-pixel")
+        .map((slot) => !!slot.querySelector(".pixel-avatar"))
+    }
+    expect(pixels()).toEqual([false, false, true])
+    fireEvent.click(screen.getByText("old"))
+    expect(pixels()).toEqual([true, false, true])
+    // Tabbing to a reply's buttons selects it too.
+    screen.getByText("copy older").focus()
+    expect(pixels()).toEqual([false, true, true])
+    fireEvent.click(screen.getByText("elsewhere"))
+    expect(pixels()).toEqual([false, false, true])
   })
 })
