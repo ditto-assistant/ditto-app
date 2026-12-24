@@ -12,6 +12,7 @@ import {
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { toast } from "@/lib/toast"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
@@ -3131,6 +3132,52 @@ describe("ThreadProvider", () => {
       3,
       expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
       expect.objectContaining({ method: "DELETE" })
+    )
+  })
+
+  // Creating stores no description; it came back empty after a reload.
+  it("saves a new agent's description after creating it, keeping its other metadata (DITTO-4168)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        ...makeSession("thread-1"),
+        metadata: { thought_train_id: 7 },
+      }),
+    }))
+    const threads = renderThreadProvider()
+
+    const session = await threads().createThread({
+      title: "Research",
+      metadata: { description: "Finds papers" },
+    })
+
+    const [url, init] = threadMocks.fetchWithDittoHeaders.mock.calls[1]!
+    expect(url).toContain("/api/v3/users/user-1/sessions/thread-1")
+    expect(init.method).toBe("PATCH")
+    expect(JSON.parse(init.body)).toEqual({
+      metadata: { thought_train_id: 7, description: "Finds papers" },
+    })
+    expect(session.metadata?.description).toBe("Finds papers")
+  })
+
+  it("keeps the new agent and says so when its description can't be saved", async () => {
+    const toastError = vi.spyOn(toast, "error").mockReturnValue("")
+    threadMocks.fetchWithDittoHeaders
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => makeSession("thread-1"),
+      })
+      .mockRejectedValueOnce(new Error("offline"))
+    const threads = renderThreadProvider()
+
+    const session = await threads().createThread({
+      title: "Research",
+      metadata: { description: "Finds papers" },
+    })
+    expect(session.id).toBe("thread-1")
+    expect(session.metadata?.description).toBeUndefined()
+    expect(toastError).toHaveBeenCalledWith(
+      "The description wasn't saved. Add it again from Edit agent."
     )
   })
 

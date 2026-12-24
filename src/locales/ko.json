@@ -17589,6 +17589,7 @@
   "The delete confirmation now opens correctly in the installed Android app, so you can confirm or cancel a memory deletion as expected.": "이제 설치된 Android 앱에서 삭제 확인 창이 정상적으로 열리므로, 메모리 삭제를 예상대로 확인하거나 취소할 수 있습니다.",
   "The delete didn't go through": "삭제가 완료되지 않았습니다.",
   "The deposit preview expired. Preview the deposit again.": "예치금 미리보기가 만료되었습니다. 예치금을 다시 미리 보세요.",
+  "The description wasn't saved. Add it again from Edit agent.": "설명이 저장되지 않았습니다. 에이전트 편집에서 다시 추가하세요.",
   "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience.": "이제 데스크톱 앱에서 서버와 다이렉트 메시지를 위한 더욱 완전한 로컬 Discord 디렉터리를 제공하며, 다른 대화 환경과 일관된 채팅 작업을 사용할 수 있습니다.",
   "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel.": "이제 데스크톱 앱은 사용자가 명시적으로 전송할 때만 Discord 메시지를 보내므로, 검색이나 기타 작업이 실수로 채널에 게시되는 것을 방지하는 데 도움이 됩니다.",
   "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell.": "이제 데스크톱 앱이 Ditto의 통합 인터페이스를 사용하여 익숙한 채팅 및 탐색 환경을 로컬 데스크톱 셸에 제공합니다.",
