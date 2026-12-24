@@ -993,6 +993,7 @@ vi.mock("@/lib/platform", () => ({
   isCryptoPurchaseSurface: () => !mockIsNativePlatform,
   getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => mockIsNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/utils", () => ({
