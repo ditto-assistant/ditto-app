@@ -115,6 +115,13 @@ export function presentForegroundNotification(
   // rather than deferring to it as an existing entry's text.
   const upgrading =
     !notification.provisional && provisionalIDs.delete(notification.id)
+  const id = `srv:${notification.id}`
+  const existing = getNotification(id)
+  const kept = upgrading ? undefined : existing
+  const body = notification.body
+    ? plainText(notification.body, TOAST_BODY_MAX) ||
+      notification.body.trim().slice(0, TOAST_BODY_MAX)
+    : ""
   // Consume witnessed deliveries too: an FCM/socket duplicate must not become
   // a new alert just because the user navigated away between deliveries.
   if (
@@ -123,16 +130,23 @@ export function presentForegroundNotification(
       notification.graphId ?? "",
       notification.sessionId ?? ""
     )
-  )
+  ) {
+    // This was the last delivery that could replace the stand-in copy, so
+    // correct the drawer entry. Its thread is on screen, so naming that thread
+    // makes the store record it as seen, with no new alert.
+    if (upgrading && existing) {
+      upsertNotification({
+        ...existing,
+        kind: kindFromServerKind(notification.kind),
+        serverKind: notification.kind,
+        threadKey: `${notification.graphId ?? ""}:${notification.sessionId}`,
+        title: notification.title,
+        body,
+      })
+    }
     return false
+  }
 
-  const id = `srv:${notification.id}`
-  const existing = getNotification(id)
-  const kept = upgrading ? undefined : existing
-  const body = notification.body
-    ? plainText(notification.body, TOAST_BODY_MAX) ||
-      notification.body.trim().slice(0, TOAST_BODY_MAX)
-    : ""
   const hasAction = !!notification.actionLabel && !!notification.onAction
   if (hasAction) {
     setNotificationRuntime(id, {

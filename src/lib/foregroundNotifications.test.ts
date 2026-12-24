@@ -36,6 +36,7 @@ import {
 } from "./foregroundNotifications"
 import { setVisibleNotificationThread } from "./notificationPresence"
 import {
+  dismissNotificationPeek,
   getNotification,
   notificationList as notificationListSignal,
   notificationPeek as notificationPeekSignal,
@@ -242,6 +243,42 @@ describe("foreground native notification policy", () => {
       ])
       // The real alert claims the id like any other.
       expect(presentForegroundNotification(hydrated)).toBe(false)
+    })
+
+    it("corrects the drawer without a new alert once the reply is on screen", () => {
+      mocks.native = false
+      const reply = {
+        id: "n-reply",
+        kind: "turn_completed",
+        title: "Ada replied",
+        body: "The plan is ready",
+        graphId: "",
+        sessionId: "main",
+      }
+      expect(
+        presentForegroundNotification({
+          ...generic,
+          id: "n-reply",
+          kind: "turn_completed",
+        })
+      ).toBe(true)
+      dismissNotificationPeek("srv:n-reply", "action")
+      expect(notificationPeek()).toBeUndefined()
+
+      // The person opens the conversation before the socket frame lands.
+      setVisibleNotificationThread("", "main")
+      expect(presentForegroundNotification(reply)).toBe(false)
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList()).toHaveLength(1)
+      expect(getNotification("srv:n-reply")).toMatchObject({
+        title: "Ada replied",
+        body: "The plan is ready",
+      })
+      // And it stays consumed after they navigate away.
+      setVisibleNotificationThread("", "")
+      expect(presentForegroundNotification(reply)).toBe(false)
+      expect(notificationPeek()).toBeUndefined()
     })
 
     it("never shows twice, nor after the real alert", () => {

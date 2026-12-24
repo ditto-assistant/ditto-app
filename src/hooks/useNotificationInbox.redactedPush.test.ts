@@ -1,5 +1,5 @@
 import { QueryObserver } from "@tanstack/solid-query"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { InboxRow } from "@/api/notifications"
 import { queryClient } from "@/lib/queryClient"
 import {
@@ -10,6 +10,21 @@ import {
 // A redacted device push (#2928) carries the inbox row's id and nothing a
 // person wrote. `refreshInboxNotification` is where its sender and text come
 // from: it refetches the mounted inbox and reads that one row back.
+
+const mocks = vi.hoisted(() => ({
+  uid: "qa",
+  listNotifications: vi.fn(),
+}))
+
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getActiveAuth: () => ({ currentUser: { uid: mocks.uid } }),
+}))
+
+vi.mock("@/api/notifications", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listNotifications: mocks.listNotifications,
+}))
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   refreshAgentDirectoryHeads: vi.fn(async () => undefined),
@@ -44,6 +59,11 @@ function mountInbox(serve: () => Promise<{ items: InboxRow[] }>, uid = "qa") {
   unsubscribe = observer.subscribe(() => {})
 }
 
+beforeEach(() => {
+  mocks.uid = "qa"
+  mocks.listNotifications.mockReset().mockResolvedValue({ items: [] })
+})
+
 afterEach(() => {
   unsubscribe?.()
   unsubscribe = undefined
@@ -76,6 +96,27 @@ describe("refreshInboxNotification", () => {
       title: "Project notes",
       artifactId: "artifact-1",
     })
+  })
+
+  it("fetches the page itself when nothing has mounted the inbox yet", async () => {
+    // Cold start: the push listener runs before the inbox subscribes, so
+    // invalidating refetches nothing.
+    mocks.listNotifications.mockResolvedValue({ items: [shareRow] })
+
+    await expect(
+      refreshInboxNotification("n-share", "qa")
+    ).resolves.toMatchObject({ notificationId: "n-share", actorName: "Ada" })
+    expect(mocks.listNotifications).toHaveBeenCalledTimes(1)
+  })
+
+  it("never fetches under the key of an account that is no longer signed in", async () => {
+    mocks.uid = "other-account"
+    mocks.listNotifications.mockResolvedValue({ items: [shareRow] })
+
+    await expect(
+      refreshInboxNotification("n-share", "qa")
+    ).resolves.toBeUndefined()
+    expect(mocks.listNotifications).not.toHaveBeenCalled()
   })
 
   it("returns undefined when the newest page does not hold the row", async () => {
