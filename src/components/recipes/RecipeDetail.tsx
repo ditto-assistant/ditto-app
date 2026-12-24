@@ -3,6 +3,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
@@ -12,6 +13,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
   untrack,
@@ -282,10 +284,19 @@ export const RecipeDetail: Component<{
       editStarting = false
     }
   }
+  // Closing the editor removes the button that was pressed. Focus goes back to
+  // Edit, which mounts again with this page, instead of falling to <body>.
+  let editButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
     setEditSchedule(undefined)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => editButton, {
+      preventScroll: true,
+    })
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -440,6 +451,9 @@ export const RecipeDetail: Component<{
               </Show>
               <Show when={isWritable()}>
                 <SecondaryAction
+                  ref={(el: HTMLButtonElement) => {
+                    editButton = el
+                  }}
                   // Disabled until the full recipe has loaded — editing a partial
                   // list row (no steps/edges) and saving would wipe the graph.
                   disabled={
