@@ -220,36 +220,6 @@ const ACTIVITIES: Activity[] = [
   },
   // ── Needs you ──────────────────────────────────────────────────────────
   {
-    id: "approval",
-    kind: "needs",
-    // Hopeful, with big eyes.
-    mood: faces(
-      7,
-      [0, "warm"],
-      [1, "pleading"],
-      [5, "peek"],
-      [6.4, "pleading"]
-    ),
-    still: 2,
-    at: (t) => {
-      const up = smoothstep(t, 0.1, 0.55)
-      // A small wave now and then, in case it was missed.
-      const again = hold(t % 7, 5, 5.2, 6, 6.3)
-      return {
-        rh: reach(
-          80 + 7 * again * wave(t, 0.5),
-          73,
-          17 + 3 * again * wave(t, 0.5, 0.12),
-          [-0.15, 1, 0],
-          up
-        ),
-        lean: -4 * up,
-        nod: 3 * up,
-        squash: -0.03 * up - 0.02 * again,
-      }
-    },
-  },
-  {
     id: "question",
     kind: "needs",
     mood: faces(7, [0, "curious"], [3.6, "bashful"], [5.6, "curious"]),
