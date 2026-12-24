@@ -537,6 +537,9 @@ describe("desktop security policy", () => {
       "javascript:alert(1)",
       "http://storage.example.com/diagram.png",
       "https://user@storage.example.com/diagram.png",
+      "https://localhost:8443/diagram.png",
+      "https://127.0.0.1/diagram.png",
+      "https://[::1]/diagram.png",
       "data:text/html,placeholder",
       "blob:https://example.com/fixture",
     ]) {

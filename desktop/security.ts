@@ -661,7 +661,9 @@ export function isAllowedDesktopMediaDownloadURL(
 
   const url = parseURL(value)
   if (!url || url.username || url.password) return false
-  if (url.protocol === "https:") return true
+  // Never a server on this machine, as for external links. The app's own
+  // development origin is allowed below.
+  if (url.protocol === "https:" && !isThisMachineHost(url.hostname)) return true
 
   // A blob URL carries its owner's address after the scheme. Read it from
   // there: `origin` is "null" for the packaged app's own scheme.
