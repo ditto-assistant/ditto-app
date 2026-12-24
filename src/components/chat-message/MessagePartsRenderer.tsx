@@ -4486,18 +4486,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return <WordAttachmentCard part={part} />
       case "text/markdown":
       case "application/json":
+      case "text/vtt":
+      case "application/x-subrip":
       case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
         const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
+        const subtitle =
+          part.type === "text/vtt"
+            ? "VTT"
+            : part.type === "application/x-subrip"
+              ? "SRT"
+              : null
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : isCsvDocument
             ? "document.csv"
             : isJSONDocument
               ? "document.json"
-              : "document.pdf"
+              : subtitle
+                ? `captions.${subtitle.toLowerCase()}`
+                : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
         // when artifact_link_refresh is enabled, materialized PDFs also open
         // in the artifact previewer so previews and downloads use authenticated
@@ -4533,7 +4543,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   ? t(msg("CSV file"))
                   : isJSONDocument
                     ? t(msg("JSON file"))
-                    : t(msg("PDF")),
+                    : (subtitle ?? t(msg("PDF"))),
               name: part.originalFilename || fallbackFilename,
             })}
           >
@@ -4546,6 +4556,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <T>CSV File</T>
                 ) : isJSONDocument ? (
                   <T>JSON File</T>
+                ) : subtitle ? (
+                  subtitle
                 ) : (
                   <T>PDF Document</T>
                 )}
