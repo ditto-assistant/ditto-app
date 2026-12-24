@@ -9,6 +9,8 @@ import static org.junit.Assert.fail;
 
 import java.net.InetAddress;
 import java.net.URI;
+import java.util.Arrays;
+import java.util.Collections;
 import org.junit.Test;
 
 public class DittoEgressPolicyTest {
@@ -100,10 +102,48 @@ public class DittoEgressPolicyTest {
                 InetAddress.getByAddress(new byte[] { (byte) 192, (byte) 168, 1, 50 }),
             };
         try {
-            DittoEgressPolicy.safeDial("rebind.example", 443, mixed, 1000, 1000);
+            DittoEgressPolicy.safeDial("rebind.example", 443, mixed, Collections::emptyList, 1000, 1000);
             fail("Expected blocked_ip on mixed DNS answer");
         } catch (DittoEgressPolicy.PolicyException e) {
             assertEquals("blocked_ip", e.code);
+        }
+    }
+
+    @Test
+    public void rejectsThisDevicesOwnPublicAddressesAndLocalIpv6Network() throws Exception {
+        DittoEgressPolicy.OwnAddresses own = () ->
+            Arrays.asList(
+                InetAddress.getByName("93.184.216.34"),
+                InetAddress.getByName("2606:2800:220:1::5")
+            );
+        for (String ip : new String[] { "93.184.216.34", "2606:2800:220:1::5", "2606:2800:220:1::9" }) {
+            DittoEgressPolicy.DnsResolver resolver = host ->
+                new InetAddress[] { InetAddress.getByName(ip) };
+            for (String host : new String[] { ip, "rebind.example" }) {
+                try {
+                    DittoEgressPolicy.safeDial(host, 443, resolver, own, 1, 1000);
+                    fail("Expected blocked_ip for " + host + " at " + ip);
+                } catch (DittoEgressPolicy.PolicyException e) {
+                    assertEquals("blocked_ip", e.code);
+                }
+            }
+        }
+        for (String ip : new String[] { "93.184.216.35", "2606:2800:220:2::5" }) {
+            assertFalse(DittoEgressPolicy.isOnOwnNetwork(InetAddress.getByName(ip), own.read()));
+        }
+    }
+
+    @Test
+    public void refusesToDialWhenOwnAddressesCannotBeRead() {
+        DittoEgressPolicy.OwnAddresses unreadable = () -> {
+            throw new java.io.IOException("unavailable");
+        };
+        try {
+            DittoEgressPolicy.safeDial("1.1.1.1", 443, InetAddress::getAllByName, unreadable, 1, 1000);
+            fail("Expected connect_failed");
+        } catch (DittoEgressPolicy.PolicyException e) {
+            assertEquals("connect_failed", e.code);
+            assertEquals("Could not read this device's addresses.", e.getMessage());
         }
     }
 
