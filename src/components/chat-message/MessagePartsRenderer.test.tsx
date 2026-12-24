@@ -3695,6 +3695,20 @@ describe("MessagePartsRenderer attachments", () => {
     expect(mockViewArtifact).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [{ originalFilename: "green.png" }, "Open image: green.png", "green.png"],
+    [{}, "Open image attachment", "Image"],
+  ])("names a sent picture without alt text (%o)", (part, label, alt) => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="in"
+        parts={[{ type: "image", content: "/sent.png", ...part }]}
+      />
+    ))
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument()
+    expect(screen.getByAltText(alt)).toBeInTheDocument()
+  })
+
   it("keeps an artifact-backed single image on the file preview route", () => {
     render(() => (
       <MessagePartsRenderer
