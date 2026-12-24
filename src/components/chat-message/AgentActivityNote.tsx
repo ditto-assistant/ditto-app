@@ -20,10 +20,10 @@ import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
 /** What a Discord gateway event adds to its note. */
 export interface DiscordNoteDetails {
   /** The line under the dialog's title: "2 messages in #118". */
-  description?: string
-  mentioned?: boolean
+  description: string
+  mentioned: boolean
   /** The agent posted back to Discord. */
-  replied?: boolean
+  replied: boolean
 }
 
 /**
@@ -84,9 +84,9 @@ export function AgentActivityNote(props: {
         aria-label={joinSpokenParts([
           props.label,
           props.live && t(msg("Ditto is replying")),
-          props.discord?.mentioned && t(msg("Mentions your agent")),
+          props.discord?.mentioned && t(msg("Mentioned your agent")),
           spokenPreview(props.preview),
-          props.discord?.replied && t(msg("Replied in Discord")),
+          props.discord?.replied && t(msg("Posted to Discord")),
           action(),
         ])}
         aria-busy={props.live ? "true" : undefined}

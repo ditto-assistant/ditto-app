@@ -45,10 +45,7 @@ export function AgentActivityGroupRow(props: {
         : t(msg("{{count}} messages"), { count: props.group.messages })
   const spoken = () => {
     const parts = { who: lead(), counts: detail() }
-    if (!parts.counts)
-      return props.expanded
-        ? t(msg("Hide agent activity: {{who}}"), parts)
-        : t(msg("Show agent activity: {{who}}"), parts)
+    if (!parts.counts) return parts.who
     return props.expanded
       ? t(msg("Hide agent activity: {{who}}, {{counts}}"), parts)
       : t(msg("Show agent activity: {{who}}, {{counts}}"), parts)

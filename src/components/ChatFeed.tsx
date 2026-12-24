@@ -61,6 +61,7 @@ const WorkflowQuestionCard = lazy(
   () => import("@/components/workflows/WorkflowQuestionCard"),
   { export: "WorkflowQuestionCard" }
 )
+const DiscordEventView = lazy(() => import("./chat-message/DiscordEventView"))
 const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
@@ -191,10 +192,7 @@ import {
   agentActivityPreview,
   settleAgentActivityNoteKind,
 } from "@/lib/agentActivityNote"
-import {
-  AgentActivityNote,
-  type DiscordNoteDetails,
-} from "./chat-message/AgentActivityNote"
+import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
 import { CrossAgentReplyPreview } from "./chat-message/CrossAgentReplyPreview"
 import {
@@ -211,9 +209,18 @@ import {
 } from "@/lib/agentActivityGroups"
 import { mcpSenderName } from "@/lib/mcpHarness"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
-import { isDiscordWebhookTurn } from "@/lib/discordWebhookTurn"
+import {
+  discordEventMentionsAgent,
+  discordEventOf,
+  discordEventOutcome,
+} from "@/lib/discordEvent"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { discordEvents } from "./chat-message/discordEvents"
+import {
+  discordEventDescription,
+  discordEventPreview,
+  discordEventTitle,
+  discordGroupSource,
+} from "./chat-message/discordEventCopy"
 import { FeedTextTail } from "./chat-message/FeedLazy"
 import {
   APP_CONNECTED_ORIGIN,
@@ -3998,59 +4005,78 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         { pending: isPending(), dialogOpen: noteDialogOpen() }
       )
   )
-  // A Bittensor Discord webhook batch or watch alert. Server-owned fields
-  // decide, never the prompt's text.
-  const isDiscord = createMemo(() => isDiscordWebhookTurn(props.message))
+  // A Bittensor Discord webhook batch or watch alert.
+  const discordEvent = () => discordEventOf(props.message)
+  const discordOutcome = createMemo(() =>
+    discordEvent()
+      ? discordEventOutcome(props.message, {
+          pending: isPending(),
+          output: live()?.output,
+        })
+      : "unknown"
+  )
   // Android's placeholder for explicit content stands in for the event too.
-  const discordHidden = () =>
+  const visibleDiscordEvent = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
     hasAndroidExplicitContentSafety(props.message.input)
-  const discordTurn = createMemo(() =>
-    isDiscord() && !discordHidden()
-      ? discordEvents()?.readDiscordTurn(props.message)
-      : undefined
-  )
-  const discordOutcome = createMemo(
-    () =>
-      (isDiscord() &&
-        discordEvents()?.discordEventOutcome(props.message, {
-          pending: isPending(),
-          output: live()?.output,
-        })) ||
-      "unknown"
-  )
-  const discordNote = createMemo<
-    (DiscordNoteDetails & { label: string; preview: string }) | undefined
-  >(() => {
-    if (!isDiscord()) return undefined
-    const turn = discordTurn()
-    return turn
-      ? discordEvents()?.discordNote(t, turn, discordOutcome())
-      : { label: "Discord", preview: "" }
-  })
-  // The bounded feed cuts a long prompt; the open view reads the rest.
-  const discordTail = () => {
+      ? undefined
+      : discordEvent()
+  const discordNote = () => {
+    const event = discordEvent()
+    return (
+      event && {
+        description: discordEventDescription(t, event),
+        mentioned: discordEventMentionsAgent(event),
+        replied:
+          discordOutcome() === "replied" || discordOutcome() === "partial",
+      }
+    )
+  }
+  const notePreview = () => {
+    const event = visibleDiscordEvent()
+    if (event) return discordEventPreview(t, event)
+    return discordEvent() ? "" : getMemoryText(props.message).prompt
+  }
+  const feedAddress = () => {
     const feed = props.message.feed
-    const part = props.message.input?.findLast((item) => item.type === "text")
-    if (!feed || !part?.truncated) return undefined
-    return (onText: (text: string) => void) => (
-      <FeedTextTail
-        address={{
-          pairId: props.message.id,
-          graph: feed.graph,
-          session: feed.session,
-          revision: feed.revision,
-        }}
-        part={part}
-        side="input"
-        onText={onText}
-      />
+    return (
+      feed && {
+        pairId: props.message.id,
+        graph: feed.graph,
+        session: feed.session,
+        revision: feed.revision,
+      }
+    )
+  }
+  // The prompt behind a Discord event, for audit. The bounded feed cuts a long
+  // one; the rest is read when it is on screen.
+  const discordPrompt = () => {
+    const [tail, setTail] = createSignal("")
+    const cut = () => {
+      const part = props.message.input?.findLast((item) => item.type === "text")
+      const address = feedAddress()
+      return part?.truncated && address ? { part, address } : undefined
+    }
+    return (
+      <>
+        {getMemoryText(props.message).prompt + tail()}
+        <Show when={cut()}>
+          {(value) => (
+            <FeedTextTail
+              address={value().address}
+              part={value().part}
+              side="input"
+              onText={setTail}
+            />
+          )}
+        </Show>
+      </>
     )
   }
   const noteLabel = () => {
-    const discord = discordNote()
-    if (discord) return discord.label
+    const event = discordEvent()
+    if (event) return discordEventTitle(t, event)
     if (noteKind() === "saved") {
       return t(msg("Saved to memory by {{agent}}"), {
         agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
@@ -4296,7 +4322,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         )}
       </Show>
       <Show
-        when={showsUserMessage() && discordTurn()}
+        when={showsUserMessage() && visibleDiscordEvent()}
         fallback={
           <>
             <Show when={showsUserMessage()}>{userMessage()}</Show>
@@ -4304,22 +4330,35 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </>
         }
       >
-        {(turn) => {
-          // A turn is only read once its code has loaded.
-          const View = untrack(discordEvents)!.DiscordWebhookEventView
-          return (
-            <View
-              source={turn().source}
-              event={turn().event}
-              prompt={turn().prompt}
-              outcome={discordOutcome()}
-              showHeading={!noteKind()}
-              tail={discordTail()}
-              hasResponse={showReply()}
-              response={replyMessage}
-            />
-          )
-        }}
+        {(event) => (
+          <OptionalLazyBoundary
+            name="DiscordEventView"
+            fallback={(retry) => (
+              <>
+                <CardUnavailable onRetry={retry} />
+                {replyMessage()}
+              </>
+            )}
+          >
+            <Loading
+              fallback={
+                <p class="text-sm text-muted-foreground" role="status">
+                  {t(msg("Loading…"))}
+                </p>
+              }
+            >
+              <DiscordEventView
+                event={event()}
+                pair={feedAddress()}
+                outcome={discordOutcome()}
+                showHeading={!noteKind()}
+                prompt={discordPrompt}
+                hasResponse={showReply()}
+                response={replyMessage}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
+        )}
       </Show>
       <Show when={snapshot()}>
         {(value) => (
@@ -4385,9 +4424,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           <AgentActivityNote
             kind={kind()}
             label={noteLabel()}
-            preview={agentActivityPreview(
-              discordNote()?.preview ?? getMemoryText(props.message).prompt
-            )}
+            preview={agentActivityPreview(notePreview())}
             discord={discordNote()}
             pairId={props.message.id}
             live={isLiveStreaming()}
@@ -4503,10 +4540,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       isNote: (message) =>
         agentActivityNoteKind(message, { pending: false }) !== null,
       senderOf: (message) => agentActivitySender(message),
-      discordSourceOf: (message) =>
-        isDiscordWebhookTurn(message)
-          ? (discordEvents()?.discordTurnSource(message) ?? "")
-          : null,
+      discordSourceOf: (message) => {
+        const event = discordEventOf(message)
+        return event ? discordGroupSource(event) : null
+      },
       isPinned: (message) =>
         message.id === props.latestMessageId ||
         message.id === props.streamingAssistant?.pendingMessageId ||
@@ -4744,7 +4781,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
 function agentActivitySender(message: Memory): string {
   const peer = message.messageContext?.peerMessage
   if (peer) return peer.sender.name || peer.sender.address
-  if (isDiscordWebhookTurn(message)) return "Discord"
+  if (discordEventOf(message)) return "Discord"
   if (message.messageOrigin === "mcp")
     return mcpSenderName(message.metadata) ?? ""
   return agentSaveSourceLabel(message, "")

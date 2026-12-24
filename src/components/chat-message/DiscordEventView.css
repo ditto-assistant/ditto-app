@@ -1,4 +1,4 @@
-/* A Discord gateway event as messages (DiscordWebhookEventView). Neutral
+/* A Discord gateway event as messages (DiscordEventView). Neutral
    surfaces from the app's tokens; Discord's color marks only a mention. */
 .discord-event {
   --discord-brand: #5865f2;
@@ -292,6 +292,7 @@ a.discord-event-attachment:focus-visible,
   background: color-mix(in srgb, var(--status-positive) 18%, transparent);
 }
 
-.discord-event-status[data-outcome="failed"] {
+.discord-event-status[data-outcome="failed"],
+.discord-event-status[data-outcome="partial"] {
   background: color-mix(in srgb, var(--destructive) 18%, transparent);
 }

@@ -4843,26 +4843,6 @@ describe("remote stream ingestion", () => {
     )
   })
 
-  it("marks a Discord gateway turn's live row and keeps it on a repeated start", () => {
-    const provider = renderProvider()
-    const row = () =>
-      provider()
-        .messages()
-        .find((message) => message.id === "remote-discord-turn")
-    const identity = { streamID: "discord-stream", turnID: "discord-turn" }
-    provider().startRemoteStream("main", "Discord batch", "", {
-      ...identity,
-      messageOrigin: "mcp",
-      subnetDiscordWebhook: true,
-    })
-    flush()
-    expect(row()?.metadata).toEqual({ subnetDiscordWebhook: true })
-    provider().startRemoteStream("main", "Discord batch", "", identity)
-    flush()
-    expect(row()?.messageOrigin).toBe("mcp")
-    expect(row()?.metadata).toEqual({ subnetDiscordWebhook: true })
-  })
-
   it("does not reuse anonymous row IDs after a provider remount", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
     try {

@@ -198,7 +198,7 @@ describe("AgentActivityNote", () => {
       "Replied"
     )
     expect(trigger.getAttribute("aria-label")).toBe(
-      "Discord · SN118 #118. Mentions your agent. Alice: how do I submit a security report? Replied in Discord. Open the Discord event"
+      "Discord · SN118 #118. Mentioned your agent. Alice: how do I submit a security report? Posted to Discord. Open the Discord event"
     )
     fireEvent.click(trigger)
     const dialog = await screen.findByRole("dialog")

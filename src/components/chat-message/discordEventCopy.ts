@@ -1,62 +1,56 @@
 import { msg, type TranslateFn } from "@/i18n"
 import {
-  discordEventAuthors,
-  discordEventMentionsSubnet,
+  discordEventMentionsAgent,
   type DiscordEventOutcome,
-  type DiscordEventSource,
   discordMessageText,
   discordPreviewMessage,
-  type DiscordWebhookEvent,
-} from "@/lib/discordWebhookEvent"
+} from "@/lib/discordEvent"
+import type { DiscordEvent } from "@/types/messageContext"
 
 /** The wording of a Discord gateway event, shared by its row and its view. */
 
 const MAX_NAMED_AUTHORS = 2
 
-/** "SN118 #118": where a subnet event came from. "" when unknown. */
-export const discordChannelLabel = (
-  source: DiscordEventSource | null
-): string =>
-  source?.kind === "subnet_webhook"
-    ? [
-        source.netuid === undefined ? "" : `SN${source.netuid}`,
-        source.channelName ?? "",
-      ]
+/** "SN118 #118": the channel a subnet event came from. "" for a watch. */
+const channelLabel = (event: DiscordEvent): string =>
+  event.kind === "subnet_webhook"
+    ? [event.netuid === undefined ? "" : `SN${event.netuid}`, event.channelName]
         .filter(Boolean)
         .join(" ")
     : ""
 
 export const discordEventTitle = (
   t: TranslateFn,
-  source: DiscordEventSource | null
+  event: DiscordEvent
 ): string => {
-  if (source?.kind === "community_watch")
-    return source.watchLabel
-      ? t(msg("Discord watch · {{label}}"), { label: source.watchLabel })
+  if (event.kind === "community_watch")
+    return event.watchLabel
+      ? t(msg("Discord watch · {{label}}"), { label: event.watchLabel })
       : t(msg("Discord watch"))
-  const channel = discordChannelLabel(source)
+  const channel = channelLabel(event)
   return channel ? `Discord · ${channel}` : "Discord"
 }
 
 /** Where an event came from, for a group of them: its channel or watch. */
-export const discordGroupSource = (source: DiscordEventSource | null): string =>
-  discordChannelLabel(source) || source?.watchLabel || ""
+export const discordGroupSource = (event: DiscordEvent): string =>
+  channelLabel(event) || event.watchLabel || ""
 
 const messageCount = (t: TranslateFn, count: number) =>
   count === 1 ? t(msg("1 message")) : t(msg("{{count}} messages"), { count })
 
-/** One line of what was said, never the prompt around it. */
+/** One line of what was said. */
 export const discordEventPreview = (
   t: TranslateFn,
-  event: DiscordWebhookEvent | null
+  event: DiscordEvent
 ): string => {
-  if (!event) return ""
   const quoted = discordPreviewMessage(event)
   if (!quoted) return messageCount(t, event.totalCount)
   const text = discordMessageText(quoted)
-  if (event.totalCount === 1)
-    return text ? `${quoted.author}: ${text}` : quoted.author
-  const authors = discordEventAuthors(event)
+  const author = quoted.author.name
+  if (event.totalCount === 1) return text ? `${author}: ${text}` : author
+  const authors = [
+    ...new Set(event.messages.map((message) => message.author.name)),
+  ]
   const named = authors.slice(0, MAX_NAMED_AUTHORS).join(", ")
   const more = authors.length - MAX_NAMED_AUTHORS
   const from = t(msg("{{count}} messages from {{authors}}"), {
@@ -72,9 +66,8 @@ export const discordEventPreview = (
 /** The line under an event's title. */
 export const discordEventDescription = (
   t: TranslateFn,
-  event: DiscordWebhookEvent | null
+  event: DiscordEvent
 ): string => {
-  if (!event) return t(msg("Delivered by the Bittensor Discord gateway."))
   if (event.kind === "community_watch")
     return [
       t(msg("Watch alert")),
@@ -90,9 +83,9 @@ export const discordEventDescription = (
           channel: event.channelName,
         })
       : count,
-    discordEventMentionsSubnet(event) &&
+    discordEventMentionsAgent(event) &&
       (event.mentionRole
-        ? t(msg("Mentioned {{role}}"), { role: event.mentionRole })
+        ? t(msg("Mentioned {{role}}"), { role: `@${event.mentionRole}` })
         : t(msg("Mentioned your agent"))),
   ]
     .filter(Boolean)
@@ -105,13 +98,15 @@ export const discordEventDescription = (
  */
 export const discordOutcomeLabel = (
   t: TranslateFn,
-  source: DiscordEventSource | null,
+  event: DiscordEvent,
   outcome: DiscordEventOutcome
 ): string => {
-  if (source?.kind === "community_watch") return ""
+  if (event.kind === "community_watch") return ""
   switch (outcome) {
     case "replied":
       return t(msg("Posted to Discord"))
+    case "partial":
+      return t(msg("Posted to Discord, with an error"))
     case "silent":
       return t(msg("No Discord reply sent"))
     case "failed":

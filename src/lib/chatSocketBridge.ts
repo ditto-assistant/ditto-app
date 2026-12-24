@@ -46,7 +46,6 @@ import {
   parseWorkflowSuggestionEvent,
   type WorkflowSuggestionEvent,
 } from "@/api/workflowSuggestions"
-import { isDiscordWebhookTurn } from "@/lib/discordWebhookTurn"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
 export const MAIN_SESSION_ID = "main"
@@ -773,8 +772,6 @@ export interface StreamEventIdentity {
   sourceContext?: string
   respondingAgent?: RespondingAgent
   mentionChain?: MentionChain
-  /** The Discord gateway delivered this turn (see `isDiscordWebhookTurn`). */
-  subnetDiscordWebhook?: boolean
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -954,9 +951,6 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
             : {}),
           ...(event.mentionChain ? { mentionChain: event.mentionChain } : {}),
           ...(sourceContext ? { sourceContext } : {}),
-          ...(isDiscordWebhookTurn(event)
-            ? { subnetDiscordWebhook: true }
-            : {}),
         },
       }
     : {}
@@ -1781,20 +1775,6 @@ export function applyQueueMessageEvent(
     lastActivityAt:
       message.updatedAt || message.createdAt || state?.lastActivityAt || "",
   }
-}
-
-/**
- * Whether the cached queue row for a frame's turn came from the Discord
- * gateway. Stream frames do not carry the delivery's metadata, only the queue
- * row does, so read it before `stream.start` replaces that row.
- */
-export function queuedDiscordWebhookTurn(
-  state: ChatQueueState | undefined,
-  event: ChatSocketEvent
-): boolean {
-  return !!state?.items.some(
-    (row) => isSameQueueMessage(row, event) && isDiscordWebhookTurn(row)
-  )
 }
 
 /**

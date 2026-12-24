@@ -2,11 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  type ChatSocketEvent,
-  ChatSocketEventSchema,
-  type ChatSocketStatus,
-} from "@/api/chatSocket"
+import type { ChatSocketEvent, ChatSocketStatus } from "@/api/chatSocket"
 import { ChatSocketProvider } from "./ChatSocketContext"
 
 const mocks = vi.hoisted(() => {
@@ -229,73 +225,5 @@ describe("ChatSocketProvider composer_single_send_guard stream.start adoption", 
       queryKey: ["chatQueue", "app_eng_owner", "eng-thread"],
       exact: true,
     })
-  })
-
-  it("carries the Discord gateway's mark from the queue row to the live turn", () => {
-    render(() => (
-      <QueryClientProvider client={queryClient}>
-        <ChatSocketProvider>
-          <div />
-        </ChatSocketProvider>
-      </QueryClientProvider>
-    ))
-    flush()
-
-    const deliver = (turnID: string, metadata: Record<string, unknown>) => {
-      const turn = {
-        graphID: "",
-        agentID: "main",
-        threadID: "main",
-        messageID: turnID,
-        messageOrigin: "mcp",
-        content: "[Bittensor Subnet Discord · SN118 · #118]",
-      }
-      mocks.emitEvent({
-        ...turn,
-        type: "message",
-        id: turnID,
-        status: "running",
-        metadata,
-      } as ChatSocketEvent)
-      // A backend that does not mark its stream frames.
-      mocks.emitEvent({
-        ...turn,
-        type: "stream.start",
-        streamID: `stream-${turnID}`,
-        turnID,
-      } as ChatSocketEvent)
-      return mocks.startRemoteStream.mock.lastCall?.[3]
-    }
-
-    expect(deliver("turn-discord", { subnetDiscordWebhook: true })).toEqual(
-      expect.objectContaining({
-        turnID: "turn-discord",
-        subnetDiscordWebhook: true,
-      })
-    )
-    expect(
-      deliver("turn-codex", { sentFrom: { surface: "mcp", client: "Codex" } })
-    ).not.toHaveProperty("subnetDiscordWebhook")
-
-    // A reconnect can replay a marked start with no queue row left to read.
-    mocks.emitEvent(
-      ChatSocketEventSchema.parse({
-        type: "stream.start",
-        graphID: "",
-        agentID: "main",
-        threadID: "main",
-        streamID: "stream-replayed",
-        turnID: "turn-replayed",
-        messageOrigin: "mcp",
-        metadata: { subnetDiscordWebhook: true },
-        content: "[Bittensor Subnet Discord · SN118 · #118]",
-      })
-    )
-    expect(mocks.startRemoteStream.mock.lastCall?.[3]).toEqual(
-      expect.objectContaining({
-        turnID: "turn-replayed",
-        subnetDiscordWebhook: true,
-      })
-    )
   })
 })

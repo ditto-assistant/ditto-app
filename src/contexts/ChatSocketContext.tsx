@@ -104,7 +104,6 @@ import {
   planQueueMessage,
   planQueueSnapshot,
   planStreamEvent,
-  queuedDiscordWebhookTurn,
   queueSnapshotCompletedPairs,
   type QueueSnapshotPatch,
   SESSIONS_HEAD_REFRESH,
@@ -939,16 +938,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
         const messagePatches = planQueueMessage(event)
-        const discordWebhookTurn =
-          event.type === "stream.start" &&
-          !!messagePatches?.some((patch) =>
-            queuedDiscordWebhookTurn(
-              queryClient.getQueryData<ChatQueueState>(
-                chatQueueKey(patch.graphID, patch.agentID)
-              ),
-              event
-            )
-          )
         if (messagePatches) {
           applyQueuePatches(messagePatches)
         }
@@ -1119,9 +1108,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.sessionId,
               streamPlan.content,
               streamPlan.graphId,
-              discordWebhookTurn
-                ? { ...streamPlan.identity, subnetDiscordWebhook: true }
-                : streamPlan.identity,
+              streamPlan.identity,
               streamPlan.input,
               adoptedLocal
             )

@@ -150,12 +150,9 @@ const optimisticMessageMetadata = (
   options: Pick<
     OptimisticMessageOptions,
     "conversationStart" | "voiceAgent" | "replyTo"
-  > & { subnetDiscordWebhook?: boolean }
+  >
 ): Pick<Memory, "metadata"> =>
-  options.conversationStart ||
-  options.voiceAgent ||
-  options.replyTo ||
-  options.subnetDiscordWebhook
+  options.conversationStart || options.voiceAgent || options.replyTo
     ? {
         metadata: {
           ...(options.conversationStart
@@ -163,9 +160,6 @@ const optimisticMessageMetadata = (
             : {}),
           ...(options.voiceAgent ? voiceAgentMetadata() : {}),
           ...(options.replyTo ? { replyTo: options.replyTo } : {}),
-          ...(options.subnetDiscordWebhook
-            ? { subnetDiscordWebhook: true }
-            : {}),
         },
       }
     : {}
@@ -383,9 +377,6 @@ interface SessionStreamState {
   // Explicit reply target quote (DITTO-3400); kept on the slot so mid-turn
   // history refetches preserve the quote on the streaming user row.
   replyTo?: ResolvedMessageReply
-  // The Discord gateway delivered this turn, as its queue row recorded; the
-  // live row and the finished one show it as a Discord event.
-  subnetDiscordWebhook?: boolean
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
   // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
@@ -467,7 +458,6 @@ export interface RemoteStreamIdentity {
   sourceContext?: string
   respondingAgent?: RespondingAgent
   mentionChain?: MentionChain
-  subnetDiscordWebhook?: boolean
 }
 
 export interface ConversationFeedScope {
@@ -5049,9 +5039,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         mentionChain:
           identity.mentionChain ||
           (existingRemote ? existing.mentionChain : undefined),
-        subnetDiscordWebhook:
-          identity.subnetDiscordWebhook ||
-          (existingRemote ? existing.subnetDiscordWebhook : undefined),
         pendingSessionId: cacheSessionId,
         pendingGraphID: graphID,
         pendingConversationKey: existingRemote

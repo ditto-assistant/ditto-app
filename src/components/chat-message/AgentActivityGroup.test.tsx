@@ -117,8 +117,6 @@ describe("AgentActivityGroupRow", () => {
     ))
     const trigger = screen.getByTestId("agent-activity-group-trigger")
     expect(trigger.textContent!.trim()).toBe("2 Discord events")
-    expect(trigger.getAttribute("aria-label")).toBe(
-      "Hide agent activity: 2 Discord events"
-    )
+    expect(trigger.getAttribute("aria-label")).toBe("2 Discord events")
   })
 })
