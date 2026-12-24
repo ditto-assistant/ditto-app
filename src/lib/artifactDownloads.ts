@@ -1,3 +1,5 @@
+import { isNativePlatform } from "@/lib/platform"
+
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
 const PAGE_MARGIN = 54
@@ -82,8 +84,18 @@ export const filenameWithExtension = (
   return `${withoutMarkdownExtension}.${extension}`
 }
 
+/**
+ * Saves a file to the person's device. The iOS and Android apps ignore
+ * `<a download>`, so they hand the file to the system instead.
+ */
 export const downloadBlob = (blob: Blob, filename: string) => {
   if (typeof document === "undefined" || typeof URL === "undefined") return
+  if (isNativePlatform()) {
+    void import("@/lib/nativeFileSave").then(({ saveBlobNatively }) =>
+      saveBlobNatively(blob, filename)
+    )
+    return
+  }
 
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
