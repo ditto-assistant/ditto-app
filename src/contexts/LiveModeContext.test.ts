@@ -180,7 +180,10 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED
   })
 
-  constructor(public readonly url: string) {
+  constructor(
+    public readonly url: string,
+    public readonly protocols: string[] = []
+  ) {
     webSockets.push(this)
   }
 }
@@ -1481,7 +1484,11 @@ describe("LiveModeProvider websocket setup", () => {
     const url = new URL(webSockets[0].url)
 
     flush()
-    expect(url.searchParams.get("token")).toBe("test-token")
+    expect(url.searchParams.has("token")).toBe(false)
+    expect(webSockets[0].protocols).toEqual([
+      "ditto-realtime.v1",
+      "firebase-token.test-token",
+    ])
 
     flush()
     expect(url.searchParams.get("session_id")).toBe("thread-42")
@@ -3474,9 +3481,7 @@ describe("LiveModeProvider websocket setup", () => {
       expect(webSockets).toHaveLength(2)
 
       flush()
-      expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
-        "fresh-token"
-      )
+      expect(webSockets[1].protocols).toContain("firebase-token.fresh-token")
 
       flush()
       expect(mocks.getToken).toHaveBeenCalledTimes(2)
