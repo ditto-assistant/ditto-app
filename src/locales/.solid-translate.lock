@@ -83425,6 +83425,18 @@
     "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish.": {
       "hash": "aec921af63d569a3",
       "source": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+    },
+    "Delete this to-do?": {
+      "hash": "a858416bdc00206d",
+      "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
+      "hash": "b90bfe36b921df37",
+      "source": "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+    },
+    "To-do deleted": {
+      "hash": "93ed7217a2a8182c",
+      "source": "To-do deleted"
     }
   }
 }
