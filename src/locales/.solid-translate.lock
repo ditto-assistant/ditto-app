@@ -83661,6 +83661,38 @@
     "See file-specific messages": {
       "hash": "945289b8bd9fc0c2",
       "source": "See file-specific messages"
+    },
+    "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again.": {
+      "source": "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again.",
+      "hash": "a6935b6fd2039cfd"
+    },
+    "Read to-do activity more clearly": {
+      "source": "Read to-do activity more clearly",
+      "hash": "1d519c005333b60a"
+    },
+    "See who made each change": {
+      "source": "See who made each change",
+      "hash": "02a6192780d6bd08"
+    },
+    "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.": {
+      "source": "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.",
+      "hash": "6fbee9cac53e27e3"
+    },
+    "Understand to-do link errors": {
+      "source": "Understand to-do link errors",
+      "hash": "d4f84b21d3fcd6e8"
+    },
+    "If deleting a file fails, the dialog now shows an error message so you can see what happened without closing it to check for a toast.": {
+      "hash": "f38614d536a72752",
+      "source": "If deleting a file fails, the dialog now shows an error message so you can see what happened without closing it to check for a toast."
+    },
+    "See file deletion errors": {
+      "hash": "8cb3a4bd7356a33e",
+      "source": "See file deletion errors"
+    },
+    "Show errors in the delete dialog": {
+      "hash": "c00c9d87334eb7fb",
+      "source": "Show errors in the delete dialog"
     }
   }
 }
