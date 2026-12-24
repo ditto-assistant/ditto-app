@@ -800,8 +800,12 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
+  // Outfits are drawn to fit the first shapes. The newer ones wear their own
+  // ears and horns instead.
+  const outfits = () =>
+    !compact() && !props.hideProp && !!SHAPE_PATHS[look().shape]
   // Outfits only exist as drawings, so an avatar wearing one stays flat.
-  const dressed = () => !compact() && !props.hideProp && look().prop !== "none"
+  const dressed = () => outfits() && look().prop !== "none"
   const flat = () => dressed() || pixelIsFlat()
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
@@ -861,18 +865,16 @@ export default function PixelAvatar(props: PixelAvatarProps) {
         >
           {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
           <g data-sway="">
-            <Show when={!compact() && !props.hideProp}>
+            <Show when={outfits()}>
               <PixelPropBehind prop={look().prop} palette={palette()} />
             </Show>
 
             <PixelHead shape={look().shape} color={palette().compactTop} />
             <PixelFace
               face={face()}
-              readers={
-                !compact() && !props.hideProp && look().prop === "readers"
-              }
+              readers={outfits() && look().prop === "readers"}
             />
-            <Show when={!compact() && !props.hideProp}>
+            <Show when={outfits()}>
               <PixelPropFront prop={look().prop} palette={palette()} />
             </Show>
           </g>
