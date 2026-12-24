@@ -83898,6 +83898,10 @@
       "source": "Hear search and filter results",
       "hash": "7541c988aafde29f"
     },
+    "Keep focus when removing a favorite": {
+      "source": "Keep focus when removing a favorite",
+      "hash": "cf7488b013a106ec"
+    },
     "Keep keyboard focus when a reply ends": {
       "source": "Keep keyboard focus when a reply ends",
       "hash": "92f1c76cff1d0ca7"
@@ -83909,6 +83913,10 @@
     "Keep track of won't-do to-dos": {
       "source": "Keep track of won't-do to-dos",
       "hash": "b4cf170552d4f64d"
+    },
+    "Keep your place in Favorites": {
+      "source": "Keep your place in Favorites",
+      "hash": "1212bd874f139a7d"
     },
     "Keep your place in Instructions": {
       "source": "Keep your place in Instructions",
@@ -83986,21 +83994,13 @@
       "source": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.",
       "hash": "1e88c117e9565e91"
     },
+    "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.": {
+      "source": "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.",
+      "hash": "9cab11a62fce781a"
+    },
     "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.": {
       "source": "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.",
       "hash": "556042250ee34276"
-    },
-    "Keep focus when removing a favorite": {
-      "hash": "cf7488b013a106ec",
-      "source": "Keep focus when removing a favorite"
-    },
-    "Keep your place in Favorites": {
-      "hash": "1212bd874f139a7d",
-      "source": "Keep your place in Favorites"
-    },
-    "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.": {
-      "hash": "9cab11a62fce781a",
-      "source": "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes."
     }
   }
 }
