@@ -1235,10 +1235,18 @@ export const NotificationsPopover: Component<{
   // it, so keyboard users return to the control that opened the drawer.
   createEffect(active, (open) => {
     if (!open) return
-    setBarActionsWidth(
-      document.querySelector<HTMLElement>(".shell-header > .header-actions")
-        ?.offsetWidth || undefined
+    // They can change while the panel stays open beside the chat.
+    const barActions = document.querySelector<HTMLElement>(
+      ".shell-header > .header-actions"
     )
+    const measureBarActions = () =>
+      setBarActionsWidth(barActions?.offsetWidth || undefined)
+    measureBarActions()
+    const barActionsResize =
+      barActions && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measureBarActions)
+        : undefined
+    if (barActions) barActionsResize?.observe(barActions)
     const revision = focusRevision
     queueMicrotask(() => {
       if (revision === focusRevision && active())
@@ -1281,6 +1289,7 @@ export const NotificationsPopover: Component<{
     document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
+      barActionsResize?.disconnect()
       document.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
