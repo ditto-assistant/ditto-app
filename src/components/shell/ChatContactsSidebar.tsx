@@ -1160,6 +1160,14 @@ export default function ChatContactsSidebar(props: {
       ? t(msg("Assistant files"))
       : t(msg("Connection files"))
   }
+  const embeddedResourceIcon = (tab: ContactTab): JSX.Element =>
+    tab === "workflows" ? (
+      <CalendarClock size={18} aria-hidden="true" />
+    ) : tab === "images" ? (
+      <ImageIcon size={18} aria-hidden="true" />
+    ) : (
+      <FileText size={18} aria-hidden="true" />
+    )
   createEffect(
     () => ({
       tab: selectedTab(),
@@ -1213,6 +1221,7 @@ export default function ChatContactsSidebar(props: {
                     {(tab) => (
                       <ContactResourceDisclosure
                         label={embeddedResourceLabel(tab.id)}
+                        icon={embeddedResourceIcon(tab.id)}
                       >
                         <ContactResources contact={contact()} tab={tab.id} />
                       </ContactResourceDisclosure>
@@ -1775,6 +1784,7 @@ export default function ChatContactsSidebar(props: {
  */
 function ContactResourceDisclosure(props: {
   label: string
+  icon: JSX.Element
   children: JSX.Element
 }) {
   const [visited, setVisited] = createSignal(false)
@@ -1785,7 +1795,10 @@ function ContactResourceDisclosure(props: {
         if (event.currentTarget.open) setVisited(true)
       }}
     >
-      <summary>{props.label}</summary>
+      <summary>
+        {props.icon}
+        {props.label}
+      </summary>
       <Show when={visited()}>
         <div class="contact-resource-content">
           <Loading fallback={<p role="status">Loading resources…</p>}>

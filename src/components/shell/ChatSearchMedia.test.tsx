@@ -19,12 +19,21 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     messages: () => mocks.messages,
     hasNextPage: () => mocks.hasNextPage,
+    hasUnrevealedPages: () => false,
+    isFetchingNextPage: () => false,
+    isLoading: () => false,
+    isError: () => false,
+    refetch: vi.fn(),
     fetchNextPage: mocks.fetchNextPage,
   }),
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
+}))
+
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
 }))
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -191,7 +200,7 @@ describe("ChatSearchMedia", () => {
     expect(document.activeElement).not.toBe(screen.getByRole("searchbox"))
   })
 
-  it("opens a requested tab once, then later panels open on Messages", () => {
+  it("opens a requested tab once, then later panels open on their own default", () => {
     requestChatSearch("media")
     const first = render(() => <ChatSearchMedia threadId="thread-1" />)
     flush()
@@ -202,10 +211,35 @@ describe("ChatSearchMedia", () => {
     first.unmount()
     render(() => <ChatSearchMedia threadId="thread-1" />)
     flush()
-    expect(screen.getByRole("button", { name: "Messages" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Files" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
+  })
+
+  it("opens on links when they are all the chat has", () => {
+    mocks.messages = [pair("p1", "See https://example.com/ref", "Done.")]
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    expect(screen.getByRole("button", { name: "Links" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/ref"
+    )
+  })
+
+  it("shows matches in place of the tabs only while something is typed", () => {
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    const field = screen.getByRole("searchbox")
+    fireEvent.input(field, { target: { value: "seal" } })
+    flush()
+    expect(screen.queryByRole("button", { name: "Files" })).toBeNull()
+    fireEvent.input(field, { target: { value: "" } })
+    flush()
+    expect(screen.getByRole("button", { name: "Files" })).toBeVisible()
+    expect(screen.queryByText("1 match")).toBeNull()
   })
 
   it("does not load a media thumbnail from an unsafe URL", () => {
@@ -241,9 +275,7 @@ describe("ChatSearchMedia", () => {
       "src",
       "https://cdn/img.png"
     )
-    expect(
-      screen.queryByRole("button", { name: "Open invoice.pdf" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /invoice.pdf/ })).toBeNull()
     fireEvent.click(image)
     expect(mocks.viewArtifact).toHaveBeenCalledWith("img", "thread-1")
 
@@ -253,9 +285,7 @@ describe("ChatSearchMedia", () => {
       agentId: "thread-1",
       filters: { surface: "documents" },
     })
-    expect(
-      screen.getByRole("button", { name: "Open invoice.pdf" })
-    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^invoice.pdf/ })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Open seal.png" })).toBeNull()
   })
 })
