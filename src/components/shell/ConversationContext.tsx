@@ -16,6 +16,7 @@ import {
   type ConversationFile,
 } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { queryData } from "@/lib/queryData"
 import {
@@ -239,8 +240,10 @@ export default function ConversationContext(props: {
         <button
           class="context-load-more"
           type="button"
-          disabled={stored.isFetchingNextPage}
-          onClick={() => void stored.fetchNextPage()}
+          {...busyControlAttrs(stored.isFetchingNextPage)}
+          onClick={() => {
+            if (!stored.isFetchingNextPage) void stored.fetchNextPage()
+          }}
         >
           {stored.isFetchingNextPage ? (
             <T>Loading more…</T>
@@ -253,8 +256,10 @@ export default function ConversationContext(props: {
         <button
           class="context-load-more"
           type="button"
-          disabled={history.isFetchingNextPage()}
-          onClick={() => history.fetchNextPage()}
+          {...busyControlAttrs(history.isFetchingNextPage())}
+          onClick={() => {
+            if (!history.isFetchingNextPage()) history.fetchNextPage()
+          }}
         >
           {history.isFetchingNextPage() ? (
             <T>Loading older messages…</T>
