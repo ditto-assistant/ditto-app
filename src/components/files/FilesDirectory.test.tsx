@@ -540,6 +540,48 @@ describe("FilesDirectory", () => {
   )
 
   it.each([
+    ["notes.txt", "text/plain"],
+    ["readme.md", "text/markdown"],
+    ["photo.png", "image/png"],
+  ])("confirms an upload of %s by its own name", async (name, type) => {
+    mocks.createArtifact.mockResolvedValueOnce({ ...artifact, title: name })
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [new File(["example"], name, { type })] },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(`Uploaded ${name}`)
+    )
+  })
+
+  it("confirms several uploads once and counts only the files that uploaded", async () => {
+    mocks.createArtifact
+      .mockResolvedValueOnce(artifact)
+      .mockRejectedValueOnce(new Error("Upload failed"))
+      .mockResolvedValueOnce(artifact)
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: ["a.txt", "b.txt", "c.txt"].map(
+          (name) => new File(["example"], name, { type: "text/plain" })
+        ),
+      },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Uploaded 2 files")
+    )
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
+
+  it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
     ["data.json", "application/json", "markdown", "data.json.md"],
     ["page.htm", "text/html", "html", "page.htm.html"],

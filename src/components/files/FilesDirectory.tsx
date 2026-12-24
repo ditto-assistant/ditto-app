@@ -1431,8 +1431,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
     let nextCategory = category()
     let uploadedCount = 0
+    // Files that still need a confirmation. Audio that is indexed into a Space
+    // reports its own result.
+    const unconfirmedNames: string[] = []
     try {
       for (const file of Array.from(files)) {
+        let confirmed = false
         const wordFormatError = validateDocxFilename(file)
         if (wordFormatError) {
           if (sameScope()) toast.error(wordFormatError)
@@ -1547,9 +1551,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             })
             if (!sameScope()) return
             createdArtifact = uploadedAudio.artifact
+            confirmed = Boolean(
+              uploadedAudio.ingestJob ||
+              uploadedAudio.ingestError ||
+              parseSpaceAppIdFromKg(kgID)
+            )
             if (uploadedAudio.ingestJob) {
               toast.success(
-                `Uploaded ${file.name} and queued indexing for Course Coach`
+                t(
+                  msg("Uploaded {{name}} and queued indexing for Course Coach"),
+                  { name: file.name }
+                )
               )
             } else if (uploadedAudio.ingestError) {
               toast.error(
@@ -1606,9 +1618,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         }
         if (!sameScope()) return
         uploadedCount += 1
-        if (uploadPath !== file.name) {
-          toast.success(`Imported ${file.name} as ${uploadPath}`)
-        }
+        // Name the file as the Library lists it, never by its storage path.
+        if (!confirmed) unconfirmedNames.push(file.name)
         const uploadedType = createdArtifact.contentType.trim().toLowerCase()
         if (FOLDER_CATEGORIES.has(category())) {
           // Inside a folder, follow the file to the folder that shows it.
@@ -1628,6 +1639,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       }
       if (uploadedCount > 0 && sameScope()) {
         selectCategory(nextCategory)
+        if (unconfirmedNames.length === 1) {
+          toast.success(
+            t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })
+          )
+        } else if (unconfirmedNames.length > 1) {
+          toast.success(
+            t(msg("Uploaded {{count}} files"), {
+              count: unconfirmedNames.length,
+            })
+          )
+        }
       }
     } finally {
       if (uploadInputRef) uploadInputRef.value = ""
