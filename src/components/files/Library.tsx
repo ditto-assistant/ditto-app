@@ -70,7 +70,10 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { msg, Plural, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
-import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
 
 import "./Library.css"
 import type { JSX } from "@solidjs/web"
@@ -954,6 +957,28 @@ function entryAccessibleName(
     : `Open ${entry.name}`
 }
 
+/**
+ * Where focus goes when removing a favorite takes its row off the list: the
+ * star of the next row, or the previous one, or the open tab once the list is
+ * empty. Null when the row stays, as it does on the All tab.
+ */
+function focusAfterUnfavorite(
+  directory: ReturnType<typeof useFilesDirectory>,
+  entry: LibraryEntry
+): HTMLElement | null {
+  const favoritesOnly =
+    directory.libraryTab() === "favorites" || directory.starredOnly()
+  if (!favoritesOnly || !directory.isEntryFavorite(entry)) return null
+  const row = document.querySelector(
+    `#v2-library-panel [data-layout-key="${CSS.escape(entry.key)}"]`
+  )
+  const neighbor = row?.nextElementSibling ?? row?.previousElementSibling
+  return (
+    neighbor?.querySelector<HTMLElement>(".library-favorite") ??
+    document.getElementById(`v2-library-tab-${directory.libraryTab()}`)
+  )
+}
+
 function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
   const t = useT()
   const directory = useFilesDirectory()
@@ -963,13 +988,13 @@ function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
       type="button"
       class="library-favorite"
       aria-pressed={favorite() ? "true" : "false"}
-      aria-label={
-        favorite()
-          ? t(msg("Remove {{name}} from Favorites"), { name: props.entry.name })
-          : t(msg("Add {{name}} to Favorites"), { name: props.entry.name })
-      }
+      // The label stays the same: aria-pressed already says which way it is.
+      aria-label={t(msg("Favorite {{name}}"), { name: props.entry.name })}
       onClick={(event) => {
         event.stopPropagation()
+        moveFocusFromPressed(event, {
+          control: focusAfterUnfavorite(directory, props.entry),
+        })
         directory.toggleEntryFavorite(props.entry)
       }}
     >
@@ -980,6 +1005,12 @@ function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
 
 function LibraryEntryMenu(props: { entry: LibraryEntry }) {
   const directory = useFilesDirectory()
+  const toggleFavorite = (): void => {
+    const target = focusAfterUnfavorite(directory, props.entry)
+    directory.toggleEntryFavorite(props.entry)
+    // The closing menu can't return focus to a button that left with its row.
+    if (target) holdFocusWhileDropped(() => target)
+  }
   return (
     <Show
       when={props.entry.source === "google_drive" && props.entry}
@@ -989,7 +1020,7 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
             artifact={props.entry.artifact}
             onOpen={() => directory.openLibraryEntry(props.entry)}
             favorite={directory.isEntryFavorite(props.entry)}
-            onToggleFavorite={() => directory.toggleEntryFavorite(props.entry)}
+            onToggleFavorite={toggleFavorite}
           />
         ) : null
       }
@@ -1000,13 +1031,18 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
             (entry() as Extract<LibraryEntry, { source: "google_drive" }>).item
           }
           onOpen={() => directory.openLibraryEntry(props.entry)}
+          onToggleFavorite={toggleFavorite}
         />
       )}
     </Show>
   )
 }
 
-function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
+function DriveItemMenu(props: {
+  item: LibraryItem
+  onOpen: () => void
+  onToggleFavorite: () => void
+}) {
   const t = useT()
   const directory = useFilesDirectory()
   const kgID = useActiveGraphKgID()
@@ -1050,19 +1086,7 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
             </DropdownMenuItem>
           )}
         </Show>
-        <DropdownMenuItem
-          onSelect={() =>
-            directory.toggleEntryFavorite({
-              source: "google_drive",
-              key: `drive:${props.item.id}`,
-              name: props.item.name,
-              fileType: props.item.fileType,
-              activityAt: 0,
-              activityKind: props.item.lastActivityKind,
-              item: props.item,
-            })
-          }
-        >
+        <DropdownMenuItem onSelect={props.onToggleFavorite}>
           <span class="library-menu-glyph">
             <BrandIcon name="bookmark" />
           </span>

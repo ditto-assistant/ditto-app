@@ -21138,10 +21138,6 @@
       "hash": "3a1a39accc2e5886",
       "source": "Actual size (1)"
     },
-    "Add {{name}} to Favorites": {
-      "hash": "3e19e77b0c29ab01",
-      "source": "Add {{name}} to Favorites"
-    },
     "Add a login": {
       "hash": "366e8aa8a3b10569",
       "source": "Add a login"
@@ -26602,10 +26598,6 @@
       "hash": "500de2b4f32b66b6",
       "source": "Remove {{name}} from comparison"
     },
-    "Remove {{name}} from Favorites": {
-      "hash": "7e55ce0a95fc8a41",
-      "source": "Remove {{name}} from Favorites"
-    },
     "Remove {{name}} from this Space?": {
       "hash": "02d7aa0ac07d15a4",
       "source": "Remove {{name}} from this Space?"
@@ -31637,6 +31629,10 @@
     "Favorite": {
       "hash": "ea713ecd8537f77e",
       "source": "Favorite"
+    },
+    "Favorite {{name}}": {
+      "source": "Favorite {{name}}",
+      "hash": "5215147abe025660"
     },
     "Feedback not sent": {
       "hash": "27f625e25d0b5247",

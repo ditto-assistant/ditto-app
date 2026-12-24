@@ -1380,6 +1380,78 @@ describe("FilesDirectory", () => {
       expect(field()).toHaveFocus()
     })
 
+    const star = (name: string) =>
+      screen.getByRole("button", { name: `Favorite ${name}` })
+
+    it("keeps the star's label fixed while its pressed state changes (DITTO-4348)", () => {
+      const directory = setup()
+      const [entry] = directory.libraryEntries()
+      const button = star(entry.name)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      pressKey(button)
+      expect(star(entry.name)).toBe(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      // The row stays on the All tab, so focus does too.
+      expect(button).toHaveFocus()
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      expect(button).toHaveFocus()
+    })
+
+    it.each([
+      ["star", 0],
+      ["star", 1],
+      ["menu", 0],
+    ] as const)(
+      "moves focus to a neighbor, then to the Favorites tab, when the %s removes a favorite (click count %i, DITTO-4348)",
+      async (control, detail) => {
+        const directory = setup()
+        for (const entry of directory.libraryEntries()) {
+          directory.toggleEntryFavorite(entry)
+          flush()
+        }
+        directory.selectCategory("favorites")
+        flush()
+        const [first, second, third] = directory
+          .libraryEntries()
+          .map((entry) => entry.name)
+        expect(third).toBeTruthy()
+        expect(directory.libraryEntries()).toHaveLength(3)
+
+        const remove = async (name: string) => {
+          if (control === "star") {
+            star(name).focus()
+            fireEvent.click(star(name), { detail })
+          } else {
+            const trigger = screen.getByRole("button", {
+              name: `File actions for ${name}`,
+            })
+            trigger.focus()
+            fireEvent.keyDown(trigger, { key: "Enter" })
+            flush()
+            const item = await screen.findByRole("menuitem", {
+              name: "Remove from Favorites",
+            })
+            fireEvent.click(item)
+          }
+          flush()
+          expect(
+            directory.libraryEntries().map((entry) => entry.name)
+          ).not.toContain(name)
+        }
+
+        await remove(second)
+        await waitFor(() => expect(star(third)).toHaveFocus())
+        await remove(third)
+        await waitFor(() => expect(star(first)).toHaveFocus())
+        await remove(first)
+        expect(screen.getByText("No favorites yet")).toBeInTheDocument()
+        await waitFor(() =>
+          expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+        )
+      }
+    )
+
     it("returns focus to the search field from a folder's Clear filters", () => {
       const directory = setup()
       directory.selectCategory("docs")
