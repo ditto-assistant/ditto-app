@@ -44,7 +44,7 @@ export function InstructionScopePicker(props: {
   const t = useT()
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
-  const [active, setActive] = createSignal(0)
+  const [activeRow, setActive] = createSignal(0)
 
   const current = () => props.options.find((o) => o.id === props.value)
   const matches = createMemo(() =>
@@ -57,6 +57,8 @@ export function InstructionScopePicker(props: {
       Math.max(MAX_ROWS, matches().findIndex((o) => o.id === props.value) + 1)
     )
   )
+  // The list can shrink while open, for example when targets refresh.
+  const active = () => Math.min(activeRow(), Math.max(0, rows().length - 1))
   const groups = createMemo(() => {
     const out: {
       type: InstructionScopeOption["type"]
