@@ -1333,6 +1333,21 @@
 .studio-sidebar:not(.is-mobile) .bot-primary__line > .agent-row-menu {
   margin-inline: 5px -5px;
 }
+/* An agent row ends 13px past that line, so its menu narrows to stay inside. */
+.studio-sidebar:not(.is-mobile) .bot-row__line .bot-row__menu {
+  margin-inline: 8px 0;
+}
+.studio-sidebar:not(.is-mobile) .bot-row__menu > .agent-row-menu {
+  width: 24px;
+  flex-basis: 24px;
+}
+/* A hover fill this close to the row's edge would look cut off. */
+.studio-sidebar:not(.is-mobile) .bot-row__line .bot-row__menu,
+.studio-sidebar:not(.is-mobile)
+  .bot-row__menu
+  > .agent-row-menu:not(:focus-visible) {
+  background: transparent;
+}
 .studio-sidebar:not(.is-mobile) .bot-apps-head {
   padding-right: 0;
 }
