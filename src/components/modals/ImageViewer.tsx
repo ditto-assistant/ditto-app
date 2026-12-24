@@ -60,6 +60,7 @@ type MediaType =
   | "markdown"
   | "csv"
   | "json"
+  | "subtitle"
 
 interface MediaViewerProps {
   url: string
@@ -104,6 +105,12 @@ export default function ImageViewer() {
       /[.]json$/i.test(mediaMetadata().filename ?? "")
     )
       return "json"
+    if (
+      mime === "text/vtt" ||
+      mime === "text/srt" ||
+      mime === "application/x-subrip"
+    )
+      return "subtitle"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
     if (mime?.startsWith("audio/")) return "audio"
@@ -112,6 +119,7 @@ export default function ImageViewer() {
     const pathname = url.split(/[?#]/)[0].toLowerCase()
     if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
     if (/[.]json$/.test(pathname)) return "json"
+    if (/[.](srt|vtt)$/.test(pathname)) return "subtitle"
     if (/[.]csv$/.test(pathname)) return "csv"
     if (/[.]pdf$/.test(pathname)) return "pdf"
     if (/\.(mp3|wav|ogg|flac|m4a|aac)$/.test(pathname)) return "audio"
@@ -850,6 +858,7 @@ function MediaViewer(props: MediaViewerProps) {
     switch (props.type) {
       case "markdown":
       case "json":
+      case "subtitle":
       case "csv":
         return <TextAttachmentPreview url={props.url} kind={props.type} />
       case "pdf":

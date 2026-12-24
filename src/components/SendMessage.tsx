@@ -136,6 +136,7 @@ import {
   FLAG_FOLD_THREADS,
   FLAG_SOVEREIGN_MEMORY,
   FLAG_SPACE_MENTIONS,
+  FLAG_YOUTUBE_GRACEFUL_FALLBACK,
 } from "@/api/features"
 import { type ConversationSurfaceContext } from "@/api/sessions"
 import {
@@ -1048,6 +1049,11 @@ export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const vaultEnabled = useFeature(FLAG_SOVEREIGN_MEMORY)
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const subtitlesEnabled = useFeature(FLAG_YOUTUBE_GRACEFUL_FALLBACK)
+  const subtitleAccept = () =>
+    subtitlesEnabled()
+      ? ",.srt,.vtt,application/x-subrip,text/srt,text/vtt"
+      : ""
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
@@ -9194,39 +9200,12 @@ export default function SendMessage(props: SendMessageProps) {
     return stopListening
   })
 
-  const handleImageUpload = (
-    event: Event & { currentTarget: HTMLInputElement }
-  ) => {
-    if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      event.currentTarget.value = ""
-      return
-    }
-    if (rejectUnsupportedImageInput()) {
-      event.currentTarget.value = ""
-      return
-    }
-    const files = event.currentTarget.files
-    if (!files || files.length === 0) return
-
-    if (historyChat && Array.from(files).some(isHistoryFileCandidate)) {
-      const picked = Array.from(files)
-      event.currentTarget.value = ""
-      void routePickedFiles(picked, "picker")
-      return
-    }
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "image" })
-      setImages((prev) => [...prev, ...validFiles])
-    }
-  }
-
   const attachmentCapabilities = (): AttachmentRoutingCapabilities => ({
     supportsImageInput: supportsImageInput(),
     supportsFileInput: supportsFileInput(),
     supportsAudioInput: supportsAudioInput(),
     docxEnabled: !!docxEnabled(),
+    subtitlesEnabled: !!subtitlesEnabled(),
   })
 
   /**
@@ -9310,6 +9289,9 @@ export default function SendMessage(props: SendMessageProps) {
           })
         )
       }
+    }
+    if (routing.subtitlesDisabledCount > 0) {
+      toast.error(t(msg("Subtitle uploads are disabled for this account.")))
     }
     if (routing.docxDisabledCount > 0) {
       toast.error(
@@ -9419,7 +9401,7 @@ export default function SendMessage(props: SendMessageProps) {
     await commitAttachmentRouting(routing, source)
   }
 
-  const handleDocumentUpload = async (
+  const handlePickedFiles = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     if (accountTransitionMasked() || !isCurrentPrincipal()) {
@@ -9429,40 +9411,12 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Route by real file type, NOT by the fact that this is the document
-    // picker. Android's system picker ignores our `accept` filter, so users
-    // routinely pick screenshots here; those belong in the image lane.
+    // Route by real file type, NOT by which picker was used. Android's system
+    // picker ignores our `accept` filter, so users routinely pick screenshots
+    // as documents; those belong in the image lane.
     const picked = Array.from(files)
     event.currentTarget.value = ""
     await routePickedFiles(picked, "picker")
-  }
-
-  const handleAudioUpload = (
-    event: Event & { currentTarget: HTMLInputElement }
-  ) => {
-    if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      event.currentTarget.value = ""
-      return
-    }
-    if (rejectUnsupportedAudioInput()) {
-      event.currentTarget.value = ""
-      return
-    }
-    const files = event.currentTarget.files
-    if (!files || files.length === 0) return
-
-    if (historyChat && Array.from(files).some(isHistoryFileCandidate)) {
-      const picked = Array.from(files)
-      event.currentTarget.value = ""
-      void routePickedFiles(picked, "picker")
-      return
-    }
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio" })
-      setAudios((prev) => [...prev, ...validFiles])
-    }
   }
 
   // Helper to reset file input value (enables re-attaching the same file)
@@ -10031,11 +9985,13 @@ export default function SendMessage(props: SendMessageProps) {
   /** `accept` for the shared menu's files lane: exactly what this composer
    *  can take, so the picker does not offer what routing would reject. */
   const historyAccept = () => (historyScope() ? ",.zip,.json,.jsonl,.jex" : "")
-  const documentPickerAccept = () =>
+  const documentAccept = () =>
     (docxEnabled()
-      ? "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx,audio/*"
-      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*") +
+      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
+    subtitleAccept() +
     historyAccept()
+  const documentPickerAccept = () => `image/*,${documentAccept()},audio/*`
 
   /**
    * Everything the shared attach menu picks — camera roll, photo library, or
@@ -13463,22 +13419,17 @@ export default function SendMessage(props: SendMessageProps) {
                   accept="image/*"
                   style={{ display: "none" }}
                   disabled={!!imageInputDisabledReason()}
-                  onInput={handleImageUpload}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload image"))}
                 />
                 <input
                   id="pdf-upload"
                   type="file"
                   multiple
-                  accept={
-                    (docxEnabled()
-                      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
-                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
-                    historyAccept()
-                  }
+                  accept={documentAccept()}
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
-                  onInput={(event) => void handleDocumentUpload(event)}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload document"))}
                 />
                 <input
@@ -13488,7 +13439,7 @@ export default function SendMessage(props: SendMessageProps) {
                   accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
                   style={{ display: "none" }}
                   disabled={!!audioInputDisabledReason()}
-                  onInput={handleAudioUpload}
+                  onInput={(event) => void handlePickedFiles(event)}
                   aria-label={t(msg("Upload audio"))}
                 />
               </Loading>
