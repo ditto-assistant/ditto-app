@@ -13,7 +13,7 @@ import {
   openDeployedAppInNewTab,
 } from "@/lib/deployedAppUrl"
 import { notifyError } from "@/lib/errors"
-import { getErrorCode, hasErrorStatus } from "@/types/errors"
+import { DittoHTTPError, getErrorCode, hasErrorStatus } from "@/types/errors"
 
 type Access = DeployedAppAccess["access"]
 type State =
@@ -24,6 +24,10 @@ type State =
   // no access settings yet.
   | { kind: "unmanaged" }
   | { kind: "ready"; app: DeployedAppAccess }
+
+/** The backend answered no before saving anything (every 4xx it sends). */
+const refused = (error: unknown) =>
+  error instanceof DittoHTTPError && error.status >= 400 && error.status < 500
 
 /**
  * The bar above a deployed Ditto Code project's files: open the live app, and
@@ -75,8 +79,14 @@ export default function LiveAppBar(props: { serviceUrl: string }) {
   const showing = (name: string, uid: string | undefined) =>
     service() === name && user()?.uid === uid
 
+  // Counts changes, so a slow re-read started by a failed one cannot replace
+  // what a later change saved.
+  let changes = 0
+
   const change = async (name: string, next: Access) => {
     const uid = user()?.uid
+    const turn = ++changes
+    let mayHaveSaved = true
     setSaving(true)
     try {
       const app = await setDeployedAppAccess(name, next)
@@ -88,10 +98,11 @@ export default function LiveAppBar(props: { serviceUrl: string }) {
           : t(msg("Anyone with the link can open the app now"))
       )
     } catch (error) {
+      mayHaveSaved = !refused(error)
       if (!showing(name, uid)) return
       // The backend records the mode before it applies the app's own URL
       // policy, so after a failure show what is actually saved.
-      void reload(name, uid)
+      void reload(name, uid, turn)
       if (getErrorCode(error) === "deployed_app_access_pending") {
         toast.info(
           t(
@@ -107,21 +118,27 @@ export default function LiveAppBar(props: { serviceUrl: string }) {
         where: "live-app-access",
       })
     } finally {
-      // Any cached address for this app may now be wrong.
-      forgetDeployedApp(name)
+      // The cached address may now be wrong. Forgetting it reloads an open
+      // private preview, so not for a change that never happened.
+      if (mayHaveSaved) forgetDeployedApp(name)
       setSaving(false)
     }
   }
 
-  const reload = async (name: string, uid: string | undefined) => {
+  const reload = async (
+    name: string,
+    uid: string | undefined,
+    turn: number
+  ) => {
+    const latest = () => turn === changes && showing(name, uid)
     try {
       const app = await getDeployedAppAccess(name)
-      if (showing(name, uid)) setState({ kind: "ready", app })
+      if (latest()) setState({ kind: "ready", app })
     } catch (error) {
       console.warn("[deployed-app] could not re-read access", error)
       // The mode shown may no longer be the saved one; don't present it as
       // current.
-      if (showing(name, uid)) setState({ kind: "error" })
+      if (latest()) setState({ kind: "error" })
     }
   }
 

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getAccess: vi.fn(),
   setAccess: vi.fn(),
   openInNewTab: vi.fn(),
+  forget: vi.fn(),
   notifyError: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock("@/api/deployedApps", () => ({
   setDeployedAppAccess: mocks.setAccess,
 }))
 vi.mock("@/lib/deployedAppUrl", () => ({
-  forgetDeployedApp: () => {},
+  forgetDeployedApp: mocks.forget,
   deployedAppServiceName: (url: string) =>
     /(ditto-app-[a-f0-9]{12})/.exec(url)?.[1],
   openDeployedAppInNewTab: mocks.openInNewTab,
@@ -136,6 +137,48 @@ describe("LiveAppBar", () => {
     renderBar()
     fireEvent.click(await screen.findByText("Make public"))
     await reported.promise
+    expect(screen.getByText("Space members only")).toBeTruthy()
+  })
+
+  it.each([
+    ["keeps the open preview when a change is refused", 403, 0],
+    ["re-reads the address when a change may have been saved", 500, 1],
+  ])("%s", async (_, status, forgotten) => {
+    mocks.getAccess.mockResolvedValue(row("space"))
+    mocks.setAccess.mockRejectedValue(new DittoHTTPError(status, "no"))
+    renderBar()
+    const button = await screen.findByText<HTMLButtonElement>("Make public")
+    fireEvent.click(button)
+    await vi.waitFor(() => {
+      expect(mocks.notifyError).toHaveBeenCalledOnce()
+      expect(button.disabled).toBe(false)
+    })
+    expect(mocks.forget).toHaveBeenCalledTimes(forgotten)
+  })
+
+  it("ignores a failed change's late re-read once a retry succeeded", async () => {
+    const late = Promise.withResolvers<ReturnType<typeof row>>()
+    mocks.getAccess
+      .mockResolvedValueOnce(row("public"))
+      .mockReturnValueOnce(late.promise)
+    mocks.setAccess
+      .mockRejectedValueOnce(new DittoHTTPError(500, "no"))
+      .mockResolvedValueOnce(row("space"))
+    renderBar()
+    const button = await screen.findByText<HTMLButtonElement>(
+      "Make private to space"
+    )
+    fireEvent.click(button)
+    await vi.waitFor(() => {
+      expect(mocks.getAccess).toHaveBeenCalledTimes(2)
+      expect(button.disabled).toBe(false)
+    })
+    fireEvent.click(button)
+    expect(await screen.findByText("Space members only")).toBeTruthy()
+    late.resolve(row("public"))
+    await late.promise
+    await Promise.resolve()
+    flush()
     expect(screen.getByText("Space members only")).toBeTruthy()
   })
 
