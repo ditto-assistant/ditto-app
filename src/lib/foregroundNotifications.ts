@@ -140,6 +140,14 @@ export function presentForegroundNotification(
         kind: kindFromServerKind(notification.kind),
         serverKind: notification.kind,
         threadKey: `${notification.graphId ?? ""}:${notification.sessionId}`,
+        // Where tapping the entry goes. Only a reply opens a conversation.
+        thread:
+          notification.kind === "turn_completed" && notification.sessionId
+            ? {
+                graphId: notification.graphId ?? "",
+                sessionId: notification.sessionId,
+              }
+            : existing.thread,
         title: notification.title,
         body,
       })

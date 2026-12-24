@@ -274,6 +274,7 @@ describe("foreground native notification policy", () => {
       expect(getNotification("srv:n-reply")).toMatchObject({
         title: "Ada replied",
         body: "The plan is ready",
+        thread: { graphId: "", sessionId: "main" },
       })
       // And it stays consumed after they navigate away.
       setVisibleNotificationThread("", "")
