@@ -1,6 +1,6 @@
 import { createStore, flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import VoiceSettingsContent from "./VoiceSettingsContent"
 
@@ -76,11 +76,15 @@ vi.mock("@/api/voicePreview", () => ({
   requestVoicePreview: mocks.requestVoicePreview,
 }))
 
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  mocks.supported = true
+  mocks.requestVoicePreview.mockReset()
+  mocks.audio.mockReset()
+  reconciledVoices = undefined
+})
+
 describe("VoiceSettingsContent", () => {
-  beforeEach(() => {
-    mocks.supported = true
-    reconciledVoices = undefined
-  })
   it("keeps the current voice visible and filters the grouped voice list", () => {
     render(() => <VoiceSettingsContent />)
 
@@ -187,6 +191,50 @@ describe("VoiceSettingsContent", () => {
     view.unmount()
     vi.unstubAllGlobals()
     mocks.requestVoicePreview.mockReset()
+  })
+
+  it("keeps a playing preview through a successful empty voice refresh", async () => {
+    const [data, setData] = createStore({
+      voices: [
+        {
+          name: "en-US-Chirp3-HD-Leda",
+          ssmlGender: "FEMALE",
+          languageCodes: ["en-US"],
+          naturalSampleRateHertz: 24000,
+        },
+      ],
+    })
+    reconciledVoices = () => data
+    mocks.requestVoicePreview.mockResolvedValue({
+      audioUrl: "https://example.test/preview",
+    })
+    const pause = vi.fn()
+    mocks.audio.mockImplementation(function () {
+      return {
+        addEventListener: vi.fn(),
+        pause,
+        play: vi.fn().mockResolvedValue(undefined),
+        src: "https://example.test/preview",
+      }
+    })
+    vi.stubGlobal("Audio", mocks.audio)
+    const view = render(() => <VoiceSettingsContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview Leda voice" }))
+    await waitFor(() => expect(mocks.audio).toHaveBeenCalledOnce())
+    flush()
+
+    setData((draft) => {
+      draft.voices = []
+    })
+    flush()
+    expect(
+      screen.getByText("No supported voices are available")
+    ).toBeInTheDocument()
+    expect(pause).not.toHaveBeenCalled()
+
+    view.unmount()
+    expect(pause).toHaveBeenCalledOnce()
   })
 })
 
