@@ -23,6 +23,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
@@ -896,6 +897,18 @@ function TodoCard(props: {
   let linkAction: HTMLElement | undefined
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
+  const openLinkForm = () => {
+    setLinkProblem(undefined)
+    setLinking(true)
+    // Mount the field now: iOS opens its keyboard only for a focus made
+    // during the tap itself.
+    flush()
+    linkField?.focus()
+  }
+  const closeLinkForm = () => {
+    linkAction?.focus({ preventScroll: true })
+    setLinking(false)
+  }
   const submitLink = async (event: SubmitEvent) => {
     event.preventDefault()
     const value = url().trim()
@@ -1111,8 +1124,36 @@ function TodoCard(props: {
                 </Show>
               </div>
             </Show>
-            <Show when={props.writable && linking()}>
-              <form class="mt-2 flex flex-wrap gap-1" onSubmit={submitLink}>
+          </Show>
+        </div>
+      </div>
+      <Show when={expanded()}>
+        <Show when={props.writable}>
+          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
+            <IssueEditor item={props.item} />
+            <TodoAction
+              ref={(el) => {
+                linkAction = el
+              }}
+              icon="link"
+              label={t(msg("Link {{title}} to an issue"), {
+                title: props.item.title,
+              })}
+              hint={t(msg("Add link"))}
+              expanded={linking()}
+              onClick={() => (linking() ? closeLinkForm() : openLinkForm())}
+            />
+            <Show when={linking()}>
+              <form
+                class="order-last mt-2 flex w-full flex-wrap gap-2"
+                onSubmit={submitLink}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.isComposing) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!addLink.isPending) closeLinkForm()
+                }}
+              >
                 <label class="sr-only" for={`todo-link-${props.item.id}`}>
                   <T>Link URL</T>
                 </label>
@@ -1121,7 +1162,8 @@ function TodoCard(props: {
                     linkField = el
                   }}
                   id={`todo-link-${props.item.id}`}
-                  class="h-8 w-0 flex-1 text-xs"
+                  // Below 12rem the button wraps, leaving the field a full row.
+                  class="h-8 min-w-0 flex-[1_1_12rem] text-xs"
                   type="url"
                   aria-invalid={linkProblem() ? "true" : undefined}
                   aria-describedby={`todo-link-problem-${props.item.id}`}
@@ -1149,28 +1191,6 @@ function TodoCard(props: {
                 </p>
               </form>
             </Show>
-          </Show>
-        </div>
-      </div>
-      <Show when={expanded()}>
-        <Show when={props.writable}>
-          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
-            <IssueEditor item={props.item} />
-            <TodoAction
-              ref={(el) => {
-                linkAction = el
-              }}
-              icon="link"
-              label={t(msg("Link {{title}} to an issue"), {
-                title: props.item.title,
-              })}
-              hint={t(msg("Add link"))}
-              expanded={linking()}
-              onClick={() => {
-                setLinkProblem(undefined)
-                setLinking(!linking())
-              }}
-            />
             <Show when={!done()}>
               <TodoAction
                 icon={doing() ? "back" : "start"}

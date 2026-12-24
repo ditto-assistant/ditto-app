@@ -205,6 +205,31 @@ it("focuses the title to edit, and Edit details after saving or cancelling", asy
   expect(screen.getByText("Alpha two")).toBeTruthy()
 })
 
+it("opens the link field focused, and Escape or the icon closes it", () => {
+  const icon = "Link Alpha to an issue"
+  press("button", "Details for Alpha")
+  press("button", icon)
+  const field = screen.getByLabelText("Link URL")
+  expect(document.activeElement === field).toBe(true)
+
+  // Escape that ends an input method's composition isn't for the form.
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeTruthy()
+
+  fireEvent.keyDown(field, { key: "Escape" })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
+
+  press("button", icon)
+  const reopened = screen.getByLabelText("Link URL")
+  expect(document.activeElement === reopened).toBe(true)
+  press("button", icon)
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
+})
+
 it("leaves focus alone when the person has moved on", async () => {
   press("checkbox", "Mark Alpha as done")
   const search = screen.getByLabelText("Search to-dos")
