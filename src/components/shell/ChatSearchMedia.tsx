@@ -9,7 +9,6 @@ import {
   Show,
 } from "solid-js"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
-import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { msg, T, useT } from "@/i18n"
