@@ -724,6 +724,60 @@ describe("NewThreadModal", () => {
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
   })
 
+  it("keeps keyboard focus in the dialog while adding and removing context (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const press = (name: string | RegExp) => {
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      fireEvent.click(button)
+      flush()
+    }
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "rea" } })
+    flush()
+
+    press("React")
+    const react = screen.getByRole("button", { name: "React" })
+    expect(react).toBeEnabled()
+    expect(react).toHaveAttribute("aria-pressed", "true")
+    expect(document.activeElement).toBe(react)
+
+    press("Remove subject React")
+    expect(react).toHaveAttribute("aria-pressed", "false")
+    expect(document.activeElement).toBe(react)
+
+    press("React")
+    press("React")
+    expect(screen.queryByLabelText("Remove subject React")).toBeNull()
+    expect(document.activeElement).toBe(react)
+
+    // The suggestion is no longer listed, so the search field takes focus.
+    press("React")
+    fireEvent.input(input, { target: { value: "r" } })
+    flush()
+    press("Remove subject React")
+    expect(document.activeElement).toBe(input)
+  })
+
+  it("moves keyboard focus to the note field after adding or removing a note (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const field = screen.getByLabelText("Add a note or instruction")
+    fireEvent.input(field, { target: { value: "Be brief" } })
+    flush()
+
+    const add = screen.getByRole("button", { name: "Add note" })
+    add.focus()
+    fireEvent.click(add)
+    flush()
+    expect(document.activeElement).toBe(field)
+
+    const remove = screen.getByRole("button", { name: "Remove note Be brief" })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    expect(document.activeElement).toBe(field)
+  })
+
   const editableAgent = (metadata: Session["metadata"] = {}): Session => ({
     id: "research-main",
     agentId: "research-agent",
