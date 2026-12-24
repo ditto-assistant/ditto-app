@@ -8,7 +8,7 @@ import {
   resetChatEmotes,
 } from "@/lib/chatEmote"
 import { TypingPixelLookContext } from "./PixelTyping"
-import ReplyPixel from "./ReplyPixel"
+import ReplyPixel, { createPixelPlace } from "./ReplyPixel"
 import { selectableReply } from "./selectedReply"
 import { createWaiting, useWaiting, WaitingContext } from "./waiting"
 
@@ -21,6 +21,7 @@ describe("ReplyPixel", () => {
   afterEach(() => {
     resetChatEmotes()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it("acts out the reply on its way, then rests beside it", () => {
@@ -162,5 +163,44 @@ describe("ReplyPixel", () => {
     expect(pixels()).toEqual([false, true, true])
     fireEvent.click(screen.getByText("elsewhere"))
     expect(pixels()).toEqual([false, false, true])
+  })
+
+  it("moves to the buttons under a reply while its name is out of view", () => {
+    let report: (ratio: number) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private callback: (entries: object[]) => void) {}
+        observe(element: Element) {
+          // Every avatar watches itself as well.
+          if (element.matches(".reply-pixel"))
+            report = (intersectionRatio) =>
+              this.callback([{ intersectionRatio }])
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const Reply = () => {
+      const place = createPixelPlace()
+      return (
+        <>
+          <ReplyPixel latest onSlot={place.onSlot} away={!place.nameInView()} />
+          <ReplyPixel latest away={place.nameInView()} />
+        </>
+      )
+    }
+    render(() => <Reply />)
+    const pixels = () => {
+      flush()
+      return screen
+        .getAllByTestId("reply-pixel")
+        .map((slot) => !!slot.querySelector(".pixel-avatar"))
+    }
+    expect(pixels()).toEqual([true, false])
+    report(0)
+    expect(pixels()).toEqual([false, true])
+    report(1)
+    expect(pixels()).toEqual([true, false])
   })
 })

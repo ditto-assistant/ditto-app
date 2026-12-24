@@ -50,7 +50,7 @@ import {
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
-import ReplyPixel from "@/components/pixel3d/ReplyPixel"
+import ReplyPixel, { createPixelPlace } from "@/components/pixel3d/ReplyPixel"
 import { selectableReply } from "@/components/pixel3d/selectedReply"
 import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -875,8 +875,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return engagement.observeReading(el, pairId)
     }
   )
+  // Pixel stands beside the reply's name, or beside the buttons under the reply
+  // while the name is out of view.
+  const pixelPlace = createPixelPlace()
+  const Pixel = (pixel: { underReply?: boolean }) => (
+    <ReplyPixel
+      onSlot={pixel.underReply ? undefined : pixelPlace.onSlot}
+      away={pixelPlace.nameInView() === !!pixel.underReply}
+      agentId={props.respondingAgent?.id}
+      replyId={props.menuProps.id}
+      latest={props.isLatestReply}
+      graphId={props.kgID}
+      sessionId={props.sessionId}
+      streaming={isStreaming()}
+      written={hasAnswerText()}
+      progress={liveProgress()}
+      waiting={!!props.isLatestReply && cards.waiting()}
+    />
+  )
   // In the phone's action sheet the sheet has its own Copy and Reply rows.
-  const MessageUtility = (utility: { inSheet?: boolean }) => (
+  const MessageUtility = (utility: { inSheet?: boolean; pixel?: boolean }) => (
     <div
       class={cn(
         "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
@@ -884,6 +902,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         usesCompactMessageMeta() && "is-compact-message-meta"
       )}
     >
+      <Show when={utility.pixel}>
+        <Pixel underReply />
+      </Show>
       {/* Avatar. Other-author rows (shared-graph group chat) get colored
             initials — we don't have the author's photo, and showing the
             VIEWER's avatar on someone else's message would be wrong. */}
@@ -1337,22 +1358,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             }
                                           >
                                             <Show when={isAssistantBubble()}>
-                                              <ReplyPixel
-                                                agentId={
-                                                  props.respondingAgent?.id
-                                                }
-                                                replyId={props.menuProps.id}
-                                                latest={props.isLatestReply}
-                                                graphId={props.kgID}
-                                                sessionId={props.sessionId}
-                                                streaming={isStreaming()}
-                                                written={hasAnswerText()}
-                                                progress={liveProgress()}
-                                                waiting={
-                                                  !!props.isLatestReply &&
-                                                  cards.waiting()
-                                                }
-                                              />
+                                              <Pixel />
                                             </Show>
                                             <span>
                                               {props.respondingAgent?.name ||
@@ -1400,7 +1406,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     footer={
                                       usesRendererFooter() &&
                                       !usesPhoneLayout() ? (
-                                        <MessageUtility />
+                                        <MessageUtility
+                                          pixel={isAssistantBubble()}
+                                        />
                                       ) : undefined
                                     }
                                   />

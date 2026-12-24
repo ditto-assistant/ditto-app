@@ -1,5 +1,5 @@
 import { Cloud, Lock } from "lucide-solid"
-import ReplyPixel from "@/components/pixel3d/ReplyPixel"
+import ReplyPixel, { createPixelPlace } from "@/components/pixel3d/ReplyPixel"
 import { selectableReply } from "@/components/pixel3d/selectedReply"
 import {
   createMemo,
@@ -1946,6 +1946,26 @@ export default function DesktopLocalShell() {
                             <For each={messages()}>
                               {(message) => {
                                 const isUser = () => message.role === "user"
+                                const pixelPlace = createPixelPlace()
+                                const Pixel = (pixel: {
+                                  underReply?: boolean
+                                }) => (
+                                  <ReplyPixel
+                                    onSlot={
+                                      pixel.underReply
+                                        ? undefined
+                                        : pixelPlace.onSlot
+                                    }
+                                    away={
+                                      pixelPlace.nameInView() ===
+                                      !!pixel.underReply
+                                    }
+                                    replyId={message.id}
+                                    latest={
+                                      message.id === messages().at(-1)?.id
+                                    }
+                                  />
+                                )
                                 return (
                                   <div
                                     class={[
@@ -1972,13 +1992,7 @@ export default function DesktopLocalShell() {
                                             fallback={
                                               <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                                 <div class="chat-assistant-who not-prose">
-                                                  <ReplyPixel
-                                                    replyId={message.id}
-                                                    latest={
-                                                      message.id ===
-                                                      messages().at(-1)?.id
-                                                    }
-                                                  />
+                                                  <Pixel />
                                                   <T>Ditto</T>
                                                 </div>
                                                 <MarkdownRenderer
@@ -2002,6 +2016,7 @@ export default function DesktopLocalShell() {
                                       when={!isUser() && message.content.trim()}
                                     >
                                       <div class="chat-message-meta desktop-local-message-actions">
+                                        <Pixel underReply />
                                         <button
                                           type="button"
                                           class="desktop-local-copy-btn"
