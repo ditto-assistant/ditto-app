@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import memories with clearer feedback",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand and retry failed imports",
+          "description": "The app flags malformed pasted JSON beside the text field before upload. If an import job fails, you’ll see a readable explanation and can try again without losing the source or your input."
+        }
+      ]
+    }
+  ]
+}
