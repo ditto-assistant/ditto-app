@@ -936,7 +936,12 @@ async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
     const pairRect = pair.getBoundingClientRect()
     const rowRect = row.getBoundingClientRect()
     return {
-      promptTop: rowRect.top - viewRect.top,
+      // From the top of the readable area: a clear header covers the strip
+      // the feed declares as its scroll padding.
+      promptTop:
+        rowRect.top -
+        viewRect.top -
+        (parseFloat(getComputedStyle(scrollView).scrollPaddingTop) || 0),
       turnTop: pairRect.top - viewRect.top,
       turnHeight: pairRect.height,
       turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,

@@ -55,6 +55,13 @@ const LATEST_TURN_SELECTOR = ".message-pair[data-latest-turn]"
  */
 export const LIFT_TOP_INSET_PX = 12
 
+/**
+ * The strip at the top of the feed that a clear header floats over
+ * (`scroll-padding-top` in ChatFeed.css); 0 where the feed starts below it.
+ */
+export const chatTopInset = (element: HTMLElement): number =>
+  Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0
+
 export type ChatScrollWriteReason =
   | "latest"
   | "send"
@@ -483,7 +490,8 @@ export function createChatScrollController(
     if (!row.matches(LATEST_TURN_SELECTOR)) return endLift()
     lifted.row = row
     const drift =
-      LIFT_TOP_INSET_PX -
+      LIFT_TOP_INSET_PX +
+      chatTopInset(element) -
       (row.getBoundingClientRect().top - element.getBoundingClientRect().top)
     // Hold the lifted prompt at its top inset as the reply grows, and also
     // when content inside the lifted turn shrinks (e.g. a tool card collapsing
@@ -724,14 +732,15 @@ export function createChatScrollController(
       endLift()
       const box = element.getBoundingClientRect()
       const rect = target.getBoundingClientRect()
+      const boxTop = box.top + chatTopInset(element)
       // Positive moves the content up, in column-reverse as in normal flow.
       let delta = 0
-      if (block === "start") delta = rect.top - (box.top + insetPx)
+      if (block === "start") delta = rect.top - (boxTop + insetPx)
       else if (block === "center")
-        delta = rect.top + rect.height / 2 - (box.top + box.height / 2)
-      else if (rect.top < box.top) delta = rect.top - box.top
+        delta = rect.top + rect.height / 2 - (boxTop + box.bottom) / 2
+      else if (rect.top < boxTop) delta = rect.top - boxTop
       else if (rect.bottom > box.bottom)
-        delta = Math.min(rect.bottom - box.bottom, rect.top - box.top)
+        delta = Math.min(rect.bottom - box.bottom, rect.top - boxTop)
       if (Math.abs(delta) < 1) return
       const top = shiftTop(delta)
       if (top === element.scrollTop) return

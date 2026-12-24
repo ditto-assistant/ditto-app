@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { describe, expect, it } from "vitest"
+
+const shell = readFileSync(
+  resolve("src/components/shell/StudioShell.css"),
+  "utf8"
+)
+const feed = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
+
+describe("clear desktop header over the main chat", () => {
+  it("runs the chat behind a transparent bar, and only the chat", () => {
+    expect(shell).toMatch(
+      /\.shell-stage:not\(\[data-floating\]\):has\(\s*\.chat-transcript-layer\.is-active > \.messages-container:first-child\s*\)\s*\{[^}]*--app-header-idle-surface: transparent;/
+    )
+    expect(shell).toContain(
+      "background: var(--app-header-idle-surface, var(--app-canvas));"
+    )
+  })
+
+  it("keeps the oldest message, a sent prompt and the day control below it", () => {
+    expect(feed).toContain(
+      "scroll-padding-top: var(--chat-header-underlap, 0px);"
+    )
+    expect(feed).toContain(
+      "padding-top: calc(48px + var(--chat-header-underlap, 0px));"
+    )
+    expect(feed).toContain("margin-top: var(--chat-header-underlap, 0px);")
+    expect(feed).toMatch(
+      /\[data-latest-turn\]\s*\{[^}]*var\(--chat-header-underlap, 0px\) -\s*12px/
+    )
+  })
+})
