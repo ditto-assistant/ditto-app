@@ -82457,6 +82457,154 @@
     "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets.": {
       "hash": "45f88fa8db128b11",
       "source": "When Telegram bot setup is available for your account, you can open a scoped form from chat to enter and verify your bot token. Your credentials stay out of the conversation while you save the bot to Secrets."
+    },
+    "{{count}} more. Type to narrow the list.": {
+      "source": "{{count}} more. Type to narrow the list.",
+      "hash": "100a1639a8c750a5"
+    },
+    "Attachments now stay with the conversation where you added them, even while Ditto checks a Word document or a new agent, Space, or thread loads. This keeps files with the right conversation and includes them when you send.": {
+      "source": "Attachments now stay with the conversation where you added them, even while Ditto checks a Word document or a new agent, Space, or thread loads. This keeps files with the right conversation and includes them when you send.",
+      "hash": "6c8323f5884ac379"
+    },
+    "Check for app updates more reliably": {
+      "source": "Check for app updates more reliably",
+      "hash": "35a0099e1fb1883e"
+    },
+    "Checking files...": {
+      "source": "Checking files...",
+      "hash": "c598d3e1771f38ca"
+    },
+    "Complete TeamSnap, GroupMe, and Tailscale sign-in": {
+      "source": "Complete TeamSnap, GroupMe, and Tailscale sign-in",
+      "hash": "f871682c14cd92d2"
+    },
+    "Connect desktop apps reliably": {
+      "source": "Connect desktop apps reliably",
+      "hash": "93036eee69aeb3f8"
+    },
+    "Could not play this audio. Try again.": {
+      "source": "Could not play this audio. Try again.",
+      "hash": "71e489fd49e9dade"
+    },
+    "Couldn't download the file": {
+      "source": "Couldn't download the file",
+      "hash": "e9a54e6aa5f14556"
+    },
+    "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed.": {
+      "source": "Ditto now waits for a service worker installation to finish before checking for updates and can also find and offer updates that another tab has installed.",
+      "hash": "498dbd751039a166"
+    },
+    "Download files from storage": {
+      "source": "Download files from storage",
+      "hash": "069f2b56b165457f"
+    },
+    "Download Word document: {{name}}": {
+      "source": "Download Word document: {{name}}",
+      "hash": "019e36f348835b6b"
+    },
+    "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file.": {
+      "source": "Downloads and audio playback now open the saved file behind its storage row. If a PDF preview can show only part of a document, it tells you how many pages are available and offers the original file.",
+      "hash": "8911fcbefb757751"
+    },
+    "Exported PDFs now retain inline images from your documents.": {
+      "source": "Exported PDFs now retain inline images from your documents.",
+      "hash": "febc78b149783a0d"
+    },
+    "Files are still being checked.": {
+      "source": "Files are still being checked.",
+      "hash": "ae8f793ee01411e0"
+    },
+    "Find updates and repositories more easily": {
+      "source": "Find updates and repositories more easily",
+      "hash": "f108e1889c20b9ca"
+    },
+    "Focus the Back button when opening a topic": {
+      "source": "Focus the Back button when opening a topic",
+      "hash": "76c1c7651f94f096"
+    },
+    "Keep attachments with the right conversation": {
+      "source": "Keep attachments with the right conversation",
+      "hash": "e6516dbbac885da9"
+    },
+    "Keep chat attachments accessible": {
+      "source": "Keep chat attachments accessible",
+      "hash": "3624ad994f56cc0c"
+    },
+    "Keep images in PDF exports": {
+      "source": "Keep images in PDF exports",
+      "hash": "5a7838ddcf2602ab"
+    },
+    "Keep unsent files with their chat": {
+      "source": "Keep unsent files with their chat",
+      "hash": "c621eb5a7ead4ccc"
+    },
+    "Navigate memory topics more easily": {
+      "source": "Navigate memory topics more easily",
+      "hash": "28f99c4f91bc9e2a"
+    },
+    "Only {0} of {1} PDF pages could be displayed.": {
+      "source": "Only {0} of {1} PDF pages could be displayed.",
+      "hash": "ff705544c0436de1"
+    },
+    "Open Word document: {{name}}": {
+      "source": "Open Word document: {{name}}",
+      "hash": "8dbe09f4497ddd15"
+    },
+    "Pause audio: {{name}}": {
+      "source": "Pause audio: {{name}}",
+      "hash": "5d9cd716e6b716d9"
+    },
+    "Play audio: {{name}}": {
+      "source": "Play audio: {{name}}",
+      "hash": "8fcc1902f81acf35"
+    },
+    "Retry audio: {{name}}": {
+      "source": "Retry audio: {{name}}",
+      "hash": "0ed330d91cd42efc"
+    },
+    "See Word and audio attachments in chat": {
+      "source": "See Word and audio attachments in chat",
+      "hash": "84acf2781bd7c7b9"
+    },
+    "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown.": {
+      "source": "The repository picker now explains when filters are hiding repositories, so it is clearer why some repositories are not shown.",
+      "hash": "487f3a4de57227ad"
+    },
+    "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection.": {
+      "source": "These app connections now complete sign-in in Ditto, so approval in your browser can return to the session that started the connection.",
+      "hash": "d7757c6d3a2e1bed"
+    },
+    "Understand repository picker results": {
+      "source": "Understand repository picker results",
+      "hash": "cb618ad0394698f8"
+    },
+    "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails.": {
+      "source": "Uploaded Word documents and supported audio files remain visible with your messages, including less common audio formats. You can retry audio playback if it fails.",
+      "hash": "fc48e302dd454557"
+    },
+    "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.": {
+      "source": "When you open a topic in the memory graph for the first time, keyboard focus now moves to the Back button after the topic loads, making it easier to return to the graph.",
+      "hash": "9f4feaea374d4c51"
+    },
+    "Word Document": {
+      "source": "Word Document",
+      "hash": "1931491100e0456e"
+    },
+    "Work with saved files and PDFs": {
+      "source": "Work with saved files and PDFs",
+      "hash": "55419b0cba8cd082"
+    },
+    "Idle catalogs now refresh when you bring Ditto back into focus, rather than polling in the background. Agent task status refreshes while the Tasks view is visible, keeping updates relevant to what you’re viewing.": {
+      "hash": "012aa123e5d1764b",
+      "source": "Idle catalogs now refresh when you bring Ditto back into focus, rather than polling in the background. Agent task status refreshes while the Tasks view is visible, keeping updates relevant to what you’re viewing."
+    },
+    "Keep task and catalog information current": {
+      "hash": "c6c223b8c5bbfe68",
+      "source": "Keep task and catalog information current"
+    },
+    "Refresh catalogs when you return": {
+      "hash": "2618dfc7b19a2f4c",
+      "source": "Refresh catalogs when you return"
     }
   }
 }
