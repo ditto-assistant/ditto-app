@@ -176,6 +176,32 @@ describe("browser device store with OPFS", () => {
     })
   })
 
+  it("seals search vectors, and removes them with the vault", async () => {
+    const store = createBrowserDeviceStore()
+    const vectors = utf8("vectors of a private memory")
+    // Without a vault there is nothing to search.
+    await store.writeVectors!(uid, vectors)
+    expect(await store.readVectors!(uid)).toBeNull()
+
+    await store.writeMemories(uid, [])
+    await store.writeVectors!(uid, vectors)
+    expect(await createBrowserDeviceStore().readVectors!(uid)).toEqual(vectors)
+    expect(await store.readVectors!(uid + "-other")).toBeNull()
+    const put = vi.spyOn(IDBObjectStore.prototype, "put")
+    await store.writeVectors!(uid, vectors)
+    const [written] = put.mock.calls[0] as [{ ciphertext: Uint8Array }]
+    expect(new TextDecoder().decode(written.ciphertext)).not.toContain(
+      "private memory"
+    )
+    put.mockRestore()
+
+    await store.writeVectors!(uid, null)
+    expect(await store.readVectors!(uid)).toBeNull()
+    await store.writeVectors!(uid, vectors)
+    await store.wipe(uid)
+    expect(await store.readVectors!(uid)).toBeNull()
+  })
+
   it("wipes everything for the account", async () => {
     const store = createBrowserDeviceStore()
     await store.saveDevice(await device())

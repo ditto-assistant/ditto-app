@@ -265,7 +265,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   const canonicalRow = (value: unknown) => JSON.stringify(row.parse(value))
 
   async function migrate(progress: (n: number) => void) {
-    return withDeviceLock(ctx.uid, async () => {
+    await withDeviceLock(ctx.uid, async () => {
       const records = await sync()
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
@@ -327,6 +327,9 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       check()
       if (!result.enabled) throw new Error("Activation paused")
     })
+    // The conversation opens next, and its first question needs every memory
+    // read. Start now, while the owner is still here.
+    void warmUp()
   }
 
   /**
@@ -403,9 +406,18 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           .map((r) => ({ id: r.id, value: null, deleted: true })),
         records
       )
+      await ctx.store.writeVectors?.(ctx.uid, null)
     })
   }
-  const { search, prepare } = createRecallIndex()
+  const { search, prepare } = createRecallIndex({
+    load: async () => (await ctx.store.readVectors?.(ctx.uid)) ?? null,
+    // The lock keeps this from landing after another tab wipes the vault.
+    save: (vectors) =>
+      withDeviceLock(ctx.uid, async () => {
+        check()
+        await ctx.store.writeVectors?.(ctx.uid, vectors)
+      }),
+  })
   /** Whether this device may send excerpts to the server to be ordered. */
   async function serverOrder(allow?: boolean) {
     return withDeviceLock(ctx.uid, async () => {

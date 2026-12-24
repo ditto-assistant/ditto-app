@@ -5,17 +5,32 @@ import {
   rankLocal,
   type TokenizedPassage,
 } from "./privateRecall"
+import {
+  packVectors,
+  type QuantizedVector,
+  type SavedEntry,
+  unpackVectors,
+} from "./recallVectors"
+import type { Bytes } from "./bytes"
 
 type Embed = ReturnType<typeof createEmbedder>
 /** One memory or chat turn. `version` changes whenever its text can change. */
 export type RecallSource = { id: string; version: string; text: string }
+/** Where vectors are kept, encrypted, between unlocks. */
+export type VectorStore = {
+  load: () => Promise<Bytes | null>
+  save: (bytes: Bytes) => Promise<void>
+}
 type Entry = {
   version: string
+  length: number
   passages: (TokenizedPassage & { vector: QuantizedVector })[]
 }
 
 /** How many excerpts the model is given. */
 export const LIMIT = 5
+/** New vectors worth writing all of them to this device again. */
+const WORTH_SAVING = 64
 /** One long memory must not take every excerpt the model is given. */
 const PER_SOURCE = 2
 
@@ -25,7 +40,6 @@ const chunks = (text: string) =>
     chunk.trim()
   )
 
-type QuantizedVector = { data: Int8Array; scale: number }
 /** A quarter of the Float32 size, so a large account fits on a phone. */
 function quantize(vector: Float32Array): QuantizedVector {
   let peak = 0
@@ -56,8 +70,9 @@ const yieldNow = () => scheduler?.yield?.() ?? nextTask()
  * Search state for one unlocked view, held only in memory. Each memory is
  * split, tokenized and embedded once, then reused until it changes, so a
  * question costs a scan instead of a rebuild. Locking drops the whole index.
+ * With a `store`, the vectors, which take longest, are read back next time.
  */
-export function createRecallIndex() {
+export function createRecallIndex(store?: VectorStore) {
   const terms = new Map<string, number>()
   const entries = new Map<string, Entry>()
   const intern = (text: string) => {
@@ -68,6 +83,46 @@ export function createRecallIndex() {
       ids.push(id)
     }
     return Uint32Array.from(ids)
+  }
+
+  let saved: Map<string, SavedEntry> | undefined
+  /** What the store holds: source id to version. */
+  let onDisk = new Map<string, string>()
+  let unsaved = 0
+  async function load() {
+    if (saved) return saved
+    saved = new Map()
+    try {
+      const bytes = await store?.load()
+      if (bytes) saved = unpackVectors(bytes)
+    } catch {
+      console.warn("Sovereign Memory: saved search unreadable")
+    }
+    onDisk = new Map([...saved].map(([id, { version }]) => [id, version]))
+    return saved
+  }
+  /**
+   * Never awaited here: the store may need the device lock, which a question
+   * holds while it waits for its turn. Failing only costs time next unlock.
+   */
+  async function save() {
+    if (!store) return
+    unsaved = 0
+    onDisk = new Map([...entries].map(([id, { version }]) => [id, version]))
+    try {
+      await store.save(
+        packVectors(
+          new Map(
+            [...entries].map(([id, { version, length, passages }]) => [
+              id,
+              { version, length, vectors: passages.map((p) => p.vector) },
+            ])
+          )
+        )
+      )
+    } catch {
+      console.warn("Sovereign Memory: search not saved")
+    }
   }
 
   let questions = 0
@@ -92,22 +147,34 @@ export function createRecallIndex() {
   type Pace = ReturnType<typeof pacer>
 
   async function read(sources: RecallSource[], embed: Embed, pace: Pace) {
+    const earlier = await load()
     const present = new Set<string>()
     const passages: Entry["passages"] = []
     for (const source of sources) {
       present.add(source.id)
       let entry = entries.get(source.id)
       if (entry?.version !== source.version) {
-        entry = { version: source.version, passages: [] }
-        for (const text of chunks(source.text)) {
+        const { id, version } = source
+        const { length } = source.text
+        const texts = chunks(source.text)
+        const old = earlier.get(id)
+        const vectors =
+          old?.version === version &&
+          old.length === length &&
+          old.vectors.length === texts.length
+            ? old.vectors
+            : undefined
+        entry = { version, length, passages: [] }
+        for (const [i, text] of texts.entries()) {
           await pace()
           entry.passages.push({
-            item: { id: source.id, text },
+            item: { id, text },
             terms: intern(text),
-            vector: quantize(embed(text)),
+            vector: vectors?.[i] ?? quantize(embed(text)),
           })
         }
-        entries.set(source.id, entry)
+        if (!vectors) unsaved += texts.length
+        entries.set(id, entry)
       }
       for (const passage of entry.passages) passages.push(passage)
     }
@@ -124,6 +191,11 @@ export function createRecallIndex() {
   ): Promise<void> =>
     inTurn(async () => {
       await read(sources, embed, pacer(guard))
+      let stale = false
+      for (const [id, version] of onDisk)
+        if (entries.get(id)?.version !== version) stale = true
+      // Vectors of a removed or replaced memory do not stay on the device.
+      if (stale || unsaved >= WORTH_SAVING) void save()
     })
 
   async function find(
@@ -135,6 +207,7 @@ export function createRecallIndex() {
   ): Promise<Passage[]> {
     const pace = pacer(guard)
     const passages = await read(sources, embed, pace)
+    if (unsaved >= WORTH_SAVING) void save()
     const wanted = new Set<number>()
     for (const term of localTerms(query)) wanted.add(terms.get(term) ?? -1)
     const lexical = rankLocal(wanted, passages, terms.size)

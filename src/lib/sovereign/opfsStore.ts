@@ -125,6 +125,10 @@ export interface SovereignDeviceStore {
   saveState(uid: string, state: VaultState): Promise<void>
   readMemories(uid: string): Promise<LocalMemory[]>
   writeMemories(uid: string, memories: LocalMemory[]): Promise<void>
+  /** Search vectors, sealed like the memories they were made from. */
+  readVectors?(uid: string): Promise<Bytes | null>
+  /** `null` removes them. */
+  writeVectors?(uid: string, vectors: Bytes | null): Promise<void>
   storageTier(): Promise<StorageTier>
   wipe(uid: string): Promise<void>
 }
@@ -241,6 +245,10 @@ async function localStorageKey(uid: string): Promise<CryptoKey> {
     db.close()
   }
 }
+
+const vectorsKey = (uid: string) => uid + "|vectors"
+const vectorsAAD = (uid: string) =>
+  utf8(`ditto-sovereign-local-v1|${uid}|vectors`)
 
 const sealLocal = async (uid: string, purpose: string, value: unknown) => {
   const key = await localStorageKey(uid)
@@ -453,6 +461,39 @@ export function createBrowserDeviceStore({
         await writable.close()
       }
     },
+    async readVectors(uid) {
+      const sealed = await idb<{ nonce: Bytes; ciphertext: Bytes }>(
+        BLOBS,
+        "readonly",
+        (store) => store.get(vectorsKey(uid))
+      )
+      if (!sealed) return null
+      return aesGcmOpen(
+        await localStorageKey(uid),
+        sealed.nonce,
+        sealed.ciphertext,
+        vectorsAAD(uid)
+      )
+    },
+    async writeVectors(uid, vectors) {
+      if (!vectors) {
+        await idb(BLOBS, "readwrite", (store) => store.delete(vectorsKey(uid)))
+        return
+      }
+      // After a wipe there is nothing to search, and no key to make again.
+      const memories = await idb<IDBValidKey>(BLOBS, "readonly", (store) =>
+        store.getKey(uid)
+      )
+      if (memories === undefined) return
+      const sealed = await aesGcmSeal(
+        await localStorageKey(uid),
+        vectors,
+        vectorsAAD(uid)
+      )
+      await idb(BLOBS, "readwrite", (store) =>
+        store.put(sealed, vectorsKey(uid))
+      )
+    },
     async storageTier() {
       let persisted = false
       try {
@@ -482,6 +523,7 @@ export function createBrowserDeviceStore({
             throw error
         }
       }
+      await idb(BLOBS, "readwrite", (store) => store.delete(vectorsKey(uid)))
       for (const store of [BLOBS, STATE, DEVICES, LOCAL_KEYS])
         await idb(store, "readwrite", (objectStore) => objectStore.delete(uid))
     },

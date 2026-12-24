@@ -8,7 +8,9 @@ import { generateRecoveryCode } from "./crypto"
 import { openFactSession } from "./facts"
 import { enrollSovereignVault, restoreFromRecovery } from "./vault"
 import { recallSources } from "./privateSession"
+import type { Bytes } from "./bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
+import { unpackVectors } from "./recallVectors"
 
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: api }))
@@ -475,7 +477,13 @@ it("saves several pages of the first copy together and leaves none out", async (
     kgId = "user_memories_" + uid
   const relay = createMemoryRelay(uid)
   const code = generateRecoveryCode()
-  const store = createMemoryDeviceStore()
+  const vectors = Promise.withResolvers<Bytes>()
+  const store = {
+    ...createMemoryDeviceStore(),
+    writeVectors: async (_: string, bytes: Bytes | null) => {
+      if (bytes) vectors.resolve(bytes)
+    },
+  }
   const ctx = {
     uid,
     store,
@@ -521,4 +529,6 @@ it("saves several pages of the first copy together and leaves none out", async (
   expect(saved).toHaveLength(pages * 256)
   // Two full batches and the rest, not one push per page.
   expect(push).toHaveBeenCalledTimes(3)
+  // The search is ready, and kept, before the first question.
+  expect(unpackVectors(await vectors.promise).size).toBe(pages * 256)
 })

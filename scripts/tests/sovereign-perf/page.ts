@@ -94,8 +94,14 @@ async function run(options: {
     return value
   }
 
-  const first = await openFactSession({ ...ctx, store: enrolling }, request)
+  let copying = true
+  const first = await openFactSession(
+    { ...ctx, store: enrolling, current: () => copying },
+    request
+  )
   await measure("copy all memories", () => first.recall.migrate(() => {}))
+  // Leave at once, so the first question below finds nothing ready.
+  copying = false
   server.latency = options.latency
   server.answerMs = options.answerMs
   // A returning visit: nothing is held in memory from the copy.
