@@ -457,7 +457,11 @@ export function createBrowserDeviceStore({
         const handle = await opfsFile(root, uid, true)
         if (!handle) throw new Error("Sovereign storage failed")
         const writable = await handle.createWritable()
-        await writable.write(JSON.stringify(sealed))
+        // Base64url needs no escaping, so do not have JSON look for any.
+        const { nonce, ciphertext, writtenAt } = sealed
+        await writable.write(
+          `{"nonce":"${nonce}","ciphertext":"${ciphertext}","writtenAt":${writtenAt}}`
+        )
         await writable.close()
       }
     },
