@@ -9,14 +9,12 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import {
   type OnboardingStepResolution,
   patchOnboardingProfile,
 } from "@/api/onboardingProfile"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
-import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { forgetLanding, readLanding } from "@/lib/landingNote"
@@ -40,6 +38,7 @@ import {
   GOOGLE_CONNECTED_STEPS,
   inboxFirstSetupAnswered,
 } from "./inboxFirstSteps"
+import { useInboxFirstSetup, useSetupAssignmentPending } from "./setupVariant"
 
 // Reads the Google catalog, which the startup bundle leaves out.
 const LateGoogleConnection = lazy(() => import("./LateGoogleConnection"))
@@ -78,7 +77,11 @@ export default function ConversationalOnboardingController(props: {
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
-  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // inbox_first_setup, or the account's holdout arm once the gate answered.
+  const inboxFirst = useInboxFirstSetup()
+  // Until the flags are current and the holdout gate (when on) has
+  // answered, inbox-first setup's answers may not end setup.
+  const assignmentPending = useSetupAssignmentPending()
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -105,7 +108,12 @@ export default function ConversationalOnboardingController(props: {
     // view) the request gets the notice like any other. The model picker
     // reads the same condition, so it offers the keys only when this would
     // show them.
-    if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
+    if (
+      tab === "models" &&
+      !untrack(assignmentPending) &&
+      untrack(inboxFirst) &&
+      untrack(keysInSetup)
+    ) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       openSetupAside("provider-keys", finishProviderKeysReveal())
@@ -145,7 +153,10 @@ export default function ConversationalOnboardingController(props: {
         steps: props.steps(),
         finished:
           props.setupFinished() ||
-          (consented && inboxFirst() && inboxFirstSetupAnswered(props.steps())),
+          (consented &&
+            !assignmentPending() &&
+            inboxFirst() &&
+            inboxFirstSetupAnswered(props.steps())),
       })
       return stage === "complete" ? null : { uid: props.uid, stage }
     },
@@ -240,6 +251,7 @@ export default function ConversationalOnboardingController(props: {
   createEffect(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&
@@ -263,6 +275,7 @@ export default function ConversationalOnboardingController(props: {
   const watchingGoogle = createMemo(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&

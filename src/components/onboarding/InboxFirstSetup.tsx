@@ -28,7 +28,9 @@ export function connectedStarterCopy(
 
 /** Save the connector decision and move to Main. A verified connection
  * leaves individual service grants to Google. */
-export default function InboxFirstSetup() {
+export default function InboxFirstSetup(props: {
+  exposureRef?: (el: HTMLDivElement) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const steps = useSetupSteps()
@@ -69,7 +71,11 @@ export default function InboxFirstSetup() {
 
   return (
     <>
-      <div class="ditto-welcome__group" data-testid="setup-inbox">
+      <div
+        class="ditto-welcome__group"
+        data-testid="setup-inbox"
+        ref={(el) => props.exposureRef?.(el)}
+      >
         <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
         <div
           class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}

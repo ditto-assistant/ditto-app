@@ -28,11 +28,14 @@ function install() {
   })
   Object.defineProperty(Uint8Array, "fromBase64", {
     configurable: true,
-    value(value: string, options: { alphabet: string }) {
+    value(text: string, options: { alphabet: string }) {
+      const value = text.replace(/\s/g, "")
       const allowed =
         options.alphabet === "base64url" ? /^[\w-]*=*$/ : /^[\w+/]*=*$/
       if (
         !allowed.test(value) ||
+        value.length % 4 === 1 ||
+        (value.endsWith("=") && value.length % 4 !== 0) ||
         (options.alphabet === "base64" && /_/.test(value))
       )
         throw new SyntaxError("invalid")
@@ -72,7 +75,17 @@ describe.each([
 
   it("refuses malformed text", async () => {
     const { Base64Error, fromB64, fromB64uStrict } = await import("./bytes")
-    for (const bad of ["A", "AA", "AA=A", "A-==", "A A="])
+    for (const bad of [
+      "A",
+      "AA",
+      "AA=A",
+      "A-==",
+      "A A=",
+      "AAAA    ",
+      "AA\n==",
+      "AA  ",
+      "AAA ",
+    ])
       expect(() => fromB64(bad)).toThrow(Base64Error)
     for (const bad of ["A", "A+AA", "AA=="])
       expect(() => fromB64uStrict(bad)).toThrow(Base64Error)

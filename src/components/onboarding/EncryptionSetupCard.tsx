@@ -7,7 +7,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP, FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import type { GraphEncryption } from "@/api/memoryEncryption"
 import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
 import type { WalletUnlockProof } from "@/api/secrets"
@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { useBittensorSignInIdentities } from "@/hooks/useBittensorSignIn"
 import { useFeature } from "@/hooks/useFeatures"
+import { useInboxFirstSetup } from "./setupVariant"
 import {
   useEnableGraphEncryption,
   useGraphEncryption,
@@ -53,7 +54,7 @@ export default function EncryptionSetupCard() {
   const phase = useConversationalOnboarding()
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
-  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const inboxFirst = useInboxFirstSetup()
   // DITTO-3566: with the flag on, the card offers Sovereign Memory (client-held
   // keys) instead of Standard Protection setup. "Skip for now" still records a
   // skip and leaves Standard Protection as it is.

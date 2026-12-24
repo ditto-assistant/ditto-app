@@ -1,10 +1,5 @@
 import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
-
-const whenIdle = (run: () => void) => {
-  if ("requestIdleCallback" in window) requestIdleCallback(run)
-  // Safari has no idle callback: wait a moment instead
-  else setTimeout(run, 300)
-}
+import { whenIdle } from "@/lib/whenIdle"
 
 /** One settings page per idle period, so loading them never adds up to a stall. */
 async function prefetchSettingsPages() {

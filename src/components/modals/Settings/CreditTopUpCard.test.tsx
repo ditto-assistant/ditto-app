@@ -212,10 +212,10 @@ describe("CreditTopUpCard", () => {
     vi.unstubAllGlobals()
   })
 
-  it("shares the $25 default and custom USD input with the embedded payment methods", () => {
+  it("shares the $5 default and custom USD input with the embedded payment methods", () => {
     mocks.userQuery.data = { balance: 0 }
     render(() => <CreditTopUpCard embedded />)
-    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(25)
+    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(5)
     expect(screen.getByRole("button", { name: "Pay by card" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "$1,000" }))
     flush()
@@ -266,7 +266,7 @@ describe("CreditTopUpCard", () => {
       screen
         .getAllByRole("button", { name: /^\$/ })
         .map((button) => button.textContent)
-    ).toEqual(["$25", "$50", "$100", "$250", "$500", "$1,000"])
+    ).toEqual(["$5", "$25", "$50", "$100", "$250", "$500", "$1,000"])
     fireEvent.click(screen.getByRole("button", { name: "$100" }))
     expect(analytics).toHaveBeenCalledWith("credit_top_up", {
       action: "preset",

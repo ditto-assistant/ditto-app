@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
+  type FileNotification,
   getNotificationPreferences,
   getUnreadNotificationCount,
   type InboxRow,
@@ -27,6 +28,7 @@ import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
+import { getActiveAuth } from "@/lib/firebase"
 import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
@@ -694,7 +696,14 @@ export function useNotificationInbox() {
  * the write closes that window.
  */
 export function refreshNotificationInbox(): void {
-  void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+  void refetchNotificationInbox()
+}
+
+/** `refreshNotificationInbox`, resolving once the mounted inbox has refetched. */
+function refetchNotificationInbox(): Promise<void> {
+  const inbox = queryClient.invalidateQueries({
+    queryKey: notificationInboxKey,
+  })
   // The open-approvals set too: a decision does not change the notification
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
@@ -703,6 +712,42 @@ export function refreshNotificationInbox(): void {
   // and the agent that parked a call is the one that was just active, so the
   // directory's first page is enough.
   void refreshAgentDirectoryHeads(queryClient)
+  return inbox
+}
+
+/**
+ * Refresh the inbox and return one row from `uid`'s page in the realtime
+ * frame's shape, or undefined when that page does not hold it. A redacted
+ * device push carries only the row's id, so this is where its sender and text
+ * come from. Only the receiving account's page is read: account switching
+ * keeps the other accounts' pages in the cache.
+ */
+export async function refreshInboxNotification(
+  id: string,
+  uid: string
+): Promise<FileNotification | undefined> {
+  const queryKey = [...notificationInboxKey, uid]
+  const findRow = (page: { items?: InboxRow[] } | undefined) =>
+    page?.items?.find((item) => item.id === id)
+
+  await refetchNotificationInbox().catch(() => undefined)
+  let row = findRow(queryClient.getQueryData(queryKey))
+  // Invalidating only refetches a page something is watching. At a cold start
+  // the push can beat the inbox to its first subscription, so ask for the page
+  // directly. The request carries the signed-in account's token, so never make
+  // it under another account's key.
+  if (!row && getActiveAuth().currentUser?.uid === uid) {
+    row = findRow(
+      await queryClient
+        .fetchQuery({
+          queryKey,
+          queryFn: () => fetchInbox(uid),
+          staleTime: 0,
+        })
+        .catch(() => undefined)
+    )
+  }
+  return row ? normalizeInboxRow(row) : undefined
 }
 
 /**
