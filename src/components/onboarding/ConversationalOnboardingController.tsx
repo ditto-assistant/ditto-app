@@ -153,7 +153,10 @@ export default function ConversationalOnboardingController(props: {
         steps: props.steps(),
         finished:
           props.setupFinished() ||
-          (consented && inboxFirst() && inboxFirstSetupAnswered(props.steps())),
+          (consented &&
+            !assignmentPending() &&
+            inboxFirst() &&
+            inboxFirstSetupAnswered(props.steps())),
       })
       return stage === "complete" ? null : { uid: props.uid, stage }
     },

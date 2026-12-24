@@ -1,6 +1,14 @@
 import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   mainSurface,
@@ -19,6 +27,7 @@ import {
   clearSetupSteps,
   markWelcomeOnScreen,
   publishSetupSteps,
+  useConversationalOnboarding,
   useSetupSteps,
 } from "./conversationalOnboardingState"
 import { resetSetupFollowUps } from "./setupFollowUp"
@@ -335,11 +344,17 @@ describe("ConversationalOnboardingController finishing setup", () => {
     setSteps({ terms: "completed", inbox: "completed" })
     gate.set(true)
     const view = mount()
+    const phase = createRoot((dispose) => {
+      onTestFinished(dispose)
+      return useConversationalOnboarding()
+    })
     flush()
     expect(finished()).toBe(0)
+    expect(phase()).toBe("agreed")
     gate.set(false)
     flush()
     expect(finished()).toBe(1)
+    expect(phase()).toBeNull()
     view.unmount()
   })
 

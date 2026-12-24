@@ -859,35 +859,38 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
                 with the setup chat on, a provider key opens there instead,
                 and only while that chat can draw it (agreed, on screen).
-                Before consent there is no action here at all. */}
-            <Show
-              when={setupChat() && settingsHeld()}
-              fallback={
-                <Button
-                  variant="outline"
-                  class="mt-2"
-                  onClick={() => {
-                    props.onClose()
-                    requestSettings()
-                    setSettingsSurfaceTab("usage")
-                  }}
-                >
-                  <T>Compare plans</T>
-                </Button>
-              }
-            >
-              <Show when={keysInSetup()}>
-                <Button
-                  variant="outline"
-                  class="mt-2"
-                  data-testid="model-picker-add-key"
-                  onClick={() => {
-                    props.onClose()
-                    openProviderKeys()
-                  }}
-                >
-                  <T>Add a provider key</T>
-                </Button>
+                Before consent, or until the setup is known, there is no
+                action here at all. */}
+            <Show when={!(setupPending() && settingsHeld())}>
+              <Show
+                when={setupChat() && settingsHeld()}
+                fallback={
+                  <Button
+                    variant="outline"
+                    class="mt-2"
+                    onClick={() => {
+                      props.onClose()
+                      requestSettings()
+                      setSettingsSurfaceTab("usage")
+                    }}
+                  >
+                    <T>Compare plans</T>
+                  </Button>
+                }
+              >
+                <Show when={keysInSetup()}>
+                  <Button
+                    variant="outline"
+                    class="mt-2"
+                    data-testid="model-picker-add-key"
+                    onClick={() => {
+                      props.onClose()
+                      openProviderKeys()
+                    }}
+                  >
+                    <T>Add a provider key</T>
+                  </Button>
+                </Show>
               </Show>
             </Show>
           </Show>
