@@ -1,4 +1,9 @@
-import type { AutoTopUp } from "@/api/autoTopUp"
+import {
+  type AutoTopUp,
+  autoTopUpSupportsFee,
+  autoTopUpTerms,
+  validAutoTopUpLimits,
+} from "@/api/autoTopUp"
 import type { User } from "@/api/getUser"
 import type { OnboardingProfile } from "@/api/onboardingProfile"
 import type { ResourceSubscription } from "@/api/resourceSubscriptions"
@@ -10,15 +15,35 @@ import { getMemoryText } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
 
 /**
- * What the auto top-up offer turns on: $25 whenever the balance is below $5,
- * at most $50 in a calendar month. Settings › Usage changes them. The card
- * prints these numbers, so the offer and the request cannot drift apart.
+ * What the auto top-up offer turns on: $5 of credits whenever the balance is
+ * below $5, at most $20 charged in a calendar month. The processing fee comes
+ * on top (cardAskFeeCents). Settings › Usage changes them. The card prints
+ * these numbers, so the offer and the request cannot drift apart.
  */
 export const CARD_ASK_AUTO_TOP_UP = {
-  amountCents: 2500,
+  amountCents: 500,
   thresholdCents: 500,
-  monthlyBudgetCents: 5000,
+  monthlyBudgetCents: 2000,
 } as const
+
+/** The processing fee charged on top of each offered refill. */
+export const cardAskFeeCents = (config: AutoTopUp): number =>
+  autoTopUpTerms(config, CARD_ASK_AUTO_TOP_UP.amountCents).feeCents
+
+/** Whether this server can turn on exactly what the card offers. */
+function offerAccepted(config: AutoTopUp): boolean {
+  const { amountCents, thresholdCents, monthlyBudgetCents } =
+    CARD_ASK_AUTO_TOP_UP
+  return (
+    autoTopUpSupportsFee(config) &&
+    validAutoTopUpLimits(
+      amountCents,
+      thresholdCents,
+      monthlyBudgetCents,
+      autoTopUpTerms(config, amountCents)
+    )
+  )
+}
 
 /** Wallet credit units in one cent (backend: 1B units to the dollar). */
 const CREDIT_UNITS_PER_CENT = 10_000_000
@@ -76,7 +101,8 @@ export function alreadyPays(
 /**
  * Which ask to make. `card` only while no card is saved; `auto` only right
  * after this ask itself saved one. Anything but a plain "off" (paused
- * purchases, a pending charge, a failure, a hold) asks nothing.
+ * purchases, a pending charge, a failure, a hold) asks nothing, and neither
+ * does a server that cannot make the $5 offer.
  */
 export function cardAskStage(
   config: AutoTopUp,
@@ -84,6 +110,7 @@ export function cardAskStage(
 ): "card" | "auto" | null {
   if (config.enabled || config.pending) return null
   if (config.status !== "disabled" && config.status !== "ready") return null
+  if (!offerAccepted(config)) return null
   if (!config.paymentMethodReady) return "card"
   return cameFromAsk ? "auto" : null
 }

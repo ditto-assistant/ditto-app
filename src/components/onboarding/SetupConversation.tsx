@@ -6,7 +6,6 @@ import {
   Loading,
   Show,
 } from "solid-js"
-import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
 import { msg, T, useT } from "@/i18n"
@@ -48,13 +47,6 @@ export default function SetupConversation(props: {
 
   return (
     <>
-      <div class="ditto-welcome__reply" data-testid="consent-agreed">
-        <p class="ditto-welcome__bubble is-user is-last">
-          <BrandIcon name="check" size={16} />
-          <T>I agree</T>
-        </p>
-      </div>
-
       <SetupNameStep state={nameStep} />
 
       <Show when={!nameStep.holding()}>

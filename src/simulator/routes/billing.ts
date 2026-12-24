@@ -1,4 +1,10 @@
-import { type AutoTopUp, validAutoTopUpLimits } from "@/api/autoTopUp"
+import {
+  type AutoTopUp,
+  autoTopUpTerms,
+  FEE_FREE_TERMS,
+  validAutoTopUpLimits,
+} from "@/api/autoTopUp"
+import { estimateCreditProcessingFeeCents } from "@/api/buyTokens"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import catalog from "./billingCatalog.json"
 import { isCardAskScenario } from "../simulatorScenario"
@@ -34,6 +40,9 @@ const unavailablePayment = () =>
 const freshCardAskAutoTopUp = (): AutoTopUp => ({
   ...unavailableAutoTopUp(),
   status: "disabled",
+  minimumAmountCents: 500,
+  processingFeeCents: estimateCreditProcessingFeeCents(25),
+  processingFeeAccepted: false,
 })
 let cardAskAutoTopUp = freshCardAskAutoTopUp()
 /** Test-only: forget the simulated card and setting. */
@@ -66,13 +75,19 @@ const updatePersonalAutoTopUp = ({ body }: RouteContext) => {
       cardAskAutoTopUp.monthlyBudgetCents
     ),
   }
+  // Like the backend: without the fee agreed to, refills start at $25.
+  const terms =
+    body.acceptProcessingFee === true
+      ? autoTopUpTerms(next, next.amountCents)
+      : FEE_FREE_TERMS
   if (
     next.enabled &&
     (!next.paymentMethodReady ||
       !validAutoTopUpLimits(
         next.amountCents,
         next.thresholdCents,
-        next.monthlyBudgetCents
+        next.monthlyBudgetCents,
+        terms
       ))
   )
     return failure(
@@ -80,6 +95,10 @@ const updatePersonalAutoTopUp = ({ body }: RouteContext) => {
       "save a payment method and set a monthly budget before enabling auto-top-up"
     )
   next.status = next.enabled ? "ready" : "disabled"
+  next.processingFeeAccepted = terms.acceptFee
+  next.processingFeeCents = estimateCreditProcessingFeeCents(
+    next.amountCents / 100
+  )
   cardAskAutoTopUp = next
   return next
 }
