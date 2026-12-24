@@ -106,7 +106,7 @@ export const ROOT_VERSION = 1
 /** `sovereignsync.MaxPushBatch`. */
 const MAX_PUSH_BATCH = 16
 /** Plaintext budget per snapshot envelope, well under the 1 MiB bucket. */
-const SNAPSHOT_CHUNK_BYTES = 256 * 1024
+const SNAPSHOT_CHUNK_BYTES = 255 * 1024
 
 export type VaultErrorCode =
   | "keybag_mismatch"
@@ -705,7 +705,7 @@ function chunkOps(ops: readonly LogicalOp[]): LogicalOp[][] {
   let current: LogicalOp[] = []
   let size = 0
   for (const op of ops) {
-    const opSize = utf8(JSON.stringify(op)).length
+    const opSize = utf8(JSON.stringify(op)).length + 1 // and a comma
     if (current.length > 0 && size + opSize > SNAPSHOT_CHUNK_BYTES) {
       chunks.push(current)
       current = []

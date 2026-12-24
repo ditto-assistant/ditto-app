@@ -470,3 +470,55 @@ it("sends excerpts to be ordered only after the owner allows it", async () => {
   expect(given).toHaveLength(5)
   expect(offered).toHaveLength(2)
 })
+it("saves several pages of the first copy together and leaves none out", async () => {
+  const uid = "synthetic-pages",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const store = createMemoryDeviceStore()
+  const ctx = {
+    uid,
+    store,
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const pages = 9
+  let page = 0
+  let enabled = false
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) {
+        const n = page++ % pages
+        return {
+          next: n < pages - 1 ? "p" + (n + 1) : "",
+          asOf: "t",
+          records: Array.from({ length: 256 }, (_, i) => ({
+            id: `${n}-${i}`,
+            prompt: "q",
+            response: "a",
+            title: "",
+            description: "",
+          })),
+        }
+      }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      if (url.includes("hybrid/policy")) return {}
+      throw new Error("unexpected")
+    }
+  )
+  const push = vi.spyOn(relay.transport, "push")
+  await recall.migrate(() => {})
+  expect(enabled).toBe(true)
+  const saved = (await store.readMemories(uid)).filter(
+    (r) => !r.deleted && r.id.startsWith("personal-import:v1:")
+  )
+  expect(saved).toHaveLength(pages * 256)
+  // Two full batches and the rest, not one push per page.
+  expect(push).toHaveBeenCalledTimes(3)
+})

@@ -90,6 +90,8 @@ type Ctx = {
   current: () => boolean
 }
 const model = "openai/gpt-4.1-mini"
+/** Rows held in memory, unsaved, while many pages are being copied. */
+const BATCH_ROWS = 1024
 /** How many excerpts leave the device when the owner allows server ordering. */
 const CANDIDATES = 20
 const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
@@ -241,6 +243,25 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
     await pushMemories({ ...ctx, kgId, ops, now: () => now })
   }
+  /**
+   * Collects rows from several pages before each push, because every push
+   * seals the whole vault on this device again.
+   */
+  const batches = (records: LocalMemory[]) => {
+    let waiting: LogicalOp[] = []
+    const flush = async () => {
+      const ops = waiting
+      waiting = []
+      await push(ops, records)
+    }
+    return {
+      flush,
+      async add(ops: LogicalOp[]) {
+        waiting.push(...ops)
+        if (waiting.length >= BATCH_ROWS) await flush()
+      },
+    }
+  }
   const canonicalRow = (value: unknown) => JSON.stringify(row.parse(value))
 
   async function migrate(progress: (n: number) => void) {
@@ -248,6 +269,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       const records = await sync()
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
+      const batch = batches(records)
       const asOf = await list("", async (rows) => {
         const ops: LogicalOp[] = []
         for (const r of rows) {
@@ -259,9 +281,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
             ops.push({ id, value: r })
         }
-        await push(ops, records)
+        await batch.add(ops)
         progress(expected.size)
       })
+      await batch.flush()
       // Until the switch the cloud is the original, so a row it dropped after
       // an interrupted attempt is dropped here too.
       await push(
@@ -322,6 +345,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       ? ""
       : ((await ctx.store.loadState(ctx.uid)).recallCopiedAt ?? "")
     let copied = 0
+    const batch = batches(records)
     const asOf = await list(since, async (rows) => {
       const ops: LogicalOp[] = []
       for (const r of rows) {
@@ -333,10 +357,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
           ops.push({ id, value: r })
       }
-      await push(ops, records)
+      await batch.add(ops)
       copied += ops.length
       progress?.(listed.size)
     })
+    await batch.flush()
     const missing = imported(records).filter((r) => !listed.has(r.id))
     // Every listing ends with all current facts. One that is gone was replaced
     // by a newer fact, so the old one must not be recalled any more.

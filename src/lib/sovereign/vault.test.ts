@@ -13,6 +13,7 @@ import {
 } from "./crypto"
 import {
   buildRosterEntry,
+  decodeEnvelope,
   deviceIdFromBytes,
   receiverKey,
   verifyRoster,
@@ -750,6 +751,26 @@ describe("sync robustness", () => {
       platform: "web",
     })
     expect(restored).toBe(5)
+  })
+
+  it("fills envelopes without spilling into padding twice the size", async () => {
+    const { relay, laptop } = await enrolled()
+    await pushMemories({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      kgId: kg,
+      ops: Array.from({ length: 2000 }, (_, i) => ({
+        id: String(i),
+        value: { text: "x".repeat(100 + (i % 400)) },
+      })),
+    })
+    const sizes = relay.state.envelopes.map(
+      (row) => decodeEnvelope(fromB64(row.envelope)).ciphertext.length
+    )
+    expect(sizes.length).toBeGreaterThan(2)
+    // The padded payload and its 16-byte tag.
+    expect(Math.max(...sizes)).toBe(256 * 1024 + 16)
   })
 
   it("checkpoints a finished namespace before a later one fails", async () => {
