@@ -46,6 +46,7 @@
     "ditto-solid-query/no-unsnapshotted-query-signal": "error",
     "ditto-solid-query/no-for-key-map-lookup": "error",
     "ditto-solid-query/no-local-focus-restore": "error",
+    "ditto-solid-query/no-loading-disabled-button": "error",
     "sort-imports": [
       "error",
       {
