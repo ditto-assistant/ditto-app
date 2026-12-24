@@ -422,7 +422,7 @@ const phone =
         // Up beside the top of the head, a bit smaller where ears are in the way.
         let x = m.beside(-1, 112, 22, 19, 8)
         const size = x < -64 ? 0.85 : 1
-        if (size < 1) x = m.beside(-1, 112, 19, 16, 6)
+        if (size < 1) x = Math.max(-62, m.beside(-1, 112, 19, 16, 6))
         made.forEach(({ g, badge }, i) => {
           g.visible = i === shown
           badge.fill?.(done)

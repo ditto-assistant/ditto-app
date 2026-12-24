@@ -6,7 +6,7 @@ import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import {
-  PIXEL_SHAPES,
+  PIXEL_AUTO_SHAPES,
   type PixelAvatarCustomization,
   type PixelColor,
   type PixelShape,
@@ -72,6 +72,18 @@ export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
   drop: "Drop",
   ears: "Ears",
   bean: "Bean",
+  alien: "Alien",
+  robot: "Robot",
+  bunny: "Bunny",
+  bear: "Bear",
+  dragon: "Dragon",
+  mushroom: "Mushroom",
+  sprout: "Sprout",
+  axolotl: "Axolotl",
+  unicorn: "Unicorn",
+  deer: "Deer",
+  sheep: "Sheep",
+  pineapple: "Pineapple",
 }
 
 interface PaletteSpec {
@@ -151,7 +163,8 @@ export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
   },
 }
 
-const SHAPE_PATHS: Record<PixelShape, string> = {
+/** The newer shapes are drawn from the companion artwork instead. */
+const SHAPE_PATHS: Partial<Record<PixelShape, string>> = {
   round: "M 50 9 A 41 41 0 1 1 50 91 A 41 41 0 1 1 50 9 Z",
   squircle:
     "M 50 10 C 78 10 90 19 90 50 C 90 81 78 90 50 90 C 22 90 10 81 10 50 C 10 19 22 10 50 10 Z",
@@ -327,7 +340,7 @@ export function pixelLookFor(opts: {
   const storedShape =
     opts.pixelLook?.shape ??
     (opts.paperLook?.body !== undefined
-      ? PIXEL_SHAPES[opts.paperLook.body % PIXEL_SHAPES.length]
+      ? PIXEL_AUTO_SHAPES[opts.paperLook.body % PIXEL_AUTO_SHAPES.length]
       : undefined)
   const storedProp = mapLegacyPaperProp(opts.paperLook)
 
@@ -351,7 +364,7 @@ export function pixelLookFor(opts: {
   const shape: PixelShape =
     storedShape ??
     (isCanonicalSingleWord ? hint?.shape : undefined) ??
-    PIXEL_SHAPES[h % PIXEL_SHAPES.length]
+    PIXEL_AUTO_SHAPES[h % PIXEL_AUTO_SHAPES.length]
   const prop: PixelProp =
     storedProp ?? hint?.prop ?? HASH_PROPS[(h >>> 7) % HASH_PROPS.length]
 
@@ -717,6 +730,24 @@ export function PixelFace(props: { face: FaceKind; readers: boolean }) {
   )
 }
 
+function PixelHead(props: { shape: PixelShape; color: string }) {
+  const art = () => COMPANION_HEAD_SHAPES[props.shape]
+  return (
+    <Show
+      when={SHAPE_PATHS[props.shape]}
+      fallback={
+        // Artwork units, scaled so the eyes land where this face has them.
+        <g transform="translate(-5.9 0.7) scale(0.932)" fill={props.color}>
+          <path d={art().extras} />
+          <path d={art().outer} />
+        </g>
+      }
+    >
+      {(path) => <path d={path()} fill={props.color} />}
+    </Show>
+  )
+}
+
 export interface PixelAvatarProps {
   id: string
   size: number
@@ -765,7 +796,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
 
   const compact = () => props.size <= COMPACT_SIZE_THRESHOLD
   const palette = () => PIXEL_PALETTES[look().color]
-  const shapePath = () => SHAPE_PATHS[look().shape]
   const face = () => faceKindFor(props.mood, props.working)
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
@@ -835,7 +865,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
               <PixelPropBehind prop={look().prop} palette={palette()} />
             </Show>
 
-            <path d={shapePath()} fill={palette().compactTop} />
+            <PixelHead shape={look().shape} color={palette().compactTop} />
             <PixelFace
               face={face()}
               readers={

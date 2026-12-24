@@ -230,9 +230,16 @@ const signHeld =
       view: { turn: 0, tilt: 5, focus: [17, 71, 0], units: STEADY + 12 },
       at(t) {
         const { x = 0, y = 0, tilt = 0, body } = move(t)
-        // Held higher where an ear is in the way.
-        const lift = m.beside(1, 108, 16, 16, 3) > 52 ? 10 : 0
-        put(sign, 57 + x, 46 + lift + y, 26)
+        // Held higher where an ear is in the way, and further forward when it sinks.
+        const tight = m.beside(1, 108, 16, 16, 3) > 49
+        // Slim bodies hold it closer, so the arm needn't reach.
+        const near = clamp(1.6 * (45 - m.beside(1, 50, 0, 0, 1)), 0, 5)
+        put(
+          sign,
+          57 - near + x,
+          46 + (tight ? 7 : 0) + y,
+          26 + (tight ? Math.max(0, -y) : 0)
+        )
         sign.rotation.set(0.04, 0, -0.05 + tilt)
         const jump = body.jump ?? 0
         sign.position.y += jump
@@ -397,6 +404,8 @@ export const doneSign = signHeld(
 )
 
 // ── Thinking ─────────────────────────────────────────────────────────────
+/** The furthest out things can float and still be all in the picture. */
+const FAR = 63
 export const thought: SceneMaker = (m) => {
   const group = new THREE.Group()
   const cloud = put(new THREE.Group(), 40, 105, 8)
@@ -425,14 +434,17 @@ export const thought: SceneMaker = (m) => {
         d.position.y = 4 * Math.max(0, wave(t, 1.5, -i * 0.2)) ** 2
       })
       // Both float clear of the head, and of each other.
-      const x = Math.max(50, m.beside(1, 118, 26, 17, 7))
-      put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), 8)
+      const clear = Math.max(50, m.beside(1, 118, 26, 17, 7))
+      // Any further out would leave the picture, so it hangs in front instead.
+      const x = Math.min(FAR, clear)
+      const z = clear > FAR ? 26 : 8
+      put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), z)
       cloud.rotation.y = 0.1 * Math.sin(t * 0.8)
       // Scratches its head now and then: three small strokes, then a rest.
       const u = t % 4.5
       const rub = hold(u, 2.2, 2.5, 3.3, 3.6) * Math.sin((u - 2.2) * 15)
-      const near = Math.max(x - 4, m.beside(1, 88, 5, 5, 10))
-      put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), 8)
+      const near = Math.min(FAR, Math.max(x - 4, m.beside(1, 88, 5, 5, 10)))
+      put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), z)
       return {
         body: {
           // The paw rests on the side of the head, away from the cloud. The arm
@@ -451,6 +463,8 @@ export const thought: SceneMaker = (m) => {
 }
 
 // ── Asleep ───────────────────────────────────────────────────────────────
+/** The same for the letters, which come in a pair. */
+const FAR_ASLEEP = 56
 /** Asleep on its feet, leaning back with its face tipped up to the sky. */
 export const dozing: SceneMaker = (m) => {
   const group = new THREE.Group()
@@ -479,8 +493,10 @@ export const dozing: SceneMaker = (m) => {
       // Both letters stay up the whole time and drift with the breathing.
       letters.forEach(({ o, size }, i) => {
         const drift = Math.sin(t * 1.35 - 0.7 - i * 0.9)
-        const x = Math.max(48, m.beside(1, 104, 17, 20, 9))
-        put(o, x + i * 30 + 2 * drift, (i ? 82 : 108) + 3 * drift, 14)
+        const clear = Math.max(48, m.beside(1, 104, 17, 20, 9))
+        const x = Math.min(FAR_ASLEEP, clear)
+        const z = clear > FAR_ASLEEP ? 26 : 14
+        put(o, x + i * 30 + 2 * drift, (i ? 82 : 108) + 3 * drift, z)
         o.rotation.set(0, 0.25 * drift, -0.12)
         o.scale.setScalar(size * (1 + 0.06 * drift))
       })

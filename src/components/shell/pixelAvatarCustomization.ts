@@ -11,7 +11,11 @@ export const PIXEL_COLORS = [
 
 export type PixelColor = (typeof PIXEL_COLORS)[number]
 
-export const PIXEL_SHAPES = [
+/**
+ * The shapes agents get by themselves, picked by id. Adding one here would
+ * change how existing agents look.
+ */
+export const PIXEL_AUTO_SHAPES = [
   "round",
   "squircle",
   "tall",
@@ -19,6 +23,23 @@ export const PIXEL_SHAPES = [
   "drop",
   "ears",
   "bean",
+] as const
+
+/** Every shape people can pick. The server has the same list. */
+export const PIXEL_SHAPES = [
+  ...PIXEL_AUTO_SHAPES,
+  "alien",
+  "robot",
+  "bunny",
+  "bear",
+  "dragon",
+  "mushroom",
+  "sprout",
+  "axolotl",
+  "unicorn",
+  "deer",
+  "sheep",
+  "pineapple",
 ] as const
 
 export type PixelShape = (typeof PIXEL_SHAPES)[number]

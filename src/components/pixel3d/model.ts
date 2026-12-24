@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { PixelRenderVals } from "@/components/chat/pixelEngine"
+import { extrasFor, reachOf } from "./heads"
 import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
 /**
@@ -852,6 +853,9 @@ export class PixelModel {
   private readonly limbSkins: THREE.Material[]
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
+  /** Lighter and darker takes on Pixel's colour, for ears, horns and caps. */
+  private readonly light: THREE.MeshToonMaterial
+  private readonly deep: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
   /** Outlines for things made of several parts, by how far back they sit. */
   private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
@@ -891,6 +895,8 @@ export class PixelModel {
   constructor(private readonly facePx = 1024) {
     this.skin = this.toon(false)
     this.bodySkin = this.toon(true)
+    this.light = this.toon(false)
+    this.deep = this.toon(false)
     this.shell = shellMaterial(this.ink, OUTLINE)
     this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
     this.bodyShell.uniforms.width = this.shell.uniforms.width
@@ -1065,6 +1071,8 @@ export class PixelModel {
       const { skin, rim, ink, glow } = coloursFor(headColor)
       this.skin.color.copy(skin)
       this.bodySkin.color.copy(skin)
+      this.light.color.set(tone(headColor, 0.45))
+      this.deep.color.set(tone(headColor, -0.24))
       this.rim.value.copy(rim)
       this.ink.copy(ink)
       this.glowInk.copy(glow)
@@ -1101,6 +1109,15 @@ export class PixelModel {
         parts.add(g)
       }
     }
+    const own = { skin: this.skin, light: this.light, deep: this.deep }
+    for (const { geo, color, line } of extrasFor(headPath)) {
+      const skin = own[color]
+      let g = new THREE.Group()
+      if (line === false) g.add(new THREE.Mesh(geo, skin))
+      else g = this.joinParts(this.part(geo, skin), BEHIND_LIMBS)
+      g.position.y = this.ground
+      parts.add(g)
+    }
     return parts
   }
 
@@ -1112,7 +1129,7 @@ export class PixelModel {
 
   /**
    * How far to the side something has to float to stay clear of the head,
-   * whatever its shape. `y` is the height of its middle, `w` and `h` are half
+   * whatever its shape, ears and horns included. `y` is the height of its middle, `w` and `h` are half
    * its size, and `gap` is the space to leave.
    */
   beside(side: -1 | 1, y: number, w: number, h: number, gap: number) {
@@ -1120,9 +1137,12 @@ export class PixelModel {
     let far = 0
     for (let dy = -h - gap; dy <= h + gap; dy += 2) {
       const row = ground - (y + dy)
-      if (row <= o.y || row >= o.y + o.h) continue
-      const [l, r] = o.edges(row)
-      const edge = side < 0 ? 60 - l : r - 60
+      let edge = reachOf(this.headPath, row)[side < 0 ? 0 : 1]
+      if (row > o.y && row < o.y + o.h) {
+        const [l, r] = o.edges(row)
+        edge = Math.max(edge, side < 0 ? 60 - l : r - 60)
+      }
+      if (!edge) continue
       // Rounded corners let it nestle a little closer.
       const past = Math.max(0, Math.abs(dy) - h) / gap
       far = Math.max(far, edge + w + gap * Math.sqrt(1 - past * past))
@@ -1390,6 +1410,8 @@ export class PixelModel {
     this.groundShadow.material.dispose()
     this.skin.dispose()
     this.bodySkin.dispose()
+    this.light.dispose()
+    this.deep.dispose()
     this.shell.dispose()
     this.bodyShell.dispose()
     for (const line of this.joinedLines.values()) line.dispose()
