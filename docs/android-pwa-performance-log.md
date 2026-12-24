@@ -587,13 +587,13 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 
 ### Baseline Numbers (Paired A/B Baseline, 3-run medians, load avg 1.67 to 2.05)
 
-| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |    Input delay p95 (ms) |                        Scroll jank (>32 ms / >50 ms) |
-| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ----------------------: | ---------------------------------------------------: |
-| New-agent button                   | 898.30 (range 656.03 to 978.76) |                   4 | 253 (range 198 to 288) |                     n/a |                                                  n/a |
-| Agent switching                    | 671.69 (range 372.03 to 770.38) |                   3 | 247 (range 179 to 361) |                     n/a |                                                  n/a |
-| Thread open (`sim-history-long`)   | 866.20 (range 820.38 to 1199.43) |                  2 | 506 (range 450 to 662) |                     n/a |                                                  n/a |
-| Scroll in long thread (6 DOM rows) |                             n/a |                   0 |                      0 |                     n/a |                            0 / 0 (max frame 16.8 ms) |
-| Composer typing (37 keystrokes)    |                             n/a |                   4 | 197 (range 161 to 225) | 11.5 (range 11.2 to 13.8) | key-to-paint p50 29.8 ms, p95 127.6 ms, max 158.2 ms |
+| Flow                               |            Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |      Input delay p95 (ms) |                        Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | -------------------------------: | ------------------: | ---------------------: | ------------------------: | ---------------------------------------------------: |
+| New-agent button                   |  898.30 (range 656.03 to 978.76) |                   4 | 253 (range 198 to 288) |                       n/a |                                                  n/a |
+| Agent switching                    |  671.69 (range 372.03 to 770.38) |                   3 | 247 (range 179 to 361) |                       n/a |                                                  n/a |
+| Thread open (`sim-history-long`)   | 866.20 (range 820.38 to 1199.43) |                   2 | 506 (range 450 to 662) |                       n/a |                                                  n/a |
+| Scroll in long thread (6 DOM rows) |                              n/a |                   0 |                      0 |                       n/a |                            0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                              n/a |                   4 | 197 (range 161 to 225) | 11.5 (range 11.2 to 13.8) | key-to-paint p50 29.8 ms, p95 127.6 ms, max 158.2 ms |
 
 ### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
 
