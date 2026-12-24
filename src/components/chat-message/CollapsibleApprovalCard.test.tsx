@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import type { ComposioActionProposalResponse } from "@/api/composio"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
+import { DittoHTTPError } from "@/types/errors"
 import {
   createApprovalCollapse,
   DecidedApprovalShell,
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   getComposio: vi.fn(),
   approveComposio: vi.fn(),
   denyComposio: vi.fn(),
+  reportOutcome: vi.fn(),
   confirmBrowser: vi.fn(),
   deleteArtifact: vi.fn(),
   approveWorkflow: vi.fn(),
@@ -62,6 +64,11 @@ vi.mock("@/api/composio", () => ({
   approveComposioActionProposal: mocks.approveComposio,
   editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.denyComposio,
+}))
+
+vi.mock("./cardOutcome", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./cardOutcome")>()),
+  useCardOutcome: () => mocks.reportOutcome,
 }))
 
 vi.mock("@/api/browserSessions", () => ({
@@ -571,6 +578,82 @@ describe("approval card collapse behavior", () => {
     expect(
       screen.getByText(/CAPTCHA, MFA, and site security/i)
     ).toBeInTheDocument()
+  })
+
+  describe("BrowserActionApprovalCard failures", () => {
+    const proposal: BrowserActionProposal = {
+      kind: "browser_action_proposal",
+      status: "awaiting_confirmation",
+      confirmationToken: "tok-fail",
+      action: "click",
+      classification: "externally_consequential",
+      dry_run: {
+        action: "click",
+        target: { name: "Post" },
+        description: "Posts only after confirmation",
+      },
+    }
+    const raw = "dial tcp 10.0.0.4:9222: connection refused"
+
+    const confirmAndFail = async (cause: unknown) => {
+      mocks.confirmBrowser.mockRejectedValue(cause)
+      const view = render(() => (
+        <BrowserActionApprovalCard proposal={proposal} />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+      flush()
+      const alert = await screen.findByRole("alert")
+      expect(alert).toHaveTextContent("Couldn't complete the browser action")
+      expect(view.container).not.toHaveTextContent(raw)
+      return alert
+    }
+
+    const expectSpent = () => {
+      expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
+      expect(screen.queryByText(/nothing changed/i)).toBeNull()
+      expect(screen.queryByText(/Nothing happens until/i)).toBeNull()
+      expect(mocks.confirmBrowser).toHaveBeenCalledTimes(1)
+      // Nothing is left to press, so the waiting agent is resumed here.
+      expect(mocks.reportOutcome.mock.calls).toEqual([
+        ["unknown", "click Post"],
+      ])
+    }
+
+    it("never offers a spent approval again when the action failed", async () => {
+      const alert = await confirmAndFail(new DittoHTTPError(502, raw))
+      expect(alert).toHaveTextContent(/can't tell whether the action/i)
+      expect(
+        screen.getByRole("button", { name: "Send feedback" })
+      ).toBeInTheDocument()
+      expectSpent()
+    })
+
+    it("asks for a new proposal when the approval expired", async () => {
+      const alert = await confirmAndFail(new DittoHTTPError(410, raw))
+      expect(alert).toHaveTextContent(/expired or was already used/i)
+      expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+      expectSpent()
+    })
+
+    it("treats a lost response as unknown, not as retryable", async () => {
+      const alert = await confirmAndFail(new TypeError(raw))
+      expect(alert).toHaveTextContent(/can't tell whether the action/i)
+      expectSpent()
+    })
+
+    it.each([401, 403])(
+      "keeps Confirm after a %i, which does not use up the approval",
+      async (status) => {
+        await confirmAndFail(new DittoHTTPError(status, raw))
+        expect(mocks.reportOutcome).not.toHaveBeenCalled()
+        mocks.confirmBrowser.mockResolvedValue(undefined)
+        fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+        flush()
+        await screen.findByText("Action completed")
+        expect(screen.queryByRole("alert")).toBeNull()
+      }
+    )
   })
 
   it("collapses ArtifactDeleteApprovalCard after keep or delete and stays expandable", () => {
