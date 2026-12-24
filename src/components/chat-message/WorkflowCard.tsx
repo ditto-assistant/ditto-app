@@ -105,8 +105,11 @@ export const WorkflowCard: Component<{
   lastRunId?: string
 }> = (props) => {
   const t = useT()
-  const recipes = useRecipesList()
-  const automations = useAutomationsList()
+  // A saved workflow's card is history, and a chat can hold many of them. Its
+  // name, schedule and buttons follow edits made here through invalidation and
+  // edits made elsewhere on mount or focus; a run it started polls by itself.
+  const recipes = useRecipesList({ poll: () => false })
+  const automations = useAutomationsList({ poll: () => false })
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })

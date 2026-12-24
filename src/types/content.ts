@@ -16,6 +16,7 @@ export type AudioMimeType =
   | "audio/mpeg"
   | "audio/mpga"
   | "audio/ogg"
+  | "audio/opus"
   | "audio/pcm"
   | "audio/wav"
   | "audio/webm"
