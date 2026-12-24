@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.440.4",
+  "version": "3.443.2",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -24,6 +24,7 @@
     "simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite --mode simulator",
     "perf:desktop": "DITTO_DESKTOP_RENDERER=1 bun run build:simulator && node scripts/tests/desktop-startup.mjs",
     "perf:navigation": "bun run build:simulator && node scripts/tests/navigation-budget.mjs",
+    "perf:sovereign": "node scripts/tests/sovereign-perf/run.mjs",
     "perf:screens": "SIMULATOR_SOLID_BUILD=production VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=false vite build --mode simulator && node scripts/tests/screen-perf-sweep.mjs",
     "build:simulator": "VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true vite build --mode simulator",
     "build:simulator-lib": "VITE_SIMULATOR=true vite build --config vite.config.simulator.ts --mode simulator",

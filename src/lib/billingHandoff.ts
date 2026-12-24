@@ -9,6 +9,7 @@ const CHECKOUT_RETURN_KEY = "ditto.subscriptionCheckoutReturn"
 const CHECKOUT_RETURN_WINDOW_MS = 2 * 60_000
 const SETUP_HANDOFF_PREFIX = "ditto.autoTopUpSetupHandoff:"
 const SETUP_HANDOFF_WINDOW_MS = 60 * 60_000
+const CARD_ASK_HANDOFF_PREFIX = "ditto.cardAskHandoff:"
 const OFFER_DISMISSED_PREFIX = "ditto.autoTopUpOfferDismissed:"
 
 function fresh(raw: string | null, windowMs: number): boolean {
@@ -86,6 +87,39 @@ export function takeAutoTopUpSetupHandoff(identity: string): boolean {
     return fresh(raw, SETUP_HANDOFF_WINDOW_MS)
   } catch {
     return false
+  }
+}
+
+/** The payer left for Stripe from the card ask in Main (DITTO-2144). */
+export function markCardAskHandoff(uid: string): void {
+  try {
+    sessionStorage.setItem(CARD_ASK_HANDOFF_PREFIX + uid, String(Date.now()))
+  } catch {
+    /* optional */
+  }
+}
+
+/**
+ * Whether the card ask itself sent this payer to Stripe recently. Only then
+ * may a saved card be followed by the auto top-up offer; a card saved anywhere
+ * else is never a reason to ask.
+ */
+export function peekCardAskHandoff(uid: string): boolean {
+  try {
+    return fresh(
+      sessionStorage.getItem(CARD_ASK_HANDOFF_PREFIX + uid),
+      SETUP_HANDOFF_WINDOW_MS
+    )
+  } catch {
+    return false
+  }
+}
+
+export function clearCardAskHandoff(uid: string): void {
+  try {
+    sessionStorage.removeItem(CARD_ASK_HANDOFF_PREFIX + uid)
+  } catch {
+    /* optional */
   }
 }
 

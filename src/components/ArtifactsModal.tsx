@@ -10743,6 +10743,7 @@ ${instruction}`
               onClose={() => setAppDomainsFor(null)}
               target={appDomainsFor()?.target ?? null}
               projectName={appDomainsFor()?.name ?? ""}
+              onViewPlans={modal.createCloseHandler(ModalId.artifacts)}
             />
           </Show>
         </div>

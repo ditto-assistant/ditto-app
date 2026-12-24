@@ -30,6 +30,11 @@ export function SovereignConversation(props: {
     createSignal<Awaited<ReturnType<Session["history"]>>>()
   const [approval, setApproval] = createSignal("")
   const [pending, setPending] = createSignal("")
+  // The exchange being saved. It stays on screen if saving fails.
+  const [latest, setLatest] = createSignal<{
+    question: string
+    answer: string
+  }>()
   const [draft, setDraft] = createSignal("")
   const [failed, setFailed] = createSignal(false)
   const [desktopPaused, setDesktopPaused] = createSignal(false)
@@ -55,7 +60,7 @@ export function SovereignConversation(props: {
     }
   )
   createEffect(
-    () => [turns(), pending()],
+    () => [turns(), pending(), latest()],
     () => {
       end?.scrollIntoView?.({ block: "nearest" })
     }
@@ -66,6 +71,7 @@ export function SovereignConversation(props: {
     if (!question || pending() || !turns() || question.length > 1024) return
     setApproval("")
     setPending(question)
+    setLatest(undefined)
     setFailed(false)
     setDesktopPaused(false)
     try {
@@ -73,10 +79,14 @@ export function SovereignConversation(props: {
         question,
         props.thread ?? "main",
         approved,
-        () => !disposed
+        () => !disposed,
+        (answer) => {
+          if (!disposed) setLatest({ question, answer })
+        }
       )
       if (disposed) return
       setTurns(rows)
+      setLatest(undefined)
       setDraft("")
       if (editor) editor.value = ""
     } catch (error) {
@@ -116,13 +126,28 @@ export function SovereignConversation(props: {
               </div>
             )}
           </For>
-          <Show when={pending()}>
-            <p class="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-3">
-              {pending()}
-            </p>
-            <p role="status">
-              <T>Thinking…</T>
-            </p>
+          <Show when={latest()?.question ?? pending()}>
+            {(question) => (
+              <div class="message-pair space-y-4">
+                <p class="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-3">
+                  {question()}
+                </p>
+                <Show
+                  when={latest()}
+                  fallback={
+                    <p role="status">
+                      <T>Thinking…</T>
+                    </p>
+                  }
+                >
+                  {(turn) => (
+                    <p class="whitespace-pre-wrap break-words leading-relaxed">
+                      {turn().answer}
+                    </p>
+                  )}
+                </Show>
+              </div>
+            )}
           </Show>
           <div ref={end} />
         </div>

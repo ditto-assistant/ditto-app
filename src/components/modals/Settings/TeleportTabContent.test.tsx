@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   setActiveThreadId: vi.fn(),
   navigate: vi.fn(),
+  requestSettings: vi.fn(),
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -106,6 +107,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "chat",
+  requestSettings: mocks.requestSettings,
   returnFromSettings: vi.fn(),
   setMainSurface: vi.fn(),
 }))
@@ -321,6 +323,7 @@ describe("TeleportTabContent", () => {
     mocks.showConfirmationDialog.mockReset()
     mocks.setActiveThreadId.mockReset()
     mocks.navigate.mockReset()
+    mocks.requestSettings.mockReset()
   })
 
   it("mounts only the first eight capsule cards until expanded", () => {
@@ -374,6 +377,8 @@ describe("TeleportTabContent", () => {
     renderTab()
     expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
   })
 
   it("disables actions with a plain notice when the API has no teleport routes", () => {
@@ -411,6 +416,7 @@ describe("TeleportTabContent", () => {
     mocks.capsuleLimit = 5
     renderTab()
     expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
     expect(
       screen.getByLabelText("Open heyditto-stack in Ditto Code")
     ).not.toBeDisabled()

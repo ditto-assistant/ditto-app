@@ -1,6 +1,14 @@
 import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   mainSurface,
@@ -19,6 +27,7 @@ import {
   clearSetupSteps,
   markWelcomeOnScreen,
   publishSetupSteps,
+  useConversationalOnboarding,
   useSetupSteps,
 } from "./conversationalOnboardingState"
 import { resetSetupFollowUps } from "./setupFollowUp"
@@ -52,6 +61,19 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+// The holdout gate's answer (DITTO-2989), held open by a test.
+const gate = vi.hoisted(() => ({
+  set: (_pending: boolean): void => undefined,
+}))
+vi.mock("./setupVariant", async (importOriginal) => {
+  const { createSignal } = await import("solid-js")
+  const [pending, setPending] = createSignal(false)
+  gate.set = setPending
+  return {
+    ...(await importOriginal<typeof import("./setupVariant")>()),
+    useSetupAssignmentPending: () => pending,
+  }
+})
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
@@ -314,6 +336,25 @@ describe("ConversationalOnboardingController finishing setup", () => {
     flush()
     notePromptSent()
     expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("does not finish inbox-first setup while the holdout's arm is unknown (DITTO-2989)", () => {
+    setTestFlags({ inbox_first_setup: true })
+    setSteps({ terms: "completed", inbox: "completed" })
+    gate.set(true)
+    const view = mount()
+    const phase = createRoot((dispose) => {
+      onTestFinished(dispose)
+      return useConversationalOnboarding()
+    })
+    flush()
+    expect(finished()).toBe(0)
+    expect(phase()).toBe("agreed")
+    gate.set(false)
+    flush()
+    expect(finished()).toBe(1)
+    expect(phase()).toBeNull()
     view.unmount()
   })
 

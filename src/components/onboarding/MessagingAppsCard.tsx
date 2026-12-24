@@ -1,13 +1,12 @@
 import { createEffect, createMemo, Show } from "solid-js"
 import { ConnectorListSchema } from "@/api/connectors"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { type ChatAppDiscoveryApp } from "@/components/chat-message/chatAppConnectionsCardProtocol"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
-import { useFeature } from "@/hooks/useFeatures"
+import { useInboxFirstSetup } from "./setupVariant"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
@@ -43,7 +42,7 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
   const conversation = useConversationHistory()
-  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const inboxFirst = useInboxFirstSetup()
   const open = () =>
     inboxFirst() && phase() === "agreed" && steps().messaging === undefined
   // Shared with Home's connect tiles (HomeSurface).
@@ -115,7 +114,6 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
       <div class="mt-3" data-testid="messaging-apps-card">
         <ChatAppConnectionsCard
           apps={apps()}
-          flag={FLAG_INBOX_FIRST_SETUP}
           title={t(msg("Your chat apps"))}
           footer={(connected) => (
             <div
