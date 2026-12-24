@@ -2,6 +2,7 @@ import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
+  clipboard,
   components,
   dialog,
   ipcMain,
@@ -155,7 +156,9 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   DESKTOP_CONNECTOR_SESSION_ORIGINS,
+  type DesktopMediaKind,
   getDesktopContentSecurityPolicy,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
   isXSignInPopupURL,
@@ -1849,6 +1852,25 @@ function handleWindowOpen(
   return { action: "deny" as const }
 }
 
+/** The kind of media under the pointer, when its bytes loaded and may be saved. */
+function savableMediaKind(
+  params: Electron.ContextMenuParams
+): DesktopMediaKind | undefined {
+  const { mediaType, srcURL } = params
+  let kind: DesktopMediaKind | undefined
+  if (mediaType === "image" && params.hasImageContents) kind = mediaType
+  if (
+    (mediaType === "audio" || mediaType === "video") &&
+    params.mediaFlags.canSave &&
+    !params.mediaFlags.inError
+  )
+    kind = mediaType
+  return kind &&
+    isAllowedDesktopMediaDownloadURL(srcURL, desktopAppOrigin, kind)
+    ? kind
+    : undefined
+}
+
 function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
@@ -1958,6 +1980,12 @@ function installNavigationGuards(contents: WebContents): void {
   contents.on("context-menu", (event, params) => {
     event.preventDefault()
 
+    const canOpenLink =
+      classifyWindowOpenURL(params.linkURL, desktopAppOrigin) ===
+      "open-external"
+    const saveKind = desktopAppWebContents.has(contents)
+      ? savableMediaKind(params)
+      : undefined
     const template = buildDesktopContextMenuTemplate({
       canCopy: params.editFlags.canCopy,
       canCut: params.editFlags.canCut,
@@ -1968,6 +1996,31 @@ function installNavigationGuards(contents: WebContents): void {
       canUndo: params.editFlags.canUndo,
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
+      linkURL: params.linkURL,
+      onCopyLink: (url) => clipboard.writeText(url),
+      onOpenLink: canOpenLink
+        ? (url) =>
+            openExternalAllowlisted(url).catch((error) => {
+              logDesktopError("Failed to open context menu link", error)
+            })
+        : undefined,
+      onCopyImage:
+        params.mediaType === "image" && params.hasImageContents
+          ? () => {
+              if (!contents.isDestroyed())
+                contents.copyImageAt(params.x, params.y)
+            }
+          : undefined,
+      saveMedia: saveKind && {
+        kind: saveKind,
+        onSave: () => {
+          if (!contents.isDestroyed()) contents.downloadURL(params.srcURL)
+        },
+      },
+      spellingSuggestions: params.dictionarySuggestions,
+      onReplaceMisspelling: (suggestion) => {
+        if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion)
+      },
     })
     if (template.length === 0) return
 

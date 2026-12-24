@@ -1,5 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron"
 
+import type { DesktopMediaKind } from "./security"
+
 export type DesktopCommand = "new-chat" | "settings"
 
 interface DesktopMenuOptions {
@@ -23,6 +25,20 @@ interface DesktopContextMenuOptions {
   canUndo?: boolean
   hasSelection: boolean
   isEditable: boolean
+  linkURL?: string
+  onCopyImage?: () => void
+  onCopyLink?: (url: string) => void
+  onOpenLink?: (url: string) => void
+  onReplaceMisspelling?: (suggestion: string) => void
+  /** Leave out when the media cannot be saved. */
+  saveMedia?: { kind: DesktopMediaKind; onSave: () => void }
+  spellingSuggestions?: readonly string[]
+}
+
+const SAVE_MEDIA_LABELS: Record<DesktopMediaKind, string> = {
+  audio: "Save Audio As…",
+  image: "Save Image As…",
+  video: "Save Video As…",
 }
 
 export function buildDesktopMenuTemplate({
@@ -163,26 +179,81 @@ export function buildDesktopContextMenuTemplate({
   canUndo = false,
   hasSelection,
   isEditable,
+  linkURL,
+  onCopyImage,
+  onCopyLink,
+  onOpenLink,
+  onReplaceMisspelling,
+  saveMedia,
+  spellingSuggestions = [],
 }: DesktopContextMenuOptions): MenuItemConstructorOptions[] {
+  const template: MenuItemConstructorOptions[] = []
   if (isEditable) {
-    return [
+    if (onReplaceMisspelling && spellingSuggestions.length > 0) {
+      template.push(
+        ...spellingSuggestions.map((suggestion) => ({
+          label: suggestion,
+          click: () => onReplaceMisspelling(suggestion),
+        })),
+        { type: "separator" }
+      )
+    }
+    template.push(
       { enabled: canUndo, role: "undo" },
       { enabled: canRedo, role: "redo" },
       { type: "separator" },
       { enabled: canCut, role: "cut" },
       { enabled: canCopy || hasSelection, role: "copy" },
       { enabled: canPaste, role: "paste" },
+      { enabled: canPaste, role: "pasteAndMatchStyle" },
       { enabled: canDelete, role: "delete" },
       { type: "separator" },
-      { enabled: canSelectAll, role: "selectAll" },
-    ]
+      { enabled: canSelectAll, role: "selectAll" }
+    )
+  } else if (hasSelection) {
+    template.push(
+      { enabled: canCopy || hasSelection, role: "copy" },
+      { type: "separator" },
+      { enabled: canSelectAll, role: "selectAll" }
+    )
   }
 
-  if (!hasSelection) return []
+  const link = linkURL ? URL.parse(linkURL) : null
+  if (link && (link.protocol === "http:" || link.protocol === "https:")) {
+    const linkActions: MenuItemConstructorOptions[] = []
+    if (onOpenLink && !link.username && !link.password) {
+      linkActions.push({
+        label: "Open Link in Browser",
+        click: () => onOpenLink(link.href),
+      })
+    }
+    if (onCopyLink) {
+      linkActions.push({
+        label: "Copy Link Address",
+        click: () => onCopyLink(link.href),
+      })
+    }
+    pushGroup(template, linkActions)
+  }
 
-  return [
-    { enabled: canCopy || hasSelection, role: "copy" },
-    { type: "separator" },
-    { enabled: canSelectAll, role: "selectAll" },
-  ]
+  const mediaActions: MenuItemConstructorOptions[] = []
+  if (onCopyImage)
+    mediaActions.push({ label: "Copy Image", click: () => onCopyImage() })
+  if (saveMedia) {
+    mediaActions.push({
+      label: SAVE_MEDIA_LABELS[saveMedia.kind],
+      click: () => saveMedia.onSave(),
+    })
+  }
+  pushGroup(template, mediaActions)
+  return template
+}
+
+function pushGroup(
+  template: MenuItemConstructorOptions[],
+  items: MenuItemConstructorOptions[]
+): void {
+  if (template.length > 0 && items.length > 0)
+    template.push({ type: "separator" })
+  template.push(...items)
 }
