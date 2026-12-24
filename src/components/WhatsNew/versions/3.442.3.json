@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "More reliable update notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show update events from fallback sources",
+          "description": "Update notifications now accept events from Ditto's fallback update sources, helping you see when an update is available."
+        }
+      ]
+    },
+    {
+      "title": "Clearer browser approval failures",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish approvals when a browser action fails",
+          "description": "When a browser action fails during approval, Ditto now closes the approval and continues the conversation instead of leaving a stale confirmation on screen."
+        }
+      ]
+    }
+  ]
+}
