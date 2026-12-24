@@ -2457,7 +2457,7 @@ html:not(.dark) .studio-shell.product-shell {
     > .shell-header:is(
       [data-header-drawer-layout="idle"],
       [data-header-drawer-layout="context"]
-    ) {
+    ):not([data-studio-card-visible="true"]) {
     pointer-events: none;
   }
   :where(.studio-shell .shell-header > :not(.studio-header-leading)),
