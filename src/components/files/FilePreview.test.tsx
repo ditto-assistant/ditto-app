@@ -2274,8 +2274,8 @@ describe("FilePreview", () => {
       screen.getByRole("button", { name: "Rename Project brief" })
     )
 
-    const input = screen.getByRole("textbox", { name: "File path" })
-    expect(input).toHaveValue("docs/Project brief.md")
+    const input = screen.getByRole("textbox", { name: "File name" })
+    expect(input).toHaveValue("Project brief")
     await fireEvent.input(input, { target: { value: "docs/Renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
@@ -2284,12 +2284,137 @@ describe("FilePreview", () => {
     )
   })
 
+  describe("renaming by title", () => {
+    const openRename = async (file: typeof artifact) => {
+      mocks.read.data = { artifact: file, content: "", revision: 1 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Rename ${file.title}` })
+      )
+      return screen.getByRole("textbox", {
+        name: "File name",
+      }) as HTMLInputElement
+    }
+    const newDocument = {
+      ...artifact,
+      title: "Untitled document",
+      path: "Untitled document f4f59536-1ed8-4469-a876-ab40eb1e2522.md",
+    }
+
+    it("shows a new document's title without its generated ID", async () => {
+      const input = await openRename(newDocument)
+      expect(input).toHaveValue("Untitled document")
+      expect(input.selectionStart).toBe(0)
+      expect(input.selectionEnd).toBe("Untitled document".length)
+
+      await fireEvent.input(input, { target: { value: "Trip plan" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "Trip plan.md", title: "Trip plan" })
+      )
+    })
+
+    it.each(["Enter", "blur"])(
+      "leaves an unchanged new document alone on %s",
+      async (how) => {
+        const input = await openRename(newDocument)
+        if (how === "Enter") await fireEvent.keyDown(input, { key: "Enter" })
+        else await fireEvent.blur(input)
+        expect(mocks.rename).not.toHaveBeenCalled()
+      }
+    )
+
+    it("changes the title when the name matches the stored path", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "Old title",
+        path: "docs/Plan.md",
+      })
+      await fireEvent.input(input, { target: { value: "Plan" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "docs/Plan.md", title: "Plan" })
+      )
+    })
+
+    it("keeps the stored type of an uploaded text file", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "notes.txt",
+        path: "docs/notes.txt.md",
+      })
+      expect(input.selectionEnd).toBe("notes".length)
+      await fireEvent.input(input, { target: { value: "ideas.txt" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: "docs/ideas.txt.md",
+          title: "ideas.txt",
+        })
+      )
+    })
+
+    it("edits the path when the title has a slash", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "Q1/Q2 plan",
+        path: "docs/plan.md",
+      })
+      expect(input).toHaveValue("docs/plan.md")
+    })
+  })
+
+  describe("a file that was just created", () => {
+    const open = (startTyping?: boolean) =>
+      render(() => (
+        <FilePreview
+          focusDocument
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+            startTyping,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+
+    it("opens with the cursor in the page", async () => {
+      open(true)
+      await waitFor(() =>
+        expect(
+          document.activeElement === screen.getByLabelText("Document content")
+        ).toBe(true)
+      )
+    })
+
+    it("leaves an existing file's focus on the preview", async () => {
+      open()
+      const page = await screen.findByLabelText("Document content")
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(document.activeElement === page).toBe(false)
+      expect(document.activeElement?.classList.contains("file-preview")).toBe(
+        true
+      )
+    })
+  })
+
   it("abandons a rename on Escape", async () => {
     renderPreview()
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Project brief" })
     )
-    const input = screen.getByRole("textbox", { name: "File path" })
+    const input = screen.getByRole("textbox", { name: "File name" })
     await fireEvent.input(input, { target: { value: "docs/Other.md" } })
     await fireEvent.keyDown(input, { key: "Escape" })
     // Browsers can blur the field as Escape removes it; that blur must not
@@ -3968,7 +4093,7 @@ describe("FilePreview", () => {
       screen.getByRole("button", { name: /^More file actions/ })
     )
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
-    const input = await screen.findByRole("textbox", { name: "File path" })
+    const input = await screen.findByRole("textbox", { name: "File name" })
     await fireEvent.input(input, { target: { value: "docs/renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
@@ -3997,11 +4122,11 @@ describe("FilePreview", () => {
     )
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
     const input = (await screen.findByRole("textbox", {
-      name: "File path",
+      name: "File name",
     })) as HTMLInputElement
-    expect(input.value).toBe("docs/Project brief.md")
-    expect(input.selectionStart).toBe("docs/".length)
-    expect(input.selectionEnd).toBe("docs/Project brief".length)
+    expect(input.value).toBe("Project brief")
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe("Project brief".length)
 
     await fireEvent.input(input, { target: { value: "Memo QA title" } })
     await fireEvent.keyDown(input, { key: "Enter" })
@@ -4033,7 +4158,7 @@ describe("FilePreview", () => {
       )
       await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
       const input = (await screen.findByRole("textbox", {
-        name: "File path",
+        name: "File name",
       })) as HTMLInputElement
       await fireEvent.input(input, { target: { value } })
       await fireEvent.keyDown(input, { key: "Enter" })
