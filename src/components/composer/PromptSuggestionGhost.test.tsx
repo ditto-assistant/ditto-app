@@ -312,4 +312,107 @@ describe("PromptSuggestionGhost layout sync", () => {
     observer.disconnect()
     row.remove()
   })
+
+  it("defers ResizeObserver and offsetParent reads until a suggestion is active", async () => {
+    const row = document.createElement("div")
+    row.style.position = "relative"
+    document.body.append(row)
+
+    const editor = makeRichEditor({
+      width: 726,
+      height: 58,
+      paddingTop: 4,
+      paddingRight: 10,
+      paddingBottom: 6,
+      paddingLeft: 10,
+      lineHeight: 22,
+    })
+    row.append(editor)
+
+    let offsetParentReads = 0
+    Object.defineProperty(editor, "offsetParent", {
+      configurable: true,
+      get: () => {
+        offsetParentReads += 1
+        return row
+      },
+    })
+
+    let constructed = 0
+    let observedTargets: Element[] = []
+    let disconnected = 0
+    const OriginalResizeObserver = globalThis.ResizeObserver
+    class MockResizeObserver {
+      constructor() {
+        constructed += 1
+      }
+      observe(target: Element) {
+        observedTargets.push(target)
+      }
+      unobserve() {}
+      disconnect() {
+        disconnected += 1
+      }
+    }
+    vi.stubGlobal("ResizeObserver", MockResizeObserver)
+
+    try {
+      const [suggestion, setSuggestion] = createSignal<PromptSuggestion | null>(
+        null
+      )
+
+      render(
+        () => (
+          <PromptSuggestionGhost
+            suggestion={suggestion()}
+            scrollTop={0}
+            onAccept={vi.fn()}
+            onDismiss={vi.fn()}
+            textarea={editor}
+            onHeight={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+      await Promise.resolve()
+
+      expect(constructed).toBe(0)
+      expect(offsetParentReads).toBe(0)
+
+      setSuggestion({
+        mode: "autocomplete",
+        prefix: "",
+        text: "Hello",
+        complete: false,
+      })
+      await Promise.resolve()
+
+      expect(constructed).toBe(1)
+      expect(offsetParentReads).toBe(1)
+      expect(observedTargets).toEqual([editor, row])
+      expect(disconnected).toBe(0)
+
+      // Streamed delta must reuse the existing observer.
+      setSuggestion({
+        mode: "autocomplete",
+        prefix: "",
+        text: "Hello world",
+        complete: true,
+      })
+      await Promise.resolve()
+
+      expect(constructed).toBe(1)
+      expect(offsetParentReads).toBe(1)
+      expect(disconnected).toBe(0)
+
+      // Clearing the suggestion disconnects the observer.
+      setSuggestion(null)
+      await Promise.resolve()
+
+      expect(disconnected).toBe(1)
+    } finally {
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver)
+      row.remove()
+    }
+  })
 })
