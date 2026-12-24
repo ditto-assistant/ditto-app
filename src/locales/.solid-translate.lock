@@ -6062,17 +6062,9 @@
       "hash": "b2d2d74574bb6ac1",
       "source": "Remove {{name}}?"
     },
-    "Remove audio": {
-      "hash": "4a4c9e8ddf9dff41",
-      "source": "Remove audio"
-    },
     "Remove connection from {{from}} to {{to}}": {
       "hash": "92cd61f3e77317c6",
       "source": "Remove connection from {{from}} to {{to}}"
-    },
-    "Remove document": {
-      "hash": "e17eb479943674a9",
-      "source": "Remove document"
     },
     "Remove friend": {
       "hash": "f2c4fc85b7897909",
@@ -54689,6 +54681,10 @@
     "{{count}} updated": {
       "hash": "e120226816b43467",
       "source": "{{count}} updated"
+    },
+    "{{name}} ({{n}} of {{total}})": {
+      "hash": "ae46614c6d648b06",
+      "source": "{{name}} ({{n}} of {{total}})"
     },
     "{{name}} actions": {
       "hash": "67f4f83d6322e443",

@@ -90,6 +90,10 @@ import { toast } from "@/lib/toast"
 import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
+  countRepeatedNames,
+  moveFocusAfterAttachmentRemoval,
+} from "@/lib/attachmentRemoval"
+import {
   composerModeFor,
   draftStateFor,
   removeAttachment,
@@ -10316,11 +10320,40 @@ export default function SendMessage(props: SendMessageProps) {
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
+  const focusAfterAttachmentRemoval = (e: MouseEvent) =>
+    moveFocusAfterAttachmentRemoval(e, () =>
+      canFocusTextareaNode(textAreaRef) ? textAreaRef : null
+    )
+
   const createImageClearHandler = (image: string | File) => (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    focusAfterAttachmentRemoval(e)
     handleClearImage(image)
   }
+
+  // What each attachment is called in the tray, unique even for same-named files.
+  const attachmentNames = createMemo(() => {
+    const items = [...images(), ...documents(), ...audios()]
+    const names = countRepeatedNames(
+      items.map((item, i) =>
+        getUploadLabel(item, t(msg("Image {{n}}"), { n: i + 1 }))
+      )
+    )
+    return new Map(
+      items.map((item, i) => {
+        const { name, n, total } = names[i]!
+        return [
+          item,
+          total > 1
+            ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+            : name,
+        ]
+      })
+    )
+  })
+  const removeAttachmentLabel = (item: string | File) =>
+    t(msg("Remove {{name}}"), { name: attachmentNames().get(item) ?? "" })
 
   const handleSendPointerDown = (event: PointerEvent) => {
     event.preventDefault()
@@ -11902,6 +11935,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={hasComposerAttachments()}>
                 <div
                   class="composer-attachments-tray"
+                  data-attachment-tray=""
                   data-testid="composer-attachments"
                 >
                   {/* Image previews */}
@@ -11915,7 +11949,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <img
                             src={imageUrl()}
-                            alt={t(msg("Preview"))}
+                            alt={attachmentNames().get(img) ?? ""}
                             class="composer-attachment-img"
                           />
                           <AttachmentUploadStatus
@@ -11931,7 +11965,8 @@ export default function SendMessage(props: SendMessageProps) {
                             variant="ghost"
                             size="icon"
                             type="button"
-                            aria-label={t(msg("Remove image"))}
+                            aria-label={removeAttachmentLabel(img)}
+                            data-attachment-remove=""
                             class="composer-attachment-remove"
                             onClick={createImageClearHandler(img)}
                           >
@@ -11957,11 +11992,13 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove document"))}
+                          aria-label={removeAttachmentLabel(doc)}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setDocuments((prev) => removeAttachment(prev, doc))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("pdf-upload")
@@ -11988,11 +12025,13 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove audio"))}
+                          aria-label={removeAttachmentLabel(audio)}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setAudios((prev) => removeAttachment(prev, audio))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("audio-upload")
