@@ -57,7 +57,7 @@ video-engine --version
 | `tts`    | `python/tts.py <manifest> <work>`        | `--key-file <path>`, `--no-cache`, `--cache-only` | `{lines: [{key, durSec, aligned, source}]}`                                                                                         |
 | `chrome` | `src/render-chrome.ts <manifest> <work>` |                                                   | `{dir, variants: string[]}`                                                                                                         |
 | `record` | `<project-dir>/record.ts <work>`         | `--sim-url <url>` (sets `SIM_URL`)                | `{scenes: [{name, durationSec, events}], durationSec, events}`                                                                      |
-| `film`   | `src/film.ts <manifest> <work>` | `--stills <0.5,3.2>` | `{picture, timeline}`, or `{stills}` |
+| `film`   | `src/film.ts <manifest> <work>`          | `--stills <0.5,3.2>`                              | `{picture, timeline}`, or `{stills}`                                                                                                |
 | `build`  | `python/build.py <manifest> <work>`      | `--audio-only`, `--stems`, `--phone`              | `{mp4, srt, durationSec, lufs, truePeakDb, audioOnly}`                                                                              |
 | `qa`     | `python/qa.py <manifest> <work>`         | `--flag-registry <snapshot.json>`                 | `{mp4, srt, durationSec, lufs, truePeakDb, cues, captionIssues, overlaps, flagAudit, renders, brandReview, needsHumanReview, pass}` |
 
