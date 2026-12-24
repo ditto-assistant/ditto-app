@@ -82605,6 +82605,202 @@
     "Refresh catalogs when you return": {
       "hash": "2618dfc7b19a2f4c",
       "source": "Refresh catalogs when you return"
+    },
+    "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.": {
+      "source": "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off.",
+      "hash": "415b0b4d5bd9f366"
+    },
+    "After you approve or reject an action, its card now collapses to a compact summary while keeping the outcome visible. Expand it whenever you want to review the details again.": {
+      "source": "After you approve or reject an action, its card now collapses to a compact summary while keeping the outcome visible. Expand it whenever you want to review the details again.",
+      "hash": "a0b98ebc48132e89"
+    },
+    "Browser action approval": {
+      "source": "Browser action approval",
+      "hash": "d130491a4d3a339e"
+    },
+    "Clearer browser approval failures": {
+      "source": "Clearer browser approval failures",
+      "hash": "ae17f88a6e61af4f"
+    },
+    "Clearer Slack bot settings": {
+      "source": "Clearer Slack bot settings",
+      "hash": "71c99daaf896ef8a"
+    },
+    "Collapse resolved approval cards": {
+      "source": "Collapse resolved approval cards",
+      "hash": "98bbcb67dbca4532"
+    },
+    "Connect a missing app without leaving a workflow": {
+      "source": "Connect a missing app without leaving a workflow",
+      "hash": "c8dcbf71817f0374"
+    },
+    "Couldn't complete the browser action": {
+      "source": "Couldn't complete the browser action",
+      "hash": "f03a6b03b5617c37"
+    },
+    "Ditto can't tell whether the action went through. Check the page before you ask for it again.": {
+      "source": "Ditto can't tell whether the action went through. Check the page before you ask for it again.",
+      "hash": "62ea158473428f19"
+    },
+    "Finish approvals when a browser action fails": {
+      "source": "Finish approvals when a browser action fails",
+      "hash": "fe8b60824b1ca929"
+    },
+    "Fixed an issue that could cause a conversation to crash when it included saved tool activity.": {
+      "source": "Fixed an issue that could cause a conversation to crash when it included saved tool activity.",
+      "hash": "72694bd22a483ad4"
+    },
+    "Get a clear path to verify your account": {
+      "source": "Get a clear path to verify your account",
+      "hash": "8578db5c909c3bea"
+    },
+    "Get to your agents sooner on mobile": {
+      "source": "Get to your agents sooner on mobile",
+      "hash": "0616e66e65afdace"
+    },
+    "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value.": {
+      "source": "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value.",
+      "hash": "3c371f109983b560"
+    },
+    "Keep completed approvals compact": {
+      "source": "Keep completed approvals compact",
+      "hash": "422edda53d4029e4"
+    },
+    "Keep conversations working with saved tool activity": {
+      "source": "Keep conversations working with saved tool activity",
+      "hash": "53b941ce6cf9c359"
+    },
+    "Keep keyboard focus on the opener": {
+      "source": "Keep keyboard focus on the opener",
+      "hash": "ed05ee394ae9b118"
+    },
+    "Know why Ditto restored a Slack setting": {
+      "source": "Know why Ditto restored a Slack setting",
+      "hash": "3b11a0796a23eca0"
+    },
+    "Load settings as you need them": {
+      "source": "Load settings as you need them",
+      "hash": "aaa961076132bd78"
+    },
+    "More reliable update notifications": {
+      "source": "More reliable update notifications",
+      "hash": "807b22c62b4c2f2d"
+    },
+    "On mobile, the agents list now appears before the chat finishes loading, so you can get to your agents sooner.": {
+      "source": "On mobile, the agents list now appears before the chat finishes loading, so you can get to your agents sooner.",
+      "hash": "3d0e67f0902d836a"
+    },
+    "Open conversations with saved tool activity": {
+      "source": "Open conversations with saved tool activity",
+      "hash": "bdfcbbb55e9d5c70"
+    },
+    "Open settings faster": {
+      "source": "Open settings faster",
+      "hash": "b3127012334df392"
+    },
+    "Reconnect apps from workflow steps": {
+      "source": "Reconnect apps from workflow steps",
+      "hash": "2da9e9f69df6603f"
+    },
+    "Return to where you started after closing a modal": {
+      "source": "Return to where you started after closing a modal",
+      "hash": "b3bddaecbd324d31"
+    },
+    "See your agents while chat loads": {
+      "source": "See your agents while chat loads",
+      "hash": "caea454855da88ef"
+    },
+    "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner.": {
+      "source": "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner.",
+      "hash": "dd634b8859667c3d"
+    },
+    "Show update events from fallback sources": {
+      "source": "Show update events from fallback sources",
+      "hash": "2bcef713fd24e7ac"
+    },
+    "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.": {
+      "source": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again.",
+      "hash": "90264a5cc8327970"
+    },
+    "so this step can use it.": {
+      "source": "so this step can use it.",
+      "hash": "543e3d490a2b6555"
+    },
+    "This approval expired or was already used. Ask Ditto to propose the action again.": {
+      "source": "This approval expired or was already used. Ask Ditto to propose the action again.",
+      "hash": "8b03a34949f88945"
+    },
+    "Too many verification emails have been requested. Please try again later.": {
+      "source": "Too many verification emails have been requested. Please try again later.",
+      "hash": "c429a3b8d78042f5"
+    },
+    "Update notifications now accept events from Ditto's fallback update sources, helping you see when an update is available.": {
+      "source": "Update notifications now accept events from Ditto's fallback update sources, helping you see when an update is available.",
+      "hash": "3c02a13a617ce711"
+    },
+    "Verify your email when you sign up": {
+      "source": "Verify your email when you sign up",
+      "hash": "0159c67430592967"
+    },
+    "When a browser action fails during approval, Ditto now closes the approval and continues the conversation instead of leaving a stale confirmation on screen.": {
+      "source": "When a browser action fails during approval, Ditto now closes the approval and continues the conversation instead of leaving a stale confirmation on screen.",
+      "hash": "a0b431f61100c50e"
+    },
+    "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.": {
+      "source": "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there.",
+      "hash": "1469cb5489744c48"
+    },
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.": {
+      "source": "Your account was created, but we couldn't send the verification email. Try again once the resend option is available.",
+      "hash": "0121d4c8ca753124"
+    },
+    "Ask an organization owner or admin to assign you a license, then try again.": {
+      "hash": "6c825a740f4bdfc3",
+      "source": "Ask an organization owner or admin to assign you a license, then try again."
+    },
+    "Couldn't check your workflow allowance": {
+      "hash": "34024f63e6f70dd4",
+      "source": "Couldn't check your workflow allowance"
+    },
+    "Delete a workflow you no longer need or upgrade your plan, then try again.": {
+      "hash": "b2571c0c7da7065c",
+      "source": "Delete a workflow you no longer need or upgrade your plan, then try again."
+    },
+    "Get clearer guidance when a limit blocks a turn": {
+      "hash": "c6ab57ecdbda130d",
+      "source": "Get clearer guidance when a limit blocks a turn"
+    },
+    "If an organization license blocks a turn, members can retry it after an owner or admin resolves the issue. Provider-key credit or spending limits now point you to that provider or another model instead of your Ditto balance, and workflow limit refusals have their own explanation.": {
+      "hash": "00b2f9808c59a11b",
+      "source": "If an organization license blocks a turn, members can retry it after an owner or admin resolves the issue. Provider-key credit or spending limits now point you to that provider or another model instead of your Ditto balance, and workflow limit refusals have their own explanation."
+    },
+    "Nothing was changed. Try again in a moment, or send feedback if it keeps happening.": {
+      "hash": "9c40ec3dd56ea754",
+      "source": "Nothing was changed. Try again in a moment, or send feedback if it keeps happening."
+    },
+    "Pause a workflow you no longer need or upgrade your plan, then try again.": {
+      "hash": "b782d4a156b3077e",
+      "source": "Pause a workflow you no longer need or upgrade your plan, then try again."
+    },
+    "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved.": {
+      "hash": "e38ccd43f3ff584b",
+      "source": "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved."
+    },
+    "Understand why a chat turn stopped": {
+      "hash": "d0b6736253c9a972",
+      "source": "Understand why a chat turn stopped"
+    },
+    "You've reached your active workflow limit": {
+      "hash": "b8a8930a0af733ba",
+      "source": "You've reached your active workflow limit"
+    },
+    "You've reached your saved workflow limit": {
+      "hash": "d3eac99b39aa3011",
+      "source": "You've reached your saved workflow limit"
+    },
+    "Your API key reached its spending limit": {
+      "hash": "d98429e2449ee819",
+      "source": "Your API key reached its spending limit"
     }
   }
 }
