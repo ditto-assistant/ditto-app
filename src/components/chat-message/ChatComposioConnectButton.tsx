@@ -88,8 +88,7 @@ export function ChatComposioConnectButton(props: {
 
   const reconnect = () =>
     props.connectionStatus === "needs_attention" && Boolean(props.reconnectId)
-  const notFinished = () =>
-    Boolean(props.gscRecovery) && props.connectionStatus === "not_finished"
+  const notFinished = () => props.connectionStatus === "not_finished"
   const actionable = () =>
     !props.connectionStatus ||
     props.connectionStatus === "available" ||

@@ -451,6 +451,38 @@ it("stops POST /complete polling when the OAuth popup is abandoned and across fu
   expect(mocks.complete).not.toHaveBeenCalled()
 })
 
+it("lets the person try again after closing the sign-in window (DITTO-2982)", async () => {
+  mount()
+  fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+  // The server keeps reporting the abandoned attempt for minutes.
+  mocks.list.mockResolvedValue({
+    ok: {
+      apps: [
+        {
+          ...catalogApp("connecting"),
+          connections: [
+            { id: "ca-airtable-1", status: "INITIATED", alias: "" },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  })
+  await client.refetchQueries({ queryKey: ["composio-apps"] })
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+
+  popup.closed = true
+  await vi.advanceTimersByTimeAsync(3_600)
+  const retry = await screen.findByRole("button", { name: "Connect Airtable" })
+  expect(retry).toHaveTextContent("Not finished")
+
+  popup.closed = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(2))
+})
+
 it("offers Reconnect for a saved account whose reconnect this browser is not following (DITTO-4062)", async () => {
   const pending = (label: string) => ({
     ok: {
