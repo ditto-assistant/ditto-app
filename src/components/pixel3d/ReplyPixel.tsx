@@ -1,5 +1,12 @@
-import { createEffect, createSignal, Show, useContext } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  Show,
+  useContext,
+} from "solid-js"
 import PixelAvatar from "@/components/shell/PixelAvatar"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { activeChatEmote } from "@/lib/chatEmote"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import { activityForProgress } from "./activityFor"
@@ -11,6 +18,37 @@ import "./ReplyPixel.css"
 const SIZE = 40
 /** How long Pixel keeps the mood a reply ended on before it settles. */
 const MOOD_HOLD_MS = 7500
+
+/**
+ * Whether the usual place of a reply's Pixel, beside the reply's name, is on
+ * screen. When a long reply has pushed it out of view, Pixel stands beside the
+ * buttons under the reply instead. Narrow screens have no column for it there,
+ * so on those Pixel always stays by the name.
+ */
+export function createPixelPlace(): {
+  onSlot: (element: HTMLElement) => void
+  nameInView: Accessor<boolean>
+} {
+  const [slot, setSlot] = createSignal<HTMLElement>()
+  const narrow = useMediaQuery("(max-width: 767px)")
+  const [seen, setSeen] = createSignal(true)
+  createEffect(slot, (element) => {
+    if (!element || typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1)
+        if (entry) setSeen(entry.intersectionRatio >= 0.5)
+      },
+      { threshold: 0.5 }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
+  return {
+    onSlot: (element) => setSlot(element),
+    nameInView: () => narrow() || seen(),
+  }
+}
 
 /**
  * The profile picture beside a reply from Ditto or an agent. While the reply
@@ -37,6 +75,9 @@ export default function ReplyPixel(props: {
   progress?: ChatProgressState
   /** Something in the reply needs an answer or approval first. */
   waiting?: boolean
+  /** Pixel is at the other end of the reply. */
+  away?: boolean
+  onSlot?: (element: HTMLElement) => void
 }) {
   const lookFor = useContext(TypingPixelLookContext)
   const look = () => lookFor(props.agentId)
@@ -66,11 +107,13 @@ export default function ReplyPixel(props: {
     return activityForProgress(progress)
   }
   const shown = () =>
-    props.latest ||
-    props.streaming ||
-    (!!props.replyId && isSelectedReply(props.replyId))
+    !props.away &&
+    (props.latest ||
+      props.streaming ||
+      (!!props.replyId && isSelectedReply(props.replyId)))
   return (
     <span
+      ref={(element) => props.onSlot?.(element)}
       class={["reply-pixel", { "is-empty": !shown() }]}
       data-testid="reply-pixel"
       data-activity={activity()}
