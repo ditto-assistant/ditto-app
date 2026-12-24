@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => ({
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
   isNative: false,
+  isDesktop: false,
   openNativeAppSettings: vi.fn(async () => true),
 }))
 
@@ -145,6 +146,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isDesktopApp: () => mocks.isDesktop,
   isNativeIOSPlatform: () => false,
   isNativeAndroidPlatform: () => false,
   getPlatformString: () => "web",
@@ -292,6 +294,7 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
   mocks.isNative = false
+  mocks.isDesktop = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
@@ -1540,6 +1543,22 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().isActive()).toBe(false)
+  })
+
+  it("gives Desktop app-level guidance when microphone access is denied", async () => {
+    mocks.isDesktop = true
+    mocks.audio.startCapture.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    )
+    const liveMode = renderLiveModeProvider()
+    await liveMode().startLiveMode()
+    flush()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith("Microphone Permission Needed", {
+      description:
+        "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+    })
   })
 
   it("offers native Settings recovery when microphone access is denied", async () => {
