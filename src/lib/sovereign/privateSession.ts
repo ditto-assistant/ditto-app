@@ -91,7 +91,8 @@ type Ctx = {
 }
 const model = "openai/gpt-4.1-mini"
 /** Rows held in memory, unsaved, while many pages are being copied. */
-const BATCH_ROWS = 1024
+const MIN_BATCH_ROWS = 1024
+const MAX_BATCH_ROWS = 4096
 /** How many excerpts leave the device when the owner allows server ordering. */
 const CANDIDATES = 20
 const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
@@ -246,20 +247,27 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   }
   /**
    * Collects rows from several pages before each push, because every push
-   * seals the whole vault on this device again.
+   * seals the whole vault on this device again. As the vault grows, so do the
+   * batches, and an interrupted copy repeats no more than it had saved.
    */
   const batches = (records: LocalMemory[]) => {
     let waiting: LogicalOp[] = []
+    let saved = records.length
     const flush = async () => {
       const ops = waiting
       waiting = []
       await push(ops, records)
+      saved += ops.length
     }
     return {
       flush,
       async add(ops: LogicalOp[]) {
         waiting.push(...ops)
-        if (waiting.length >= BATCH_ROWS) await flush()
+        if (
+          waiting.length >=
+          Math.min(MAX_BATCH_ROWS, Math.max(MIN_BATCH_ROWS, saved))
+        )
+          await flush()
       },
     }
   }
