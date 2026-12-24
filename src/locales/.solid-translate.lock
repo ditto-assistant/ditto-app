@@ -83845,6 +83845,126 @@
     "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first.": {
       "hash": "1353aea8d6c7454d",
       "source": "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first."
+    },
+    "1 Discord event": {
+      "hash": "e39a08e00ae94401",
+      "source": "1 Discord event"
+    },
+    "{{count}} Discord events": {
+      "hash": "abaa6bf23c1f0927",
+      "source": "{{count}} Discord events"
+    },
+    "1 new message": {
+      "hash": "d16c100a66d721ac",
+      "source": "1 new message"
+    },
+    "{{count}} new messages": {
+      "hash": "e2f12cf495489da9",
+      "source": "{{count}} new messages"
+    },
+    "{{count}} messages from {{authors}}": {
+      "hash": "524121451c851c2a",
+      "source": "{{count}} messages from {{authors}}"
+    },
+    "{{messages}} in {{channel}}": {
+      "hash": "31a0cc09d902a879",
+      "source": "{{messages}} in {{channel}}"
+    },
+    "@mention": {
+      "hash": "c13a770f53c52481",
+      "source": "@mention"
+    },
+    "Agent response": {
+      "hash": "45dd9668e6537e24",
+      "source": "Agent response"
+    },
+    "Discord messages": {
+      "hash": "a46410d0aff5cbcd",
+      "source": "Discord messages"
+    },
+    "Discord reply failed": {
+      "hash": "d2966c46180cb4f5",
+      "source": "Discord reply failed"
+    },
+    "Discord watch": {
+      "hash": "85087869fce69b00",
+      "source": "Discord watch"
+    },
+    "Discord watch · {{label}}": {
+      "hash": "3db649a2fc1fa9a9",
+      "source": "Discord watch · {{label}}"
+    },
+    "Mentioned": {
+      "hash": "e594369993fa1c0e",
+      "source": "Mentioned"
+    },
+    "Mentioned your agent": {
+      "hash": "a9edf40edcd557a8",
+      "source": "Mentioned your agent"
+    },
+    "Mentioned {{role}}": {
+      "hash": "9416e64092b27ed1",
+      "source": "Mentioned {{role}}"
+    },
+    "No Discord reply sent": {
+      "hash": "b49915cb9374eb73",
+      "source": "No Discord reply sent"
+    },
+    "No text": {
+      "hash": "66aba5c4e65d2cc3",
+      "source": "No text"
+    },
+    "Open the Discord event": {
+      "hash": "806c2994fc09c333",
+      "source": "Open the Discord event"
+    },
+    "Owner standing instructions": {
+      "hash": "8e84bdae9b7c9a38",
+      "source": "Owner standing instructions"
+    },
+    "Posted to Discord": {
+      "hash": "a6324eb1a0fb0394",
+      "source": "Posted to Discord"
+    },
+    "Posted to Discord, with an error": {
+      "hash": "23864b38ebde4e60",
+      "source": "Posted to Discord, with an error"
+    },
+    "Prompt sent to the agent": {
+      "hash": "ce6137ffdcd960f6",
+      "source": "Prompt sent to the agent"
+    },
+    "Replied": {
+      "hash": "1cd7fa936258e09c",
+      "source": "Replied"
+    },
+    "Replying to an earlier message": {
+      "hash": "2231971fd871b51a",
+      "source": "Replying to an earlier message"
+    },
+    "Showing {{shown}} of {{total}} messages.": {
+      "hash": "4935829c36b1f2b0",
+      "source": "Showing {{shown}} of {{total}} messages."
+    },
+    "Some of this event could not be loaded.": {
+      "hash": "5ffade9ebf97ed76",
+      "source": "Some of this event could not be loaded."
+    },
+    "Some older messages were not checked in busy channels: {{channels}}": {
+      "hash": "1e48ee0b8f926fe3",
+      "source": "Some older messages were not checked in busy channels: {{channels}}"
+    },
+    "Technical details & standing instructions": {
+      "hash": "6005d91fcdd9e98d",
+      "source": "Technical details & standing instructions"
+    },
+    "Watch alert": {
+      "hash": "c839bdfc58fe14aa",
+      "source": "Watch alert"
+    },
+    "Watching for: {{topic}}": {
+      "hash": "893bfb0ebce7ddfd",
+      "source": "Watching for: {{topic}}"
     }
   }
 }

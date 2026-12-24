@@ -1,4 +1,8 @@
 import {
+  DISCORD_EVENTS_THREAD_ID,
+  simulatorDiscordEvents,
+} from "./discordEventsFixture"
+import {
   AGENT_HANDOFF_THREAD_ID,
   agentHandoffConversation,
 } from "./agentHandoffFixture"
@@ -684,6 +688,20 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-30T02:00:00.000Z",
     updatedAt: "2026-04-30T02:30:00.000Z",
+  },
+  {
+    // Bittensor Discord webhook batches and a watch alert, resting as Discord
+    // event rows, beside a typed turn that only quotes their header.
+    id: DISCORD_EVENTS_THREAD_ID,
+    type: "chat",
+    title: "Discord Events QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T03:00:00.000Z",
+    updatedAt: "2026-04-30T03:30:00.000Z",
   },
   {
     // FB-128: Main Ditto hands work to other agents with message_agent; each
@@ -1880,6 +1898,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [DISCORD_EVENTS_THREAD_ID, simulatorDiscordEvents()],
   [AGENT_HANDOFF_THREAD_ID, agentHandoffConversation()],
   [CHAT_OVERFLOW_THREAD_ID, chatOverflowConversation()],
   [

@@ -23,6 +23,11 @@ export interface AgentActivityGroup {
   senders: readonly string[]
   /** Agent/MCP notes in the group. */
   messages: number
+  /**
+   * Set when every note is a Discord gateway event: where they came from
+   * ("SN118 #118"), distinct, in first-seen order.
+   */
+  discordSources?: readonly string[]
 }
 
 export interface AgentActivityGroupPosition {
@@ -36,6 +41,9 @@ export interface AgentActivityGroupOptions {
   isNote: (message: Memory) => boolean
   /** Who a note came from ("Claude", "Gmail Desk"); "" when unknown. */
   senderOf: (message: Memory) => string
+  /** Where a Discord gateway event came from ("" if unnamed); null for
+   * anything else. */
+  discordSourceOf?: (message: Memory) => string | null
   /** Rows that must stay on screen: the latest turn and any live one. */
   isPinned: (message: Memory) => boolean
 }
@@ -58,11 +66,18 @@ export function agentActivityGroups(
         const name = options.senderOf(entry.message).trim()
         if (name && !senders.includes(name)) senders.push(name)
       }
+      const sources = messages.map(
+        (entry) => options.discordSourceOf?.(entry.message) ?? null
+      )
+      const discordSources = sources.every((source) => source !== null)
+        ? [...new Set(sources.filter(Boolean))]
+        : undefined
       const group: AgentActivityGroup = {
         id: run[0]!.key,
         memberKeys: run.map((entry) => entry.key),
         senders,
         messages: messages.length,
+        ...(discordSources ? { discordSources } : {}),
       }
       run.forEach((entry, index) => positions.set(entry.key, { group, index }))
     }
@@ -82,17 +97,19 @@ export function agentActivityGroups(
 }
 
 /**
- * The collapsed row's summary: up to two senders then "+N", and the counts.
+ * The collapsed row's summary: up to two senders (or, for a run of Discord
+ * events, channels) then "+N", and the counts.
  * Returned in parts so the caller can translate each one.
  */
 export function agentActivityGroupSummary(group: AgentActivityGroup): {
   names: string
   more: number
 } {
-  const shown = group.senders.slice(0, 2)
+  const all = group.discordSources ?? group.senders
+  const shown = all.slice(0, 2)
   return {
     names: shown.join(", "),
-    more: Math.max(0, group.senders.length - shown.length),
+    more: Math.max(0, all.length - shown.length),
   }
 }
 
