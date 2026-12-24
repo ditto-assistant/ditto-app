@@ -11420,10 +11420,6 @@ html.dark .mobile-sidebar-wave {
   margin: 12px 16px 16px;
 }
 
-.settings-loading-list > * + * {
-  border-top: 1px solid var(--app-line);
-}
-
 .settings-row-expanded {
   align-items: flex-start;
   flex-direction: column;
