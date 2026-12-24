@@ -2490,6 +2490,9 @@ function ShellHeader(props: {
           data-presentation={
             props.docked || props.isDesktop ? "side" : "drawer"
           }
+          // Outlives the stage's own data-docked, so the panel leaves from
+          // the place it was docked in.
+          data-docked={props.docked ? "true" : undefined}
           data-file-preview={directory.previewTarget() ? "true" : undefined}
           data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"

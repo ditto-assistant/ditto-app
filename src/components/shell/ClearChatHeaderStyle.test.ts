@@ -31,3 +31,16 @@ describe("clear desktop header over the main chat", () => {
     )
   })
 })
+
+describe("docked chat details on desktop", () => {
+  it("fills the window's height, with the bar's actions in its title row", () => {
+    const panel = shell.match(
+      /\[data-presentation="side"\]\[data-docked="true"\]:not\(\s*\[data-fullscreen="true"\]\s*\)\s*\{([^}]*)\}/
+    )?.[1]
+    expect(panel).toContain("inset: 0 0 auto auto;")
+    expect(panel).toContain("height: 100dvh;")
+    expect(shell).toMatch(
+      /\.shell-stage\[data-docked\][^{]*> \.header-actions\s*\{\s*margin-right: var\(--details-actions-offset\);/
+    )
+  })
+})

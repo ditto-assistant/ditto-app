@@ -3174,15 +3174,16 @@ html:not(.dark) .studio-shell.product-shell {
 /* Both columns resolve their percentages against the same stage. */
 .studio-shell.product-shell .shell-stage[data-docked] {
   grid-template-columns: minmax(0, 1fr);
+}
+.studio-shell.product-shell .shell-stage {
   --inspector-width: clamp(
     320px,
     var(--details-size, 38%),
     min(440px, 100% - 380px)
   );
 }
-.studio-shell.product-shell
-  .shell-stage[data-docked]:has([data-file-preview="true"]),
-.studio-shell.product-shell .shell-stage[data-docked][data-resized] {
+.studio-shell.product-shell .shell-stage:has([data-file-preview="true"]),
+.studio-shell.product-shell .shell-stage[data-resized] {
   --inspector-width: clamp(320px, var(--details-size, 52%), 100% - 380px);
 }
 .studio-shell.product-shell .shell-stage[data-docked] > main#main-content {
@@ -3203,6 +3204,88 @@ html:not(.dark) .studio-shell.product-shell {
   background: var(--app-surface);
   box-shadow: none;
   clip-path: none;
+}
+/* On desktop the docked panel is a full-height column. It covers the bar's
+   right end, so the bar's own controls move into the space that is left: the
+   title centres over the chat, and the actions sit in the panel's title row,
+   just left of its buttons. */
+@media (min-width: 1024px) {
+  .studio-shell.product-shell
+    .shell-stage
+    .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-docked="true"]:not(
+      [data-fullscreen="true"]
+    ) {
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: var(--inspector-width);
+    height: 100dvh;
+    max-height: none;
+    padding-top: var(--app-desktop-safe-top, 0px);
+    border: 0;
+    border-left: 1px solid var(--app-line);
+    border-radius: 0;
+    background: var(--app-surface);
+    box-shadow: none;
+  }
+  .studio-shell .shell-header[data-device="desktop"] > .header-actions {
+    /* The panel's title row: 20px inset, 44px buttons overlapping by 2px, and
+       an 8px gap, less the bar's own 16px inset. */
+    --details-button-count: 2;
+    --details-actions-offset: calc(
+      var(--details-button-count) * 42px + 2px + 10px + 8px - 16px
+    );
+    z-index: 2;
+    transition: margin-right 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]
+    > .header-actions {
+    margin-right: var(--details-actions-offset);
+  }
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header:has(.context-pane__close:nth-of-type(3))
+    > .header-actions {
+    --details-button-count: 3;
+  }
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header:has(.context-pane__close:only-of-type)
+    > .header-actions {
+    --details-button-count: 1;
+  }
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]
+    .studio-breadcrumbs {
+    left: calc((100% - var(--inspector-width)) / 2);
+    max-width: calc(100% - var(--inspector-width) - 2 * 64px);
+  }
+  /* A file opened straight from the chat has its own toolbar and no title
+     row, so the actions stay over the chat, beside the panel. */
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
+      :has(.context-pane__close)
+    )
+    > .header-actions {
+    margin-right: calc(var(--inspector-width) + 16px);
+  }
+  .studio-shell
+    .shell-stage[data-docked]
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
+      :has(.context-pane__close)
+    )
+    .studio-breadcrumbs {
+    max-width: calc(100% - var(--inspector-width) - 2 * 104px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell .shell-header[data-device="desktop"] > .header-actions {
+    transition: none;
+  }
 }
 .details-divider {
   position: absolute;
