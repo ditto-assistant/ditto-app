@@ -117,6 +117,7 @@ import {
 import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import { isFilePreviewReturnFocusAvailable } from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
   rightSidebarDirectPreview,
@@ -126,6 +127,7 @@ import {
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  takeDirectPreviewOpener,
 } from "@/hooks/useArtifactViewer"
 import { floatingChatYielded } from "./floatingChatYield"
 import { msg, T, useT } from "@/i18n"
@@ -1692,6 +1694,7 @@ function ShellHeader(props: {
     } else {
       setRightSidebarFullscreen(false)
       setRightSidebarDirectPreview(false)
+      const previewOpener = takeDirectPreviewOpener()
       // Only a drawer that was open has focus to give back. This also runs once
       // at startup, where it would put a focus ring on the title.
       const hadFocus =
@@ -1714,13 +1717,16 @@ function ShellHeader(props: {
         )
           return
         const target =
-          contextReturnFocus === contextTrigger && contextTrigger?.isConnected
-            ? contextTrigger
-            : compactAgentHeader() && agentMenuTrigger?.isConnected
-              ? agentMenuTrigger
-              : contextTrigger?.isConnected
-                ? contextTrigger
-                : contextReturnFocus
+          previewOpener && isFilePreviewReturnFocusAvailable(previewOpener)
+            ? previewOpener
+            : contextReturnFocus === contextTrigger &&
+                contextTrigger?.isConnected
+              ? contextTrigger
+              : compactAgentHeader() && agentMenuTrigger?.isConnected
+                ? agentMenuTrigger
+                : contextTrigger?.isConnected
+                  ? contextTrigger
+                  : contextReturnFocus
         if (target?.isConnected) target.focus({ preventScroll: true })
       })
       if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
@@ -2547,7 +2553,12 @@ function ShellHeader(props: {
           data-file-preview={directory.previewTarget() ? "true" : undefined}
           data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"
-          aria-label="Chat details"
+          aria-label={
+            rightSidebarDirectPreview() &&
+            directory.previewTarget()?.inChatDetails
+              ? t(msg("File preview"))
+              : t(msg("Chat details"))
+          }
           tabindex="-1"
           data-active={contextDrawerOpen() ? "true" : "false"}
           inert={!contextDrawerOpen()}

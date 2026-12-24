@@ -98,6 +98,7 @@ import {
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -140,6 +141,7 @@ const mocks = vi.hoisted(() => ({
     artifactId: string
     agentId: string
     artifact: null
+    inChatDetails?: boolean
   } | null,
   closeFilePreview: vi.fn(),
   openFiles: vi.fn(),
@@ -1939,6 +1941,43 @@ describe("Shell desktop sidebar", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
     expect(mocks.closeFilePreview).toHaveBeenCalledOnce()
+  })
+
+  it("names a chat attachment's preview and returns focus to the attachment on Escape", async () => {
+    mocks.mainSurface = "chat"
+    render(() => {
+      const { viewArtifact } = useArtifactViewer()
+      return (
+        <Shell
+          chatFeed={
+            <button
+              type="button"
+              onClick={() => {
+                mocks.previewTarget = {
+                  artifactId: "note.md",
+                  agentId: "agent-1",
+                  artifact: null,
+                  inChatDetails: true,
+                }
+                viewArtifact("note.md", "agent-1")
+              }}
+            >
+              Open note
+            </button>
+          }
+        />
+      )
+    })
+    const attachment = screen.getByRole("button", { name: "Open note" })
+    attachment.focus()
+    await fireEvent.click(attachment)
+    const pane = await screen.findByRole("region", { name: "File preview" })
+    const close = await within(pane).findByRole("button", {
+      name: "Back to files",
+    })
+    close.focus()
+    await fireEvent.keyDown(close, { key: "Escape" })
+    await waitFor(() => expect(document.activeElement).toBe(attachment))
   })
 
   it("keeps the file preview over the same chat when the viewport narrows", async () => {
