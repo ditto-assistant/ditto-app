@@ -56,6 +56,25 @@ function getActiveElementForFocusRestore() {
   return activeElement
 }
 
+/** The control that is opening a dialog; for a menu item, its menu's trigger. */
+export function captureDialogOpener(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const active = document.activeElement
+  const menuTriggerId = active
+    ?.closest("[role=menu]")
+    ?.getAttribute("aria-labelledby")
+  const opener =
+    (menuTriggerId && document.getElementById(menuTriggerId)) || active
+  if (
+    opener instanceof HTMLElement &&
+    opener !== document.body &&
+    opener !== document.documentElement
+  ) {
+    return opener
+  }
+  return null
+}
+
 function isModalPortalContainer(element: Element) {
   return (
     element.id === "modal-root" ||
