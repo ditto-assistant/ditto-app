@@ -61,3 +61,12 @@ describe("docked notifications on desktop", () => {
     expect(panel).toContain("height: 100dvh;")
   })
 })
+
+describe("desktop sidebar edge", () => {
+  it("runs straight to the bottom, with no rounded corner", () => {
+    expect(shell).not.toContain("--app-shell-corner-radius")
+    expect(shell).toMatch(
+      /\.studio-shell \.desktop-sidebar \{[^}]*border-radius: 0;/
+    )
+  })
+})
