@@ -1,9 +1,46 @@
 import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
-import { VaultSecrets } from "@/components/sovereign/VaultSecrets"
 import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
+import {
+  AboutTabContent,
+  AccountTabContent,
+  AgentsSurface,
+  AppsTabContent,
+  ArchivedTabContent,
+  ConsolesTabContent,
+  DevTabContent,
+  DittoCodeTabContent,
+  EmailSequencesTabContent,
+  FeedbackTabContent,
+  FriendsTabContent,
+  ImportTabContent,
+  InstructionExtensionsSection,
+  KeyboardShortcutsTabContent,
+  KnowledgeGraphsTabContent,
+  LocalComputerTabContent,
+  MCPKeysTabContent,
+  MCPServersTabContent,
+  MergeSettingsGroups,
+  ModelPreferencesModal,
+  NotificationsTabContent,
+  PassportTabContent,
+  PreferencesTabContent,
+  ReceiptsTabContent,
+  ReferralsTabContent,
+  SecretsTabContent,
+  SecurityKeysTabContent,
+  SkillsTabContent,
+  SovereignMemorySection,
+  StandingApprovalsTabContent,
+  StorageTabContent,
+  TeleportTabContent,
+  UsageTabContent,
+  VaultSecrets,
+  VoiceSettingsContent,
+  WorkflowsSurface,
+} from "./settingsPages"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   type Accessor,
@@ -21,42 +58,7 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
-import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
-import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
-import AgentsSurface from "@/components/shell/AgentsSurface"
-import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
-import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
-import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
-import DevTabContent from "@/components/modals/Settings/DevTabContent"
-import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
-import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
-import LocalComputerTabContent from "@/components/modals/Settings/LocalComputerTabContent"
-import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
-import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
-import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
-import { SovereignMemorySection } from "@/components/modals/Settings/SovereignMemoryPanel"
-import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
-import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
-import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
-import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
-import SecurityKeysTabContent from "@/components/modals/Settings/SecurityKeysTabContent"
-import StandingApprovalsTabContent from "@/components/modals/Settings/StandingApprovalsTabContent"
-import SkillsTabContent from "@/components/modals/Settings/SkillsTabContent"
-import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
-import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
-import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
-import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
-import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
-import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
-import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
-import EmailSequencesTabContent from "@/components/modals/Settings/EmailSequencesTabContent"
-import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
-import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
-import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
-import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
-import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
@@ -94,6 +96,8 @@ import {
 } from "./settingsNav"
 import SettingsPageTabs, { settingsStripTab } from "./SettingsPageTabs"
 import { DEFAULT_SETTINGS_TAB, settingsTabLayout } from "@/lib/navigationSpaces"
+// Shared by the search fields on several pages, so it loads with the frame.
+import "@/components/shell/StudioDirectories.css"
 import "./SettingsMobileCraft.css"
 import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
 import type { JSX } from "@solidjs/web"
