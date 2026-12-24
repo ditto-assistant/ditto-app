@@ -368,8 +368,8 @@ const fontResource = (font: PdfTextLine["font"]) => {
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 
-const blobToJpegImageAsset = async (
-  blob: Blob
+const toJpegImageAsset = async (
+  source: Blob | string
 ): Promise<PdfImageAsset | null> => {
   if (
     typeof document === "undefined" ||
@@ -379,7 +379,8 @@ const blobToJpegImageAsset = async (
     return null
   }
 
-  const objectURL = URL.createObjectURL(blob)
+  const objectURL =
+    typeof source === "string" ? source : URL.createObjectURL(source)
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const element = new Image()
@@ -423,16 +424,19 @@ const blobToJpegImageAsset = async (
   } catch {
     return null
   } finally {
-    URL.revokeObjectURL(objectURL)
+    if (typeof source !== "string") URL.revokeObjectURL(objectURL)
   }
 }
 
 const defaultLoadImage = async (src: string): Promise<PdfImageAsset | null> => {
+  // Desktop permits inline images through img-src, while fetching data URLs
+  // is blocked by connect-src. Use the image decoder for those local bytes.
+  if (/^data:image\//i.test(src)) return toJpegImageAsset(src)
   if (typeof fetch === "undefined") return null
   try {
     const response = await fetch(src)
     if (!response.ok) return null
-    return blobToJpegImageAsset(await response.blob())
+    return toJpegImageAsset(await response.blob())
   } catch {
     return null
   }

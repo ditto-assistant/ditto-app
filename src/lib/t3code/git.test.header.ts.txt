@@ -1,0 +1,12 @@
+// Ported from T3 Code packages/shared/src/git.test.ts (MIT, (c) 2026 T3 Tools
+// Inc.): the cases for the branch-naming functions in ./git.ts.
+import { describe, expect, it } from "vitest"
+
+import {
+  formatGeneratedBranchName,
+  isTemporaryWorktreeBranch,
+  resolveAutoFeatureBranchName,
+  sanitizeFeatureBranchName,
+  WORKTREE_BRANCH_PREFIX,
+} from "./git"
+

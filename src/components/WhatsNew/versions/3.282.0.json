@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start a local browser on your Mac",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set up Ditto Browser for local computer tasks",
+          "description": "When local browser features are available, Ditto Desktop can use its signed Ditto Browser app to launch a browser for computer tasks. Find local browser setup alongside your other computer settings."
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,11 @@ export type NotifyErrorOptions = {
   onRetry?: () => void
   /** Stable toast id: re-raising the same failure updates in place. */
   id?: string
+  /**
+   * Show as a transient toast only: do not persist to the notification drawer,
+   * unread count, or `/api/v5/notifications/errors` (DITTO-3586).
+   */
+  transient?: boolean
 }
 
 export function errorActionLabel(
@@ -37,6 +42,8 @@ export function errorActionLabel(
       return t(msg("See plans"))
     case "update_settings":
       return t(msg("Open settings"))
+    case "update_app":
+      return t(msg("Update Ditto"))
     case "reconnect":
       return t(msg("Reconnect"))
     case "retry":
@@ -78,6 +85,7 @@ export function notifyError(
   fileErrorNotification(ue, {
     where: options.where,
     id: options.id,
+    retention: options.transient ? "transient" : "history",
     actions: [
       ...(primary
         ? [{ id: "primary", label: primary.label, role: "primary" as const }]

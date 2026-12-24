@@ -107,18 +107,18 @@ describe("memory deletion feedback", () => {
     flush()
     expect(notificationPeekQueue()).toEqual([id])
     flush()
-    expect(notificationList()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(0)
     flush()
     expect(notificationPeek()).toMatchObject({
       id,
       title: "Failed to delete memory",
-      feedback: { status: "error", duration: 8000 },
+      feedback: { status: "error", duration: 8000, retention: "transient" },
     })
     vi.advanceTimersByTime(8000)
     flush()
     expect(notificationPeek()).toBeUndefined()
     flush()
-    expect(notificationList()[0].feedback?.status).toBe("error")
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("does not start a delete or loading notice without auth or an id", async () => {

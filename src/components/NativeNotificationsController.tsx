@@ -17,6 +17,10 @@ import {
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
 import { ingestSocketNotification } from "@/components/notifications/notificationList"
+import {
+  allowToolApproval,
+  declineToolApproval,
+} from "@/hooks/toolApprovalDecisions"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
@@ -26,6 +30,7 @@ import {
   useNotificationTapRouter,
 } from "@/hooks/useNotificationTapRouter"
 import { handleIncomingNotification } from "@/hooks/useNotifications"
+import { resolveNotificationApprovalAction } from "@/lib/notificationApprovalAction"
 import { setActivityIslandDynamicIslandCapability } from "@/lib/activityIslandDevice"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
@@ -267,7 +272,11 @@ export default function NativeNotificationsController() {
             `${Date.now()}`
           const title = event.notification.title || "Ditto update"
           const body = event.notification.body || "Something changed."
+          const completion =
+            dataString(data, "kind", "type", "notificationType") ===
+            "workflow_run_finished"
           const canOpen =
+            completion ||
             Boolean(jobTarget) ||
             Boolean(dataString(data, "href")) ||
             dataString(data, "kind", "type", "notificationType") ===
@@ -290,10 +299,12 @@ export default function NativeNotificationsController() {
               : undefined,
             onAction: canOpen
               ? () =>
-                  openNotificationFromData(
-                    event.notification.data,
-                    parsed.success ? parsed.data : undefined
-                  )
+                  completion
+                    ? handleNotificationTap({ id, title, body, data })
+                    : openNotificationFromData(
+                        event.notification.data,
+                        parsed.success ? parsed.data : undefined
+                      )
               : undefined,
           })
         })
@@ -302,6 +313,33 @@ export default function NativeNotificationsController() {
         await FirebaseMessaging.addListener(
           "notificationActionPerformed",
           (event) => {
+            const resolved = resolveNotificationApprovalAction(
+              event.actionId,
+              notificationData(event.notification.data)
+            )
+            if (resolved?.kind === "approve") {
+              void allowToolApproval(resolved.approvalId, {
+                fromNotification: true,
+              }).finally(() => {
+                void refreshNotificationInbox()
+              })
+              return
+            }
+            if (resolved?.kind === "approve-15m") {
+              void allowToolApproval(resolved.approvalId, {
+                fromNotification: true,
+                grantDurationMinutes: resolved.grantDurationMinutes,
+              }).finally(() => {
+                void refreshNotificationInbox()
+              })
+              return
+            }
+            if (resolved?.kind === "deny") {
+              void declineToolApproval(resolved.approvalId).finally(() => {
+                void refreshNotificationInbox()
+              })
+              return
+            }
             handleNotificationTap({
               id: event.notification.id,
               title: event.notification.title,

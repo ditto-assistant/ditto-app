@@ -9,6 +9,7 @@ import {
   isUnsavedMessageId,
   linkPendingDeleteTurn,
   loadPendingDeletesForAccount,
+  rememberDeletedMessage,
   requestPendingMessageDelete,
   resetPendingMessageDeletesForTesting,
   setPendingDeleteHost,
@@ -358,5 +359,87 @@ describe("pending message deletes", () => {
     rememberMessageRenderKey("pair-8", "remote-turn-8")
     expect(isMessagePendingDelete("pair-8")).toBe(false)
     expect(cancelTurn).not.toHaveBeenCalled()
+  })
+})
+
+describe("deleted saved pairs", () => {
+  it("hides a deleted pair across reloads without deleting it again", async () => {
+    rememberDeletedMessage("pair-gone")
+    expect(isMessagePendingDelete("pair-gone")).toBe(true)
+    expect(
+      withoutPendingDeletes([{ id: "pair-gone" }, { id: "pair-kept" }])
+    ).toEqual([{ id: "pair-kept" }])
+
+    // A reload reads the tombstone back; it is already deleted, so nothing
+    // is sent to the server.
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a")
+    await settle()
+    expect(isMessagePendingDelete("pair-gone")).toBe(true)
+    expect(mocks.deleteConversation).not.toHaveBeenCalled()
+
+    // Another account never sees it.
+    loadPendingDeletesForAccount("user-b")
+    expect(isMessagePendingDelete("pair-gone")).toBe(false)
+  })
+
+  it("ignores client-only ids and pairs it already tracks", () => {
+    rememberDeletedMessage("remote-turn")
+    expect(isMessagePendingDelete("remote-turn")).toBe(false)
+    rememberDeletedMessage("pair-twice")
+    rememberDeletedMessage("pair-twice")
+    expect(
+      JSON.parse(
+        localStorage.getItem("ditto:pending-message-deletes:user-a") ?? "[]"
+      )
+    ).toHaveLength(1)
+  })
+
+  it("records a confirmed delete on a tombstone whose own delete gave up", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-30")
+    rememberMessageRenderKey("pair-30", "remote-turn-30")
+    await vi.advanceTimersByTimeAsync(60_000)
+    const attempts = mocks.deleteConversation.mock.calls.length
+
+    // The user deletes the pair another way and the server confirms it.
+    rememberDeletedMessage("pair-30")
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(isMessagePendingDelete("pair-30")).toBe(true)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(attempts)
+  })
+
+  it("stops retrying a pair once another delete confirmed it", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-31")
+    rememberMessageRenderKey("pair-31", "remote-turn-31")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+
+    rememberDeletedMessage("pair-31")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a just-confirmed delete when the cap is full of pending work", () => {
+    const now = Date.now()
+    // 100 rows deleted while saving whose turns never reached a pair.
+    for (let index = 0; index < 100; index++)
+      requestPendingMessageDelete(`remote-turn-p${index}`, { now: now + index })
+    rememberDeletedMessage("pair-confirmed", { now: now + 200 })
+    expect(isMessagePendingDelete("pair-confirmed")).toBe(true)
+    expect(isMessagePendingDelete("remote-turn-p0")).toBe(true)
+  })
+
+  it("expires with the other tombstones", () => {
+    const now = Date.now()
+    rememberDeletedMessage("pair-old", { now: now - 25 * 60 * 60 * 1000 })
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a", now)
+    expect(isMessagePendingDelete("pair-old")).toBe(false)
   })
 })

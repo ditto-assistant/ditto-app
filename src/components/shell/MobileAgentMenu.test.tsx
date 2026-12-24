@@ -21,7 +21,6 @@ describe("MobileAgentMenu", () => {
         onSearch={vi.fn()}
         onNotifications={vi.fn()}
         onDetails={vi.fn()}
-        onHome={vi.fn()}
         onTemporaryChat={vi.fn()}
       />
     ))
@@ -95,5 +94,22 @@ describe("MobileAgentMenu", () => {
     expect(
       screen.getByRole("button", { name: "Chat actions" })
     ).toBeInTheDocument()
+  })
+
+  it("opens on the first touch tap with expanded state and floating-menu classes", async () => {
+    const { trigger, onOpen } = setup()
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    await fireEvent.pointerUp(trigger, { button: 0, pointerType: "touch" })
+    await fireEvent.click(trigger)
+    flush()
+    const menu = await screen.findByRole("menu")
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(trigger).toHaveAttribute("data-expanded")
+    expect(menu).toHaveClass(
+      "floating-menu",
+      "portal-scope",
+      "mobile-agent-menu-content"
+    )
   })
 })

@@ -56,9 +56,11 @@ export function parseCreditsInput(
   text: string,
   max: number
 ): { ok: true; credits: number } | { ok: false; reason: "invalid" | "max" } {
-  const cleaned = text.trim().replace(/[,\s_]/g, "")
-  if (cleaned === "") return { ok: true, credits: 0 }
-  if (!/^\d+$/.test(cleaned)) return { ok: false, reason: "invalid" }
+  const value = text.trim()
+  // A misplaced decimal comma must never silently multiply a fee.
+  if (!/^(?:\d+|\d{1,3}(?:[, _]\d{3})+)$/.test(value))
+    return { ok: false, reason: "invalid" }
+  const cleaned = value.replace(/[, _]/g, "")
   const credits = Number(cleaned)
   // Past the safe-integer range is over any limit there is, and with no limit
   // it is simply not a number of credits this page can send.

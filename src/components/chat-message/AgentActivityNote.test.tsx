@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import { AgentActivityNote } from "./AgentActivityNote"
 
@@ -74,6 +75,75 @@ describe("AgentActivityNote", () => {
     // what pressing the row does, since no link is drawn.
     expect(trigger.getAttribute("aria-label")).toBe(
       "Saved to memory by Codex. Completed hourly triage. Open the saved memory"
+    )
+  })
+
+  // DITTO-4220: the preview often ends in its own mark, and a share
+  // notification opens with a decorative paperclip.
+  it.each([
+    [
+      '📎 Sam Example shared "report.html" with you.',
+      'Sam Example shared "report.html" with you.',
+    ],
+    ["Did the nightly run finish?", "Did the nightly run finish?"],
+  ])(
+    "reads %s with one mark and leaves the row as written",
+    (preview, spoken) => {
+      render(() => (
+        <AgentActivityNote
+          kind="saved"
+          label="Saved to memory by notification"
+          preview={preview}
+          pairId="pair-share"
+        >
+          {() => <p>saved</p>}
+        </AgentActivityNote>
+      ))
+      const trigger = screen.getByTestId("agent-activity-note-trigger")
+      expect(trigger.getAttribute("aria-label")).toBe(
+        `Saved to memory by notification. ${spoken} Open the saved memory`
+      )
+      expect(trigger.textContent).toContain(preview)
+    }
+  )
+
+  // FB-116: a reply Ditto is writing to another agent rests folded in this
+  // note, so its body (and the feed's typing dots) never reach the screen.
+  // The note itself has to look alive while the turn streams, and stop the
+  // moment it finishes.
+  it("animates while Ditto replies to an agent and stops when the turn ends", () => {
+    const [live, setLive] = createSignal(true)
+    render(() => (
+      <AgentActivityNote
+        kind="exchange"
+        label="Message from Claude Code via MCP"
+        preview="Summarise the launch thread"
+        pairId="pair-live"
+        live={live()}
+      >
+        {() => <p>reply</p>}
+      </AgentActivityNote>
+    ))
+    const trigger = screen.getByTestId("agent-activity-note-trigger")
+    const indicator = screen.getByTestId("agent-replying-indicator")
+    expect(trigger.contains(indicator)).toBe(true)
+    const dots = indicator.querySelector(".chat-typing-dots")
+    expect(dots).not.toBeNull()
+    expect(dots?.children).toHaveLength(3)
+    expect(indicator.textContent).toContain("replying…")
+    expect(indicator).toHaveAttribute("aria-hidden", "true")
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Message from Claude Code via MCP. Ditto is replying. Summarise the launch thread. Open the exchange"
+    )
+    expect(trigger).toHaveAttribute("aria-busy", "true")
+
+    setLive(false)
+    flush()
+    expect(screen.queryByTestId("agent-replying-indicator")).toBeNull()
+    expect(trigger.querySelector(".chat-typing-dots")).toBeNull()
+    expect(trigger).not.toHaveAttribute("aria-busy")
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Message from Claude Code via MCP. Summarise the launch thread. Open the exchange"
     )
   })
 })

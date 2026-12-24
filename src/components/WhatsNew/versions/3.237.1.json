@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the Apps list compact",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See app tiles without labels",
+          "description": "App names are now consistently hidden in the Apps section, keeping the sidebar focused on its compact app tiles."
+        }
+      ]
+    }
+  ]
+}

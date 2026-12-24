@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to chat after a missing link",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Main Ditto available when a chat link fails",
+          "description": "If you follow a link to a conversation you cannot access, Ditto now returns you to the main chat instead of showing an error page. The missing-chat notice remains clear without creating duplicate alerts."
+        }
+      ]
+    }
+  ]
+}

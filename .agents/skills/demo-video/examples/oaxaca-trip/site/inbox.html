@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+  The source insert for the email: Maya's inbox thread with the cooking class
+  confirmation and its update, as a local render of a Gmail thread view.
+  The messages are the scenario's fixtures (OAXACA_EMAILS in
+  src/simulator/scenarios/oaxacaTripFixtures.ts). Fictional sender; no
+  addresses on screen.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox</title>
+<style>
+  :root { --ink: #1f1f1f; --muted: #5e5e5e; --line: #e3e3e3; --hl: rgba(255, 213, 79, 0.55); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f8fc; font-family: "Roboto", "Google Sans", -apple-system, system-ui, sans-serif; color: var(--ink); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 36px 32px; }
+  .card { background: #fff; border-radius: 18px; padding: 30px 36px 34px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  h1 { font-size: 26px; font-weight: 400; margin: 0 0 22px; display: flex; align-items: center; gap: 12px; }
+  .chip { font-size: 12.5px; background: #ddd; border-radius: 4px; padding: 2px 7px; color: #444; }
+  .msg { display: grid; grid-template-columns: 48px 1fr auto; gap: 14px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .msg:first-of-type { border-top: 0; }
+  .av { width: 44px; height: 44px; border-radius: 50%; background: #2f6f60; color: #fff; display: grid; place-items: center; font-size: 19px; font-weight: 500; }
+  .from { font-size: 16px; font-weight: 600; }
+  .to { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+  .when { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+  .snip { font-size: 15px; color: var(--muted); margin-top: 4px; }
+  .body { grid-column: 2 / 4; font-size: 17px; line-height: 1.6; margin-top: 8px; }
+  .body p { margin: 0 0 12px; }
+  .collapsed { opacity: 0.85; }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <h1>Updated time: Saturday's class now starts at 10:30 AM <span class="chip">Inbox</span></h1>
+  <div class="msg collapsed">
+    <div class="av">C</div>
+    <div><div class="from">Casa Molcajete Cooking School</div><div class="snip">Hi Maya, you and Theo are booked for Saturday's mole and tamales class. Class starts at 9:00 AM…</div></div>
+    <div class="when">Nov 20</div>
+  </div>
+  <div class="msg">
+    <div class="av">C</div>
+    <div><div class="from">Casa Molcajete Cooking School</div><div class="to">to me</div></div>
+    <div class="when">Dec 9, 12:40 PM</div>
+    <div class="body">
+      <p>Hi Maya, a quick change: <span id="new-time">Saturday&#39;s class now starts at 10:30 AM</span> instead of 9:00 AM.</p>
+      <p>Everything else stays the same. See you soon!</p>
+    </div>
+  </div>
+</div></div>
+</body>
+</html>

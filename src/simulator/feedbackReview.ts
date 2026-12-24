@@ -21,6 +21,11 @@ import {
   prepareTelegramApprovalReview,
   TelegramApprovalReview,
 } from "./TelegramApprovalReview"
+import {
+  ConnectedSendReview,
+  prepareConnectedSendReview,
+} from "./ConnectedSendReview"
+import type { ConnectedSendVariant } from "./connectedSendReviewRequests"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -55,6 +60,10 @@ import {
   dismissNotificationPeek,
   getNotification,
   getNotificationIds,
+  type Notification,
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -62,16 +71,11 @@ import {
   setNotificationRuntime,
   toggleNotificationsPopover,
   upsertNotification,
-  notificationPeek,
-  notificationPeekQueue,
-  notificationList,
-  type Notification,
 } from "@/components/notifications/notificationList"
 import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {
   getUpdateState,
   setUpdateActivationReviewState,
-  UPDATE_COMPLETED,
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
@@ -170,14 +174,14 @@ export function installSimulatorFeedbackReview(
     clearFeedbackReviewRequests()
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
+    clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
-    // activation signals again; otherwise a completed row can reappear in the
-    // next scenario simply because applying/error changed.
+    // activation signals again.
     window.dispatchEvent(
-      new CustomEvent(UPDATE_COMPLETED, {
+      new CustomEvent(UPDATE_READY, {
         detail: {
           ...getUpdateState(),
           status: "idle",
@@ -348,6 +352,33 @@ export function installSimulatorFeedbackReview(
         } as const
         const id = prepareTelegramApprovalReview(variants[name])
         mountView(() => createComponent(TelegramApprovalReview, { id }))
+        break
+      }
+      case "send-whatsapp":
+      case "send-slack-self":
+      case "send-gmail":
+      case "send-gmail-html":
+      case "send-gmail-html-images":
+      case "send-gmail-sender-unknown":
+      case "send-gmail-contacts-off":
+      case "send-gmail-contacts-failing":
+      case "send-gmail-uncertain":
+      case "send-gmail-sender-changed":
+      case "send-outlook":
+      case "send-outlook-reply":
+      case "send-outlook-draft":
+      case "send-gmail-reply":
+      case "send-slack-channel":
+      case "send-slack-blocks":
+      case "send-gmail-compose":
+      case "send-gmail-alias":
+      case "send-gmail-cc-only":
+      case "send-gmail-head-style":
+      case "send-gmail-remote-style":
+      case "send-outlook-reply-unknown": {
+        const variant = name.slice("send-".length) as ConnectedSendVariant
+        const id = prepareConnectedSendReview(variant)
+        mountView(() => createComponent(ConnectedSendReview, { id, variant }))
         break
       }
       case "groupme-delivered":
@@ -528,7 +559,39 @@ export function installSimulatorFeedbackReview(
           action: { label: "Reconnect", onClick: () => record("reconnect") },
         })
         break
-      case "update-ready":
+      case "update-ready": {
+        const readyRevision = catalogRevision
+        setUpdateActivationReviewState("ready")
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: {
+              ...getUpdateState(),
+              status: "update-ready",
+              needsRefresh: true,
+              justUpdated: false,
+            },
+          })
+        )
+        queueMicrotask(() => {
+          if (readyRevision !== catalogRevision) return
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: "Update available",
+            body: "New version ready. Drafts are kept.",
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration,
+              dismissible: true,
+            },
+          })
+        })
+        break
+      }
       case "update-applying":
       case "update-error":
       case "history-update-applying":
@@ -536,9 +599,7 @@ export function installSimulatorFeedbackReview(
         setUpdateActivationReviewState(
           name === "update-applying" || name === "history-update-applying"
             ? "applying"
-            : name === "update-error" || name === "history-update-error"
-              ? "error"
-              : "ready"
+            : "error"
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_READY, {
@@ -563,46 +624,6 @@ export function installSimulatorFeedbackReview(
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_ERROR, { detail: { outdated: true } })
-        )
-        break
-      case "history-updates":
-        setUpdateActivationReviewState("ready")
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
-        )
-        // Give the production controller a turn to retain the completed row
-        // before delivering the separate available-update event.
-        preparation = Promise.resolve().then(() => {
-          window.dispatchEvent(
-            new CustomEvent(UPDATE_READY, {
-              detail: {
-                ...getUpdateState(),
-                status: "update-ready",
-                needsRefresh: true,
-                justUpdated: false,
-              },
-            })
-          )
-          toggleNotificationsPopover(true)
-        })
-        break
-      case "update-completed":
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
         )
         break
       case "approval":
@@ -771,6 +792,14 @@ export function installSimulatorFeedbackReview(
           id: `review:workflow:${catalogRevision}`,
           kind: "workflow",
           serverKind: "workflow_needs_you",
+          actionable: true,
+          workflowQuestion: {
+            recipeId: "review-workflow",
+            runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
+            stepRunId: `${runId}-ask`,
+          },
           title: "Project summary needs your answer",
           body: "Choose how to prepare the summary.",
           href: `/ai/workflows?r=review-workflow&run=${runId}`,

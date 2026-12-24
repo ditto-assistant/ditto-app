@@ -2,7 +2,7 @@
 // tests. The mock server speaks the Contract 1 wire format so the real
 // session code runs unchanged against it.
 
-import { OUTPUT_SAMPLE_RATE, float32ToInt16, int16ToBase64 } from "./pcm.js";
+import { float32ToInt16, int16ToBase64, OUTPUT_SAMPLE_RATE } from "./pcm.js";
 
 // 1x1 JPEG; frames only need to be valid base64 for the protocol.
 const PIXEL_JPEG =

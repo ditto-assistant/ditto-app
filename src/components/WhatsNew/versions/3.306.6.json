@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Post to X from Desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Send approved posts and replies reliably",
+          "description": "X now accepts approved posts, replies, quotes, and reposts from Ditto Desktop. Ditto uses X's current posting actions, routes longer posts through X's long-post flow, and refreshes the actions when X updates them."
+        }
+      ]
+    }
+  ]
+}

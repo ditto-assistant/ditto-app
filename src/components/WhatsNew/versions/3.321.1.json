@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Answer workflow questions in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move through questions without leaving the conversation",
+          "description": "When a workflow needs several answers, you can page through its questions inline and see the right prompt as each answer is recorded."
+        }
+      ]
+    }
+  ]
+}

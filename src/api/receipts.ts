@@ -8,11 +8,17 @@ export const ReceiptSchema = z.object({
   id: z.number(),
   timestamp: z.string(),
   leg: z.string(),
+  category: z.string().optional(),
   serviceName: z.string().optional(),
   appID: z.string().optional(),
   model: z.string().optional(),
   provider: z.string().optional(),
   billing: z.string().optional(),
+  machineSize: z.string().optional(),
+  vcpu: z.number().optional(),
+  memoryGiB: z.number().optional(),
+  durationSeconds: z.number().optional(),
+  hourlyRateMicroUsd: z.number().optional(),
   dittoTokens: z.number().default(0),
   estimatedTokens: z.number().default(0),
   inputTokens: z.number().default(0),
@@ -74,6 +80,32 @@ export interface ReceiptPageAnchor {
   after?: ReceiptCursor
   /** Rows earlier pages of this session showed (0 on the first page). */
   shownBefore?: number
+}
+
+/**
+ * Plain-object copy of a page anchor. In Solid 2, `useQuery` exposes
+ * `data.nextAnchor` as a live projection proxy; storing that proxy in the
+ * signal that feeds `useReceiptsPage` creates a reactive cycle between the
+ * query's options memo and its own projection store, locking up and OOMing
+ * the tab on Next.
+ */
+export function snapshotReceiptAnchor(
+  anchor: ReceiptPageAnchor
+): ReceiptPageAnchor {
+  return {
+    offset: anchor.offset,
+    ...(anchor.shownBefore !== undefined
+      ? { shownBefore: anchor.shownBefore }
+      : {}),
+    ...(anchor.after
+      ? {
+          after: {
+            timestamp: anchor.after.timestamp,
+            id: anchor.after.id,
+          },
+        }
+      : {}),
+  }
 }
 
 export interface ReceiptsPage {

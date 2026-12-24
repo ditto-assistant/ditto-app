@@ -3,6 +3,8 @@ import {
   CONVERSATIONAL_ONBOARDING_MARKER,
   CONVERSATIONAL_ONBOARDING_STEPS,
   inConversationalOnboarding,
+  SETUP_STALE_AFTER_MS,
+  setupStale,
 } from "./conversationalOnboarding"
 
 const none = { exists: false, steps: {} }
@@ -127,5 +129,85 @@ describe("inConversationalOnboarding", () => {
         finished: false,
       })
     ).toBe(false)
+  })
+})
+
+describe("setupStale (DITTO-2985)", () => {
+  const now = Date.parse("2026-11-18T12:00:00Z")
+  const hoursAgo = (h: number) => new Date(now - h * 3600_000).toISOString()
+
+  it("lets go of a setup started more than a day ago, not before", () => {
+    expect(
+      setupStale({ startedAt: hoursAgo(25), termsAcceptedAt: null, now })
+    ).toBe(true)
+    expect(
+      setupStale({ startedAt: hoursAgo(23), termsAcceptedAt: null, now })
+    ).toBe(false)
+    expect(
+      setupStale({
+        startedAt: new Date(now - SETUP_STALE_AFTER_MS).toISOString(),
+        termsAcceptedAt: null,
+        now,
+      })
+    ).toBe(false)
+  })
+
+  it("starts the clock at the later of the record and the consent", () => {
+    // A record a visit created weeks ago never cuts a fresh setup short.
+    expect(
+      setupStale({
+        startedAt: hoursAgo(24 * 30),
+        termsAcceptedAt: hoursAgo(1),
+        now,
+      })
+    ).toBe(false)
+    expect(
+      setupStale({
+        startedAt: hoursAgo(1),
+        termsAcceptedAt: hoursAgo(48),
+        now,
+      })
+    ).toBe(false)
+  })
+
+  it("never calls an unknown start stale", () => {
+    expect(setupStale({ startedAt: null, termsAcceptedAt: null, now })).toBe(
+      false
+    )
+    expect(
+      setupStale({ startedAt: "not a date", termsAcceptedAt: undefined, now })
+    ).toBe(false)
+  })
+
+  it("drops a stale setup from the flow, but never the consent card", () => {
+    const inFlow = {
+      exists: true,
+      steps: { [CONVERSATIONAL_ONBOARDING_MARKER]: "completed" as const },
+    }
+    expect(
+      inConversationalOnboarding({
+        everAcceptedTerms: true,
+        profile: inFlow,
+        finished: false,
+        stale: true,
+      })
+    ).toBe(false)
+    expect(
+      inConversationalOnboarding({
+        everAcceptedTerms: true,
+        profile: inFlow,
+        finished: false,
+        stale: false,
+      })
+    ).toBe(true)
+    // Never agreed: the consent card is the way in, not a trap.
+    expect(
+      inConversationalOnboarding({
+        everAcceptedTerms: false,
+        profile: inFlow,
+        finished: false,
+        stale: true,
+      })
+    ).toBe(true)
   })
 })

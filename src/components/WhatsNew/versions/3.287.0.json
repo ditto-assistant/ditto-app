@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A smoother Ditto Desktop experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Run Ditto’s interface from the desktop app",
+          "description": "The packaged Desktop app now includes Ditto’s interface, providing a more consistent app experience when signing in and connecting supported services."
+        },
+        {
+          "type": "improved",
+          "title": "Connect services with Desktop sign-in",
+          "description": "Ditto Desktop now guides supported Google Workspace and other connected-service sign-ins through its desktop flow, including passkey guidance when needed."
+        }
+      ]
+    }
+  ]
+}

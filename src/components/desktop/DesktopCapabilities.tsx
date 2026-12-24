@@ -1,9 +1,19 @@
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import {
+  SettingsDisclosure,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
@@ -11,6 +21,7 @@ import { msg, T, useT } from "@/i18n"
 import type {
   DesktopBrowserStatus,
   DesktopCapabilityResult,
+  DesktopCliProxyStatus,
   DesktopEngine,
   DesktopMemoryMatch,
   DesktopMemoryStatus,
@@ -19,34 +30,12 @@ import type {
 } from "@/types/desktopCapabilities"
 
 const TERMINAL_KEY = "settings"
+const [piRefreshTick, setPiRefreshTick] = createSignal(0)
 
-// Local capabilities on this computer, scoped to the signed-in account. Each
-// section re-reads its state when the account changes, so one account never
-// sees another's index, runs or terminal.
-export default function DesktopCapabilities() {
-  const t = useT()
+function useAccountScopedRunner() {
   const { user } = useAuth()
-  const api = window.dittoDesktop?.capabilities
   const uid = () => user()?.uid
   const [failed, setFailed] = createSignal("")
-  const [memory, setMemory] = createSignal<DesktopMemoryStatus>()
-  const [progress, setProgress] = createSignal("")
-  const [query, setQuery] = createSignal("")
-  const [matches, setMatches] = createSignal<DesktopMemoryMatch[]>([])
-  const [pi, setPi] = createSignal<DesktopPiStatus>()
-  const [prompt, setPrompt] = createSignal("")
-  const [sessionId, setSessionId] = createSignal<string>()
-  const [streaming, setStreaming] = createSignal("")
-  const [engines, setEngines] = createSignal<DesktopEngine[]>([])
-  const [updating, setUpdating] = createSignal<string | null>(null)
-  const [terminalOpen, setTerminalOpen] = createSignal(false)
-  const [terminalOutput, setTerminalOutput] = createSignal("")
-  const [terminalInput, setTerminalInput] = createSignal("")
-  const [browser, setBrowser] = createSignal<DesktopBrowserStatus>()
-  const [address, setAddress] = createSignal("")
-  const [browserOpen, setBrowserOpen] = createSignal(false)
-  const [omnisynth, setOmnisynth] = createSignal<DesktopOmniSynthStatus>()
-  let browserFrame: HTMLDivElement | undefined
 
   async function run<T>(
     call: (uid: string) => Promise<DesktopCapabilityResult<T>> | undefined,
@@ -64,6 +53,19 @@ export default function DesktopCapabilities() {
     return result.value
   }
 
+  return { uid, failed, setFailed, run }
+}
+
+/** Local memory indexing, watched folders, export, and index search. */
+export function DesktopLocalMemoryPanel() {
+  const t = useT()
+  const api = window.dittoDesktop?.capabilities
+  const { uid, failed, setFailed, run } = useAccountScopedRunner()
+  const [memory, setMemory] = createSignal<DesktopMemoryStatus>()
+  const [progress, setProgress] = createSignal("")
+  const [query, setQuery] = createSignal("")
+  const [matches, setMatches] = createSignal<DesktopMemoryMatch[]>([])
+
   const refreshMemory = async () => {
     const value = await run(
       (id) => api?.memoryStatus(id),
@@ -71,75 +73,15 @@ export default function DesktopCapabilities() {
     )
     if (value) setMemory(value)
   }
-  const refreshPi = async () => {
-    const value = await run(
-      (id) => api?.piStatus(id),
-      t(msg("Couldn't read Ditto Code on this computer."))
-    )
-    if (value) setPi(value)
-  }
-  const refreshEngines = async () => {
-    const value = await run(
-      (id) => api?.enginesStatus(id),
-      t(msg("Couldn't check the installed coding engines."))
-    )
-    if (value) {
-      setEngines(value.engines)
-      setUpdating(value.updating)
-    }
-  }
-  const refreshOmniSynth = async () => {
-    const value = await run(
-      (id) => api?.omnisynthStatus(id),
-      t(msg("Couldn't check OmniSynth."))
-    )
-    if (value) setOmnisynth(value)
-  }
 
-  // The native browser and terminal are owned per account; close the previous
-  // account's by its own uid before this panel switches to the next one.
-  let shownAccount: string | undefined
   createEffect(uid, (account) => {
-    const previous = shownAccount
-    shownAccount = account
-    if (previous && previous !== account) {
-      if (browserOpen()) void api?.browserHide(previous)
-      if (terminalOpen()) void api?.terminalClose(previous, TERMINAL_KEY)
-    }
     setMemory(undefined)
     setMatches([])
-    setPi(undefined)
-    setSessionId(undefined)
-    setStreaming("")
-    setTerminalOpen(false)
-    setTerminalOutput("")
-    setBrowserOpen(false)
-    setOmnisynth(undefined)
-    setFailed("")
     setProgress("")
-    if (!account) return
+    setFailed("")
+    if (!account || !api) return
     void refreshMemory()
-    void refreshPi()
-    void refreshEngines()
-    void refreshOmniSynth()
   })
-
-  const draft = useComposerDraft({
-    agentID: () =>
-      [
-        "__desktop_pi__",
-        pi()?.workspace ?? "choose",
-        sessionId() ?? "new",
-      ].join(":"),
-    kgID: () => null,
-    localOnly: true,
-  })
-  createEffect(
-    () => [draft.scopeKey(), draft.hydration()] as const,
-    ([, saved]) => {
-      setPrompt(saved?.prompt ?? "")
-    }
-  )
 
   onSettled(() => {
     if (!api) return
@@ -147,68 +89,8 @@ export default function DesktopCapabilities() {
       if (event.scope === "memory") {
         setProgress(event.type === "done" ? "" : (event.message ?? ""))
         if (event.type === "done") void refreshMemory()
-      } else if (event.scope === "pi") {
-        if (event.type === "start") setStreaming("")
-        else if (event.type === "text")
-          setStreaming((text) => text + (event.text ?? ""))
-        else if (["done", "error", "cancelled"].includes(event.type)) {
-          setStreaming("")
-          void refreshPi()
-        }
-      } else if (event.scope === "terminal" && event.key === TERMINAL_KEY) {
-        if (event.type === "data")
-          setTerminalOutput((output) =>
-            (output + (event.data ?? "")).slice(-100000)
-          )
-        else setTerminalOpen(false)
-      } else if (event.scope === "browser" && event.status) {
-        setBrowser(event.status)
-      } else if (event.scope === "engines") {
-        setUpdating(event.updating ? event.provider : null)
-        if (!event.updating) void refreshEngines()
-      } else if (event.scope === "omnisynth") {
-        void refreshOmniSynth()
       }
     })
-  })
-
-  // The native page sits over this element; follow its geometry, and remove the
-  // page when the panel closes or the settings surface unmounts.
-  const placeBrowser = () => {
-    if (!browserOpen() || !browserFrame) return
-    const rect = browserFrame.getBoundingClientRect()
-    void run(
-      (id) =>
-        api?.browserShow(id, {
-          x: rect.left,
-          y: rect.top,
-          width: rect.width,
-          height: rect.height,
-        }),
-      t(msg("Couldn't open the browser panel."))
-    )
-  }
-  createEffect(browserOpen, (open) => {
-    if (!open) {
-      void run((id) => api?.browserHide(id), "")
-      return
-    }
-    queueMicrotask(placeBrowser)
-    const observer = new ResizeObserver(placeBrowser)
-    if (browserFrame) observer.observe(browserFrame)
-    window.addEventListener("resize", placeBrowser)
-    window.addEventListener("scroll", placeBrowser, true)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener("resize", placeBrowser)
-      window.removeEventListener("scroll", placeBrowser, true)
-    }
-  })
-  onSettled(() => () => {
-    const account = uid()
-    if (account && browserOpen()) void api?.browserHide(account)
-    if (account && terminalOpen())
-      void api?.terminalClose(account, TERMINAL_KEY)
   })
 
   const search = async () => {
@@ -217,37 +99,6 @@ export default function DesktopCapabilities() {
       t(msg("Couldn't search the local memory index."))
     )
     if (value) setMatches(value.matches)
-  }
-  const runPi = async () => {
-    const submitted = prompt()
-    if (!submitted.trim()) return
-    const value = await run(
-      (id) => api?.piRun(id, submitted, sessionId()),
-      t(msg("Ditto Code couldn't start. Check its model setup and try again."))
-    )
-    if (value) {
-      draft.discard()
-      setPrompt("")
-      void refreshPi()
-    }
-  }
-  const openTerminal = async () => {
-    const value = await run(
-      (id) => api?.terminalOpen(id, TERMINAL_KEY, 100, 30),
-      t(msg("Couldn't open a terminal in the project folder."))
-    )
-    if (value) {
-      setTerminalOutput(value.output)
-      setTerminalOpen(true)
-    }
-  }
-  const sendTerminal = async () => {
-    const line = terminalInput()
-    setTerminalInput("")
-    await run(
-      (id) => api?.terminalWrite(id, TERMINAL_KEY, `${line}\n`),
-      t(msg("The terminal stopped. Open it again."))
-    )
   }
 
   return (
@@ -376,7 +227,183 @@ export default function DesktopCapabilities() {
           </For>
         </div>
       </SettingsGroup>
+    </Show>
+  )
+}
 
+/** Sandboxed Ditto Code (Pi) workspace tasks with on-demand Terminal & Browser disclosures. */
+export function DesktopWorkspaceTasksPanel() {
+  const t = useT()
+  const api = window.dittoDesktop?.capabilities
+  const { uid, failed, setFailed, run } = useAccountScopedRunner()
+  const [pi, setPi] = createSignal<DesktopPiStatus>()
+  const [prompt, setPrompt] = createSignal("")
+  const [sessionId, setSessionId] = createSignal<string>()
+  const [streaming, setStreaming] = createSignal("")
+  const [terminalDisclosureOpen, setTerminalDisclosureOpen] =
+    createSignal(false)
+  const [terminalOpen, setTerminalOpen] = createSignal(false)
+  const [terminalOutput, setTerminalOutput] = createSignal("")
+  const [terminalInput, setTerminalInput] = createSignal("")
+  const [browserDisclosureOpen, setBrowserDisclosureOpen] = createSignal(false)
+  const [browser, setBrowser] = createSignal<DesktopBrowserStatus>()
+  const [address, setAddress] = createSignal("")
+  const [browserOpen, setBrowserOpen] = createSignal(false)
+  let browserFrame: HTMLDivElement | undefined
+
+  const refreshPi = async () => {
+    const value = await run(
+      (id) => api?.piStatus(id),
+      t(msg("Couldn't read Ditto Code on this computer."))
+    )
+    if (value) setPi(value)
+  }
+
+  // The native browser and terminal are owned per account; close the previous
+  // account's by its own uid before switching to the next one.
+  let shownAccount: string | undefined
+  createEffect(uid, (account) => {
+    const previous = shownAccount
+    shownAccount = account
+    if (previous && previous !== account) {
+      if (browserOpen()) void api?.browserHide(previous)
+      if (terminalOpen()) void api?.terminalClose(previous, TERMINAL_KEY)
+    }
+    setPi(undefined)
+    setSessionId(undefined)
+    setStreaming("")
+    setTerminalOpen(false)
+    setTerminalDisclosureOpen(false)
+    setTerminalOutput("")
+    setBrowserOpen(false)
+    setBrowserDisclosureOpen(false)
+    setFailed("")
+    if (!account || !api) return
+    void refreshPi()
+  })
+
+  const draft = useComposerDraft({
+    agentID: () =>
+      [
+        "__desktop_pi__",
+        pi()?.workspace ?? "choose",
+        sessionId() ?? "new",
+      ].join(":"),
+    kgID: () => null,
+    localOnly: true,
+  })
+  createEffect(
+    () => [draft.scopeKey(), draft.hydration()] as const,
+    ([, saved]) => {
+      setPrompt(saved?.prompt ?? "")
+    }
+  )
+
+  onSettled(() => {
+    if (!api) return
+    return api.onEvent((event) => {
+      if (event.scope === "pi") {
+        if (event.type === "start") setStreaming("")
+        else if (event.type === "text")
+          setStreaming((text) => text + (event.text ?? ""))
+        else if (["done", "error", "cancelled"].includes(event.type)) {
+          setStreaming("")
+          void refreshPi()
+        }
+      } else if (event.scope === "terminal" && event.key === TERMINAL_KEY) {
+        if (event.type === "data")
+          setTerminalOutput((output) =>
+            (output + (event.data ?? "")).slice(-100000)
+          )
+        else setTerminalOpen(false)
+      } else if (event.scope === "browser" && event.status) {
+        setBrowser(event.status)
+      }
+    })
+  })
+
+  createEffect(piRefreshTick, (_tick, previous) => {
+    if (previous === undefined || !uid() || !api) return
+    void refreshPi()
+  })
+
+  const placeBrowser = () => {
+    if (!browserOpen() || !browserFrame) return
+    const rect = browserFrame.getBoundingClientRect()
+    void run(
+      (id) =>
+        api?.browserShow(id, {
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+        }),
+      t(msg("Couldn't open the browser panel."))
+    )
+  }
+  createEffect(browserOpen, (open) => {
+    if (!open) {
+      void run((id) => api?.browserHide(id), "")
+      return
+    }
+    queueMicrotask(placeBrowser)
+    const observer = new ResizeObserver(placeBrowser)
+    if (browserFrame) observer.observe(browserFrame)
+    window.addEventListener("resize", placeBrowser)
+    window.addEventListener("scroll", placeBrowser, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", placeBrowser)
+      window.removeEventListener("scroll", placeBrowser, true)
+    }
+  })
+
+  onCleanup(() => {
+    const account = uid()
+    if (account && browserOpen()) void api?.browserHide(account)
+    if (account && terminalOpen())
+      void api?.terminalClose(account, TERMINAL_KEY)
+  })
+
+  const runPi = async () => {
+    const submitted = prompt()
+    if (!submitted.trim()) return
+    const value = await run(
+      (id) => api?.piRun(id, submitted, sessionId()),
+      t(msg("Ditto Code couldn't start. Check its model setup and try again."))
+    )
+    if (value) {
+      draft.discard()
+      setPrompt("")
+      void refreshPi()
+    }
+  }
+  const openTerminal = async () => {
+    const value = await run(
+      (id) => api?.terminalOpen(id, TERMINAL_KEY, 100, 30),
+      t(msg("Couldn't open a terminal in the project folder."))
+    )
+    if (value) {
+      setTerminalOutput(value.output)
+      setTerminalOpen(true)
+    }
+  }
+  const sendTerminal = async () => {
+    const line = terminalInput()
+    setTerminalInput("")
+    await run(
+      (id) => api?.terminalWrite(id, TERMINAL_KEY, `${line}\n`),
+      t(msg("The terminal stopped. Open it again."))
+    )
+  }
+
+  return (
+    <Show when={api && uid()}>
+      <Show when={failed()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          {failed()}
+        </p>
+      </Show>
       <SettingsGroup
         title={t(msg("Ditto Code with local memory"))}
         description={t(
@@ -387,9 +414,13 @@ export default function DesktopCapabilities() {
       >
         <div class="space-y-3">
           <p class="text-sm text-muted-foreground">
-            {pi()?.available
-              ? pi()?.model.model
-              : t(msg("Ditto Code isn't included in this build."))}
+            {pi()?.available === false
+              ? t(
+                  msg(
+                    "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
+                  )
+                )
+              : pi()?.model.model}
           </p>
           <div class="flex flex-wrap items-center gap-2">
             <Button
@@ -501,20 +532,268 @@ export default function DesktopCapabilities() {
         </div>
       </SettingsGroup>
 
+      <SettingsGroup title={t(msg("Workspace tools"))}>
+        <SettingsDisclosure
+          open={terminalDisclosureOpen()}
+          onOpenChange={(open) => {
+            setTerminalDisclosureOpen(open)
+            if (!open && terminalOpen()) {
+              void run((id) => api?.terminalClose(id, TERMINAL_KEY), "")
+              setTerminalOpen(false)
+            }
+          }}
+          label={t(msg("Terminal"))}
+          title={t(msg("Terminal"))}
+          description={t(
+            msg("A shell in Ditto Code's project folder on this computer.")
+          )}
+        >
+          <div class="space-y-2">
+            <Show
+              when={terminalOpen()}
+              fallback={
+                <Button variant="outline" onClick={() => void openTerminal()}>
+                  <T>Open terminal</T>
+                </Button>
+              }
+            >
+              <pre
+                class="max-h-72 overflow-auto rounded-md border border-border bg-background p-2 text-xs"
+                aria-live="polite"
+              >
+                {terminalOutput()}
+              </pre>
+              <form
+                class="flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void sendTerminal()
+                }}
+              >
+                <Input
+                  aria-label={t(msg("Terminal command"))}
+                  value={terminalInput()}
+                  onInput={(event) =>
+                    setTerminalInput(event.currentTarget.value)
+                  }
+                />
+                <Button type="submit" variant="outline">
+                  <T>Send</T>
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={async () => {
+                    await run((id) => api?.terminalClose(id, TERMINAL_KEY), "")
+                    setTerminalOpen(false)
+                  }}
+                >
+                  <T>Close</T>
+                </Button>
+              </form>
+            </Show>
+          </div>
+        </SettingsDisclosure>
+
+        <SettingsDisclosure
+          open={browserDisclosureOpen()}
+          onOpenChange={(open) => {
+            setBrowserDisclosureOpen(open)
+            if (!open && browserOpen()) setBrowserOpen(false)
+          }}
+          label={t(msg("Browser"))}
+          title={t(msg("Browser"))}
+          description={t(
+            msg(
+              "A browser for this account that Ditto Code can also use. Its sign-ins are kept apart from other accounts."
+            )
+          )}
+        >
+          <div class="space-y-2">
+            <form
+              class="flex flex-wrap gap-2"
+              onSubmit={async (event) => {
+                event.preventDefault()
+                setBrowserOpen(true)
+                const status = await run(
+                  (id) => api?.browserNavigate(id, address()),
+                  t(msg("Enter a web address that starts with http or https."))
+                )
+                if (status) setBrowser(status)
+              }}
+            >
+              <Input
+                aria-label={t(msg("Web address"))}
+                value={address()}
+                maxlength={2048}
+                placeholder="https://"
+                onInput={(event) => setAddress(event.currentTarget.value)}
+              />
+              <Button type="submit" variant="outline">
+                <T>Open</T>
+              </Button>
+              <For
+                each={
+                  [
+                    ["back", t(msg("Back"))],
+                    ["forward", t(msg("Forward"))],
+                    ["reload", t(msg("Reload"))],
+                  ] as const
+                }
+              >
+                {([action, label]) => (
+                  <Button
+                    variant="ghost"
+                    disabled={!browserOpen()}
+                    onClick={() =>
+                      void run(
+                        (id) =>
+                          action === "back"
+                            ? api?.browserBack(id)
+                            : action === "forward"
+                              ? api?.browserForward(id)
+                              : api?.browserReload(id),
+                        ""
+                      )
+                    }
+                  >
+                    {label}
+                  </Button>
+                )}
+              </For>
+              <Show when={browserOpen()}>
+                <Button variant="ghost" onClick={() => setBrowserOpen(false)}>
+                  <T>Close</T>
+                </Button>
+              </Show>
+            </form>
+            <Show when={browser()?.error}>
+              <p role="alert" class="text-sm text-muted-foreground">
+                {browser()?.error}
+              </p>
+            </Show>
+            <Show when={browserOpen()}>
+              <div
+                ref={(element) => (browserFrame = element)}
+                class="h-96 w-full rounded-md border border-border"
+                aria-label={browser()?.title ?? t(msg("Browser"))}
+                role="region"
+              />
+            </Show>
+          </div>
+        </SettingsDisclosure>
+      </SettingsGroup>
+    </Show>
+  )
+}
+
+/** Installed local coding engines (sign in and update). */
+export function DesktopCodingEnginesPanel() {
+  const t = useT()
+  const api = window.dittoDesktop?.capabilities
+  const { uid, failed, setFailed, run } = useAccountScopedRunner()
+  const [engines, setEngines] = createSignal<DesktopEngine[]>([])
+  const [cliproxy, setCliproxy] = createSignal<DesktopCliProxyStatus | null>(
+    null
+  )
+  const [updating, setUpdating] = createSignal<string | null>(null)
+
+  const refreshEngines = async () => {
+    const value = await run(
+      (id) => api?.enginesStatus(id),
+      t(msg("Couldn't check the installed coding engines."))
+    )
+    if (value) {
+      setEngines(value.engines)
+      setCliproxy(value.cliproxy ?? null)
+      setUpdating(value.updating)
+    }
+  }
+
+  createEffect(uid, (account) => {
+    setEngines([])
+    setCliproxy(null)
+    setUpdating(null)
+    setFailed("")
+    if (!account || !api) return
+    void refreshEngines()
+  })
+
+  onSettled(() => {
+    if (!api) return
+    return api.onEvent((event) => {
+      if (event.scope === "engines") {
+        setUpdating(event.updating ? event.provider : null)
+        if (!event.updating) void refreshEngines()
+      }
+    })
+  })
+
+  const providerSummary = () => {
+    const providers = cliproxy()?.providers ?? []
+    return providers.map((p) => p.label).join(", ")
+  }
+
+  return (
+    <Show when={api && uid()}>
+      <Show when={failed()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          {failed()}
+        </p>
+      </Show>
       <SettingsGroup
         title={t(msg("Coding engines"))}
         description={t(
           msg(
-            "Sign in or update the coding engines installed on this computer. Each engine signs in with its own account in Terminal; Ditto never sees that sign-in."
+            "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal."
           )
         )}
       >
+        <Show when={cliproxy()?.state === "ready"}>
+          <div class="mb-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <span class="font-medium text-foreground">
+              {t(msg("CLIProxy detected on localhost:{{port}}"), {
+                port: cliproxy()?.port ?? 8317,
+              })}
+            </span>
+            <span>
+              {" · "}
+              {t(msg("{{count}} models"), {
+                count: cliproxy()?.modelCount ?? 0,
+              })}
+            </span>
+            <Show when={providerSummary()}>
+              <span>
+                {" · "}
+                {t(msg("Providers: {{providers}}"), {
+                  providers: providerSummary(),
+                })}
+              </span>
+            </Show>
+          </div>
+        </Show>
+        <Show when={cliproxy()?.state === "auth_required"}>
+          <div class="mb-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            {t(
+              msg(
+                "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file."
+              ),
+              { port: cliproxy()?.port ?? 8317 }
+            )}
+          </div>
+        </Show>
         <ul class="space-y-2">
           <For each={engines()}>
             {(engine) => (
               <li class="flex flex-wrap items-center justify-between gap-2">
                 <span class="min-w-0 text-sm">
                   <span class="font-semibold">{engine.name}</span>
+                  <Show when={engine.installed && engine.cliProxy?.available}>
+                    <span class="ml-2 inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                      {t(msg("Ready via CLIProxy ({{count}} models)"), {
+                        count: engine.cliProxy?.modelCount ?? 0,
+                      })}
+                    </span>
+                  </Show>
                   <span class="block text-muted-foreground">
                     {engine.installed
                       ? (engine.version ?? engine.detail)
@@ -558,139 +837,46 @@ export default function DesktopCapabilities() {
           </For>
         </ul>
       </SettingsGroup>
+    </Show>
+  )
+}
 
-      <SettingsGroup
-        title={t(msg("Terminal"))}
-        description={t(
-          msg("A shell in Ditto Code's project folder on this computer.")
-        )}
-      >
-        <div class="space-y-2">
-          <Show
-            when={terminalOpen()}
-            fallback={
-              <Button variant="outline" onClick={() => void openTerminal()}>
-                <T>Open terminal</T>
-              </Button>
-            }
-          >
-            <pre
-              class="max-h-72 overflow-auto rounded-md border border-border bg-background p-2 text-xs"
-              aria-live="polite"
-            >
-              {terminalOutput()}
-            </pre>
-            <form
-              class="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void sendTerminal()
-              }}
-            >
-              <Input
-                aria-label={t(msg("Terminal command"))}
-                value={terminalInput()}
-                onInput={(event) => setTerminalInput(event.currentTarget.value)}
-              />
-              <Button type="submit" variant="outline">
-                <T>Send</T>
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={async () => {
-                  await run((id) => api?.terminalClose(id, TERMINAL_KEY), "")
-                  setTerminalOpen(false)
-                }}
-              >
-                <T>Close</T>
-              </Button>
-            </form>
-          </Show>
-        </div>
-      </SettingsGroup>
+/** Local OmniSynth bridge controls (Ditto Code access and chat Strudel relay). */
+export function DesktopOmniSynthPanel(props: { onAccessChange?: () => void }) {
+  const t = useT()
+  const api = window.dittoDesktop?.capabilities
+  const { uid, failed, setFailed, run } = useAccountScopedRunner()
+  const [omnisynth, setOmnisynth] = createSignal<DesktopOmniSynthStatus>()
 
-      <SettingsGroup
-        title={t(msg("Browser"))}
-        description={t(
-          msg(
-            "A browser for this account that Ditto Code can also use. Its sign-ins are kept apart from other accounts."
-          )
-        )}
-      >
-        <div class="space-y-2">
-          <form
-            class="flex flex-wrap gap-2"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              setBrowserOpen(true)
-              const status = await run(
-                (id) => api?.browserNavigate(id, address()),
-                t(msg("Enter a web address that starts with http or https."))
-              )
-              if (status) setBrowser(status)
-            }}
-          >
-            <Input
-              aria-label={t(msg("Web address"))}
-              value={address()}
-              maxlength={2048}
-              placeholder="https://"
-              onInput={(event) => setAddress(event.currentTarget.value)}
-            />
-            <Button type="submit" variant="outline">
-              <T>Open</T>
-            </Button>
-            <For
-              each={
-                [
-                  ["back", t(msg("Back"))],
-                  ["forward", t(msg("Forward"))],
-                  ["reload", t(msg("Reload"))],
-                ] as const
-              }
-            >
-              {([action, label]) => (
-                <Button
-                  variant="ghost"
-                  disabled={!browserOpen()}
-                  onClick={() =>
-                    void run(
-                      (id) =>
-                        action === "back"
-                          ? api?.browserBack(id)
-                          : action === "forward"
-                            ? api?.browserForward(id)
-                            : api?.browserReload(id),
-                      ""
-                    )
-                  }
-                >
-                  {label}
-                </Button>
-              )}
-            </For>
-            <Show when={browserOpen()}>
-              <Button variant="ghost" onClick={() => setBrowserOpen(false)}>
-                <T>Close</T>
-              </Button>
-            </Show>
-          </form>
-          <Show when={browser()?.error}>
-            <p role="alert" class="text-sm text-muted-foreground">
-              {browser()?.error}
-            </p>
-          </Show>
-          <Show when={browserOpen()}>
-            <div
-              ref={(element) => (browserFrame = element)}
-              class="h-96 w-full rounded-md border border-border"
-              aria-label={browser()?.title ?? t(msg("Browser"))}
-              role="region"
-            />
-          </Show>
-        </div>
-      </SettingsGroup>
+  const refreshOmniSynth = async () => {
+    const value = await run(
+      (id) => api?.omnisynthStatus(id),
+      t(msg("Couldn't check OmniSynth."))
+    )
+    if (value) setOmnisynth(value)
+  }
 
+  createEffect(uid, (account) => {
+    setOmnisynth(undefined)
+    setFailed("")
+    if (!account || !api) return
+    void refreshOmniSynth()
+  })
+
+  onSettled(() => {
+    if (!api) return
+    return api.onEvent((event) => {
+      if (event.scope === "omnisynth") void refreshOmniSynth()
+    })
+  })
+
+  return (
+    <Show when={api && uid()}>
+      <Show when={failed()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          {failed()}
+        </p>
+      </Show>
       <SettingsGroup
         title={t(msg("OmniSynth"))}
         description={t(
@@ -709,7 +895,8 @@ export default function DesktopCapabilities() {
                 t(msg("Couldn't change OmniSynth access."))
               )
               void refreshOmniSynth()
-              void refreshPi()
+              setPiRefreshTick((n) => n + 1)
+              props.onAccessChange?.()
             }}
           />
           <span class="text-sm text-muted-foreground">
@@ -746,17 +933,38 @@ export default function DesktopCapabilities() {
               aria-label={t(msg("Let chat agents write and play Strudel"))}
               checked={omnisynth()?.chatAccess ?? false}
               onChange={async (enabled: boolean) => {
-                await run((id) => api?.omnisynthSetChatAccess?.(id, enabled), t(msg("Couldn't change chat access to OmniSynth.")))
+                await run(
+                  (id) => api?.omnisynthSetChatAccess?.(id, enabled),
+                  t(msg("Couldn't change chat access to OmniSynth."))
+                )
                 void refreshOmniSynth()
               }}
             />
-            <span class="text-sm"><T>Let chat agents write and play Strudel</T></span>
+            <span class="text-sm">
+              <T>Let chat agents write and play Strudel</T>
+            </span>
             <Show when={omnisynth()?.chatAccess}>
-              <span class="text-sm text-muted-foreground">{omnisynth()?.cloudConnected ? t(msg("Connected to chat.")) : t(msg("Chat connection unavailable."))}</span>
+              <span class="text-sm text-muted-foreground">
+                {omnisynth()?.cloudConnected
+                  ? t(msg("Connected to chat."))
+                  : t(msg("Chat connection unavailable."))}
+              </span>
             </Show>
           </div>
         </Show>
       </SettingsGroup>
     </Show>
+  )
+}
+
+/** Composed desktop capabilities panel kept for direct callers. */
+export default function DesktopCapabilities() {
+  return (
+    <>
+      <DesktopLocalMemoryPanel />
+      <DesktopWorkspaceTasksPanel />
+      <DesktopCodingEnginesPanel />
+      <DesktopOmniSynthPanel />
+    </>
   )
 }

@@ -14,8 +14,8 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
-import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
@@ -28,27 +28,8 @@ import { useDeleteRecipe, useRecipesList } from "@/hooks/useRecipes"
 import { notifyError } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
-
-/**
- * WorkflowActionProposalSchema mirrors the backend workflowActionProposal
- * emitted by the in-chat manage_workflow tool
- * (pkg/api/v2/chatv2-workflow-manage.go). The tool only PROPOSES; this card
- * pauses, resumes or deletes the workflow when the user clicks its button.
- */
-export const WorkflowActionProposalSchema = z.object({
-  kind: z.literal("workflow_action_proposal"),
-  status: z.string(),
-  action: z.enum(["pause", "resume", "delete"]),
-  recipeId: z.string(),
-  automationId: z.string().optional(),
-  name: z.string(),
-  schedule: z.string().optional(),
-  summary: z.string(),
-})
-
-export type WorkflowActionProposal = z.infer<
-  typeof WorkflowActionProposalSchema
->
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
+import { type WorkflowActionProposal } from "./workflowActionProposalCardProtocol"
 
 const LABEL = {
   pause: msg("Pause workflow"),
@@ -62,6 +43,22 @@ const DONE = {
   delete: msg("Deleted"),
 } as const
 
+function deleteActionDone(
+  proposal: WorkflowActionProposal,
+  recipes: readonly { id: string }[] | undefined
+): boolean {
+  return !!recipes && !recipes.some((r) => r.id === proposal.recipeId)
+}
+
+function scheduleActionDone(
+  proposal: WorkflowActionProposal,
+  automations: readonly { id: string; enabled: boolean }[] | undefined
+): boolean {
+  const auto = automations?.find((a) => a.id === proposal.automationId)
+  if (!auto) return false
+  return proposal.action === "pause" ? !auto.enabled : auto.enabled
+}
+
 export const WorkflowActionProposalCard: Component<{
   proposal: WorkflowActionProposal
 }> = (props) => {
@@ -73,8 +70,24 @@ export const WorkflowActionProposalCard: Component<{
   const [local, setLocal] = createSignal<
     "pending" | "working" | "done" | "dismissed" | "error" | "partial"
   >(props.proposal.status === "applied" ? "done" : "pending")
-  const automations = useAutomationsList()
-  const recipes = useRecipesList()
+  // An undecided card keeps watching the one list that says whether another
+  // device decided it. Once that list shows the action done, it stops asking.
+  const undecided = () => {
+    const now = untrack(local)
+    return now !== "done" && now !== "dismissed"
+  }
+  const automations = useAutomationsList({
+    poll: (list) =>
+      props.proposal.action !== "delete" &&
+      undecided() &&
+      !scheduleActionDone(props.proposal, list?.automations),
+  })
+  const recipes = useRecipesList({
+    poll: (list) =>
+      props.proposal.action === "delete" &&
+      undecided() &&
+      !deleteActionDone(props.proposal, list?.recipes),
+  })
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
 
@@ -84,15 +97,9 @@ export const WorkflowActionProposalCard: Component<{
   // active workspace is unknown here, so its card keeps the button.
   const alreadyDone = createMemo(() => {
     const p = props.proposal
-    if (p.action === "delete") {
-      const list = queryData(recipes)?.recipes
-      return !!list && !list.some((r) => r.id === p.recipeId)
-    }
-    const auto = queryData(automations)?.automations.find(
-      (a) => a.id === p.automationId
-    )
-    if (!auto) return false
-    return p.action === "pause" ? !auto.enabled : auto.enabled
+    return p.action === "delete"
+      ? deleteActionDone(p, queryData(recipes)?.recipes)
+      : scheduleActionDone(p, queryData(automations)?.automations)
   })
   const state = () =>
     local() === "pending" && alreadyDone() ? "done" : local()
@@ -224,6 +231,18 @@ export const WorkflowActionProposalCard: Component<{
               </Match>
             </Switch>
           </div>
+          <ProposalStandingApprovalBar
+            eligible={() =>
+              state() === "done" && props.proposal.action !== "delete"
+            }
+            kind="workflow_action_proposal"
+            action={() => props.proposal.action}
+            targetKind="workflow"
+            targetValue={() => props.proposal.recipeId}
+            targetLabel={() => props.proposal.name}
+            actionLabel={() => t(LABEL[props.proposal.action])}
+            appName="Workflows"
+          />
         </div>
       </div>
     </div>

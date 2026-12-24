@@ -47,6 +47,8 @@ export type GenUIDraft = {
   actionId?: string
   /** Text typed into the card's free-text reply box. */
   reply?: string
+  /** Local copy only. Never included in the chat response. */
+  gmailReply?: string
   /** Client clock (epoch ms) of the last edit, used to prune old drafts. */
   updatedAt: number
 }
@@ -101,6 +103,7 @@ const parseDraft = (value: unknown): GenUIDraft | null => {
   if (Array.isArray(value.picked)) draft.picked = stringList(value.picked)
   if (typeof value.actionId === "string") draft.actionId = value.actionId
   if (typeof value.reply === "string") draft.reply = value.reply
+  if (typeof value.gmailReply === "string") draft.gmailReply = value.gmailReply
   return draft
 }
 
@@ -113,6 +116,7 @@ const parseDraft = (value: unknown): GenUIDraft | null => {
  */
 export const isEmptyGenUIDraft = (draft: GenUIDraft): boolean =>
   draft.reply === undefined &&
+  draft.gmailReply === undefined &&
   draft.actionId === undefined &&
   draft.picked === undefined &&
   Object.keys(draft.other ?? {}).length === 0 &&

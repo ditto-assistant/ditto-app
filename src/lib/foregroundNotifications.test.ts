@@ -37,9 +37,9 @@ import {
 import { setVisibleNotificationThread } from "./notificationPresence"
 import {
   getNotification,
-  resetNotificationsForTest,
-  notificationPeek as notificationPeekSignal,
   notificationList as notificationListSignal,
+  notificationPeek as notificationPeekSignal,
+  resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 
 // The store commits on Solid's schedule (it cannot flush from inside a

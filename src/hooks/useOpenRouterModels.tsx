@@ -10,6 +10,7 @@ export interface OpenRouterModelQueryFilters {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -20,7 +21,8 @@ export interface OpenRouterModelQueryFilters {
 export function useOpenRouterModelsInfinite(
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
-  filters: Accessor<OpenRouterModelQueryFilters> = () => ({})
+  filters: Accessor<OpenRouterModelQueryFilters> = () => ({}),
+  enabled: Accessor<boolean> = () => true
 ) {
   const { user } = useAuth()
 
@@ -36,6 +38,7 @@ export function useOpenRouterModelsInfinite(
         filters().search?.trim() ?? "",
         filters().pricing ?? "",
         filters().zdrOnly === true,
+        filters().teeOnly === true,
         filters().minContextLength ?? "",
         filters().inputModality ?? "",
         filters().releaseSort ?? "release_desc",
@@ -59,6 +62,7 @@ export function useOpenRouterModelsInfinite(
           query.set("pricing", activeFilters.pricing)
         }
         if (activeFilters.zdrOnly) query.set("zdr", "true")
+        if (activeFilters.teeOnly) query.set("tee", "true")
         if (activeFilters.minContextLength) {
           query.set("minContextLength", activeFilters.minContextLength)
         }
@@ -78,7 +82,7 @@ export function useOpenRouterModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      enabled: !!userId,
+      enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
       // Plans without manual models are served only what their own keys run,
       // so a list cached before a key changed elsewhere is stale while fresh.

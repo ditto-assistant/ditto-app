@@ -25,14 +25,18 @@ import {
   Users,
 } from "@/components/shell/AppIcons"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useRecordSetupAgents } from "@/components/onboarding/useRecordSetupAgents"
+import { useCardOutcome } from "@/components/chat-message/cardOutcome"
 import { Button } from "@/components/ui/button"
 import {
+  isAgentRosterUnavailable,
   latestUpdatedCard,
   useAddRosterAgent,
   useAdoptRosterUpdate,
   useAgentRoster,
   useDismissAgentRoster,
 } from "@/hooks/useAgentRoster"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
@@ -59,6 +63,9 @@ const [runs, setRuns] = createStore<Record<string, true>>({})
 const inFlight = new Set<string>()
 const creatingAll = new Set<string>()
 const dismissing = new Set<string>()
+// Rosters with an add that succeeded while a Create all run was going, so
+// the run reports it when it ends even if none of its own adds succeeded.
+const reportAfterRun = new Set<string>()
 
 const rowKey = (rosterId: string, entryId: string) => `${rosterId}:${entryId}`
 
@@ -74,6 +81,7 @@ export function resetAgentRosterRows(): void {
   inFlight.clear()
   creatingAll.clear()
   dismissing.clear()
+  reportAfterRun.clear()
   setRows((draft) => {
     for (const key of Object.keys(draft)) delete draft[key]
   })
@@ -112,6 +120,17 @@ export function AgentRosterCard(props: {
   const dismiss = useDismissAgentRoster()
   const surfaces = useSurfaceCoordinator()
   const { registerThreadMetadata } = useThreads()
+  // An answer on any team, during setup, is setup's agents answer.
+  const recordSetupAgents = useRecordSetupAgents()
+  const { user } = useAuth()
+  // Agents added here are made through the roster endpoint, which tells the
+  // chat nothing, so the card tells Ditto once the adds settle and Ditto
+  // acknowledges the team and carries on (FB-1). The backend names the agents
+  // from the roster itself; the onboarding roster, drawn outside a chat,
+  // reports nothing.
+  const reportOutcome = useCardOutcome({ repeatable: true })
+  const reportAdded = (id: string): void =>
+    reportOutcome("applied", undefined, { rosterId: id })
 
   const state = () => queryData(roster)
   // The roster's newest text: the server's, unless a later update result or
@@ -144,30 +163,41 @@ export function AgentRosterCard(props: {
   const statusOf = (agent: AgentRosterAgent) =>
     serverEntries().get(agent.id)?.status ?? "available"
   const loaded = () => !!state()
+  const unavailable = () =>
+    roster.isError && isAgentRosterUnavailable(roster.error)
   const available = () =>
     (card()?.agents ?? []).filter((a) => statusOf(a) === "available")
   const addedCount = () =>
     (card()?.agents ?? []).filter((a) => statusOf(a) === "added").length
   const runningAll = () => !!runs[rosterId()]
 
-  const addAgent = async (agent: AgentRosterAgent): Promise<void> => {
+  /** Adds one agent; true once it exists. A lone add tells Ditto itself. */
+  const addAgent = async (agent: AgentRosterAgent): Promise<boolean> => {
     const id = rosterId()
     const key = rowKey(id, agent.id)
-    if (inFlight.has(key)) return
+    if (inFlight.has(key)) return false
     if (statusOf(agent) !== "available") {
       setRow(key, undefined)
-      return
+      return false
     }
     inFlight.add(key)
     setRow(key, { pending: true })
+    const uid = user()?.uid
     try {
       await add.mutate({ rosterId: id, agent })
       setRow(key, undefined)
+      recordSetupAgents("added", uid)
+      // During a Create all run the run reports once at its end; a lone add
+      // (or one that outlives the run) reports itself.
+      if (creatingAll.has(id)) reportAfterRun.add(id)
+      else reportAdded(id)
+      return true
     } catch (error) {
       const message = toUserFacingError(error, t, {
         operation: t(msg("Couldn't add {{name}}"), { name: agent.name }),
       }).message
       setRow(key, { error: message })
+      return false
     } finally {
       inFlight.delete(key)
     }
@@ -190,10 +220,14 @@ export function AgentRosterCard(props: {
       const key = rowKey(id, agent.id)
       if (!inFlight.has(key)) setRow(key, { queued: true })
     }
+    // Ditto hears once, after the whole run, about every agent it made
+    // (the run's own adds and any add already in flight when it started).
+    let added = false
     try {
-      for (const agent of queue) await addAgent(agent)
+      for (const agent of queue) if (await addAgent(agent)) added = true
     } finally {
       creatingAll.delete(id)
+      if (reportAfterRun.delete(id) || added) reportAdded(id)
       setRuns((draft) => {
         delete draft[id]
       })
@@ -208,8 +242,10 @@ export function AgentRosterCard(props: {
     const id = rosterId()
     if (dismissing.has(id)) return
     dismissing.add(id)
+    const uid = user()?.uid
     try {
       await dismiss.mutate(id)
+      recordSetupAgents("dismissed", uid)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't hide this team")) })
     } finally {
@@ -249,7 +285,8 @@ export function AgentRosterCard(props: {
   }
 
   // Given only its id (the onboarding roster), a team that could not be
-  // loaded has no card to draw, so it says so on its own and offers a retry.
+  // loaded has no card to draw, so it says so on its own and offers a retry
+  // unless the server confirmed the team no longer exists.
   const loadFailed = () => (
     <Show when={enabled() && roster.isError}>
       <section
@@ -257,18 +294,27 @@ export function AgentRosterCard(props: {
         data-chat-inline-card
         data-testid="agent-roster-load-error"
       >
-        <p class="text-xs text-muted-foreground" role="status">
-          {t(msg("Couldn't load this team."))}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-11 sm:h-8"
-          onClick={() => void roster.refetch()}
+        <Show
+          when={!unavailable()}
+          fallback={
+            <p class="text-xs text-muted-foreground" role="status">
+              {t(msg("This suggested team is no longer available."))}
+            </p>
+          }
         >
-          <RotateCcw class="size-3.5" aria-hidden="true" />
-          {t(msg("Try again"))}
-        </Button>
+          <p class="text-xs text-muted-foreground" role="status">
+            {t(msg("Couldn't load this team."))}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-11 sm:h-8"
+            onClick={() => void roster.refetch()}
+          >
+            <RotateCcw class="size-3.5" aria-hidden="true" />
+            {t(msg("Try again"))}
+          </Button>
+        </Show>
       </section>
     </Show>
   )
@@ -332,112 +378,126 @@ export function AgentRosterCard(props: {
                       <p class="mt-1 text-xs leading-4 text-muted-foreground">
                         {agent().why}
                       </p>
-                      <div class="mt-2 flex flex-wrap items-center gap-2">
-                        <Switch>
-                          <Match when={status() === "added" && inSetup()}>
-                            <div
-                              class="flex min-w-0 flex-col gap-0.5"
-                              data-testid="agent-roster-ready"
-                            >
+                      <Show
+                        when={
+                          !unavailable() ||
+                          status() !== "available" ||
+                          current().pending ||
+                          current().queued
+                        }
+                      >
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                          <Switch>
+                            <Match when={status() === "added" && inSetup()}>
+                              <div
+                                class="flex min-w-0 flex-col gap-0.5"
+                                data-testid="agent-roster-ready"
+                              >
+                                <span class="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-positive)]">
+                                  <Check class="size-3.5" aria-hidden="true" />
+                                  {t(
+                                    msg(
+                                      "Ready. Chat with {{name}} after setup."
+                                    ),
+                                    { name: agent().name }
+                                  )}
+                                </span>
+                                <span class="text-xs italic leading-4 text-muted-foreground">
+                                  {openingLine(agent().welcome)}
+                                </span>
+                              </div>
+                            </Match>
+                            <Match when={status() === "added"}>
                               <span class="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-positive)]">
                                 <Check class="size-3.5" aria-hidden="true" />
-                                {t(
-                                  msg("Ready. Chat with {{name}} after setup."),
-                                  { name: agent().name }
-                                )}
+                                {t(msg("Added"))}
                               </span>
-                              <span class="text-xs italic leading-4 text-muted-foreground">
-                                {openingLine(agent().welcome)}
-                              </span>
-                            </div>
-                          </Match>
-                          <Match when={status() === "added"}>
-                            <span class="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-positive)]">
-                              <Check class="size-3.5" aria-hidden="true" />
-                              {t(msg("Added"))}
-                            </span>
-                            <Show when={entry()?.agent || entry()?.agentId}>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                class="h-11 sm:h-8"
-                                onClick={() => openAgent(entry())}
-                                aria-label={t(msg("Open {{name}}"), {
-                                  name: agent().name,
-                                })}
-                              >
-                                {t(msg("Open chat"))}
-                                <ArrowRight
-                                  class="size-3.5"
-                                  aria-hidden="true"
-                                />
-                              </Button>
-                            </Show>
-                          </Match>
-                          <Match when={status() === "removed"}>
-                            <span class="text-xs text-muted-foreground">
-                              {t(msg("Removed"))}
-                            </span>
-                          </Match>
-                          <Match when={status() === "available"}>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="h-11 sm:h-8"
-                              disabled={
-                                !loaded() ||
-                                current().pending ||
-                                current().queued
-                              }
-                              onClick={() => void addAgent(agent())}
-                              aria-label={
-                                current().error
-                                  ? t(msg("Try adding {{name}} again"), {
-                                      name: agent().name,
-                                    })
-                                  : t(msg("Add {{name}}"), {
-                                      name: agent().name,
-                                    })
-                              }
-                            >
-                              <Switch
-                                fallback={
-                                  <>
-                                    <Plus class="size-3.5" aria-hidden="true" />
-                                    {t(msg("Add"))}
-                                  </>
-                                }
-                              >
-                                <Match when={current().pending}>
-                                  <Loader2
-                                    class="size-3.5 animate-spin"
-                                    aria-hidden="true"
-                                  />
-                                  {t(msg("Adding"))}
-                                </Match>
-                                <Match when={current().queued}>
-                                  {t(msg("Queued"))}
-                                </Match>
-                                <Match when={current().error}>
-                                  <RotateCcw
+                              <Show when={entry()?.agent || entry()?.agentId}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  class="h-11 sm:h-8"
+                                  onClick={() => openAgent(entry())}
+                                  aria-label={t(msg("Open {{name}}"), {
+                                    name: agent().name,
+                                  })}
+                                >
+                                  {t(msg("Open chat"))}
+                                  <ArrowRight
                                     class="size-3.5"
                                     aria-hidden="true"
                                   />
-                                  {t(msg("Retry"))}
-                                </Match>
-                              </Switch>
-                            </Button>
-                            <Show when={current().error}>
-                              <span
-                                class="text-xs text-destructive"
-                                role="status"
-                              >
-                                {current().error}
+                                </Button>
+                              </Show>
+                            </Match>
+                            <Match when={status() === "removed"}>
+                              <span class="text-xs text-muted-foreground">
+                                {t(msg("Removed"))}
                               </span>
-                            </Show>
-                          </Match>
-                        </Switch>
-                      </div>
+                            </Match>
+                            <Match when={status() === "available"}>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="h-11 sm:h-8"
+                                disabled={
+                                  !loaded() ||
+                                  current().pending ||
+                                  current().queued
+                                }
+                                onClick={() => void addAgent(agent())}
+                                aria-label={
+                                  current().error
+                                    ? t(msg("Try adding {{name}} again"), {
+                                        name: agent().name,
+                                      })
+                                    : t(msg("Add {{name}}"), {
+                                        name: agent().name,
+                                      })
+                                }
+                              >
+                                <Switch
+                                  fallback={
+                                    <>
+                                      <Plus
+                                        class="size-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      {t(msg("Add"))}
+                                    </>
+                                  }
+                                >
+                                  <Match when={current().pending}>
+                                    <Loader2
+                                      class="size-3.5 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                    {t(msg("Adding"))}
+                                  </Match>
+                                  <Match when={current().queued}>
+                                    {t(msg("Queued"))}
+                                  </Match>
+                                  <Match when={current().error}>
+                                    <RotateCcw
+                                      class="size-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    {t(msg("Retry"))}
+                                  </Match>
+                                </Switch>
+                              </Button>
+                              <Show when={current().error}>
+                                <span
+                                  class="text-xs text-destructive"
+                                  role="status"
+                                >
+                                  {current().error}
+                                </span>
+                              </Show>
+                            </Match>
+                          </Switch>
+                        </div>
+                      </Show>
                     </div>
                   </li>
                 )
@@ -447,6 +507,11 @@ export function AgentRosterCard(props: {
 
           <footer class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <Switch>
+              <Match when={unavailable()}>
+                <p class="text-xs text-muted-foreground" role="status">
+                  {t(msg("This suggested team is no longer available."))}
+                </p>
+              </Match>
               <Match when={!loaded() && roster.isError}>
                 <p class="text-xs text-muted-foreground" role="status">
                   {t(msg("Couldn't load this team."))}

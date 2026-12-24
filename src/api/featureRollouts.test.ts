@@ -45,13 +45,13 @@ describe("feature rollouts API", () => {
       },
     }
     expect(
-      await requestRolloutAssignment("inbox-first-setup-2026-11", "u1")
+      await requestRolloutAssignment("inbox-first-setup-2026-12", "u1")
     ).toEqual({
       variant: "control",
       arm: "holdout",
     })
     expect(api.calls[0].url).toBe(
-      "/api/v5/feature-rollouts/inbox-first-setup-2026-11/assignment"
+      "/api/v5/feature-rollouts/inbox-first-setup-2026-12/assignment"
     )
     expect(api.calls[0].options).toMatchObject({
       method: "POST",

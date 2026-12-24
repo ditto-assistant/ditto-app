@@ -103,6 +103,31 @@ const SidebarPreferencesSchema = z.object({
 
 export type SidebarPreferences = z.infer<typeof SidebarPreferencesSchema>
 
+// Sidebar Apps tile grid layout: manual tile order and hidden app keys.
+// Optional with `.catch([])` so older backends or malformed fields never
+// prevent the user profile from parsing.
+const ChatAppsPreferencesSchema = z.object({
+  order: z.array(z.string()).catch([]).optional(),
+  hiddenApps: z.array(z.string()).catch([]).optional(),
+})
+
+export type ChatAppsPreferences = z.infer<typeof ChatAppsPreferencesSchema>
+
+// Opt-in Ditto-billed fallback for turns on the person's own API keys
+// (backend pkg/services/byokfallback). Amounts are US cents; spentCents is
+// this UTC month's fallback spend and is read-only.
+export const BYOKFallbackPreferencesSchema = z.object({
+  enabled: z.boolean().optional().default(false),
+  targetKind: z.enum(["all", "provider", "model"]).optional().catch("all"),
+  targetValue: z.string().optional(),
+  monthlyLimitCents: z.number().int().optional(),
+  spentCents: z.number().int().optional(),
+})
+
+export type BYOKFallbackPreferences = z.infer<
+  typeof BYOKFallbackPreferencesSchema
+>
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -116,9 +141,20 @@ const UserPreferencesSchema = z.object({
   // Absence means enabled after this account's profile has loaded. Keep the
   // wire shape intact so an unresolved profile never becomes an opt-in.
   promptAutocomplete: z.boolean().optional(),
+  // Restricts model selection and Auto routing strictly to confidential TEE
+  // endpoints. Absence means off.
+  teeOnly: z.boolean().optional(),
+  // Opt-in Ditto-billed fallback when the person's own API key fails.
+  // Absence (an older backend) means off.
+  byokFallback: BYOKFallbackPreferencesSchema.optional().catch(undefined),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
   sidebar: SidebarPreferencesSchema.optional(),
+  chatApps: ChatAppsPreferencesSchema.optional(),
+  telegramAgentLabels: z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .nullish()
+    .catch(null),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
@@ -142,6 +178,7 @@ export const UserSchema = z.object({
   subscriptionStatus: z.enum([
     "free",
     "active",
+    "trialing",
     "incomplete",
     "incomplete_expired",
     "past_due",

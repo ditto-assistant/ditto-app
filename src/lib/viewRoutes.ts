@@ -1,6 +1,14 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
+  type AppDetailRouteState,
+  canonicalAppDetailSlug,
+  type MessagingRouteState,
+  normalizeMessagingRouteProvider,
+  RESERVED_APP_SUBPATHS,
+  type SidebarUrlState,
+} from "@/lib/appPageRoutes"
+import {
   type FilesMemoryView,
   type MainSurface,
   type MemoriesTab,
@@ -42,6 +50,7 @@ import {
  *   /ai[/:tab], /connections[/:tab], /customize[/:tab]
  *                        retired Customize URLs; they open the same page in
  *                        Settings and are replaced by its /settings URL
+ *   /todos               to-dos (?space=, ?issue=, ?pull= pick what it shows)
  *   /chat/archive        archived conversations
  *   /files/tasks         task execution (legacy /agents redirects here)
  *   /code                Ditto Code mode (the agent-tasks surface's Code view;
@@ -65,21 +74,41 @@ export interface ParsedView {
   /** Settings or memories subtab parsed from the path, when present. */
   settingsTab: SettingsSurfaceTab | null
   memoriesTab: MemoriesTab | null
+  /** App-detail page (`/settings/apps/:appId` or `/apps/:appId`), when present. */
+  appDetail?: AppDetailRouteState | null
+  /** Messaging-app page (`/messages/:provider[/:conversationId]`), when present. */
+  messagingApp?: MessagingRouteState | null
+  /** True when `/messages/...` named an unknown or missing provider. */
+  messagingAppInvalid?: boolean
+  /** Explicit `?sidebar=open|closed` state from the URL, when present. */
+  sidebarState?: SidebarUrlState | null
 }
 
-/** Only an ordinary app entry selects the default personal Home.
+/** The app root and the bare Main chat path open on the mobile agents home. */
+export function isMobileHomePath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  return path === "/" || path === "/chat" || path === "/chats"
+}
+
+/** Only an ordinary app entry selects the default personal Main chat.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
- * `/chat` is not an entry: it is the canonical path of the Main chat itself
- * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
- * This is a launch policy, not the meaning of navigating back to the directory.
+ * Both `/` and its canonical no-thread path `/chat` count as default launches
+ * so remounting after URL canonicalization preserves pending drafts and open
+ * notifications identically.
  */
 export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string
 }): boolean {
-  if (location.pathname !== "/" || location.hash) return false
+  const normalizedPath =
+    location.pathname.length > 1
+      ? location.pathname.replace(/\/+$/, "")
+      : location.pathname
+  if ((normalizedPath !== "/" && normalizedPath !== "/chat") || location.hash) {
+    return false
+  }
   const params = new URLSearchParams(location.search)
   return [...params.keys()].every((key) =>
     ["shell", "snapshotTheme"].includes(key)
@@ -92,6 +121,7 @@ export function isDefaultHomeLaunch(location: {
  */
 export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "",
+  "apps",
   "chat",
   // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.
   "chats",
@@ -107,29 +137,179 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "customize",
   "settings",
   "memories",
+  "messages",
   "code",
   "tasks",
   "agents",
   "automations",
+  "todos",
 ])
+
+/**
+ * Path heads owned exclusively by `FLAG_APP_PAGE_URLS`. Kept in
+ * `VIEW_PATH_HEADS` so analytics redaction always recognizes them, while
+ * `isKnownViewPath` and `parsePathToView` gate them behind `{ appPageUrls }`.
+ */
+export const APP_PAGE_URL_PATH_HEADS: ReadonlySet<string> = new Set([
+  "apps",
+  "messages",
+])
+
+/**
+ * Whether a URL carries an app-detail, messaging-app, or explicit sidebar
+ * state that belongs to `FLAG_APP_PAGE_URLS`.
+ */
+export function isAppOrMessagingUrl(pathname: string, search = ""): boolean {
+  const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
+  const head = segments[0] ?? ""
+  const sub = segments[1] ?? ""
+  const third = segments[2] ?? ""
+  if (head === "messages" || head === "apps") return true
+  if (head === "settings" && sub === "apps" && third !== "") return true
+  if (search) {
+    const params = new URLSearchParams(search)
+    const sidebar = params.get("sidebar")
+    if (sidebar === "open" || sidebar === "closed") return true
+  }
+  return false
+}
 
 /**
  * Whether the shell has a surface for this path. Anything else is a broken or
  * mistyped link and shows a not-found page instead of quietly opening home.
- * Unknown subtabs of a known surface still normalize to its default tab.
+ * The same goes for a Settings tab or Library folder that does not exist
+ * (DITTO-4210); renamed tabs resolve through `normalizeSettingsSurfaceTab`.
+ * Unknown subtabs of the retired Customize prefixes still open that prefix's
+ * first page.
  */
-export function isKnownViewPath(pathname: string): boolean {
-  const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+export function isKnownViewPath(
+  pathname: string,
+  options?: { appPageUrls?: boolean }
+): boolean {
+  const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
+  const head = segments[0] ?? ""
+  if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
+    return false
+  }
+  // Memory views and Tasks have no per-item URL (the subject viewer and the
+  // task detail are not part of the contract), so /files/memories/<topic> or
+  // /files/tasks/<id> is a stale or hand-made link. Show not-found rather than
+  // quietly opening the list over it (DITTO-3823, DITTO-4205).
+  if (
+    head === "files" &&
+    FILES_LIST_ONLY_SEGMENTS.has(segments[1] ?? "") &&
+    segments.length > 2
+  ) {
+    return false
+  }
+  const sub = segments[1] ?? ""
+  if (head === "files" && sub) {
+    return FILES_LIST_ONLY_SEGMENTS.has(sub) || isFilesCategory(sub)
+  }
+  if (head === "settings" && sub) {
+    return normalizeSettingsSurfaceTab(sub) !== null
+  }
   return VIEW_PATH_HEADS.has(head)
 }
 
+const FILES_LIST_ONLY_SEGMENTS = new Set([
+  "memories",
+  "graph",
+  "insights",
+  "about-you",
+  "tasks",
+])
+
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
-export function parsePathToView(pathname: string, search = ""): ParsedView {
+export function parsePathToView(
+  pathname: string,
+  search = "",
+  options?: { appPageUrls?: boolean }
+): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
   const head = segments[0] ?? ""
   const sub = segments[1] ?? ""
+  const third = segments[2] ?? ""
+  const appPageUrls = Boolean(options?.appPageUrls)
+  const params = search ? new URLSearchParams(search) : null
+  const rawSidebar = appPageUrls ? params?.get("sidebar") : null
+  const sidebarState: SidebarUrlState | null =
+    rawSidebar === "open" || rawSidebar === "closed" ? rawSidebar : null
+  const sidebarExtra = sidebarState ? { sidebarState } : {}
+  const connectionId = appPageUrls
+    ? params?.get("connection")?.trim() ||
+      params?.get("account")?.trim() ||
+      null
+    : null
+  const rawSource = appPageUrls ? params?.get("source") : null
+  const source: "local" | "cloud" | null =
+    rawSource === "local" || rawSource === "cloud" ? rawSource : null
 
   switch (head) {
+    case "messages": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
+      const rawProvider = sub ? safeDecodeRouteSegment(sub) : null
+      const provider = normalizeMessagingRouteProvider(rawProvider)
+      if (!provider) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+          messagingAppInvalid: true,
+          ...sidebarExtra,
+        }
+      }
+      const rawConversation = third ? safeDecodeRouteSegment(third) : null
+      const conversationId =
+        rawConversation && rawConversation.trim()
+          ? rawConversation.trim()
+          : null
+      return {
+        surface: "chat",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+        messagingApp: {
+          provider,
+          conversationId,
+          connectionId,
+          source,
+        },
+        ...sidebarExtra,
+      }
+    }
+    case "apps": {
+      if (!appPageUrls) {
+        return {
+          surface: "chat",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      }
+      const rawApp = sub ? safeDecodeRouteSegment(sub) : null
+      const trimmedApp = rawApp?.trim() ?? ""
+      const appId =
+        trimmedApp && !RESERVED_APP_SUBPATHS.has(trimmedApp.toLowerCase())
+          ? canonicalAppDetailSlug(trimmedApp)
+          : ""
+      return {
+        surface: "settings",
+        threadId: null,
+        settingsTab: "apps",
+        memoriesTab: null,
+        ...(appId ? { appDetail: { appId, connectionId } } : {}),
+        ...sidebarExtra,
+      }
+    }
     case "chat":
       if (sub === "archive")
         return {
@@ -202,9 +382,16 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
+    case "todos":
+      return {
+        surface: "todos",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     case "studio":
       return {
-        surface: studioPreviewEnabled ? "studio" : "new-chat",
+        surface: studioPreviewEnabled ? "studio" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -259,13 +446,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     }
     case "settings": {
-      const tab = normalizeSettingsSurfaceTab(sub)
+      const requestedTab = sub || new URLSearchParams(search).get("id")
+      const tab = normalizeSettingsSurfaceTab(requestedTab)
       if (tab === "friends")
         return {
           surface: "friends",
           threadId: null,
           settingsTab: null,
           memoriesTab: null,
+          ...sidebarExtra,
         }
       if (tab === "archived")
         return {
@@ -273,12 +462,24 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           threadId: null,
           settingsTab: null,
           memoriesTab: null,
+          ...sidebarExtra,
         }
+      const rawApp =
+        appPageUrls && tab === "apps" && third
+          ? safeDecodeRouteSegment(third)
+          : null
+      const trimmedApp = rawApp?.trim() ?? ""
+      const appId =
+        trimmedApp && !RESERVED_APP_SUBPATHS.has(trimmedApp.toLowerCase())
+          ? canonicalAppDetailSlug(trimmedApp)
+          : ""
       return {
         surface: "settings",
         threadId: null,
         settingsTab: tab,
         memoriesTab: null,
+        ...(appId ? { appDetail: { appId, connectionId } } : {}),
+        ...sidebarExtra,
       }
     }
     case "memories":
@@ -318,15 +519,18 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         }
       }
       return {
-        surface: "new-chat",
+        surface: "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
       }
     default:
-      // "" (root) and any unrecognized path resolve to the home surface.
+      // Root "/" preserves the new-chat / chat-directory surface on replay and
+      // browser navigation (initial app launch at "/" is routed to Main by
+      // ViewUrlSync via openMainLaunch). Legacy aliases such as "/chats" and
+      // unrecognized non-root paths open Main Ditto's conversation.
       return {
-        surface: "new-chat",
+        surface: pathname.replace(/\/+$/, "") === "" ? "new-chat" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -343,7 +547,20 @@ export function buildViewPath(args: {
   filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   agentTasksView?: "tasks" | "code"
+  appDetail?: AppDetailRouteState | null
+  messagingApp?: MessagingRouteState | null
 }): string {
+  if (
+    args.messagingApp &&
+    (args.surface === "chat" || args.surface === "new-chat")
+  ) {
+    const provider = normalizeMessagingRouteProvider(args.messagingApp.provider)
+    if (provider) {
+      return args.messagingApp.conversationId
+        ? `/messages/${encodeURIComponent(provider)}/${encodeURIComponent(args.messagingApp.conversationId)}`
+        : `/messages/${encodeURIComponent(provider)}`
+    }
+  }
   switch (args.surface) {
     case "chat":
       return args.threadId
@@ -357,6 +574,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "todos":
+      return "/todos"
     case "studio":
       return studioPreviewEnabled ? "/studio" : "/"
     case "browser":
@@ -364,6 +583,10 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
+      if (args.settingsTab === "apps" && args.appDetail?.appId) {
+        const slug = canonicalAppDetailSlug(args.appDetail.appId)
+        if (slug) return `/settings/apps/${encodeURIComponent(slug)}`
+      }
       // Friends and Archive are pages of their own; every other tab, including
       // the former Customize pages, is /settings/<tab>.
       return navigationPathForTab(args.settingsTab)
@@ -389,6 +612,70 @@ export function buildViewPath(args: {
   }
 }
 
+/**
+ * Build the full pathname + search for a view, preserving existing query
+ * parameters (like `?graph=`) while syncing route-owned parameters
+ * (`connection`, `source`, `sidebar`).
+ */
+export function buildViewUrl(args: {
+  surface: MainSurface
+  threadId: string | null
+  settingsTab: SettingsSurfaceTab
+  memoriesTab: MemoriesTab
+  filesCategory?: FileCategory
+  filesMemoryView?: FilesMemoryView
+  agentTasksView?: "tasks" | "code"
+  appDetail?: AppDetailRouteState | null
+  messagingApp?: MessagingRouteState | null
+  sidebarState?: SidebarUrlState | null
+  existingSearch?: string
+}): string {
+  const path = buildViewPath(args)
+  const query = new URLSearchParams(args.existingSearch ?? "")
+  const isMessaging = path.startsWith("/messages/")
+  const isAppsPage = args.surface === "settings" && args.settingsTab === "apps"
+
+  if (isMessaging && args.messagingApp) {
+    if (args.messagingApp.connectionId) {
+      query.set("connection", args.messagingApp.connectionId)
+    } else {
+      query.delete("connection")
+    }
+    query.delete("account")
+    if (args.messagingApp.source) {
+      query.set("source", args.messagingApp.source)
+    } else {
+      query.delete("source")
+    }
+    if (args.sidebarState) {
+      query.set("sidebar", args.sidebarState)
+    } else {
+      query.delete("sidebar")
+    }
+  } else if (isAppsPage) {
+    if (args.appDetail?.connectionId) {
+      query.set("connection", args.appDetail.connectionId)
+    } else {
+      query.delete("connection")
+    }
+    query.delete("account")
+    query.delete("source")
+    if (args.sidebarState) {
+      query.set("sidebar", args.sidebarState)
+    } else {
+      query.delete("sidebar")
+    }
+  } else {
+    query.delete("connection")
+    query.delete("account")
+    query.delete("source")
+    query.delete("sidebar")
+  }
+
+  const search = query.toString()
+  return search ? `${path}?${search}` : path
+}
+
 function safeDecodeRouteSegment(value: string): string | null {
   try {
     return decodeURIComponent(value)
@@ -396,18 +683,23 @@ function safeDecodeRouteSegment(value: string): string | null {
     return null
   }
 }
+
+const FILES_CATEGORY_SEGMENTS: ReadonlySet<string> = new Set<FileCategory>([
+  "recents",
+  "favorites",
+  "folders",
+  "all",
+  "docs",
+  "projects",
+  "images",
+  "audio",
+])
+
+function isFilesCategory(value: string): value is FileCategory {
+  return FILES_CATEGORY_SEGMENTS.has(value)
+}
+
 /** `/files` alone is the Library's Suggested tab (`recents`). */
 function normalizeFilesCategory(value: string): FileCategory {
-  return [
-    "recents",
-    "favorites",
-    "folders",
-    "all",
-    "docs",
-    "projects",
-    "images",
-    "audio",
-  ].includes(value)
-    ? (value as FileCategory)
-    : "recents"
+  return isFilesCategory(value) ? value : "recents"
 }

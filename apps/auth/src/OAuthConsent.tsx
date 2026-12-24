@@ -21,7 +21,11 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { requestsSpending } from "@/lib/oauthSpendingConsent"
 import type { AuthPageData } from "./contracts"
-import { oauthFormCapabilities, validOAuthFormParams } from "./consentForms"
+import {
+  chatAppFormValue,
+  oauthFormCapabilities,
+  validOAuthFormParams,
+} from "./consentForms"
 import {
   ConsentAccountLinks,
   ConsentPublicError,
@@ -48,6 +52,10 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
   const valid = () => validOAuthFormParams(props.page)
   const canApprove = () =>
     !capability().retiredPartner &&
+    !capability().invalidReports &&
+    !capability().reports.some(
+      (group) => group.required && !group.accounts.length
+    ) &&
     valid() &&
     props.page.session?.canAccess &&
     capability().contextReady &&
@@ -215,6 +223,7 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                 canApprove() &&
                 !props.page.error &&
                 !props.page.result &&
+                capability().reports.length === 0 &&
                 skipsConsent(context(), capability().scope)
                   ? "true"
                   : undefined
@@ -360,6 +369,184 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
                         </label>
                       )}
                     </For>
+                  </fieldset>
+                </Show>
+
+                <Show when={capability().reports.length > 0}>
+                  <section class="space-y-3 rounded-lg border border-border p-4">
+                    <h3 class="text-sm font-medium">
+                      <T>Share reports from your accounts</T>
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        For up to 30 days this app can read reports across all
+                        sites and properties available to the accounts you
+                        select. It can share reports with agents you authorize
+                        in the app. It can't change data or see your Google
+                        credentials. Each report request the app sends to Google
+                        uses your personal Ditto credits, even if the report
+                        fails. Revoke access any time in Settings → Agents.
+                      </T>
+                    </p>
+                    <Show
+                      when={!capability().invalidReports}
+                      fallback={
+                        <p role="alert">
+                          <T>
+                            Unsupported report request. Deny and try again from
+                            the app.
+                          </T>
+                        </p>
+                      }
+                    >
+                      <For each={capability().reports}>
+                        {(group) => (
+                          <fieldset class="space-y-1">
+                            <legend class="text-sm font-medium">
+                              <Show
+                                when={group.provider === "google_analytics"}
+                                fallback={
+                                  <T>Search Console · daily performance</T>
+                                }
+                              >
+                                <T>Google Analytics · event counts</T>
+                              </Show>
+                              {" · "}
+                              <Show
+                                when={group.required}
+                                fallback={<T>Optional</T>}
+                              >
+                                <T>Required</T>
+                              </Show>
+                            </legend>
+                            <Show
+                              when={group.required && group.accounts.length > 0}
+                            >
+                              <p class="text-xs">
+                                <T>Select at least one account.</T>
+                              </p>
+                            </Show>
+                            <For
+                              each={group.accounts}
+                              fallback={
+                                <p class="text-sm text-muted-foreground">
+                                  <T>
+                                    No eligible accounts available for this app.
+                                  </T>
+                                </p>
+                              }
+                            >
+                              {(option) => (
+                                <label class="flex min-h-11 items-center gap-3 break-all text-sm">
+                                  <input
+                                    type="checkbox"
+                                    name="connector_choice"
+                                    value={option.choice}
+                                    class="h-4 w-4 shrink-0 accent-primary"
+                                  />
+                                  <bdi>{option.label}</bdi>
+                                </label>
+                              )}
+                            </For>
+                          </fieldset>
+                        )}
+                      </For>
+                    </Show>
+                  </section>
+                </Show>
+                <Show when={capability().chatAppsOffered}>
+                  <fieldset
+                    class="space-y-2 rounded-lg border border-border p-3"
+                    data-testid="oauth-chat-apps-group"
+                  >
+                    <legend class="px-1 text-sm font-medium">
+                      <T>Chat apps</T>
+                    </legend>
+                    <p class="text-sm">{consentScopeLine("chats:read", t)}</p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Off unless you choose apps. This app can read messages
+                        only in the apps you tick and can't send any. Apps you
+                        connect later are not added; change this any time in
+                        Settings → Agents.
+                      </T>
+                    </p>
+                    <Show
+                      when={capability().chatApps.length > 0}
+                      fallback={
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            You have no connected Telegram or Slack accounts.
+                            Connect one in Chat apps, then choose it here.
+                          </T>
+                        </p>
+                      }
+                    >
+                      <label class="flex min-h-11 cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          name="chat_all"
+                          value="yes"
+                          class="h-4 w-4 accent-primary"
+                          disabled={
+                            !capability().chatApps.some((c) => c.available)
+                          }
+                        />
+                        <span class="text-sm font-medium">
+                          <T>Select all</T>
+                        </span>
+                      </label>
+                      <For each={capability().chatApps}>
+                        {(app) => (
+                          <label
+                            class={`flex min-h-11 items-start gap-3 pl-4 ${app.available ? "cursor-pointer" : "opacity-60"}`}
+                          >
+                            <Show when={app.available && app.account_binding}>
+                              <input
+                                type="hidden"
+                                name="chat_shown"
+                                value={chatAppFormValue({
+                                  connection_id: app.connection_id,
+                                  account_binding: app.account_binding ?? "",
+                                })}
+                              />
+                            </Show>
+                            <input
+                              type="checkbox"
+                              name="chat_connection"
+                              value={chatAppFormValue({
+                                connection_id: app.connection_id,
+                                account_binding: app.account_binding ?? "",
+                              })}
+                              class="mt-1 h-4 w-4 accent-primary"
+                              disabled={!app.available || !app.account_binding}
+                            />
+                            <span class="min-w-0 text-sm">
+                              <span class="block truncate">
+                                {app.label && app.label !== app.platform_name
+                                  ? `${app.platform_name || app.platform} · ${app.label}`
+                                  : app.platform_name || app.platform}
+                              </span>
+                              <Show when={!app.available}>
+                                <span class="block text-xs text-muted-foreground">
+                                  {app.unavailable_reason === "platform_off"
+                                    ? t(
+                                        msg(
+                                          "Not available for your account yet"
+                                        )
+                                      )
+                                    : t(
+                                        msg(
+                                          "Disconnected. Reconnect it in Chat apps to choose it."
+                                        )
+                                      )}
+                                </span>
+                              </Show>
+                            </span>
+                          </label>
+                        )}
+                      </For>
+                    </Show>
                   </fieldset>
                 </Show>
 

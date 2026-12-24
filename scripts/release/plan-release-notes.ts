@@ -5,6 +5,7 @@ import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 export const NOTES_DIR = "src/components/WhatsNew/versions"
+export const DEFAULT_MAX_RELEASES_PER_RUN = 30
 const SEMVER = /^\d+\.\d+\.\d+$/
 
 export function compareVersions(a: string, b: string): number {
@@ -29,7 +30,10 @@ export interface ReleaseNotesPlan {
   releases: ReleaseNotesTarget[]
 }
 
-export function planReleaseNotes(cwd = process.cwd()): ReleaseNotesPlan {
+export function planReleaseNotes(
+  cwd = process.cwd(),
+  maxReleases = DEFAULT_MAX_RELEASES_PER_RUN
+): ReleaseNotesPlan {
   const git = (...args: string[]) =>
     execFileSync("git", args, {
       cwd,
@@ -41,7 +45,7 @@ export function planReleaseNotes(cwd = process.cwd()): ReleaseNotesPlan {
     .filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
     .map((tag) => tag.slice(1))
     .sort(compareVersions)
-  const version = versions.at(-1) ?? ""
+  const latestVersion = versions.at(-1) ?? ""
   const existing = new Set(
     readdirSync(join(cwd, NOTES_DIR))
       .filter(
@@ -50,8 +54,11 @@ export function planReleaseNotes(cwd = process.cwd()): ReleaseNotesPlan {
       .map((name) => name.slice(0, -5))
   )
   // Older tags predate the What's New archive. Do not recreate that prehistory.
-  const firstArchived = [...existing].sort(compareVersions)[0]
+  const sortedExisting = [...existing].sort(compareVersions)
+  const firstArchived = sortedExisting[0]
+  const latestArchived = sortedExisting.at(-1)
   const releases: ReleaseNotesTarget[] = []
+  const platformOnly = new Set<string>()
   for (let i = 0; i < versions.length; i++) {
     const current = versions[i]
     if (
@@ -79,7 +86,22 @@ export function planReleaseNotes(cwd = process.cwd()): ReleaseNotesPlan {
       "src/",
       `:(exclude)${NOTES_DIR}/*.json`
     )
-    if (!sourceChanges) continue
+    if (!sourceChanges) {
+      // The shared UI can be unchanged when a platform ships a fix.
+      const platformChanges = git(
+        "log",
+        "-1",
+        "--format=%H",
+        range,
+        "--",
+        "desktop/",
+        "ios/",
+        "android/",
+        "extensions/"
+      )
+      if (!platformChanges) continue
+      platformOnly.add(current)
+    }
     releases.push({
       version: current,
       sha,
@@ -88,14 +110,50 @@ export function planReleaseNotes(cwd = process.cwd()): ReleaseNotesPlan {
       commits: `${current}.txt`,
     })
   }
-  return { version, releases }
+  if (maxReleases > 0 && releases.length > maxReleases) {
+    // Maintenance-only gaps persist after every run. Fill the batch with
+    // forward progress first, then use spare capacity for historical gaps.
+    // Keep the result chronological for draft validation and publication.
+    const firstNew = latestArchived
+      ? releases.findIndex(
+          (entry) => compareVersions(entry.version, latestArchived) > 0
+        )
+      : 0
+    const newer =
+      firstNew < 0 ? [] : releases.slice(firstNew, firstNew + maxReleases)
+    // Previously the planner never considered platform-only releases.
+    // Revisit those before repeatedly skipped historical UI maintenance.
+    const historical = releases.slice(
+      0,
+      firstNew < 0 ? releases.length : firstNew
+    )
+    const platform = historical.filter((r) => platformOnly.has(r.version))
+    const shared = historical.filter((r) => !platformOnly.has(r.version))
+    const backfill = [...platform, ...shared].slice(
+      0,
+      maxReleases - newer.length
+    )
+    const batch = [...backfill, ...newer].sort((a, b) =>
+      compareVersions(a.version, b.version)
+    )
+    const batchTip = batch.at(-1)!.version
+    const version =
+      latestArchived &&
+      versions.includes(latestArchived) &&
+      compareVersions(latestArchived, batchTip) > 0
+        ? latestArchived
+        : batchTip
+    return { version, releases: batch }
+  }
+  return { version: latestVersion, releases }
 }
 
 export function writeReleaseNotesInput(
   directory: string,
-  cwd = process.cwd()
+  cwd = process.cwd(),
+  maxReleases = DEFAULT_MAX_RELEASES_PER_RUN
 ): ReleaseNotesPlan {
-  const plan = planReleaseNotes(cwd)
+  const plan = planReleaseNotes(cwd, maxReleases)
   mkdirSync(directory, { recursive: true })
   writeFileSync(
     join(directory, "plan.json"),

@@ -13,10 +13,22 @@ import {
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
-import { spawnSync } from "node:child_process"
-import { bundleNativeRuntime, verifyNativeRuntime } from "./desktop-native-runtime.mjs"
+import { execFileSync, spawnSync } from "node:child_process"
+import {
+  bundleNativeRuntime,
+  verifyNativeRuntime,
+} from "./desktop-native-runtime.mjs"
+import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
+import {
+  resolveStagedCliVersion,
+  stageHeydittoCli,
+} from "./desktop-heyditto-cli.mjs"
 
 const root = resolve(".")
+if (!existsSync("build/index.html"))
+  throw new Error(
+    "Built web renderer is missing. Run bun run desktop:build:renderer before packaging."
+  )
 if (
   process.platform === "darwin" &&
   !existsSync(
@@ -26,46 +38,114 @@ if (
   throw new Error(
     "Computer Use engine is missing. Run bun run desktop:build:computer before packaging."
   )
-// --release builds the distributable DMG and ZIP from the same immutable
+if (
+  process.platform === "darwin" &&
+  !existsSync(
+    "desktop/runtime/native/bin/Ditto Browser.app/Contents/MacOS/DittoBrowser"
+  )
+)
+  throw new Error(
+    "Ditto Browser launcher is missing. Run bun run desktop:build:browser-launcher before packaging."
+  )
+if (
+  process.platform === "darwin" &&
+  !existsSync("desktop/runtime/native/bin/ditto-device-key")
+)
+  throw new Error(
+    "Device key helper is missing. Run bun run desktop:build:device-key before packaging."
+  )
+if (
+  process.platform === "darwin" &&
+  (!existsSync("desktop/installer/dmg-background.png") ||
+    !existsSync("desktop/installer/dmg-background@2x.png"))
+)
+  throw new Error(
+    "DMG installer assets are missing. Run bun run generate:desktop-dmg-assets before packaging."
+  )
+// --release builds the distributable installer/archive from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")
-const env = process.env
-// Developer ID signing needs a certificate; notarization needs either an App
-// Store Connect API key or an Apple ID app-specific password.
-const signing = Boolean(env.CSC_LINK || env.CSC_NAME)
-const notarizing = Boolean(
-  (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
-  (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+const env = { ...process.env }
+const isMac = process.platform === "darwin"
+const isWin = process.platform === "win32"
+// macOS Developer ID signing needs a certificate + notarization credentials.
+// Windows signing uses either a PFX certificate (WIN_CSC_LINK / CSC_LINK) or
+// Azure Trusted Signing (WIN_AZURE_SIGNING_*).
+const azureSigning = Boolean(
+  env.WIN_AZURE_SIGNING_ENDPOINT &&
+  env.WIN_AZURE_SIGNING_ACCOUNT &&
+  env.WIN_AZURE_SIGNING_CERT_PROFILE &&
+  env.WIN_PUBLISHER_NAME
 )
+const winPfxSigning = Boolean(
+  env.WIN_CSC_LINK || env.CSC_LINK || env.WIN_CERTIFICATE_SUBJECT_NAME
+)
+const signing = isWin
+  ? azureSigning || winPfxSigning
+  : Boolean(env.CSC_LINK || env.CSC_NAME)
+const notarizing =
+  isMac &&
+  Boolean(
+    (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
+    (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+  )
 if (
   release &&
   env.DITTO_DESKTOP_REQUIRE_SIGNING === "true" &&
-  !(signing && notarizing)
+  (isMac ? !(signing && notarizing) : !signing)
 )
   throw new Error(
-    "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
+    isWin
+      ? "Signed Windows release requested, but WIN_CSC_LINK/CSC_LINK or Azure Trusted Signing credentials are missing."
+      : "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
   )
+const desktopUpdateConfigYaml = buildDesktopUpdateConfig({
+  isWin,
+  release,
+  signing,
+  publisherName: env.WIN_PUBLISHER_NAME,
+})
 mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
 const app = join(snapshot, "app")
 const resources = join(snapshot, "resources")
+const installer = join(snapshot, "installer")
 const copy = (source, destination, options = {}) => {
   mkdirSync(dirname(destination), { recursive: true })
   cpSync(source, destination, { recursive: true, ...options })
 }
+copy("desktop/installer", installer)
 copy("dist-electron", join(app, "dist-electron"))
+// Bundle the locally built Vite renderer into the signed app ASAR so packaged
+// Desktop never loads executable UI code from a remote origin. Exclude web-only
+// PWA service worker artifacts and iOS splash screens.
+copy("build", join(app, "dist-renderer"), {
+  filter: (source) => {
+    const rel = relative("build", source).replaceAll("\\", "/")
+    if (!rel) return true
+    return !(
+      rel === "sw.js" ||
+      rel === "registerSW.js" ||
+      /^workbox-[^/]+\.js$/.test(rel) ||
+      /^icons\/splash(\/|$)/.test(rel)
+    )
+  },
+})
 copy("public/icons", join(app, "public/icons"))
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
-      relative("desktop/runtime", source)
+      relative("desktop/runtime", source).replaceAll("\\", "/")
     ),
 })
 // Google Messages is excluded from the desktop build (its bridge is AGPL through
 // libgm; owner decision 2026-10-29). Refuse a stale local copy instead of shipping it.
-if (existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge"))
+if (
+  existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge") ||
+  existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge.exe")
+)
   throw new Error(
-    "Remove desktop/runtime/native/bin/ditto-google-messages-bridge before packaging."
+    "Remove desktop/runtime/native/bin/ditto-google-messages-bridge or desktop/runtime/native/bin/ditto-google-messages-bridge.exe before packaging."
   )
 copy("desktop/runtime/native/bin", join(resources, "channel-sidecars"))
 // The terminal's pseudo-terminal is a native addon and cannot be bundled; ship
@@ -86,7 +166,7 @@ for (const service of ["discord", "telegram"]) {
     filter: (file) =>
       statSync(file).isDirectory() ||
       /(^|\/)(LICENSE|NOTICE\.md|THIRD_PARTY_LICENSES\/.*)$/.test(
-        relative(source, file)
+        relative(source, file).replaceAll("\\", "/")
       ),
   })
 }
@@ -129,7 +209,7 @@ const updaterBundle = await build({
 // including nested Bun dependencies (which can differ from the top-level one).
 const updaterPackages = new Set()
 for (const input of Object.keys(updaterBundle.metafile.inputs)) {
-  if (!input.includes("node_modules/")) continue
+  if (!input.replaceAll("\\", "/").includes("node_modules/")) continue
   let dir = dirname(resolve(input))
   while (
     dir.startsWith(join(root, "node_modules")) &&
@@ -157,44 +237,22 @@ for (const dir of updaterPackages) {
   for (const name of notices) copy(join(dir, name), join(target, name))
 }
 // electron-updater reads this even when its feed URL is set programmatically.
+// On signed Windows releases, publisherName enables NsisUpdater's runtime
+// Authenticode publisher verification.
 writeFileSync(
   join(app, "desktop/runtime/update-config.yml"),
-  "updaterCacheDirName: ditto-desktop-updater\n"
+  desktopUpdateConfigYaml
 )
-// Remote Control and Teleport run the bundled Ditto CLI as a child process.
-// The builder's file patterns exclude node_modules, so stage it as one
-// self-contained file beside the runtime, where remote.cjs falls back to it.
-const cliPackage = JSON.parse(
-  readFileSync("node_modules/@heyditto/cli/package.json", "utf8")
-)
-const cliDir = join(app, "desktop/runtime/cli")
-await build({
-  entryPoints: [resolve("node_modules/@heyditto/cli/dist/cli.js")],
-  outfile: join(cliDir, "dist/cli.js"),
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node22",
-  legalComments: "eof",
-  banner: {
-    js: 'import { createRequire as __dittoCreateRequire } from "node:module"; const require = __dittoCreateRequire(import.meta.url);',
-  },
+// Remote Control, Teleport and Ditto-started coding sessions run the pinned
+// Ditto CLI as a child process. Stage it with its dependency closure under the
+// app's node_modules (unpacked below); see desktop-heyditto-cli.mjs.
+const stagedCliPackages = stageHeydittoCli({
+  root,
+  app,
+  licenses: join(resources, "licenses", "heyditto-cli"),
 })
-writeFileSync(
-  join(cliDir, "package.json"),
-  JSON.stringify(
-    {
-      name: cliPackage.name,
-      version: cliPackage.version,
-      type: "module",
-      license: cliPackage.license,
-    },
-    null,
-    2
-  ) + "\n"
-)
+const stagedCliVersion = resolveStagedCliVersion(stagedCliPackages)
 for (const dependency of [
-  "@heyditto/cli",
   "ws",
   "qrcode",
   "pngjs",
@@ -212,6 +270,11 @@ for (const dependency of [
   "lodash.isequal",
   "semver",
   "tiny-typed-emitter",
+  "electron-chrome-extensions",
+  "electron-chrome-web-store",
+  "adm-zip",
+  "debug",
+  "pbf",
 ]) {
   const directory = resolve("node_modules", dependency)
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {
@@ -233,8 +296,24 @@ config.npmRebuild = true
 config.beforeBuild = beforeBuild
 const afterPack = join(snapshot, "after-pack-update.cjs")
 copy("scripts/desktop/after-pack-update.cjs", afterPack)
+copy("scripts/desktop/evs-vmp-sign.cjs", join(snapshot, "evs-vmp-sign.cjs"))
+const afterSign = join(snapshot, "after-sign-evs.cjs")
+copy("scripts/desktop/after-sign-evs.cjs", afterSign)
 config.afterPack = afterPack
-config.asarUnpack = ["node_modules/@lydell/**"]
+config.afterSign = afterSign
+// node-pty is a native addon, and the Ditto CLI hands its own hook and server
+// scripts to coding harnesses by path, so both must be real files.
+// electron-builder's default AppFileWalker skips a root `node_modules` dir
+// (app-builder-lib `createFilter`), and `beforeBuild = () => false` disables
+// its external dependency collector so the web app's node_modules can never
+// leak in. Pointing a FileMatcher directly at `from: "node_modules"` packs
+// our curated snapshot `node_modules/`, and `asarUnpack` unpacks every file
+// into `app.asar.unpacked/node_modules/`.
+config.files = [
+  ...(Array.isArray(config.files) ? config.files : []),
+  { from: "node_modules", to: "node_modules", filter: ["**/*"] },
+]
+config.asarUnpack = ["node_modules/**"]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },
@@ -245,6 +324,25 @@ for (const [platform, icon] of [
   ["linux", "icon.png"],
 ])
   config[platform].icon = join(app, "public/icons/desktop", icon)
+if (config.dmg) {
+  config.dmg = {
+    ...config.dmg,
+    background: join(installer, "dmg-background.png"),
+    badgeIcon: join(app, "public/icons/desktop/icon.icns"),
+  }
+}
+const touchIdProfile = env.DITTO_DESKTOP_WEBAUTHN_PROFILE
+if (isMac && (touchIdProfile || env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP)) {
+  if (
+    !release ||
+    !signing ||
+    !touchIdProfile ||
+    !env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP
+  )
+    throw new Error(
+      "Touch ID requires a signed Mac release, profile and keychain group"
+    )
+}
 if (release) {
   // The native helpers are built for the host architecture only, so a release
   // is Apple silicon only until they are built universal.
@@ -252,7 +350,7 @@ if (release) {
     { target: "dmg", arch: ["arm64"] },
     { target: "zip", arch: ["arm64"] },
   ]
-  if (signing) {
+  if (isMac && signing) {
     delete config.mac.identity
     config.mac.hardenedRuntime = true
     config.mac.gatekeeperAssess = false
@@ -261,12 +359,66 @@ if (release) {
       root,
       "desktop/entitlements.mac.plist"
     )
+    // Never give Electron helpers or sidecars the app's WebAuthn group.
+    if (touchIdProfile) {
+      const profile = join(snapshot, "touch-id.provisionprofile")
+      copy(touchIdProfile, profile)
+      const plist = join(snapshot, "touch-id.plist")
+      execFileSync("/usr/bin/python3", [
+        join(root, "scripts/desktop/touch_id_signing.py"),
+        "stage",
+        profile,
+        plist,
+      ])
+      config.mac.provisioningProfile = profile
+      config.mac.entitlements = plist
+    }
+    // Sign Ditto Computer Use.app and every sidecar with minimal hardened-runtime
+    // entitlements (desktop/entitlements.sidecar.plist) and staple the helper
+    // before sealing the outer Ditto.app (DITTO-3255).
+    config.mac.sign = join(root, "scripts/desktop/sign-mac.cjs")
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;
     // it is notarized and stapled after electron-builder finishes. Stapling
     // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
     config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
+  }
+  if (isWin) {
+    const winArch = process.arch === "arm64" ? "arm64" : "x64"
+    config.win.target = [{ target: "nsis", arch: [winArch] }]
+    if (azureSigning) {
+      delete config.win.signtoolOptions
+      config.win.azureSignOptions = {
+        endpoint: env.WIN_AZURE_SIGNING_ENDPOINT,
+        codeSigningAccountName: env.WIN_AZURE_SIGNING_ACCOUNT,
+        certificateProfileName: env.WIN_AZURE_SIGNING_CERT_PROFILE,
+        publisherName: env.WIN_PUBLISHER_NAME,
+        fileDigest: "SHA256",
+        timestampDigest: "SHA256",
+        timestampRfc3161:
+          env.WIN_TIMESTAMP_URL || "http://timestamp.acs.microsoft.com",
+      }
+      config.win.forceCodeSigning = true
+    } else if (winPfxSigning) {
+      config.win.signtoolOptions = {
+        ...(config.win.signtoolOptions ?? {}),
+        signingHashAlgorithms: ["sha256"],
+        ...(env.WIN_PUBLISHER_NAME
+          ? { publisherName: [env.WIN_PUBLISHER_NAME] }
+          : {}),
+        ...(env.WIN_CERTIFICATE_SUBJECT_NAME
+          ? { certificateSubjectName: env.WIN_CERTIFICATE_SUBJECT_NAME }
+          : {}),
+        ...(env.WIN_TIMESTAMP_URL
+          ? { rfc3161TimeStampServer: env.WIN_TIMESTAMP_URL }
+          : {}),
+      }
+      config.win.forceCodeSigning = true
+    } else {
+      config.win.forceCodeSigning = false
+      config.win.verifyUpdateCodeSignature = false
+    }
   }
 }
 const configFile = join(snapshot, "electron-builder.yml")
@@ -285,6 +437,7 @@ const inventory = (directory) => {
 }
 inventory(app)
 inventory(resources)
+inventory(installer)
 writeFileSync(
   join(snapshot, "snapshot.json"),
   JSON.stringify(
@@ -316,6 +469,18 @@ const builderPath = (env.PATH ?? "")
     (dir) => !dir.replace(/[\\/]+$/, "").endsWith(join("node_modules", ".bin"))
   )
   .join(delimiter)
+const releasePlatformArgs = isWin
+  ? ["--win", process.arch === "arm64" ? "--arm64" : "--x64"]
+  : isMac
+    ? ["--mac", "--arm64"]
+    : ["--linux"]
+if (isWin && !signing) {
+  env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
+}
+env.DITTO_DESKTOP_RELEASE = release ? "true" : "false"
+env.DITTO_DESKTOP_MAC_SIGNING = isMac && signing ? "true" : "false"
+env.DITTO_DESKTOP_WIN_SIGNING = isWin && signing ? "true" : "false"
+env.DITTO_DESKTOP_EXPECTED_CLI_VERSION = stagedCliVersion
 const result = spawnSync(
   process.execPath,
   [
@@ -324,13 +489,13 @@ const result = spawnSync(
     configFile,
     "--publish",
     "never",
-    ...(release ? ["--mac", "--arm64"] : ["--dir"]),
+    ...(release ? releasePlatformArgs : ["--dir"]),
   ],
   { cwd: root, stdio: "inherit", env: { ...env, PATH: builderPath } }
 )
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
-if (release && signing && notarizing) {
+if (isMac && release && signing && notarizing) {
   // electron-builder notarized the app only; notarize and staple the DMG too.
   const dmg = join(
     root,

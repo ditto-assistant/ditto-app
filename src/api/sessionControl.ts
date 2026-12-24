@@ -12,16 +12,95 @@ import { ErrorPaymentRequired } from "@/types/errors"
  * feed keeps rendering as usual.
  */
 
+export const HarnessNameSchema = z.enum([
+  "claude-code",
+  "codex",
+  "grok",
+  "gemini",
+  "cursor",
+  "opencode",
+  "pi",
+])
+export type HarnessName = z.infer<typeof HarnessNameSchema>
+
+export const SessionModeSchema = z.enum(["chat", "coding"])
+export type SessionMode = z.infer<typeof SessionModeSchema>
+
+/** Sentinel project value sent for BYOS Ditto Chat sessions without a local repo. */
+export const CHAT_SESSION_PROJECT = "__ditto_chat__"
+
 export const SessionPlacementKindSchema = z.enum(["cloud", "local", "none"])
 export type SessionPlacementKind = z.infer<typeof SessionPlacementKindSchema>
+
+export const HostPresenceSchema = z.enum([
+  "online",
+  "idle",
+  "asleep",
+  "locked",
+  "offline",
+  "revoked",
+])
+export type HostPresence = z.infer<typeof HostPresenceSchema>
 
 export const SessionHostSchema = z.object({
   id: z.string(),
   name: z.string(),
+  displayName: z.string().optional(),
+  deviceId: z.string().optional(),
   kind: z.enum(["cli", "desktop"]).catch("cli"),
   platform: z.string().optional(),
+  version: z.string().optional(),
   online: z.boolean(),
+  presence: HostPresenceSchema.catch("offline").optional(),
+  keyAlg: z.string().optional(),
+  keyFingerprint: z.string().optional(),
+  enrolled: z.boolean().optional(),
+  enrolledAt: z.string().nullish(),
+  revoked: z.boolean().optional(),
+  revokedAt: z.string().nullish(),
+  revokedReason: z.string().optional(),
+  computerEnabled: z.boolean().optional(),
+  strictApprovalMode: z.boolean().optional(),
+  auditScreenshotsEnabled: z.boolean().optional(),
   lastSeenAt: z.string().nullish(),
+  /** The host accepts `POST /api/v5/hosts/{id}/sessions` right now. */
+  sessionStart: z.boolean().optional(),
+  /** What the host can run (host protocol v1.2); stale while offline. */
+  inventory: z
+    .object({
+      harnesses: z
+        .array(
+          z.object({
+            id: z.string(),
+            installed: z.boolean().catch(false),
+            startable: z.boolean().catch(false),
+            signedIn: z.boolean().nullish(),
+            inference: z.array(z.string()).catch([]),
+          })
+        )
+        .catch([]),
+      projects: z.array(z.string()).catch([]),
+      defaultInference: z.string().optional(),
+      /** Ditto Router readiness; `endpoint` is the machine's default slug. */
+      router: z
+        .object({
+          available: z.boolean().catch(false),
+          endpoint: z.string().optional(),
+        })
+        .optional()
+        .catch(undefined),
+      /** Local CLIProxy readiness and discovered model IDs. */
+      cliproxy: z
+        .object({
+          available: z.boolean().catch(false),
+          models: z.array(z.string()).optional(),
+        })
+        .optional()
+        .catch(undefined),
+      stale: z.boolean().optional(),
+    })
+    .nullish()
+    .catch(null),
 })
 export type SessionHost = z.infer<typeof SessionHostSchema>
 
@@ -143,6 +222,99 @@ export const HostSchema = SessionHostSchema.extend({
 export type Host = z.infer<typeof HostSchema>
 
 export const HostListSchema = z.object({ hosts: z.array(HostSchema) })
+
+export const HostEnrollmentStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "denied",
+  "expired",
+])
+export type HostEnrollmentStatus = z.infer<typeof HostEnrollmentStatusSchema>
+
+export const HostEnrollmentSchema = z.object({
+  id: z.string(),
+  code: z.string().optional(),
+  status: HostEnrollmentStatusSchema.catch("pending"),
+  deviceName: z.string(),
+  deviceId: z.string().optional(),
+  platform: z.string(),
+  version: z.string().optional(),
+  keyAlg: z.string(),
+  keyFingerprint: z.string(),
+  approxLocation: z.string().optional(),
+  requestedAt: z.string(),
+  expiresAt: z.string(),
+  decidedAt: z.string().nullish(),
+  host: HostSchema.optional(),
+})
+export type HostEnrollment = z.infer<typeof HostEnrollmentSchema>
+
+export const HostEnrollmentListSchema = z.object({
+  enrollments: z.array(HostEnrollmentSchema).default([]),
+})
+
+export const HostEnrollmentDecisionSchema = z.object({
+  enrollment: HostEnrollmentSchema,
+  host: HostSchema.optional(),
+})
+
+export const HostMutationResponseSchema = z.object({
+  host: HostSchema,
+})
+
+export async function approveHostEnrollment(
+  enrollmentId: string,
+  params?: { displayName?: string; computerEnabled?: boolean }
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/enrollments/${encodeURIComponent(enrollmentId)}/approve`,
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: params ?? {} }
+  )
+}
+
+export async function denyHostEnrollment(enrollmentId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/enrollments/${encodeURIComponent(enrollmentId)}/deny`,
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export async function approveHostEnrollmentByCode(
+  code: string,
+  params?: { displayName?: string; computerEnabled?: boolean }
+) {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/hosts/enrollments/approve-code",
+    HostEnrollmentDecisionSchema,
+    { method: "POST", body: { code, ...params } }
+  )
+}
+
+export async function updateHostSettings(
+  hostId: string,
+  params: {
+    displayName?: string
+    computerEnabled?: boolean
+    strictApprovalMode?: boolean
+    auditScreenshotsEnabled?: boolean
+  }
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}`,
+    HostMutationResponseSchema,
+    { method: "PATCH", body: params }
+  )
+}
+
+export async function revokeHost(hostId: string, reason?: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}/revoke`,
+    HostMutationResponseSchema,
+    { method: "POST", body: reason ? { reason } : {} }
+  )
+}
 
 export const REMOTE_CONTROL_TIER = 3
 
@@ -324,4 +496,52 @@ export function placementLabel(control: SessionControl | undefined): string {
     default:
       return ""
   }
+}
+
+export const HostSessionStartResultSchema = z.object({
+  threadId: z.string(),
+  sessionId: z.string(),
+  hostId: z.string(),
+  turnId: z.string().optional(),
+  requestId: z.string().optional(),
+  sessionMode: SessionModeSchema.optional(),
+})
+export type HostSessionStartResult = z.infer<
+  typeof HostSessionStartResultSchema
+>
+
+export interface HostSessionStartRequest {
+  harness: HarnessName | (string & {})
+  /** Project name or path for coding sessions; omitted or `__ditto_chat__` for chat mode. */
+  project?: string
+  /** `chat` runs a BYOS Ditto Chat session without a project; `coding` runs in a project. */
+  sessionMode?: SessionMode
+  prompt: string
+  model?: string
+  title?: string
+  /** A branch name, or `true` for a generated one. */
+  worktree?: string | true
+  /** Ditto endpoint slug; required when the machine has no default one. */
+  endpoint?: string
+  /** router | cliproxy | native; omitted uses the machine's default. */
+  inference?: string
+  /** Idempotency key: the same id returns the same session. */
+  requestId: string
+}
+
+/**
+ * Start a coding session on one of the caller's own machines:
+ * `POST /api/v5/hosts/{hostId}/sessions`. Resolves once the session announced
+ * itself and received the prompt as its first turn. The machine still checks
+ * its own opt-in, project list and permission cap.
+ */
+export async function startHostSession(
+  hostId: string,
+  request: HostSessionStartRequest
+): Promise<HostSessionStartResult> {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/hosts/${encodeURIComponent(hostId)}/sessions`,
+    HostSessionStartResultSchema,
+    { method: "POST", body: request }
+  )
 }

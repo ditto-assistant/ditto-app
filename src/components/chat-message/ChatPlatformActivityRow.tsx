@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronRight, MessageCircle } from "lucide-solid"
 import { type Component, createSignal, Show } from "solid-js"
 import ConnectorTranscript from "@/components/chat-message/ConnectorTranscript"
-import { FOLDED_ACTIVITY_TRIGGER_CLASS } from "@/components/chat-message/TurnCompactionPart"
 import {
   Collapsible,
   CollapsibleContent,
@@ -13,11 +12,13 @@ import {
   type ChatPlatformActivity,
 } from "@/lib/chatPlatformActivity"
 
+const FOLDED_ACTIVITY_TRIGGER_CLASS =
+  "flex min-h-11 w-full items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-left text-xs text-muted-foreground hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+
 /**
  * One collapsed row for an exchange the agent's bot already handled in a chat
  * platform (DITTO-2216). The exchange stays hidden until the row is opened,
- * and then reads as the source platform showed it. It reuses the compaction
- * row's fold and the connector transcript, so it adds no new card style.
+ * and then reads as the source platform showed it.
  */
 export const ChatPlatformActivityRow: Component<{
   activity: ChatPlatformActivity

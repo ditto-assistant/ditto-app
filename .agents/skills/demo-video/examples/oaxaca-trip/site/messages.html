@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+  Theo's phone: a local render of a Google Messages conversation (Material 3
+  layout) for the "One sentence to Oaxaca" video. Fictional people only; no
+  real numbers or accounts. Opened in the iOS Simulator from serve.ts.
+
+  Maya's message arrives when serve.ts's /cue says so (POST /cue?n=1).
+  Tapping the preview opens the page in a Chrome Custom Tab-style sheet.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<title>Messages</title>
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<div class="app" id="app">
+  <div class="statusbar"><span class="clock">9:41</span><span class="sys">
+    <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 13.5 0.8 5.2a10.5 10.5 0 0 1 14.4 0z" fill="currentColor"/></svg>
+    <svg viewBox="0 0 16 16" width="15" height="15"><path d="M14 2v12H2z" fill="currentColor"/></svg>
+    <svg viewBox="0 0 26 14" width="24" height="13"><rect x="0.5" y="0.5" width="22" height="13" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="9" rx="1.5" fill="currentColor"/><rect x="23.5" y="4.5" width="2" height="5" rx="1" fill="currentColor"/></svg>
+  </span></div>
+
+  <header class="appbar">
+    <button class="icon" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
+    <div class="avatar m">M</div>
+    <div class="who"><div class="name">Maya</div></div>
+    <button class="icon" aria-label="Video call"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg></button>
+    <button class="icon" aria-label="Call"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg></button>
+    <button class="icon" aria-label="More options"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
+  </header>
+
+  <main class="thread" id="thread">
+    <div class="day">Tuesday</div>
+    <div class="row in"><div class="avatar m sm">M</div><div class="bubble">flights are booked!! ✈️</div></div>
+    <div class="row out"><div class="bubble">Yesss. Window seat is mine</div></div>
+    <div class="row in"><div class="avatar m sm ghost"></div><div class="bubble">fine 😤 I'll handle the plans</div></div>
+    <div class="row out"><div class="bubble">Deal. You know what I like 😄</div></div>
+    <div class="meta out">Read</div>
+    <div class="day" id="today" hidden>Today · 9:41 AM</div>
+    <div id="incoming"></div>
+  </main>
+
+  <footer class="composer">
+    <button class="icon round" aria-label="Add"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></button>
+    <div class="field"><span>RCS message</span>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.2"/><circle cx="15" cy="10" r="1.2"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3 3 2.5-2.5L19 17" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </div>
+    <button class="icon mic" aria-label="Voice message"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
+  </footer>
+</div>
+
+<section class="tab" id="tab" aria-hidden="true">
+  <div class="statusbar dark"><span class="clock">9:41</span><span class="sys">
+    <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 13.5 0.8 5.2a10.5 10.5 0 0 1 14.4 0z" fill="currentColor"/></svg>
+    <svg viewBox="0 0 16 16" width="15" height="15"><path d="M14 2v12H2z" fill="currentColor"/></svg>
+    <svg viewBox="0 0 26 14" width="24" height="13"><rect x="0.5" y="0.5" width="22" height="13" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="9" rx="1.5" fill="currentColor"/><rect x="23.5" y="4.5" width="2" height="5" rx="1" fill="currentColor"/></svg>
+  </span></div>
+  <div class="tabbar">
+    <button class="icon" aria-label="Close" id="close"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button>
+    <div class="addr"><div class="ttl">Oaxaca · Maya &amp; Theo</div><div class="dom"><svg viewBox="0 0 24 24"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-2a2 2 0 0 1 4 0v2h-4z"/></svg>share.heyditto.ai</div></div>
+    <button class="icon" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.1.9l-7-4.1a3 3 0 0 0 0-1.6l7-4.1A3 3 0 1 0 15 5a3 3 0 0 0 .1.8l-7 4.1a3 3 0 1 0 0 4.2l7 4.1a3 3 0 1 0 2.9-2.2z"/></svg></button>
+    <button class="icon" aria-label="More options"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
+  </div>
+  <div class="progress" id="progress"></div>
+  <iframe id="page" title="Oaxaca · Maya &amp; Theo"></iframe>
+</section>
+
+<script>
+  // serve.ts sets data-link to the scenario's share path.
+  const LINK = document.documentElement.dataset.link
+  const TEXT = "Made us a page for Oaxaca! The cooking class moved to 10:30, so there's still time for hot chocolate after the market."
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c])
+  const thread = document.getElementById("thread")
+  const tab = document.getElementById("tab")
+  const frame = document.getElementById("page")
+
+  function receive() {
+    document.getElementById("today").hidden = false
+    const shown = "https://share.heyditto.ai" + LINK
+    const el = document.createElement("div")
+    el.className = "incoming arrive"
+    el.innerHTML = `
+      <div class="row in"><div class="avatar m sm">M</div><div class="bubble">${esc(TEXT)}<br><a class="url" href="#" data-open>${esc(shown)}</a></div></div>
+      <div class="row in"><div class="avatar m sm ghost"></div>
+        <a class="preview" href="#" data-open aria-label="Open Oaxaca · Maya &amp; Theo">
+          <img src="preview.svg" alt="">
+          <div class="pv-body"><div class="pv-title">Oaxaca · Maya &amp; Theo</div><div class="pv-dom">share.heyditto.ai</div></div>
+        </a>
+      </div>
+      <div class="meta in">Maya · Now · RCS</div>`
+    document.getElementById("incoming").appendChild(el)
+    thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" })
+  }
+
+  /** RCS shows Maya typing before her message lands. */
+  function typing(ms) {
+    const el = document.createElement("div")
+    el.className = "row in arrive"
+    el.innerHTML = '<div class="avatar m sm">M</div><div class="bubble typing"><i></i><i></i><i></i></div>'
+    document.getElementById("incoming").appendChild(el)
+    thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" })
+    return new Promise((res) => setTimeout(() => { el.remove(); res() }, ms))
+  }
+
+  function open() {
+    frame.src = LINK
+    tab.classList.add("open")
+    tab.setAttribute("aria-hidden", "false")
+    const bar = document.getElementById("progress")
+    bar.classList.remove("done"); void bar.offsetWidth; bar.classList.add("run")
+    frame.onload = () => { bar.classList.add("done") }
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open]")) { e.preventDefault(); open() }
+    if (e.target.closest("#close")) { tab.classList.remove("open") }
+  })
+
+  /** Smoothly scrolls the open page so `selector` sits `offset` px below the top. */
+  function scrollPage(selector, offset = 12, ms = 1600) {
+    const win = frame.contentWindow, doc = frame.contentDocument
+    const target = doc && doc.querySelector(selector)
+    if (!target) return Promise.reject(new Error(`scrollPage: no element matches ${selector} in the page`))
+    const from = win.scrollY, to = target.getBoundingClientRect().top + from - offset
+    const t0 = performance.now()
+    return new Promise((res) => {
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
+        win.scrollTo(0, from + (to - from) * e)
+        k < 1 ? requestAnimationFrame(step) : res()
+      }
+      requestAnimationFrame(step)
+    })
+  }
+
+  window.msgs = { receive, open, scrollPage }
+
+  // serve.ts delivers the message on the recorder's cue.
+  let delivered = false
+  setInterval(async () => {
+    if (delivered) return
+    try {
+      const { n } = await (await fetch("/cue", { cache: "no-store" })).json()
+      if (n >= 1) { delivered = true; typing(1700).then(receive) }
+    } catch {}
+  }, 120)
+</script>
+</body>
+</html>

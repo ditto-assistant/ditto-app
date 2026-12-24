@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your X account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish connecting after X changes its sign-in pages",
+          "description": "Ditto Desktop can now identify your X account using additional profile checks when X's older account lookup is unavailable. It confirms the account before completing the connection."
+        }
+      ]
+    }
+  ]
+}

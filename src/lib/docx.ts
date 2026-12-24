@@ -153,6 +153,80 @@ const decodeXml = (bytes: Uint8Array, path: string) => {
   return parsed
 }
 
+const isDirectoryEntry = (rawPath: string, size: number) =>
+  size === 0 && /[\\/]$/.test(rawPath)
+
+const normalizeDirectoryPath = (rawPath: string) =>
+  normalizeEntryPath(rawPath.replace(/[\\/]+$/, ""))
+
+const DOCX_MAX_ZIP_RATIO = 100
+
+const isAllowedEmbeddingPath = (path: string) =>
+  /^word\/embeddings\/[^/]+\.(?:xlsx|csv)$/i.test(path)
+
+const hasZipMagic = (bytes: Uint8Array) =>
+  bytes.length >= 4 &&
+  bytes[0] === 0x50 &&
+  bytes[1] === 0x4b &&
+  ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+    (bytes[2] === 0x05 && bytes[3] === 0x06))
+
+const validateEmbeddedWorkbook = (path: string, bytes: Uint8Array) => {
+  if (bytes.length < 22 || !hasZipMagic(bytes)) {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} is not a valid OOXML ZIP package.`
+    )
+  }
+  const preflight = preflightDocxZip(bytes)
+  for (const nestedPath of preflight.paths) {
+    if (/vbaproject|activex|embeddings/i.test(nestedPath)) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
+    }
+  }
+  let manifestEntries: Record<string, Uint8Array>
+  try {
+    manifestEntries = unzipSync(bytes, {
+      filter: (file) => {
+        const lower = file.name
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase()
+        return lower === "[content_types].xml" || lower.endsWith(".rels")
+      },
+    })
+  } catch {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} could not be unpacked safely.`
+    )
+  }
+  for (const [rawNestedPath, nestedBytes] of Object.entries(manifestEntries)) {
+    if (isDirectoryEntry(rawNestedPath, nestedBytes.length)) {
+      normalizeDirectoryPath(rawNestedPath)
+      continue
+    }
+    const nestedPath = normalizeEntryPath(rawNestedPath)
+    const xmlText = decodeXmlText(nestedBytes, `${path}!${nestedPath}`)
+    if (
+      nestedPath.toLowerCase() === "[content_types].xml" &&
+      /macroEnabled|vbaProject/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
+    }
+    if (
+      nestedPath.toLowerCase().endsWith(".rels") &&
+      /Type="[^"]*(?:vbaProject|activeX|macroEnabled)[^"]*"/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
+    }
+  }
+}
+
 const normalizeEntryPath = (path: string) => {
   const normalized = path.replace(/\\/g, "/").replace(/^\/+/, "")
   if (
@@ -222,9 +296,15 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
         "This Word file uses an unsafe or unsupported ZIP entry."
       )
     }
-    const path = normalizeEntryPath(
-      decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
+    const rawName = decoder.decode(
+      bytes.subarray(offset + 46, offset + 46 + nameLength)
     )
+    if (isDirectoryEntry(rawName, expanded)) {
+      normalizeDirectoryPath(rawName)
+      offset = nextOffset
+      continue
+    }
+    const path = normalizeEntryPath(rawName)
     if (seen.has(path))
       throw new DocxValidationError(`Duplicate package part: ${path}`)
     seen.add(path)
@@ -242,7 +322,8 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
     compressedBytes += compressed
     if (
       expandedBytes > DOCX_MAX_EXPANDED_BYTES ||
-      (compressedBytes > 0 && expandedBytes / compressedBytes > 50)
+      (compressedBytes > 0 &&
+        expandedBytes / compressedBytes > DOCX_MAX_ZIP_RATIO)
     ) {
       throw new DocxValidationError(
         "This Word file expands beyond the safe ZIP limit."
@@ -250,7 +331,7 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
     }
     offset = nextOffset
   }
-  return { totalEntries, compressedBytes, expandedBytes }
+  return { totalEntries, compressedBytes, expandedBytes, paths: [...seen] }
 }
 
 const safeHref = (value: string) => {
@@ -273,7 +354,6 @@ const mimeForImagePath = (path: string) => {
       jpeg: "image/jpeg",
       gif: "image/gif",
       webp: "image/webp",
-      svg: "image/svg+xml",
     }[extension ?? ""] ?? "application/octet-stream"
   )
 }
@@ -287,11 +367,32 @@ const bytesToDataUrl = (bytes: Uint8Array, mime: string) => {
 }
 
 const relationshipTargetPath = (target: string) => {
-  const normalized = target.replace(/\\/g, "/").replace(/^\/+/, "")
-  const candidate = normalized.startsWith("word/")
-    ? normalized
-    : `word/${normalized}`
-  return normalizeEntryPath(candidate)
+  const cleaned = target.replace(/\\/g, "/").trim()
+  if (!cleaned || cleaned.includes("\0") || /^[A-Za-z]:\//.test(cleaned)) {
+    throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
+  }
+  const rooted = cleaned.startsWith("/")
+  const rawSegments = cleaned.replace(/^\/+/, "").split("/")
+  const hasParentSegment = rawSegments.includes("..")
+  const baseSegments =
+    (rooted && hasParentSegment) ||
+    cleaned.startsWith("word/") ||
+    cleaned.startsWith("/word/")
+      ? []
+      : ["word"]
+  const resolved: string[] = [...baseSegments]
+  for (const segment of rawSegments) {
+    if (!segment || segment === ".") continue
+    if (segment === "..") {
+      if (resolved.length === 0) {
+        throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
+      }
+      resolved.pop()
+      continue
+    }
+    resolved.push(segment)
+  }
+  return normalizeEntryPath(resolved.join("/"))
 }
 
 const parseRelationships = (entries: Record<string, Uint8Array>) => {
@@ -414,12 +515,17 @@ const parseParagraph = (
   if (relationship && !relationship.external) {
     const imagePath = relationshipTargetPath(relationship.target)
     const imageBytes = entries[imagePath]
-    if (imageBytes && imageBytes.length <= DOCX_MAX_ENTRY_BYTES) {
+    const imageMime = mimeForImagePath(imagePath)
+    if (
+      imageBytes &&
+      imageBytes.length <= DOCX_MAX_ENTRY_BYTES &&
+      imageMime !== "application/octet-stream"
+    ) {
       const description = blip
         ? selectedInlineElements(paragraph, "docPr")[0]
         : undefined
       image = {
-        dataUrl: bytesToDataUrl(imageBytes, mimeForImagePath(imagePath)),
+        dataUrl: bytesToDataUrl(imageBytes, imageMime),
         alt:
           attr(description, "descr") ||
           attr(description, "title") ||
@@ -674,17 +780,16 @@ export const validateDocxArchive = (
   const entries: Record<string, Uint8Array> = {}
   let expandedBytes = 0
   for (const [rawPath, value] of entryPairs) {
+    if (isDirectoryEntry(rawPath, value.length)) {
+      normalizeDirectoryPath(rawPath)
+      continue
+    }
     const path = normalizeEntryPath(rawPath)
     if (entries[path])
       throw new DocxValidationError(`Duplicate package part: ${path}`)
     if (value.length > DOCX_MAX_ENTRY_BYTES) {
       throw new DocxValidationError(
         `${path} is larger than the per-part limit.`
-      )
-    }
-    if (/^word\/media\/.*\.svg$/i.test(path)) {
-      throw new DocxValidationError(
-        "SVG images inside Word files are not supported because they may contain active external content."
       )
     }
     if (
@@ -698,7 +803,7 @@ export const validateDocxArchive = (
     expandedBytes += value.length
     if (
       expandedBytes > DOCX_MAX_EXPANDED_BYTES ||
-      (bytes.length > 0 && expandedBytes / bytes.length > 50)
+      (bytes.length > 0 && expandedBytes / bytes.length > DOCX_MAX_ZIP_RATIO)
     ) {
       throw new DocxValidationError(
         "This Word file expands beyond the safe ZIP limit."
@@ -709,11 +814,27 @@ export const validateDocxArchive = (
   }
   if (
     entries["word/vbaProject.bin"] ||
-    Object.keys(entries).some((path) => /activex|embeddings/i.test(path))
+    Object.keys(entries).some(
+      (path) =>
+        /activex/i.test(path) ||
+        (/embeddings/i.test(path) && !isAllowedEmbeddingPath(path))
+    )
   ) {
     throw new DocxValidationError(
       "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
     )
+  }
+  for (const [path, value] of Object.entries(entries)) {
+    if (/^word\/embeddings\/[^/]+\.xlsx$/i.test(path)) {
+      validateEmbeddedWorkbook(path, value)
+    } else if (
+      /^word\/embeddings\/[^/]+\.csv$/i.test(path) &&
+      hasZipMagic(value)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
+    }
   }
   const contentTypes = entries["[Content_Types].xml"]
   const documentBytes = entries["word/document.xml"]
@@ -835,7 +956,13 @@ export async function validateDocxFileAsync(
 ): Promise<void> {
   const filenameError = validateDocxFilename(file)
   if (filenameError) throw new DocxValidationError(filenameError)
-  if (!file.name.toLowerCase().endsWith(".docx")) return
+  const mime = (file.type || "").trim().toLowerCase().split(";")[0]?.trim()
+  if (
+    !file.name.toLowerCase().endsWith(".docx") &&
+    mime !== DOCX_CONTENT_TYPE
+  ) {
+    return
+  }
   await parseDocxAsync(new Uint8Array(await file.arrayBuffer()), signal)
 }
 

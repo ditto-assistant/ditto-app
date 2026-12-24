@@ -17,7 +17,14 @@ export default function FilesRightPane() {
   )
 }
 
-export function FilesRightPaneContent(props: { onBack?: () => void } = {}) {
+export function FilesRightPaneContent(
+  props: {
+    onBack?: () => void
+    dismissStyle?: "back" | "close"
+    onFullscreenChange?: (fullscreen: boolean) => void
+    onOpenInLibrary?: () => void
+  } = {}
+) {
   const t = useT()
   const directory = useFilesDirectory()
 
@@ -47,8 +54,11 @@ export function FilesRightPaneContent(props: { onBack?: () => void } = {}) {
           {(target) => (
             <FilePreview
               target={target()}
-              onBack={props.onBack ?? directory.showList}
+              onBack={() => (props.onBack ?? directory.showList)()}
               backLabel={t(msg("Close file preview"))}
+              dismissStyle={props.dismissStyle}
+              onFullscreenChange={props.onFullscreenChange}
+              onOpenInLibrary={props.onOpenInLibrary}
               onArtifactResolved={directory.noteOpenedArtifact}
             />
           )}

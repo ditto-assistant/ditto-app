@@ -66,10 +66,8 @@ describe("native iOS selection policy", () => {
         "../../components/shell/ConnectorChatSurface.tsx",
         ['class="connector-bubble"'],
       ],
-      [
-        "../../components/agent-tasks/AgentJobDetail.tsx",
-        ["<MarkdownRenderer"],
-      ],
+      ["../../components/agent-tasks/AgentJobDetail.tsx", ["<JobTranscript"]],
+      ["../../components/agent-tasks/JobTranscript.tsx", ["<ChatMessage"]],
       ["../../components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
       [
         "../../components/files/FilesSurface.tsx",

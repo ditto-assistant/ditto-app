@@ -34,22 +34,28 @@ vi.mock("@/hooks/useAuth", () => ({
     accountScopedStateVersion: () => 0,
   }),
 }))
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (options: () => any) => {
-    mocks.queryOptions = options
-    return {
-      dataUpdatedAt: 1,
-      data: {
-        sessions: mocks.sessions,
-        scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
-      },
-      isError: false,
-      isSuccess: true,
-      isRefetchError: false,
-      refetch: vi.fn(),
-    }
-  },
-}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/solid-query")>()
+  const client = new actual.QueryClient()
+  return {
+    ...actual,
+    useQueryClient: () => client,
+    useQuery: (options: () => any) => {
+      mocks.queryOptions = options
+      return {
+        dataUpdatedAt: 1,
+        data: {
+          sessions: mocks.sessions,
+          scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
+        },
+        isError: false,
+        isSuccess: true,
+        isRefetchError: false,
+        refetch: vi.fn(),
+      }
+    },
+  }
+})
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetch(...args),
 }))

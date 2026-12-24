@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Explore courses in a dedicated home",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse course modules and lessons",
+          "description": "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress."
+        },
+        {
+          "type": "new",
+          "title": "Follow lessons at your own pace",
+          "description": "Listen with playback speed, seeking, and resume controls, follow a synced transcript when one is available, and mark lessons complete. You can also ask the Coach about a lesson and open course resources."
+        },
+        {
+          "type": "new",
+          "title": "Preview and manage your course",
+          "description": "Course owners can preview the student view, edit the welcome note, check indexing and roster status, and switch to the Library to manage files."
+        }
+      ]
+    }
+  ]
+}

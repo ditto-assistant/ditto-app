@@ -58,9 +58,7 @@ await page.locator("#image-upload").setInputFiles({
 // The attachment uploads while composing: send only once its chip says the
 // upload finished ("ready"), or that it is held for Send ("deferred").
 await page
-  .locator(
-    '[data-upload-status="ready"], [data-upload-status="deferred"]'
-  )
+  .locator('[data-upload-status="ready"], [data-upload-status="deferred"]')
   .first()
   .waitFor({ timeout: 30_000 })
 await page.evaluate((prompt) => {

@@ -40,6 +40,10 @@ export interface WorkspaceProjectOption {
 
 const EMPTY_REPOS: readonly GitHubRepo[] = []
 
+// The GitHub list holds every repository the account can reach, which can be
+// hundreds. Rows past this stay out of the DOM, and the list says so.
+const MAX_REPO_ROWS = 50
+
 /**
  * Build the picker's options: pinned, recent, then the user's GitHub repos,
  * each repository once, filtered by the query. A query that looks like a repo
@@ -50,7 +54,6 @@ export function buildRepoOptions(input: {
   pinned: readonly { key: string; fullName: string; url: string }[]
   recent: readonly { fullName: string; url: string; private?: boolean }[]
   github: readonly GitHubRepo[]
-  limit?: number
 }): RepoOption[] {
   const query = input.query.trim().toLowerCase()
   const seen = new Set<string>()
@@ -73,9 +76,7 @@ export function buildRepoOptions(input: {
       section: "recent",
     })
   }
-  const limit = input.limit ?? 40
   for (const repo of input.github) {
-    if (out.length >= limit) break
     push({
       key: repoRefFromUrl(repo.htmlUrl).key,
       fullName: repo.fullName,
@@ -171,7 +172,7 @@ export function CodeWorkspacePicker(props: {
   )
   // Selected repositories lead the list so a multi-repo workspace can be
   // reviewed and trimmed without searching for each member.
-  const options = createMemo(() => {
+  const list = createMemo(() => {
     const built = buildRepoOptions({
       query: query(),
       pinned: props.pinned,
@@ -197,7 +198,11 @@ export function CodeWorkspacePicker(props: {
           repo.fullName ? `https://github.com/${repo.fullName}` : repo.url
         ),
       }))
-    if (q) return [...projectRows, ...built]
+    if (q)
+      return {
+        rows: [...projectRows, ...built.slice(0, MAX_REPO_ROWS)],
+        hidden: Math.max(0, built.length - MAX_REPO_ROWS),
+      }
     const selected: RepoOption[] = props.value.repos
       .map((url) => {
         const ref = repoRefFromUrl(url)
@@ -210,8 +215,12 @@ export function CodeWorkspacePicker(props: {
       })
       .filter((option) => option.key !== NO_REPO_KEY)
     const rest = built.filter((option) => !selectedKeys().has(option.key))
-    return [...projectRows, ...selected, ...rest]
+    return {
+      rows: [...projectRows, ...selected, ...rest.slice(0, MAX_REPO_ROWS)],
+      hidden: Math.max(0, rest.length - MAX_REPO_ROWS),
+    }
   })
+  const options = () => list().rows
   const optionId = (index: number) => `${listboxId}-${index}`
   // Row 0 is always "No repository"; options follow it.
   const rowCount = () => options().length + 1
@@ -253,15 +262,27 @@ export function CodeWorkspacePicker(props: {
     if (option) toggle(option)
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+      return
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       const step = event.key === "ArrowDown" ? 1 : -1
-      setActive((current) => (current + step + rowCount()) % rowCount())
+      const next = (active() + step + rowCount()) % rowCount()
+      setActive(next)
+      document
+        .getElementById(optionId(next))
+        ?.scrollIntoView?.({ block: "nearest" })
       return
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      activate(active())
+      if (active() < rowCount()) activate(active())
     }
   }
   const sectionLabel = (section: RepoOption["section"]) => {
@@ -311,7 +332,9 @@ export function CodeWorkspacePicker(props: {
         aria-controls={listboxId}
         aria-expanded="true"
         aria-autocomplete="list"
-        aria-activedescendant={optionId(active())}
+        aria-activedescendant={
+          active() < rowCount() ? optionId(active()) : undefined
+        }
         placeholder={t(msg("Search repositories or paste a URL"))}
         value={query()}
         autocomplete="off"
@@ -430,6 +453,13 @@ export function CodeWorkspacePicker(props: {
             </>
           )}
         </For>
+        <Show when={list().hidden > 0}>
+          <p class="code-repo-note" data-testid="code-workspace-more">
+            {t(msg("{{count}} more. Type to narrow the list."), {
+              count: list().hidden,
+            })}
+          </p>
+        </Show>
         <Show
           when={
             props.githubReady &&
@@ -450,6 +480,21 @@ export function CodeWorkspacePicker(props: {
         >
           <p class="code-repo-note" role="status">
             <T>Couldn't load your repositories. Paste a URL instead.</T>
+          </p>
+        </Show>
+        <Show
+          when={
+            query().trim() &&
+            !options().length &&
+            (!props.githubReady ||
+              (repos.fetchStatus !== "fetching" && repos.status !== "error"))
+          }
+        >
+          <p class="code-repo-note" role="status">
+            <T>
+              No matching repositories. Try another name or paste a repository
+              URL.
+            </T>
           </p>
         </Show>
         <Show when={!props.githubReady}>

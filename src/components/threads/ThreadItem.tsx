@@ -37,8 +37,6 @@ interface ThreadItemProps {
   disabled?: boolean
   /** True while this agent's session has a live (local or background) stream. */
   streaming?: boolean
-  /** Number of follow-ups queued behind the running stream for this agent. */
-  queuedCount?: number
   /** When true (read-only graph: Viewer role, subscribed KG), the pin and archive
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
@@ -57,28 +55,21 @@ interface ThreadItemProps {
 }
 
 /**
- * Sidebar subtitle for an agent's background-stream state: "Streaming",
- * "N queued", "Streaming, N queued", or null when the agent is idle (callers
- * fall back to their default subtitle — a timestamp / "All conversations").
+ * Sidebar subtitle for an agent's background-stream state: "Streaming", or
+ * null when the agent is idle (callers fall back to their default subtitle —
+ * a timestamp / "All conversations").
  */
-export function agentStreamSubtitle(
-  streaming: boolean,
-  queuedCount: number
-): string | null {
-  const parts: string[] = []
-  if (streaming) parts.push("Streaming")
-  if (queuedCount > 0) parts.push(`${queuedCount} queued`)
-  return parts.length ? parts.join(", ") : null
+export function agentStreamSubtitle(streaming: boolean): string | null {
+  return streaming ? "Streaming" : null
 }
 
 /**
- * Wraps an agent's icon with a spinning badge (while streaming) and a small
- * queued-count pill. Shared by ThreadItem and the Main Agent row so both render
- * background-stream state identically.
+ * Wraps an agent's icon with a spinning badge while streaming. Shared by
+ * ThreadItem and the Main Agent row so both render background-stream state
+ * identically.
  */
 export function AgentIconBadge(props: {
   streaming?: boolean
-  queuedCount?: number
   compact?: boolean
   children: JSX.Element
 }) {
@@ -90,14 +81,6 @@ export function AgentIconBadge(props: {
           class="absolute -bottom-1 -right-1 h-3 w-3 animate-spin text-primary"
           aria-hidden="true"
         />
-      </Show>
-      <Show when={props.compact && (props.queuedCount ?? 0) > 0}>
-        <span
-          class="absolute -top-1.5 -right-1.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] font-semibold leading-[14px] text-primary-foreground"
-          aria-hidden="true"
-        >
-          {props.queuedCount}
-        </span>
       </Show>
     </div>
   )
@@ -146,8 +129,7 @@ export function ThreadItem(props: ThreadItemProps) {
       : props.session.title
   }
 
-  const streamSubtitle = () =>
-    agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
+  const streamSubtitle = () => agentStreamSubtitle(!!props.streaming)
 
   // Inference-endpoint threads: the endpoint's main thread says so, and a
   // coding-agent session names the harness that drove it (Claude Code, Codex).
@@ -196,11 +178,7 @@ export function ThreadItem(props: ThreadItemProps) {
       aria-disabled={props.disabled ? "true" : undefined}
       aria-label={label() || t(msg("Untitled Agent"))}
     >
-      <AgentIconBadge
-        streaming={props.streaming}
-        queuedCount={props.queuedCount}
-        compact={props.compact}
-      >
+      <AgentIconBadge streaming={props.streaming} compact={props.compact}>
         <Show
           when={
             isRouterSession() || isMCPSession() || props.variant === "external"
@@ -270,11 +248,6 @@ export function ThreadItem(props: ThreadItemProps) {
             >
               {label() || <T>Untitled Agent</T>}
             </span>
-            <Show when={(props.queuedCount ?? 0) > 0}>
-              <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
-                {props.queuedCount}
-              </span>
-            </Show>
           </div>
           <div
             class={cn(

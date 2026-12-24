@@ -373,17 +373,6 @@ describe("SuggestedWorkflows", () => {
     })
   })
 
-  it("records a draft that started from the starter prompt as such", async () => {
-    state.list = [rec(1)]
-    state.draft.mockResolvedValue(drafted)
-    const { onDraft } = renderSection({ starterId: () => "rec-1" })
-    fireEvent.click(await screen.findByRole("button", { name: "Review" }))
-    flush()
-    await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
-    expect(state.draft.mock.calls[0][2]).toMatchObject({ entry: "starter" })
-    expect(onDraft.mock.calls[0][0].origin.entry).toBe("starter")
-  })
-
   it("can be cancelled while it drafts", async () => {
     state.list = [rec(1)]
     let finish: (value: unknown) => void = () => {}

@@ -9,6 +9,12 @@ const mocks = vi.hoisted(() => ({
   isPending: false,
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "synthetic" }),
+    accountSessions: () => [],
+  }),
+}))
 vi.mock("@/hooks/useSecrets", () => ({
   useSetupVault: () => ({
     mutate: mocks.mutate,

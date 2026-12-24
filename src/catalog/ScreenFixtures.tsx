@@ -86,12 +86,6 @@ import SecretFormDialog from "@/components/modals/Settings/secrets/SecretFormDia
 import { AutomationForm } from "@/components/automations/AutomationForm"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
-import AgentStep from "@/components/onboarding/steps/AgentStep"
-import AppsStep from "@/components/onboarding/steps/AppsStep"
-import DoneStep from "@/components/onboarding/steps/DoneStep"
-import HandleStep from "@/components/onboarding/steps/HandleStep"
-import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
-import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import ConnectorRecoveryDialog from "@/components/shell/ConnectorRecoveryDialog"
@@ -768,12 +762,6 @@ export const fixtureIds: string[] = [
   "model-details-full",
   "model-comparison",
   "onboarding-terms",
-  "onboarding-role",
-  "onboarding-handle",
-  "onboarding-apps",
-  "onboarding-agent",
-  "onboarding-notifications",
-  "onboarding-done",
   "workflow-editor",
   "automation-form",
   "recipe-form",
@@ -1092,64 +1080,6 @@ export default function ScreenFixtures(props: { id: string }) {
             />
           </Step>
         </AIDataConsentProvider>
-      </Match>
-      <Match when={props.id === "onboarding-role"}>
-        <Step>
-          <RoleStep
-            eyebrow="Step 2"
-            role="design"
-            roleDetail=""
-            saving={false}
-            onSubmit={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-handle"}>
-        <Step>
-          <HandleStep
-            eyebrow="Step 3"
-            currentHandle="maya"
-            onClaimed={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-apps"}>
-        <Step>
-          <AppsStep
-            eyebrow="Step 4"
-            role="design"
-            credits={null}
-            onContinue={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-agent"}>
-        <Step>
-          <AgentStep eyebrow="Step 5" onDone={noop} onSkip={noop} />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-notifications"}>
-        <Step>
-          <NotificationsStep eyebrow="Step 6" onDone={noop} onSkip={noop} />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-done"}>
-        <Step>
-          <DoneStep
-            eyebrow="Ready"
-            items={[
-              { id: "handle", label: "Handle", done: true },
-              { id: "apps", label: "Connected apps", done: true },
-              { id: "agent", label: "Agent", done: true },
-            ]}
-            credits={null}
-            finishing={false}
-            onFinish={noop}
-          />
-        </Step>
       </Match>
       <Match when={props.id === "workflow-editor"}>
         <Panel>

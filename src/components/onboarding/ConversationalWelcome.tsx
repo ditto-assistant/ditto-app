@@ -25,6 +25,8 @@ import {
 } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
+import SetupEmailStep, { useSetupEmailStep } from "./SetupEmailStep"
+import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
 import { ExposureMark, useSetupVariant } from "./setupVariant"
 import {
   initialSignupEmailChoices,
@@ -39,12 +41,12 @@ import "./conversationalWelcome.css"
  * Before consent it is a greeting and one consent card: what agreeing means
  * as short points (the Terms and Privacy Policy, AI processing, age, and the
  * setup emails), an optional (unticked) product-email box, and I agree /
- * Not now. The wording is warm, plain and first person, and kept short
+ * Sign out and finish later. The wording is warm, plain and first person, and kept short
  * (DITTO-2776); the legal documents are unchanged and Romanee owns this
  * wording. Agreeing records the Terms and
  * AI processing exactly as the welcome modal does, then marks the `terms`
  * step without finishing setup. The card then folds into the person's own
- * "I agree" reply. Not now keeps the old confirm-then-sign-out.
+ * "I agree" reply. Sign out and finish later keeps the old confirm-then-sign-out.
  *
  * After consent, with `inbox_first_setup` on, the same chat carries setup
  * (SetupConversation). With it off (and while flags load) it is exactly what
@@ -76,8 +78,12 @@ export default function ConversationalWelcome(props: {
   // them with a 400.
   const updateOnly = () =>
     reconsent() || terms.tos.status?.ever_accepted === true
+  const hasEmail = () => Boolean(user()?.email?.trim())
+  const showEmailChoices = () => !updateOnly() && hasEmail()
   const terms = useAcceptTerms({ updateOnly })
   const patch = usePatchOnboardingProfile()
+  const fallbackNameStep = useSetupNameStep()
+  const fallbackEmailStep = useSetupEmailStep()
   const [newsletter, setNewsletter] = createSignal(false)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
   const [failedSaves, setFailedSaves] = createSignal(0)
@@ -235,7 +241,7 @@ export default function ConversationalWelcome(props: {
                 {/* The setup-email notice the backend records as v4
                     (campaignmail.SignupNoticeVersion): changing this line
                     or the box below needs a new notice version there first. */}
-                <Show when={!updateOnly()}>
+                <Show when={showEmailChoices()}>
                   <li class="ditto-welcome__point">
                     <span class="ditto-welcome__point-icon" aria-hidden="true">
                       <BrandIcon name="mail" size={18} />
@@ -282,7 +288,7 @@ export default function ConversationalWelcome(props: {
                 </div>
               </Show>
 
-              <Show when={!updateOnly()}>
+              <Show when={showEmailChoices()}>
                 <label class="ditto-welcome__optin">
                   <input
                     type="checkbox"
@@ -316,7 +322,7 @@ export default function ConversationalWelcome(props: {
                   data-testid="consent-decline"
                   onClick={terms.decline}
                 >
-                  <T>Not now</T>
+                  <T>Sign out and finish later</T>
                 </Button>
               </div>
               <ConsentLine
@@ -351,18 +357,31 @@ export default function ConversationalWelcome(props: {
                   <T>I agree</T>
                 </p>
               </div>
-              <div class="ditto-welcome__group" ref={setControlExposureTarget}>
-                <span
-                  class="ditto-welcome__avatar"
-                  role="img"
-                  aria-label="Ditto"
-                />
-                <div class="ditto-welcome__bubbles">
-                  <p class="ditto-welcome__bubble is-last">
-                    <T>Thanks! Ask me anything to get started.</T>
-                  </p>
+              <SetupNameStep state={fallbackNameStep} />
+              <Show when={!fallbackNameStep.holding()}>
+                <SetupEmailStep state={fallbackEmailStep} />
+              </Show>
+              <Show
+                when={
+                  !fallbackNameStep.holding() && !fallbackEmailStep.holding()
+                }
+              >
+                <div
+                  class="ditto-welcome__group"
+                  ref={setControlExposureTarget}
+                >
+                  <span
+                    class="ditto-welcome__avatar"
+                    role="img"
+                    aria-label="Ditto"
+                  />
+                  <div class="ditto-welcome__bubbles">
+                    <p class="ditto-welcome__bubble is-last">
+                      <T>Thanks! Ask me anything to get started.</T>
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </Show>
               <button
                 type="button"
                 class="ditto-welcome__skip"

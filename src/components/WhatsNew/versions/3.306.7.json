@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Identify your connected X account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show account IDs clearly",
+          "description": "When X sign-in identifies an account by its ID instead of a handle, the account now appears as “X account ID” followed by the number in Settings, Apps, and approval cards."
+        }
+      ]
+    }
+  ]
+}

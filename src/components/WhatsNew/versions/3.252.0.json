@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add audio to a Space for Course Coach",
+      "features": [
+        {
+          "type": "new",
+          "title": "Upload and track Space audio indexing",
+          "description": "When audio indexing is available in a Space you administer, upload audio files and follow their indexing status. Upload larger audio files in parts, with checks to help prevent invalid or outdated uploads."
+        }
+      ]
+    }
+  ]
+}

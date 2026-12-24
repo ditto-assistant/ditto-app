@@ -12,8 +12,7 @@ import UpdateNotification from "@/components/UpdateNotification"
 import { AppToaster } from "./AppToaster"
 
 // DITTO-2769: an update notice never covers Ditto's welcome or consent card,
-// and holding it back never removes or rewrites anything: not this tab's
-// history, not another tab's, not the pending release-notes version.
+// and holding it back never removes or rewrites existing notification history.
 
 const update = vi.hoisted(() => ({
   state: {
@@ -40,9 +39,6 @@ vi.mock("@/components/notifications/NotificationsPanel", () => ({
   NotificationsPopover: () => null,
 }))
 vi.mock("@/components/WhatsNew/WhatsNew", () => ({ default: () => null }))
-vi.mock("@/components/WhatsNew/versionsList", () => ({
-  VERSION_COMPONENTS_BY_VERSION: { "2.2.0": () => null },
-}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "reader" }) }),
 }))
@@ -122,9 +118,7 @@ describe("update notices and Ditto's welcome", () => {
     expect(storedIds()).toContain("app-updated:2.2.0")
   })
 
-  it("leaves another tab's update history and the pending notes intact", () => {
-    // Another tab of the same account already published a notice and left a
-    // pending release-notes version; this tab has just updated.
+  it("does not publish routine update notices while preserving existing history", () => {
     const otherTab = [
       {
         id: "release-notes-ready:2.1.0",
@@ -137,41 +131,24 @@ describe("update notices and Ditto's welcome", () => {
         feedback: { status: "info", retention: "history", duration: 6000 },
       },
     ]
-    const runTab = (withWelcome: boolean) => {
-      localStorage.clear()
-      localStorage.setItem(HISTORY, JSON.stringify(otherTab))
-      localStorage.setItem("whats-new-pending-version", "2.1.0")
-      resetNotificationsForTest()
-      Object.assign(update.state, { justUpdated: true })
-      render(() => (
-        <>
-          <Show when={withWelcome}>
-            <Welcome />
-          </Show>
-          <UpdateNotification />
-          <AppToaster />
-        </>
-      ))
-      flush()
-      const result = {
-        history: [...storedIds()].sort(),
-        pending: localStorage.getItem("whats-new-pending-version"),
-        shown: !!screen.queryByText("Ditto updated"),
-      }
-      cleanup()
-      return result
-    }
-    const held = runTab(true)
-    const control = runTab(false)
-    // Held: nothing over the welcome...
-    expect(held.shown).toBe(false)
-    expect(control.shown).toBe(true)
-    // ...and exactly what this tab persists without a welcome: both tabs'
-    // notices in the shared history, the same pending notes version.
-    expect(held.history).toEqual(
-      expect.arrayContaining(["release-notes-ready:2.1.0", "app-updated:2.2.0"])
-    )
-    expect({ ...held, shown: true }).toEqual(control)
+    localStorage.setItem(HISTORY, JSON.stringify(otherTab))
+    localStorage.setItem("whats-new-pending-version", "2.1.0")
+    resetNotificationsForTest()
+    Object.assign(update.state, { justUpdated: true })
+
+    render(() => (
+      <>
+        <Welcome />
+        <UpdateNotification />
+        <AppToaster />
+      </>
+    ))
+    flush()
+
+    expect(screen.queryByText("Ditto updated")).toBeNull()
+    expect(getNotification("app-updated:2.2.0")).toBeUndefined()
+    expect(storedIds()).toEqual(["release-notes-ready:2.1.0"])
+    expect(localStorage.getItem("whats-new-pending-version")).toBeNull()
   })
 
   it("still shows an update the app cannot run without", async () => {

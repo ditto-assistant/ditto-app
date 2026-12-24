@@ -35,9 +35,12 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
 }))
 // The signed-in account, switchable for a retry after an account switch.
-const account = vi.hoisted(() => ({ uid: "u1" }))
+const account = vi.hoisted(() => ({
+  uid: "u1",
+  email: "u1@example.com" as string | null,
+}))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: account.uid }) }),
+  useAuth: () => ({ user: () => ({ uid: account.uid, email: account.email }) }),
 }))
 vi.mock("@/components/AIDataConsentDetails", () => ({
   AIDataConsentDetails: () => <p>What AI providers receive</p>,
@@ -85,6 +88,8 @@ vi.mock("@/api/featureRollouts", async (importOriginal) => ({
 describe("ConversationalWelcome", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    account.uid = "u1"
+    account.email = "u1@example.com"
     patch.mutate.mockImplementation(async () => ({}))
     terms.accept.mockReset().mockImplementation(async () => true)
     terms.status = { has_accepted: false, ever_accepted: false }
@@ -116,7 +121,9 @@ describe("ConversationalWelcome", () => {
       screen.getByRole("link", { name: "Privacy Policy" })
     ).toHaveAttribute("href", "https://heyditto.ai/privacy")
     expect(screen.getByRole("button", { name: "I agree" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Sign out and finish later" })
+    ).toBeInTheDocument()
     // Nothing to skip until consent is given.
     expect(screen.queryByTestId("onboarding-skip")).toBeNull()
   })
@@ -179,9 +186,11 @@ describe("ConversationalWelcome", () => {
     await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(2))
   })
 
-  it("keeps confirm-then-sign-out on Not now", async () => {
+  it("keeps confirm-then-sign-out on Sign out and finish later", async () => {
     render(() => <ConversationalWelcome phase="consent" />)
-    await fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Sign out and finish later" })
+    )
     expect(terms.decline).toHaveBeenCalledTimes(1)
   })
 
@@ -232,6 +241,8 @@ describe("ConversationalWelcome", () => {
 describe("ConversationalWelcome with the setup chat off", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    account.uid = "u1"
+    account.email = "u1@example.com"
     patch.mutate.mockImplementation(async () => ({}))
     setTestFlags({})
   })
@@ -267,6 +278,8 @@ describe("ConversationalWelcome with the setup chat off", () => {
 describe("ConversationalWelcome setup conversation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    account.uid = "u1"
+    account.email = "u1@example.com"
     patch.mutate.mockImplementation(async () => ({}))
     closeSetupAside()
     setTestFlags({ inbox_first_setup: true })
@@ -340,5 +353,19 @@ describe("ConversationalWelcome setup conversation", () => {
     agreed()
     expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
     expect(errors.completion).toHaveBeenCalled()
+  })
+
+  it("hides setup email notices and marketing checkbox for wallet-only accounts without an email", () => {
+    account.email = null
+    render(() => <ConversationalWelcome phase="consent" />)
+    const card = screen.getByTestId("consent-card")
+    expect(card).toHaveTextContent("You agree to the Terms and Privacy Policy")
+    expect(card).toHaveTextContent("You're 18 or older")
+    expect(card).not.toHaveTextContent("I'll send a few setup emails")
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Also send product news and tips",
+      })
+    ).toBeNull()
   })
 })

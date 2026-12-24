@@ -7,6 +7,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   avif: "image/avif",
   bmp: "image/bmp",
   csv: "text/csv",
+  json: "application/json",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",

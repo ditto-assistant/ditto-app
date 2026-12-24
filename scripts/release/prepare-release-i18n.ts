@@ -36,7 +36,10 @@ export function brandedConnectorStrings(cwd = process.cwd()): string[] {
   const catalog = BrandedConnectorsResponseSchema.parse(
     JSON.parse(
       readFileSync(
-        join(cwd, "src/components/connectors/branded-connectors.generated.json"),
+        join(
+          cwd,
+          "src/components/connectors/branded-connectors.generated.json"
+        ),
         "utf8"
       )
     )

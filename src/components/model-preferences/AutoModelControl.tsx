@@ -29,6 +29,8 @@ interface AutoModelControlProps {
   offByPickingModel?: boolean
   /** The plan requires Auto; no manual model list is available. */
   lockedToAuto?: boolean
+  /** TEE-only mode restricts Auto strictly to confidential TEE endpoints. */
+  teeOnly?: boolean
   /** Access is being checked; do not allow preference writes yet. */
   disabled?: boolean
   class?: string
@@ -135,8 +137,18 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             <SiDittoRouter class="h-4 w-4" aria-hidden="true" />
           </span>
           <span class="min-w-0">
-            <span id={labelId} class="block text-sm font-medium">
-              <T>Auto</T>
+            <span
+              id={labelId}
+              class="flex items-center gap-2 text-sm font-medium"
+            >
+              <span>
+                <T>Auto</T>
+              </span>
+              <Show when={props.teeOnly}>
+                <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                  <T>TEE only</T>
+                </span>
+              </Show>
             </span>
             <span
               id={descriptionId}
@@ -144,7 +156,14 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             >
               <Show
                 when={props.description}
-                fallback={<T>Ditto picks the model for each message</T>}
+                fallback={
+                  <Show
+                    when={props.teeOnly}
+                    fallback={<T>Ditto picks the model for each message</T>}
+                  >
+                    <T>Ditto picks a confidential TEE model for each message</T>
+                  </Show>
+                }
               >
                 {props.description}
               </Show>
@@ -253,6 +272,15 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     cost and the time.
                   </T>
                 </li>
+                <Show when={props.teeOnly}>
+                  <li>
+                    <T>
+                      TEE-only mode is active: Auto routes strictly to
+                      confidential TEE models without sending your messages to
+                      non-TEE providers.
+                    </T>
+                  </li>
+                </Show>
                 <Show when={!props.lockedToAuto}>
                   <li>
                     <T>

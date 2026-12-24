@@ -122,10 +122,11 @@ export function useAcceptTerms(options: {
           termsAccepted: () =>
             hasAcceptedCurrentTOS(tosService.status, tos, user()?.uid),
           acceptTerms: async () => {
+            const hasEmail = Boolean(user()?.email?.trim())
             const ok = await tosService.acceptTOS(
               tos.id,
               true,
-              options.updateOnly() ? undefined : emailChoices
+              options.updateOnly() || !hasEmail ? undefined : emailChoices
             )
             if (ok)
               track("tos_accepted", {
@@ -159,6 +160,7 @@ export function useAcceptTerms(options: {
 
   return {
     tos: tosService,
+    hasEmail: () => Boolean(user()?.email?.trim()),
     loading,
     saving,
     saveError,

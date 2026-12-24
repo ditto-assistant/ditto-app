@@ -122,10 +122,10 @@ describe("Studio Settings keyboard navigation", () => {
     ))
     expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.queryByText("Customize")).toBeNull()
-    // "ditto-code" lives on the Automation page; the picker names it.
+    // "ditto-code" lives on the Models page; the picker names it.
     expect(
       screen.getByRole("button", { name: "Settings section" })
-    ).toHaveAccessibleDescription("Automation")
+    ).toHaveAccessibleDescription("Models")
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
       flush()
@@ -137,8 +137,8 @@ describe("Studio Settings keyboard navigation", () => {
     const trigger = screen.getByRole("button", { name: "Settings section" })
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
-    await press(await screen.findByRole("menuitemradio", { name: "Models" }))
-    expect(select).toHaveBeenCalledWith("models")
+    await press(await screen.findByRole("menuitemradio", { name: "Workflows" }))
+    expect(select).toHaveBeenCalledWith("workflows")
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()

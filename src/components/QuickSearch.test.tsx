@@ -23,6 +23,19 @@ const fileMocks = vi.hoisted(() => ({
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
 }))
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
 const workflowMocks = await vi.hoisted(async () => {
   const { createSignal } = await import("solid-js")
   type ListStatus = "pending" | "error" | "success"
@@ -139,6 +152,26 @@ const mockLoadedThreads = {
   agents: [] as Array<Record<string, unknown>>,
 }
 
+const threadSearchSignals = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  const [version, setVersion] = createSignal(0)
+  const [activeThreadId, setActiveThreadId] = createSignal<string | null>(null)
+  return {
+    version,
+    bump: () => setVersion((v) => v + 1),
+    activeThreadId,
+    setActiveThreadId,
+  }
+})
+
+const mockExtraSettingsItems: Array<{
+  id: string
+  label: string
+  pageTitle?: string
+  icon: null
+  aliases?: string[]
+}> = []
+
 const mockThreadSearchState = {
   queryAccessor: undefined as undefined | (() => string),
   sessions: [] as typeof mockSessions,
@@ -157,6 +190,9 @@ const mockThreadSearchState = {
     metadata?: Record<string, unknown>
     connections?: unknown[]
   }>,
+  settledQuery: undefined as undefined | string,
+  isEnabled: true,
+  isPending: false,
   hasNextPage: false,
   isFetching: false,
   fetchNextPage: vi.fn(),
@@ -291,12 +327,13 @@ vi.mock("@/components/modals/Settings/settingsNav", () => ({
     { id: "preferences", label: "Preferences", icon: null },
     { id: "models", label: "Models", icon: null },
     { id: "friends", label: "Friends", icon: null, aliases: ["contacts"] },
+    ...mockExtraSettingsItems,
   ],
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => null,
+    activeThreadId: threadSearchSignals.activeThreadId,
     setActiveThreadId: mockSetActiveThreadId,
     sessions: () => [...mockSessions, ...mockLoadedThreads.sessions],
     sidebarAgents: () => mockLoadedThreads.agents,
@@ -306,14 +343,35 @@ vi.mock("@/hooks/useThreads", () => ({
     mockThreadSearchState.queryAccessor = query
     return {
       sessions: () => {
+        threadSearchSignals.version()
         const term = query().trim().toLowerCase()
         if (term === "ditto") return mockSessions
         return mockThreadSearchState.sessions
       },
-      agents: () => mockThreadSearchState.agents,
-      isPending: () => false,
-      isFetching: () => mockThreadSearchState.isFetching,
-      hasNextPage: () => mockThreadSearchState.hasNextPage,
+      agents: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.agents
+      },
+      settledQuery: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.settledQuery
+      },
+      isEnabled: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isEnabled
+      },
+      isPending: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isPending
+      },
+      isFetching: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isFetching
+      },
+      hasNextPage: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.hasNextPage
+      },
       fetchNextPage: mockThreadSearchState.fetchNextPage,
     }
   },
@@ -344,7 +402,7 @@ import QuickSearch from "@/components/QuickSearch"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { JSX } from "@solidjs/web"
 
-const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
+const searchInput = () => screen.getByRole("combobox", { name: "Search Ditto" })
 
 describe("QuickSearch keyboard navigation", () => {
   it("queues the dialog picker in the shared drawer and focuses it only when active", async () => {
@@ -369,7 +427,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(picker).toHaveClass("top-drawer-dialog")
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     await waitFor(() => expect(searchInput()).toHaveFocus())
-    fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
+    fireEvent.click(screen.getByRole("option", { name: /Ditto Features/ }))
     flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
@@ -394,7 +452,7 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Research brief research/brief.md" })
+      screen.getByRole("option", { name: "Research brief research/brief.md" })
     )
     flush()
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
@@ -436,6 +494,11 @@ describe("QuickSearch keyboard navigation", () => {
     mockSetSettingsSurfaceTab.mockReset()
     mockThreadSearchState.sessions = []
     mockThreadSearchState.agents = []
+    mockThreadSearchState.settledQuery = undefined
+    mockThreadSearchState.isEnabled = true
+    mockThreadSearchState.isPending = false
+    mockExtraSettingsItems.length = 0
+    threadSearchSignals.setActiveThreadId(null)
     mockLoadedThreads.sessions = []
     mockLoadedThreads.agents = []
     mockThreadSearchState.hasNextPage = false
@@ -474,7 +537,9 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves through agent results with ArrowDown before Enter", async () => {
@@ -491,7 +556,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves backward through results with ArrowUp", async () => {
@@ -542,6 +609,77 @@ describe("QuickSearch keyboard navigation", () => {
     } finally {
       mockSessions.pop()
     }
+  })
+
+  it("exposes results as listbox options and announces the count", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Models digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      const count = screen.getByTestId("quick-search-result-count")
+      expect(searchInput()).toHaveAttribute("aria-expanded", "false")
+      expect(searchInput()).not.toHaveAttribute("aria-controls")
+      expect(count).toBeEmptyDOMElement()
+
+      fireEvent.input(searchInput(), { target: { value: "models" } })
+      flush()
+      const options = screen.getAllByRole("option")
+      expect(options.length).toBeGreaterThan(1)
+      expect(searchInput()).toHaveAttribute("aria-expanded", "true")
+      expect(count).toHaveAttribute("role", "status")
+      await vi.waitFor(() =>
+        expect(count).toHaveTextContent(`${options.length} results`)
+      )
+
+      // The input controls exactly the listboxes on screen, in order.
+      const listboxes = screen.getAllByRole("listbox")
+      expect(searchInput().getAttribute("aria-controls")?.split(" ")).toEqual(
+        listboxes.map((listbox) => listbox.id)
+      )
+      expect(
+        screen.getByRole("listbox", { name: "Workflows (1)" })
+      ).toContainElement(screen.getByRole("option", { name: /Models digest/ }))
+      for (const listbox of listboxes)
+        expect(listbox.querySelector("button:not([role='option'])")).toBeNull()
+
+      const selected = () =>
+        screen.getAllByRole("option", { selected: true }).map((row) => row.id)
+      expect(selected()).toEqual([options[0].id])
+      fireEvent.keyDown(searchInput(), { key: "ArrowDown" })
+      flush()
+      expect(selected()).toEqual([options[1].id])
+      expect(searchInput()).toHaveAttribute(
+        "aria-activedescendant",
+        options[1].id
+      )
+    } finally {
+      workflowMocks.automations = []
+    }
+  })
+
+  it("holds the result count until every section has settled", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("pending")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    fireEvent.input(searchInput(), { target: { value: "models" } })
+    await vi.advanceTimersByTimeAsync(1000)
+    flush()
+    const count = screen.getByTestId("quick-search-result-count")
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(0)
+    expect(count).toBeEmptyDOMElement()
+
+    workflowMocks.setRecipesStatus("success")
+    flush()
+    expect(count).toHaveTextContent(/^\d+ results?$/)
   })
 
   it("finds workflows by name and opens the selected one", async () => {
@@ -598,7 +736,7 @@ describe("QuickSearch keyboard navigation", () => {
       })
 
       fireEvent.click(
-        screen.getByRole("button", { name: /Weekly invoice digest/ })
+        screen.getByRole("option", { name: /Weekly invoice digest/ })
       )
       flush()
       expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
@@ -720,7 +858,11 @@ describe("QuickSearch keyboard navigation", () => {
   // tab lets requestSettings route it.
   it("opens Friends with one navigation, never a tab write and a reopen", async () => {
     render(() => (
-      <QuickSearch isOpen={true} onClose={mockOnClose} sections={["settings"]} />
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["settings"]}
+      />
     ))
     await Promise.resolve()
 
@@ -1087,7 +1229,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
     flush()
     fireEvent.click(
-      screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
+      screen.getByRole("option", { name: /Aaliyah Ledger Old Telegram/ })
     )
     flush()
 
@@ -1161,7 +1303,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const avatarOf = (name: RegExp) =>
       screen
-        .getByRole("button", { name })
+        .getByRole("option", { name })
         .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
     await vi.waitFor(() =>
       expect(avatarOf(/Pranav/)?.dataset.avatar).toBe("photo")
@@ -1215,7 +1357,7 @@ describe("QuickSearch keyboard navigation", () => {
     flush()
 
     const avatar = screen
-      .getByRole("button", { name: /Picker Telegram Chat/ })
+      .getByRole("option", { name: /Picker Telegram Chat/ })
       .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
     expect(avatar?.dataset.provider).toBe("telegram")
   })
@@ -1421,7 +1563,9 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("closes header search on an outside interaction without blocking the page action", async () => {
@@ -1478,7 +1622,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
     const search = screen.getByRole("search")
     const input = searchInput()
-    const row = screen.getByRole("button", {
+    const row = screen.getByRole("option", {
       name: "Research brief research/brief.md",
     })
     expect(fileMocks.enabled?.()).toBe(true)
@@ -1669,4 +1813,247 @@ describe("QuickSearch keyboard navigation", () => {
       expect(screen.queryByRole("search")).toBeNull()
     }
   )
+
+  it("keeps Settings > Connectors first and selected when async agent results arrive", async () => {
+    mockExtraSettingsItems.push(
+      {
+        id: "apps",
+        label: "Connectors",
+        icon: null,
+        aliases: ["Apps & services", "connectors"],
+      },
+      {
+        id: "ditto-mcp",
+        label: "Use Ditto in other apps",
+        icon: null,
+      },
+      {
+        id: "consoles",
+        label: "Admin consoles",
+        pageTitle: "Admin & developer consoles",
+        icon: null,
+        aliases: ["apps"],
+      }
+    )
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isPending = true
+    threadSearchSignals.setActiveThreadId("external:inference-1")
+
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "apps" } })
+    flush()
+
+    const resultIds = () =>
+      Array.from(
+        search.querySelectorAll<HTMLElement>(
+          "[data-quick-search-result='true']"
+        )
+      ).map((el) => el.id)
+
+    expect(resultIds().slice(0, 3)).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-ditto-mcp",
+      "quick-search-settings-consoles",
+    ])
+    expect(search.querySelector("#quick-search-settings-apps")).toHaveAttribute(
+      "data-selected",
+      "true"
+    )
+
+    // Async server thread search finishes with external sessions matching "apps".
+    mockThreadSearchState.sessions = [
+      {
+        id: "external:inference-1",
+        title: '{"diff":"apps/platform/dashboard/src/pages/ReviewsPage.tsx"}',
+        type: "external",
+        updatedAt: "2026-11-01T12:00:00.000Z",
+      },
+      {
+        id: "external:inference-2",
+        title: "Ditto feedback, OAuth apps and subnet integration",
+        type: "external",
+        updatedAt: "2026-10-29T12:00:00.000Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = "apps"
+    mockThreadSearchState.isPending = false
+    threadSearchSignals.bump()
+    flush()
+
+    // Settings stays ahead of async Agents — zero reflow above Connectors.
+    expect(resultIds().slice(0, 5)).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-ditto-mcp",
+      "quick-search-settings-consoles",
+      "quick-search-thread-external:inference-1",
+      "quick-search-thread-external:inference-2",
+    ])
+    // Only the active keyboard selection is highlighted while searching (no dual highlight).
+    expect(search.querySelectorAll(".is-highlighted")).toHaveLength(1)
+    expect(search.querySelector("#quick-search-settings-apps")).toHaveAttribute(
+      "data-selected",
+      "true"
+    )
+    expect(
+      search.querySelector("#quick-search-thread-external\\:inference-1")
+    ).toHaveAttribute("aria-current", "true")
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("apps")
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+  })
+
+  it("ranks direct Settings label matches ahead of alias matches", async () => {
+    mockExtraSettingsItems.push(
+      {
+        id: "apps",
+        label: "Connectors",
+        icon: null,
+        aliases: ["Apps & services", "connectors"],
+      },
+      {
+        id: "consoles",
+        label: "Admin consoles",
+        pageTitle: "Admin & developer consoles",
+        icon: null,
+        aliases: ["console", "apps"],
+      }
+    )
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["settings"]} />
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    fireEvent.input(searchInput(), { target: { value: "con" } })
+    flush()
+
+    const ids = Array.from(
+      search.querySelectorAll<HTMLElement>("[data-quick-search-result='true']")
+    ).map((el) => el.id)
+    // "Connectors" (label prefix) beats "Admin & developer consoles" (word prefix)
+    // which beats "Friends" (alias "contacts" prefix), even though Friends is earlier in settingsNavItems.
+    expect(ids).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-consoles",
+      "quick-search-settings-friends",
+    ])
+  })
+
+  it("keeps the active selection pinned by key when async Agents arrive above Workflows", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isPending = true
+
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+
+      const search = screen.getByRole("search", { name: "Search Ditto" })
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "invoice" } })
+      flush()
+
+      expect(
+        search.querySelector("#quick-search-workflow-r-recipe-1")
+      ).toHaveAttribute("data-selected", "true")
+
+      // Late server thread results insert above Workflows.
+      mockThreadSearchState.sessions = [
+        {
+          id: "thread-invoice-old",
+          title: "Old invoice chat",
+          type: "chat",
+          updatedAt: "2026-05-01T12:00:00.000Z",
+        },
+      ]
+      mockThreadSearchState.settledQuery = "invoice"
+      mockThreadSearchState.isPending = false
+      threadSearchSignals.bump()
+      flush()
+
+      // Selection stays on Invoice triage rather than jumping to index 0.
+      expect(
+        search.querySelector("#quick-search-workflow-r-recipe-1")
+      ).toHaveAttribute("data-selected", "true")
+      expect(
+        search.querySelector("#quick-search-thread-thread-invoice-old")
+      ).not.toHaveAttribute("data-selected")
+
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    } finally {
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("clears stale server agent results on query change and waits before showing empty state", async () => {
+    mockThreadSearchState.sessions = [
+      {
+        id: "thread-app-stale",
+        title: "Old app thread",
+        type: "chat",
+        updatedAt: "2026-05-01T12:00:00.000Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = "app"
+    mockThreadSearchState.isPending = false
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "app" } })
+    flush()
+    expect(screen.getByText("Old app thread")).toBeInTheDocument()
+
+    // User types "s" -> settledQuery is still "app" during the 250ms debounce.
+    fireEvent.input(input, { target: { value: "apps" } })
+    flush()
+    expect(screen.queryByText("Old app thread")).toBeNull()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+    // Debounce fires, server returns empty for "apps".
+    mockThreadSearchState.sessions = []
+    mockThreadSearchState.settledQuery = "apps"
+    mockThreadSearchState.isPending = false
+    threadSearchSignals.bump()
+    flush()
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+  })
+
+  it("does not keep thread loading stuck when server thread search is disabled", async () => {
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isEnabled = false
+    mockThreadSearchState.isPending = true
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "unresolved-scope" } })
+    flush()
+
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+  })
 })

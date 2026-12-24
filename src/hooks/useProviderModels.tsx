@@ -34,6 +34,7 @@ export function useProviderModelsInfinite(
         filters().search?.trim() ?? "",
         filters().pricing ?? "",
         filters().zdrOnly === true,
+        filters().teeOnly === true,
         filters().minContextLength ?? "",
         filters().inputModality ?? "",
         filters().releaseSort ?? "release_desc",
@@ -57,6 +58,7 @@ export function useProviderModelsInfinite(
           query.set("pricing", activeFilters.pricing)
         }
         if (activeFilters.zdrOnly) query.set("zdr", "true")
+        if (activeFilters.teeOnly) query.set("tee", "true")
         if (activeFilters.minContextLength) {
           query.set("minContextLength", activeFilters.minContextLength)
         }

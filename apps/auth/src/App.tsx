@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button"
 import { AppTranslationProvider, T } from "@/i18n"
 import AccountChooser from "./AccountChooser"
 import AppConsent from "./AppConsent"
+import CLIDeviceSignIn from "./CLIDeviceSignIn"
+import DesktopSignIn from "./DesktopSignIn"
 import Login from "./Login"
 import OAuthConsent from "./OAuthConsent"
 import TermsConsent from "./TermsConsent"
@@ -83,7 +85,9 @@ export default function App(props: { page: AuthPageData }) {
           data-width={
             !props.page.result &&
             !login() &&
-            (props.page.oauth || props.page.appConsent !== undefined)
+            (props.page.oauth ||
+              props.page.appConsent !== undefined ||
+              (props.page.device?.context?.permissions.length ?? 0) > 0)
               ? "wide"
               : undefined
           }
@@ -105,30 +109,53 @@ export default function App(props: { page: AuthPageData }) {
                   fallback={<TermsConsent page={props.page} />}
                 >
                   <Show
-                    when={props.page.oauth}
-                    fallback={
-                      <Show
-                        when={props.page.appConsent !== undefined}
-                        fallback={
-                          <section class="auth-panel text-center">
-                            <h1 class="auth-title">
-                              <T>You're signed in to Ditto</T>
-                            </h1>
-                            <Button
-                              as="a"
-                              class="mt-5 h-11 w-full font-semibold"
-                              href={props.page.appURL}
-                            >
-                              <T>Open Ditto</T>
-                            </Button>
-                          </section>
-                        }
-                      >
-                        <AppConsent page={props.page} />
-                      </Show>
-                    }
+                    when={!props.page.device}
+                    fallback={<CLIDeviceSignIn page={props.page} />}
                   >
-                    <OAuthConsent page={props.page} />
+                    <Show
+                      when={props.page.oauth}
+                      fallback={
+                        <Show
+                          when={props.page.appConsent !== undefined}
+                          fallback={
+                            <Show
+                              when={
+                                props.page.desktopHandoff ||
+                                props.page.desktopSignIn ||
+                                props.page.path === "/desktop-sign-in"
+                              }
+                              fallback={
+                                <section class="auth-panel text-center">
+                                  <h1 class="auth-title">
+                                    <T>You're signed in to Ditto</T>
+                                  </h1>
+                                  <Button
+                                    as="a"
+                                    class="mt-5 h-11 w-full font-semibold"
+                                    href={
+                                      props.page.appReturn
+                                        ? new URL(
+                                            props.page.appReturn,
+                                            props.page.appURL
+                                          ).href
+                                        : props.page.appURL
+                                    }
+                                  >
+                                    <T>Open Ditto</T>
+                                  </Button>
+                                </section>
+                              }
+                            >
+                              <DesktopSignIn page={props.page} />
+                            </Show>
+                          }
+                        >
+                          <AppConsent page={props.page} />
+                        </Show>
+                      }
+                    >
+                      <OAuthConsent page={props.page} />
+                    </Show>
                   </Show>
                 </Show>
               </Show>

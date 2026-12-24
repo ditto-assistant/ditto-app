@@ -21,6 +21,17 @@ const state = (patch: Record<string, unknown>): CrossTool =>
 describe("cross-tool setup model", () => {
   afterEach(() => localStorage.clear())
 
+  it("keeps only setup intent when the visitor opts out between visits", () => {
+    const ad = { landing: "home", audience: "team", utm_campaign: "sample" }
+    rememberCrossToolIntent("uid-f", "tell-once", ad)
+    expect(readCrossToolLanding("uid-f")?.utm_campaign).toBe("sample")
+    localStorage.setItem("ditto_analytics_optout", "1")
+    expect(readCrossToolLanding("uid-f")).toEqual({ intent: "tell-once" })
+    rememberCrossToolIntent("uid-f", "tell-once", ad)
+    localStorage.removeItem("ditto_analytics_optout")
+    expect(readCrossToolLanding("uid-f")).toEqual({ intent: "tell-once" })
+  })
+
   it("leads with the step each ad promised", () => {
     expect(crossToolStepIDs("one-memory")).toEqual([
       "ct-tools",
@@ -45,15 +56,13 @@ describe("cross-tool setup model", () => {
     expect(toolsToChoose("tell-once")).toBe(1)
   })
 
-  it("replaces the general steps after the Terms", () => {
+  it("builds the cross-tool steps after the Terms", () => {
     const ids = (
       crossTool: Parameters<typeof buildOnboardingSteps>[0]["crossTool"]
     ) =>
       buildOnboardingSteps({
         mode: "full",
         template: false,
-        codingAgent: true,
-        native: true,
         crossTool,
       }).map((s) => s.id)
     expect(ids("tell-once")).toEqual([
@@ -64,25 +73,20 @@ describe("cross-tool setup model", () => {
       "ct-verify",
       "done",
     ])
-    // No intent: the general flow is unchanged.
-    expect(ids(null)).toContain("handle")
-    expect(ids(null)).not.toContain("ct-brief")
+    // No intent: no retired generic wizard steps exist.
+    expect(ids(null)).toEqual([])
     // A template visit keeps its own flow.
     expect(
       buildOnboardingSteps({
         mode: "full",
         template: true,
-        codingAgent: false,
-        native: false,
         crossTool: "tell-once",
       }).map((s) => s.id)
-    ).toContain("template")
+    ).toEqual(["terms", "template"])
     expect(
       buildOnboardingSteps({
         mode: "terms-only",
         template: false,
-        codingAgent: false,
-        native: false,
         crossTool: "tell-once",
       }).map((s) => s.id)
     ).toEqual(["terms"])

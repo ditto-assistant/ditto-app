@@ -10,6 +10,8 @@ export const identityBridge = {
   status: () => call("account.status"),
   signOut: (uid: string) => call("account.sign-out", uid),
   unlink: () => call("account.unlink"),
+  setSessionPersistenceEnabled: (enabled: boolean) =>
+    call("session-persistence.set-enabled", enabled),
   startLink: () => call("link.start"),
   pollLink: () => call("link.poll"),
   cancelLink: () => call("link.cancel"),
@@ -17,6 +19,10 @@ export const identityBridge = {
   devicesStatus: () => call("devices.status"),
   startDevices: () => call("devices.start"),
   stopDevices: () => call("devices.stop"),
+  deviceKeyStatus: () => call("devices.key-status"),
+  startDeviceEnrollment: () => call("devices.enroll-start"),
+  pollDeviceEnrollment: (enrollmentId: string) =>
+    call("devices.enroll-status", enrollmentId),
   listDevices: () => call("devices.list"),
   devicePairCode: () => call("devices.pair-code"),
   claimDevice: (code: string) => call("devices.claim", code),
@@ -42,6 +48,11 @@ export const identityBridge = {
   reconnectTailnet: (peerId: string) => call("tailnet.reconnect", peerId),
   requestTailnet: (peerId: string, method: string, params?: unknown) =>
     call("tailnet.request", peerId, method, params),
+  uploadTailnet: (
+    peerId: string,
+    bytes: Uint8Array | ArrayBuffer,
+    options?: { mimeType?: string; sha256?: string; timeoutMs?: number }
+  ) => call("tailnet.upload", peerId, bytes, options),
   onEvent(callback: (event: unknown) => void) {
     const listener = (_event: IpcRendererEvent, value: unknown) =>
       callback(value)

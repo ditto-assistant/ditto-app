@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay focused on the subject you opened",
+          "description": "Keyboard focus now stays on the subject you opened even as the Memories view updates. It moves on when you interact elsewhere or open another subject."
+        }
+      ]
+    }
+  ]
+}

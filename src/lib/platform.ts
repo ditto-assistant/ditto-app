@@ -24,6 +24,15 @@ export function isNativeAndroidPlatform(): boolean {
   return isNativePlatform() && Capacitor.getPlatform() === "android"
 }
 
+/**
+ * Whether this build may sell credits for crypto (Pay with TAO): the web
+ * app, the PWA and the Electron desktop app. Never the native iOS or
+ * Android store builds, whose purchases stay with the store's billing.
+ */
+export function isCryptoPurchaseSurface(): boolean {
+  return !isNativePlatform()
+}
+
 interface PlatformInfo {
   isMobile: boolean
   isTablet: boolean

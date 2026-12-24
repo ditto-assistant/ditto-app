@@ -4,9 +4,13 @@ import type {
   PurchasesPackage,
   PurchasesStoreProduct,
   PurchasesStoreTransaction,
+  StoreProductChangeInfo,
 } from "@revenuecat/purchases-capacitor"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
 import { getErrorCode } from "@/types/errors"
+
+export type NativeV5PlanKey = "solo" | "pro"
+export type NativePlanCatalog = "v5" | "legacy"
 
 export interface NativePurchasePlan {
   id: string
@@ -22,6 +26,8 @@ export interface NativePurchasePlan {
   pricePerMonthText?: string
   periodText: string
   introOfferText?: string
+  catalog: NativePlanCatalog
+  planKey?: NativeV5PlanKey
   tierNumber: number
 }
 
@@ -68,6 +74,8 @@ export const REVENUECAT_VERIFICATION_UNAVAILABLE_CODE =
   "revenuecat_ownership_verification_unavailable"
 export const REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE =
   "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+export const REVENUECAT_GOOGLE_PLAY_OWNERSHIP_CONFLICT_MESSAGE =
+  "This Google Play purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
 const REVENUECAT_PURCHASE_ERROR_LABELS: Record<string, string> = {
   "0": "unknown purchase error",
   "1": "purchase cancelled",
@@ -91,6 +99,8 @@ let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null
 let latestPackagesByPlanId = new Map<string, PurchasesPackage>()
 let latestCreditProductsByProductId = new Map<string, PurchasesStoreProduct>()
+let latestOfferingV5ProductPlans: Record<string, NativeV5PlanKey> = {}
+let latestOfferingV5EntitlementPlans: Record<string, NativeV5PlanKey> = {}
 let revenueCatModulePromise: Promise<
   typeof import("@revenuecat/purchases-capacitor")
 > | null = null
@@ -119,6 +129,27 @@ export function isRevenueCatIOSAvailable(): boolean {
   return isNativeIOSPlatform()
 }
 
+export function isRevenueCatAndroidAvailable(): boolean {
+  return (
+    isNativeAndroidPlatform() &&
+    Boolean(import.meta.env.VITE_REVENUECAT_GOOGLE_API_KEY?.trim())
+  )
+}
+
+export function isRevenueCatNativeAvailable(): boolean {
+  return isRevenueCatIOSAvailable() || isRevenueCatAndroidAvailable()
+}
+
+export function getRevenueCatStoreName(): "Google Play" | "Apple" {
+  return isNativeAndroidPlatform() ? "Google Play" : "Apple"
+}
+
+export function getRevenueCatOwnershipConflictMessage(): string {
+  return isNativeAndroidPlatform()
+    ? REVENUECAT_GOOGLE_PLAY_OWNERSHIP_CONFLICT_MESSAGE
+    : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+}
+
 export function getRevenueCatEntitlementId(): string {
   return (
     import.meta.env.VITE_REVENUECAT_ENTITLEMENT_PRO ||
@@ -126,25 +157,233 @@ export function getRevenueCatEntitlementId(): string {
   )
 }
 
+function normalizeV5PlanKey(value: unknown): NativeV5PlanKey | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "solo" || normalized === "pro") return normalized
+  return undefined
+}
+
+function parseV5PlanMapJSON(raw: unknown): Record<string, NativeV5PlanKey> {
+  if (typeof raw !== "string" || !raw.trim()) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {}
+    }
+    const result: Record<string, NativeV5PlanKey> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      const normalizedKey = key.trim()
+      const planKey = normalizeV5PlanKey(value)
+      if (normalizedKey && planKey) {
+        result[normalizedKey] = planKey
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function parseProductList(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return []
+  return raw
+    .split(/[,\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function parseLegacyTierMapJSON(raw: unknown): Record<string, number> {
+  if (typeof raw !== "string" || !raw.trim()) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {}
+    }
+    const result: Record<string, number> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      const normalizedKey = key.trim()
+      const tier = typeof value === "number" ? value : Number(value)
+      if (normalizedKey && Number.isInteger(tier) && tier > 0) {
+        result[normalizedKey] = tier
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+export function getRevenueCatV5ProductPlanMap(): Record<
+  string,
+  NativeV5PlanKey
+> {
+  const map: Record<string, NativeV5PlanKey> = {}
+  for (const id of parseProductList(
+    import.meta.env.VITE_REVENUECAT_V5_PLUS_PRODUCT_IDS
+  )) {
+    map[id] = "solo"
+  }
+  for (const id of parseProductList(
+    import.meta.env.VITE_REVENUECAT_V5_PRO_PRODUCT_IDS
+  )) {
+    map[id] = "pro"
+  }
+  return {
+    ...latestOfferingV5ProductPlans,
+    ...map,
+    ...parseV5PlanMapJSON(import.meta.env.VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP),
+  }
+}
+
+/**
+ * Explicit entitlement -> v5 plan key map. Defaults to empty so the legacy
+ * default "pro" entitlement is never confused with v5 plan key "pro".
+ */
+export function getRevenueCatV5EntitlementPlanMap(): Record<
+  string,
+  NativeV5PlanKey
+> {
+  return {
+    ...latestOfferingV5EntitlementPlans,
+    ...parseV5PlanMapJSON(
+      import.meta.env.VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP
+    ),
+  }
+}
+
+export function getRevenueCatLegacyProductTierMap(): Record<string, number> {
+  return parseLegacyTierMapJSON(
+    import.meta.env.VITE_REVENUECAT_LEGACY_PRODUCT_TIER_MAP
+  )
+}
+
+/**
+ * Strips Google Play Billing Library 5+ base-plan suffixes
+ * (`<subscription_id>:<base_plan_id>`) so Play identifiers like
+ * `ditto_v5_plus_monthly:monthly` match the shared subscription ID map.
+ */
+export function revenueCatProductBaseId(
+  productId: string | null | undefined
+): string | null {
+  const normalized = productId?.trim()
+  if (!normalized) return null
+  const colonIdx = normalized.indexOf(":")
+  if (colonIdx <= 0) return null
+  const baseId = normalized.slice(0, colonIdx).trim()
+  return baseId || null
+}
+
+function lookupV5PlanForProduct(
+  productId: string | null | undefined,
+  productPlanMap: Record<string, NativeV5PlanKey>
+): NativeV5PlanKey | undefined {
+  const normalized = productId?.trim()
+  if (!normalized) return undefined
+  const exact = productPlanMap[normalized]
+  if (exact) return exact
+  const baseId = revenueCatProductBaseId(normalized)
+  return baseId ? productPlanMap[baseId] : undefined
+}
+
+export function revenueCatProductIdsMatch(
+  left: string | null | undefined,
+  right: string | null | undefined
+): boolean {
+  const a = left?.trim()
+  const b = right?.trim()
+  if (!a || !b) return false
+  if (a === b) return true
+  const aBase = revenueCatProductBaseId(a)
+  const bBase = revenueCatProductBaseId(b)
+  if (aBase && !bBase) return aBase === b
+  if (bBase && !aBase) return bBase === a
+  return false
+}
+
+export function resolveNativeV5PlanKeyForProduct(
+  productId: string | null | undefined
+): NativeV5PlanKey | undefined {
+  return lookupV5PlanForProduct(productId, getRevenueCatV5ProductPlanMap())
+}
+
+function v5PlanRank(planKey: NativeV5PlanKey | undefined): number {
+  if (planKey === "pro") return 2
+  if (planKey === "solo") return 1
+  return 0
+}
+
+export function resolveActiveNativeV5Plan(
+  customerInfo: CustomerInfo | null | undefined
+): { planKey: NativeV5PlanKey; productId?: string } | null {
+  if (!customerInfo) return null
+
+  const productPlanMap = getRevenueCatV5ProductPlanMap()
+  const entitlementPlanMap = getRevenueCatV5EntitlementPlanMap()
+
+  let best: { planKey: NativeV5PlanKey; productId?: string } | null = null
+  const consider = (
+    planKey: NativeV5PlanKey | undefined,
+    productId?: string
+  ) => {
+    if (!planKey) return
+    if (!best || v5PlanRank(planKey) > v5PlanRank(best.planKey)) {
+      best = { planKey, productId }
+    }
+  }
+
+  for (const [entitlementId, activeEntitlement] of Object.entries(
+    customerInfo.entitlements?.active ?? {}
+  )) {
+    const productId = stringValue(
+      objectRecord(activeEntitlement)?.productIdentifier
+    )
+    const mappedByProduct = lookupV5PlanForProduct(productId, productPlanMap)
+    const mappedByEntitlement = entitlementPlanMap[entitlementId.trim()]
+    consider(mappedByProduct ?? mappedByEntitlement, productId || undefined)
+  }
+
+  for (const productId of customerInfo.activeSubscriptions ?? []) {
+    const normalized = productId.trim()
+    consider(
+      lookupV5PlanForProduct(normalized, productPlanMap),
+      normalized || undefined
+    )
+  }
+
+  return best
+}
+
 function getRevenueCatAPIKey(): string | undefined {
-  if (!isRevenueCatIOSAvailable()) return undefined
-  return import.meta.env.VITE_REVENUECAT_APPLE_API_KEY || undefined
+  if (isNativeIOSPlatform()) {
+    return import.meta.env.VITE_REVENUECAT_APPLE_API_KEY || undefined
+  }
+  if (isNativeAndroidPlatform()) {
+    return import.meta.env.VITE_REVENUECAT_GOOGLE_API_KEY?.trim() || undefined
+  }
+  return undefined
 }
 
 function getDefaultOfferingIdentifier(): string | undefined {
   return import.meta.env.VITE_REVENUECAT_DEFAULT_OFFERING || undefined
 }
 
-function requireIOSPurchaseSupport() {
-  if (!isRevenueCatIOSAvailable()) {
-    throw new Error("RevenueCat purchases are only available in native iOS.")
+function requireNativePurchaseSupport() {
+  if (!isRevenueCatNativeAvailable()) {
+    throw new Error(
+      "RevenueCat purchases are only available in configured native iOS and Android builds."
+    )
   }
 }
 
 function requireRevenueCatAPIKey(): string {
   const apiKey = getRevenueCatAPIKey()
   if (!apiKey) {
-    throw new Error("RevenueCat iOS API key is not configured.")
+    throw new Error(
+      isNativeAndroidPlatform()
+        ? "RevenueCat Android API key is not configured."
+        : "RevenueCat iOS API key is not configured."
+    )
   }
   return apiKey
 }
@@ -363,7 +602,7 @@ async function configureRevenueCatForUser(
   appUserID: string,
   email?: string
 ): Promise<void> {
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
   const apiKey = requireRevenueCatAPIKey()
   const { LOG_LEVEL, Purchases } = await getRevenueCatModule()
 
@@ -411,7 +650,7 @@ export async function initRevenueCatPurchases(
   appUserID: string | undefined,
   email?: string | null
 ): Promise<void> {
-  if (!appUserID || !isRevenueCatIOSAvailable()) return
+  if (!appUserID || !isRevenueCatNativeAvailable()) return
   if (configuredAppUserID === appUserID && configurePromise) {
     return configurePromise
   }
@@ -430,12 +669,14 @@ export async function initRevenueCatPurchases(
 }
 
 export async function logOutRevenueCatPurchases(): Promise<void> {
-  if (!isRevenueCatIOSAvailable()) return
+  if (!isRevenueCatNativeAvailable()) return
 
   configuredAppUserID = null
   configurePromise = null
   latestPackagesByPlanId = new Map()
   latestCreditProductsByProductId = new Map()
+  latestOfferingV5ProductPlans = {}
+  latestOfferingV5EntitlementPlans = {}
 }
 
 function cleanProductTitle(title: string): string {
@@ -543,9 +784,55 @@ function planIdForPackage(aPackage: PurchasesPackage): string {
     .join(":")
 }
 
-function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
+function extractOfferingV5PlanMaps(offering: unknown): {
+  productPlans: Record<string, NativeV5PlanKey>
+  packagePlans: Record<string, NativeV5PlanKey>
+  entitlementPlans: Record<string, NativeV5PlanKey>
+} {
+  const metadata = objectRecord(objectRecord(offering)?.metadata)
+  const parseRecord = (candidate: unknown): Record<string, NativeV5PlanKey> => {
+    const record = objectRecord(candidate)
+    if (!record) return {}
+    const out: Record<string, NativeV5PlanKey> = {}
+    for (const [key, value] of Object.entries(record)) {
+      const normalizedKey = key.trim()
+      const planKey = normalizeV5PlanKey(value)
+      if (normalizedKey && planKey) {
+        out[normalizedKey] = planKey
+      }
+    }
+    return out
+  }
+  return {
+    productPlans: {
+      ...parseRecord(metadata?.productPlans),
+      ...parseRecord(metadata?.v5ProductPlans),
+    },
+    packagePlans: {
+      ...parseRecord(metadata?.packagePlans),
+      ...parseRecord(metadata?.v5PackagePlans),
+    },
+    entitlementPlans: {
+      ...parseRecord(metadata?.entitlementPlans),
+      ...parseRecord(metadata?.v5EntitlementPlans),
+    },
+  }
+}
+
+function mapPackageToPlan(
+  aPackage: PurchasesPackage,
+  v5ProductPlans: Record<string, NativeV5PlanKey>,
+  v5PackagePlans: Record<string, NativeV5PlanKey>,
+  legacyProductTiers: Record<string, number>
+): NativePurchasePlan {
   const product = aPackage.product
   const billingPeriod = billingPeriodForPackage(aPackage)
+  const v5PlanKey =
+    lookupV5PlanForProduct(product.identifier, v5ProductPlans) ??
+    v5PackagePlans[aPackage.identifier.trim()]
+  const legacyTier = v5PlanKey
+    ? 0
+    : (legacyProductTiers[product.identifier.trim()] ?? 0)
 
   return {
     id: planIdForPackage(aPackage),
@@ -561,7 +848,9 @@ function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
     pricePerMonthText: pricePerMonthTextForPackage(aPackage, billingPeriod),
     periodText: formatPeriodText(aPackage),
     introOfferText: formatIntroOfferText(aPackage),
-    tierNumber: 0,
+    catalog: v5PlanKey ? "v5" : "legacy",
+    ...(v5PlanKey ? { planKey: v5PlanKey } : {}),
+    tierNumber: legacyTier,
   }
 }
 
@@ -579,6 +868,10 @@ function mapStoreProductToCreditProduct(
 }
 
 function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
+  if (a.catalog !== b.catalog) {
+    return a.catalog === "v5" ? -1 : 1
+  }
+
   const periodOrder: Record<NativeBillingPeriod, number> = {
     monthly: 0,
     yearly: 1,
@@ -588,34 +881,36 @@ function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
     periodOrder[a.billingPeriod] - periodOrder[b.billingPeriod]
   if (periodDelta !== 0) return periodDelta
 
+  if (a.catalog === "v5" && b.catalog === "v5") {
+    const rankDelta = v5PlanRank(a.planKey) - v5PlanRank(b.planKey)
+    if (rankDelta !== 0) return rankDelta
+  }
+
+  if (a.tierNumber > 0 && b.tierNumber > 0 && a.tierNumber !== b.tierNumber) {
+    return a.tierNumber - b.tierNumber
+  }
+
   const priceDelta = a.price - b.price
   if (priceDelta !== 0) return priceDelta
 
   return a.title.localeCompare(b.title)
 }
 
-function assignTierNumbers(plans: NativePurchasePlan[]): NativePurchasePlan[] {
-  const counts = new Map<NativeBillingPeriod, number>()
-
-  return [...plans].sort(comparePlans).map((plan) => {
-    const nextTierNumber = (counts.get(plan.billingPeriod) ?? 0) + 1
-    counts.set(plan.billingPeriod, nextTierNumber)
-    return { ...plan, tierNumber: nextTierNumber }
-  })
-}
-
 export async function loadRevenueCatPlans(
   appUserID: string | undefined
 ): Promise<NativePurchasePlan[]> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const offerings = await Purchases.getOfferings()
   const defaultOfferingIdentifier = getDefaultOfferingIdentifier()
+  const preferredOffering = defaultOfferingIdentifier
+    ? offerings.all[defaultOfferingIdentifier]
+    : undefined
   const offering =
-    (defaultOfferingIdentifier
-      ? offerings.all[defaultOfferingIdentifier]
+    (preferredOffering && preferredOffering.availablePackages.length > 0
+      ? preferredOffering
       : undefined) ?? offerings.current
   const packages = offering?.availablePackages ?? []
 
@@ -629,16 +924,48 @@ export async function loadRevenueCatPlans(
     })
   }
 
+  const offeringMaps = extractOfferingV5PlanMaps(offering)
+  const discoveredOfferingProductPlans: Record<string, NativeV5PlanKey> = {
+    ...offeringMaps.productPlans,
+  }
+  for (const aPackage of packages) {
+    const pkgPlan = offeringMaps.packagePlans[aPackage.identifier.trim()]
+    const prodId = aPackage.product.identifier.trim()
+    if (pkgPlan && prodId && !discoveredOfferingProductPlans[prodId]) {
+      discoveredOfferingProductPlans[prodId] = pkgPlan
+    }
+  }
+  // Keep the last discovered maps when a reload (preferred or fallback) carries
+  // no v5 metadata, so an active entitlement known only through that metadata
+  // stays recognized. The cache is per session; env maps remain authoritative.
+  const hasDiscoveredV5Maps =
+    Object.keys(discoveredOfferingProductPlans).length > 0 ||
+    Object.keys(offeringMaps.entitlementPlans).length > 0
+  if (hasDiscoveredV5Maps) {
+    latestOfferingV5ProductPlans = discoveredOfferingProductPlans
+    latestOfferingV5EntitlementPlans = offeringMaps.entitlementPlans
+  }
+
+  const v5ProductPlans = getRevenueCatV5ProductPlanMap()
+  const v5PackagePlans = offeringMaps.packagePlans
+  const legacyProductTiers = getRevenueCatLegacyProductTierMap()
+
   const packagesByPlanId = new Map<string, PurchasesPackage>()
-  const plans = packages.map((aPackage) => {
-    const plan = mapPackageToPlan(aPackage)
-    packagesByPlanId.set(plan.id, aPackage)
-    return plan
-  })
-  const rankedPlans = assignTierNumbers(plans)
+  const plans = packages
+    .map((aPackage) => {
+      const plan = mapPackageToPlan(
+        aPackage,
+        v5ProductPlans,
+        v5PackagePlans,
+        legacyProductTiers
+      )
+      packagesByPlanId.set(plan.id, aPackage)
+      return plan
+    })
+    .sort(comparePlans)
 
   latestPackagesByPlanId = new Map(
-    rankedPlans
+    plans
       .map((plan) => [plan.id, packagesByPlanId.get(plan.id)] as const)
       .filter(
         (entry): entry is readonly [string, PurchasesPackage] =>
@@ -646,7 +973,7 @@ export async function loadRevenueCatPlans(
       )
   )
 
-  return rankedPlans
+  return plans
 }
 
 export async function loadRevenueCatCreditProducts(
@@ -654,7 +981,7 @@ export async function loadRevenueCatCreditProducts(
   productIdentifiers: string[]
 ): Promise<NativeCreditProduct[]> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const identifiers = [...new Set(productIdentifiers.filter(Boolean))]
   if (identifiers.length === 0) {
@@ -669,7 +996,9 @@ export async function loadRevenueCatCreditProducts(
       type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
     }),
     REVENUECAT_PRODUCTS_TIMEOUT_MS,
-    "Timed out loading App Store credit products."
+    isNativeAndroidPlatform()
+      ? "Timed out loading Google Play credit products."
+      : "Timed out loading App Store credit products."
   )
 
   const productsById = new Map(
@@ -728,9 +1057,12 @@ async function getCreditProduct(
 export function hasActiveRevenueCatEntitlement(
   customerInfo: CustomerInfo
 ): boolean {
-  return (
-    typeof customerInfo.entitlements.active[getRevenueCatEntitlementId()] !==
-    "undefined"
+  const active = customerInfo.entitlements.active ?? {}
+  if (typeof active[getRevenueCatEntitlementId()] !== "undefined") {
+    return true
+  }
+  return Object.keys(getRevenueCatV5EntitlementPlanMap()).some(
+    (entitlementId) => typeof active[entitlementId] !== "undefined"
   )
 }
 
@@ -738,7 +1070,9 @@ export function hasActiveRevenueCatProduct(
   customerInfo: CustomerInfo,
   productIdentifier: string
 ): boolean {
-  return (customerInfo.activeSubscriptions ?? []).includes(productIdentifier)
+  return (customerInfo.activeSubscriptions ?? []).some((activeId) =>
+    revenueCatProductIdsMatch(activeId, productIdentifier)
+  )
 }
 
 export function hasActiveRevenueCatPurchase(
@@ -774,7 +1108,7 @@ export async function loadRevenueCatCustomerInfo(
   }
 
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const { customerInfo } = await Purchases.getCustomerInfo()
@@ -787,7 +1121,7 @@ export async function syncRevenueCatCustomerInfo(
   reason: string
 ): Promise<CustomerInfo> {
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
   const customerInfo = await syncAndReloadCustomerInfo(Purchases, reason)
@@ -809,10 +1143,12 @@ export async function preflightRevenueCatSubscriptionPurchase(
   }
 
   await initRevenueCatPurchases(appUserID)
-  requireIOSPurchaseSupport()
+  requireNativePurchaseSupport()
 
   const { Purchases } = await getRevenueCatModule()
-  logRevenueCatDebug("checking Apple receipt ownership before subscription")
+  logRevenueCatDebug(
+    `checking ${getRevenueCatStoreName()} receipt ownership before subscription`
+  )
   try {
     await Purchases.syncPurchases()
   } catch (error) {
@@ -822,16 +1158,41 @@ export async function preflightRevenueCatSubscriptionPurchase(
   }
 }
 
+export interface PurchaseRevenueCatPlanOptions {
+  oldProductIdentifier?: string | null
+  replacementMode?: "immediate" | "deferred"
+}
+
 export async function purchaseRevenueCatPlan(
   appUserID: string | undefined,
-  planId: string
+  planId: string,
+  options?: PurchaseRevenueCatPlanOptions
 ): Promise<NativePurchaseResult> {
   await initRevenueCatPurchases(appUserID)
   const aPackage = await getPackageForPlan(appUserID, planId)
   const { Purchases } = await getRevenueCatModule()
-  const result: MakePurchaseResult = await Purchases.purchasePackage({
-    aPackage,
-  })
+  const oldProductId = options?.oldProductIdentifier?.trim()
+  const useAndroidProductChange =
+    isNativeAndroidPlatform() &&
+    Boolean(oldProductId) &&
+    oldProductId !== aPackage.product.identifier.trim()
+  const replacementMode = (
+    options?.replacementMode === "deferred"
+      ? "DEFERRED"
+      : "CHARGE_PRORATED_PRICE"
+  ) as NonNullable<StoreProductChangeInfo["replacementMode"]>
+  const result: MakePurchaseResult = await Purchases.purchasePackage(
+    useAndroidProductChange && oldProductId
+      ? {
+          aPackage,
+          storeProductChangeInfo: {
+            oldProductIdentifier:
+              revenueCatProductBaseId(oldProductId) ?? oldProductId,
+            replacementMode,
+          },
+        }
+      : { aPackage }
+  )
   const productIdentifier =
     result.productIdentifier || aPackage.product.identifier
   let customerInfo = result.customerInfo
@@ -920,7 +1281,7 @@ export async function purchaseRevenueCatCreditProduct(
 
   if (!transaction.transactionIdentifier) {
     throw new Error(
-      "Apple completed the purchase, but Ditto could not find a transaction identifier."
+      `${getRevenueCatStoreName()} completed the purchase, but Ditto could not find a transaction identifier.`
     )
   }
 
@@ -976,5 +1337,7 @@ export function resetRevenueCatPurchasesForTests(): void {
   configurePromise = null
   latestPackagesByPlanId = new Map()
   latestCreditProductsByProductId = new Map()
+  latestOfferingV5ProductPlans = {}
+  latestOfferingV5EntitlementPlans = {}
   revenueCatModulePromise = null
 }

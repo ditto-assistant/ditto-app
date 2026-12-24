@@ -1,4 +1,4 @@
-import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
+import { KeyRound, Link2, MessagesSquare, Pencil, Trash2 } from "lucide-solid"
 import {
   type Component,
   createEffect,
@@ -10,7 +10,12 @@ import {
 import { createStore, reconcile } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
-import type { OAuthGrant } from "@/api/oauth"
+import { type OAuthGrant, revokeConnectorAccount } from "@/api/oauth"
+import { toast } from "@/lib/toast"
+import {
+  ConnectionChatApps,
+  grantCanReadChats,
+} from "@/components/chatApps/ConnectionChatApps"
 import {
   AgentPicker,
   MAIN_AGENT_ID,
@@ -31,6 +36,7 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   getMCPKeyDisplayName,
+  useChatAppChoices,
   useMCPKeysList,
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
@@ -39,6 +45,7 @@ import { track } from "@/lib/analytics"
 import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
+import { queryData } from "@/lib/queryData"
 
 function retainedRows<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -145,6 +152,16 @@ const AgentConnectionsCard: Component = () => {
   const updateGrant = useUpdateOAuthGrant()
   const createAgent = useCreateChatAgent()
   const { showConfirmationDialog } = useConfirmationDialog()
+  // The person's chat apps with current bindings (DITTO-2804). An older
+  // backend has no such route; chat pickers then stay hidden.
+  const chatChoices = useChatAppChoices()
+  const chatsEnabled = () => queryData(chatChoices)?.enabled === true
+  const [chatEditing, setChatEditing] = createSignal<string | null>(null)
+  const canPickChats = (row: ConnectionRow) =>
+    chatsEnabled() &&
+    (!!row.key || (!!row.grant && grantCanReadChats(row.grant)))
+  const chatCount = (row: ConnectionRow) =>
+    (row.grant?.chatConnections ?? row.key?.chatConnections ?? []).length
 
   const retainedKeys = retainedRows(keysQuery, (data) => data.keys, "id")
   const retainedGrants = retainedRows(grantsQuery, (data) => data.grants, "id")
@@ -172,7 +189,9 @@ const AgentConnectionsCard: Component = () => {
             createdAt: grant.createdAt,
             lastUsedAt: grant.lastUsedAt,
             expiresAt: grant.authorizationExpiresAt,
-            editable: !isPartnerGuideScope(grant.scope),
+            editable:
+              !isPartnerGuideScope(grant.scope) &&
+              !grant.connectorAccounts?.length,
             grant,
           })
         }
@@ -261,6 +280,43 @@ const AgentConnectionsCard: Component = () => {
       input: { name: editName().trim(), agentId },
     })
     setEditing(null)
+  }
+
+  const reportHandle = (row: ConnectionRow, id: string) => {
+    const prefix = id.slice(0, 8)
+    return row.grant?.connectorAccounts?.some(
+      (other) => other.id !== id && other.id.startsWith(prefix)
+    )
+      ? id
+      : prefix
+  }
+  const confirmUnshare = (id: string, name: string, handle: string) => {
+    showConfirmationDialog({
+      title: t(msg("Stop sharing reports for account {{account}}"), {
+        account: handle,
+      }),
+      content: t(
+        msg(
+          'Stop sharing this account with "{{name}}"? You will stay signed in.'
+        ),
+        { name }
+      ),
+      confirmLabel: t(msg("Stop sharing")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          const result = await revokeConnectorAccount(id)
+          if (result.err || !("ok" in result))
+            toast.error(t(msg("Failed to revoke connection")))
+          else toast.success(t(msg("Report sharing stopped")))
+        } catch {
+          toast.error(t(msg("Failed to revoke connection")))
+        } finally {
+          void grantsQuery.refetch()
+        }
+      },
+    })
   }
 
   const confirmRevoke = (row: ConnectionRow) => {
@@ -375,21 +431,26 @@ const AgentConnectionsCard: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           <Show
-                            when={isPartnerGuideScope(row.grant?.scope)}
-                            fallback={
-                              <>
-                                <T>Writes into</T>{" "}
-                                <span class="font-medium text-foreground/90">
-                                  {agentLabelFor(
-                                    row.agentId,
-                                    agents(),
-                                    labels()
-                                  )}
-                                </span>
-                              </>
-                            }
+                            when={!row.grant?.connectorAccounts?.length}
+                            fallback={<T>Read-only reports</T>}
                           >
-                            <T>Partner guides and workflows</T>
+                            <Show
+                              when={isPartnerGuideScope(row.grant?.scope)}
+                              fallback={
+                                <>
+                                  <T>Writes into</T>{" "}
+                                  <span class="font-medium text-foreground/90">
+                                    {agentLabelFor(
+                                      row.agentId,
+                                      agents(),
+                                      labels()
+                                    )}
+                                  </span>
+                                </>
+                              }
+                            >
+                              <T>Partner guides and workflows</T>
+                            </Show>
                           </Show>
                           {" · "}
                           <T>Expires</T>{" "}
@@ -397,6 +458,12 @@ const AgentConnectionsCard: Component = () => {
                           {" · "}
                           <T>Last used</T>{" "}
                           {formatDate(row.lastUsedAt, t(msg("never")))}
+                          <Show when={canPickChats(row) && chatCount(row) > 0}>
+                            {" · "}
+                            {t(msg("Reads {{count}} chat apps"), {
+                              count: chatCount(row),
+                            })}
+                          </Show>
                         </p>
                       </>
                     }
@@ -436,6 +503,23 @@ const AgentConnectionsCard: Component = () => {
                   </Show>
                 </div>
                 <div class="flex shrink-0 gap-1">
+                  <Show when={canPickChats(row) && chatEditing() !== row.id}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      class="h-8 w-8"
+                      onClick={() => {
+                        void chatChoices.refetch()
+                        setChatEditing(row.id)
+                      }}
+                      aria-label={t(msg("Chat apps for {{name}}"), {
+                        name: row.name,
+                      })}
+                      title={t(msg("Chat apps"))}
+                    >
+                      <MessagesSquare class="h-4 w-4" />
+                    </Button>
+                  </Show>
                   <Show when={row.editable && editing() !== row.id}>
                     <Button
                       size="icon"
@@ -460,6 +544,60 @@ const AgentConnectionsCard: Component = () => {
                   </Button>
                 </div>
               </div>
+              <For each={row.grant?.connectorAccounts}>
+                {(account) => (
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span>
+                      <Show
+                        when={account.provider === "google_analytics"}
+                        fallback={
+                          account.provider === "google_search_console" ? (
+                            <T>Search Console</T>
+                          ) : (
+                            <T>Shared account</T>
+                          )
+                        }
+                      >
+                        <T>Google Analytics</T>
+                      </Show>
+                      {" · "}
+                      <code class="break-all">
+                        {reportHandle(row, account.id)}
+                      </code>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={t(
+                        msg("Stop sharing account {{account}} with {{name}}"),
+                        {
+                          account: reportHandle(row, account.id),
+                          name: row.name,
+                        }
+                      )}
+                      onClick={() =>
+                        confirmUnshare(
+                          account.id,
+                          row.name,
+                          reportHandle(row, account.id)
+                        )
+                      }
+                    >
+                      <T>Stop sharing</T>
+                    </Button>
+                  </div>
+                )}
+              </For>
+              <Show when={chatEditing() === row.id && canPickChats(row)}>
+                <ConnectionChatApps
+                  idPrefix={row.id.replace(":", "-")}
+                  choices={queryData(chatChoices)?.connections ?? []}
+                  grant={row.grant}
+                  mcpKey={row.key}
+                  onReloadChoices={() => void chatChoices.refetch()}
+                  onDone={() => setChatEditing(null)}
+                />
+              </Show>
             </div>
           )}
         </For>

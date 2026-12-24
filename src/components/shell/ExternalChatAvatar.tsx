@@ -6,6 +6,7 @@ import ConnectorLogo, {
   hasConnectorBrand,
 } from "@/components/connectors/ConnectorLogo"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { isSafeDiscordCDNURL } from "@/lib/discordMedia"
 
 export type ExternalChatAvatarSource = {
   /** Lowercased chat-app id (`telegram`, `discord`, `groupme`, …). */
@@ -34,7 +35,7 @@ const metadataString = (value: unknown): string | undefined =>
  * Resolve what an external chat row shows, in the order DITTO-2380 asks for:
  * the person's or group's photo when the connector can serve one, otherwise
  * the chat app's own icon. The photo routes are the ones the sidebar rows use
- * (TelegramAvatar, WhatsAppConversationAvatar, GroupMeAvatar), so search and
+ * (TelegramAvatar, GroupMeAvatar), so search and
  * the sidebar fetch — and cache — the same image.
  */
 export function externalChatAvatarSource(
@@ -76,6 +77,13 @@ export function externalChatAvatarSource(
   } else if (stored?.startsWith("/api/")) {
     // GroupMe and any other connector that stores its conversation photo.
     photo = stored
+  } else if (provider === "discord") {
+    const guildAvatar = metadataString(metadata?.guildAvatarUrl)
+    if (isSafeDiscordCDNURL(stored)) {
+      photo = stored
+    } else if (isSafeDiscordCDNURL(guildAvatar)) {
+      photo = guildAvatar
+    }
   }
   return { provider, logoKey, photo, minPhotoSize, revalidateMs }
 }

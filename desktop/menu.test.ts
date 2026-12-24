@@ -52,6 +52,34 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it("offers a local resume instead of a second STOP while stopped", () => {
+    const stop = vi.fn()
+    const resume = vi.fn()
+    const options = {
+      appName: "Ditto",
+      isMac: true,
+      isPackaged: true,
+      onOpenDocs: vi.fn(),
+      onCommand: vi.fn(),
+      onStopLocalComputer: stop,
+    }
+    expect(
+      child(
+        buildDesktopMenuTemplate(options),
+        "Ditto",
+        "STOP Local Computer Control"
+      ).click
+    ).toBe(stop)
+    const stopped = buildDesktopMenuTemplate({
+      ...options,
+      onResumeLocalComputer: resume,
+    })
+    expect(child(stopped, "Ditto", "Resume on this Mac").click).toBe(resume)
+    expect(
+      submenu(topLevel(stopped, "Ditto")).some((item) => item.click === stop)
+    ).toBe(false)
+  })
+
   it("wires common desktop commands to renderer command events", () => {
     const { commands, template } = buildMenu()
 
@@ -139,6 +167,27 @@ describe("buildDesktopMenuTemplate", () => {
     expect(onCheckUpdates).toHaveBeenCalledOnce()
     expect(
       submenu(topLevel(buildMenu({ isMac: true }).template, "Ditto")).some(
+        (item) => item.label === "Check for Updates…"
+      )
+    ).toBe(false)
+
+    const onCheckWinUpdates = vi.fn()
+    const winTemplate = buildDesktopMenuTemplate({
+      appName: "Ditto",
+      isMac: false,
+      isPackaged: true,
+      onCommand: vi.fn(),
+      onOpenDocs: vi.fn(),
+      onCheckUpdates: onCheckWinUpdates,
+    })
+    child(winTemplate, "Help", "Check for Updates…").click?.(
+      undefined as never,
+      undefined,
+      undefined as never
+    )
+    expect(onCheckWinUpdates).toHaveBeenCalledOnce()
+    expect(
+      submenu(topLevel(buildMenu({ isMac: false }).template, "Help")).some(
         (item) => item.label === "Check for Updates…"
       )
     ).toBe(false)

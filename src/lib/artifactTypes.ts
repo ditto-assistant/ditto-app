@@ -371,9 +371,20 @@ export const artifactOpenURL = (
     previewURL?: string
     fileURL?: string
     url?: string
-  } | null
+  } | null,
+  options?: { preferSigned?: boolean }
 ): string => {
   if (!artifact) return ""
+  if (options?.preferSigned) {
+    return safeBrowserURL(
+      artifact.downloadURL ||
+        attachment?.url ||
+        artifact.previewURL ||
+        attachment?.previewURL ||
+        artifact.fileURL ||
+        attachment?.fileURL
+    )
+  }
   return safeBrowserURL(
     artifact.previewURL ||
       attachment?.previewURL ||

@@ -14,6 +14,7 @@ export type SetupAsideKind = "provider-keys"
 const [aside, setAside] = createSignal<{
   kind: SetupAsideKind
   request: number
+  provider?: string
 } | null>(null)
 let requests = 0
 
@@ -21,9 +22,9 @@ let requests = 0
 export const setupAside = aside
 
 /** ConversationalOnboardingController only: a held request it answers. */
-export function openSetupAside(kind: SetupAsideKind): void {
+export function openSetupAside(kind: SetupAsideKind, provider?: string): void {
   requests += 1
-  setAside({ kind, request: requests })
+  setAside({ kind, request: requests, provider })
 }
 
 /** The aside's own Done, and setup ending. */

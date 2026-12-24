@@ -26,7 +26,8 @@
  *
  * Results are collected as PASS / FAIL / INCONCLUSIVE rather than thrown, so
  * one failure does not hide the rest. Runs in the preview workflow after the
- * test accounts are minted (password derived from the workflow secret), or by
+ * test accounts are minted (password from QA_PASSWORD_FILE, written by a
+ * trusted step), or by
  * hand with QA_PASSWORD. The password is never printed and screenshots mask it.
  */
 import {
@@ -37,9 +38,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import {
-  derivePassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -49,12 +51,10 @@ import { passOnboardingIfShown } from "./onboardingFlow"
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
 const previewURL = process.env.PREVIEW_URL?.replace(/\/+$/, "")
-const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
-const password =
-  process.env.QA_PASSWORD ?? (secret ? derivePassword(secret, scope) : "")
+const password = previewQAPassword(scope)
 if (!pr || !previewURL || !password)
   throw new Error(
-    "PR_NUMBER, PREVIEW_URL and QA_PASSWORD (or PREVIEW_TEST_ACCOUNT_SECRET) are required"
+    "PR_NUMBER, PREVIEW_URL and QA_PASSWORD_FILE, QA_PASSWORD or PREVIEW_TEST_ACCOUNT_SECRET are required"
   )
 
 const output =
@@ -321,11 +321,7 @@ async function typeDraft(page: Page, text: string): Promise<boolean> {
 }
 const draftValue = async (page: Page) => {
   await openChat(page)
-  return (
-    (await composer(page)
-      .inputValue()
-      .catch(() => null)) ?? null
-  )
+  return (await readComposerValue(composer(page)).catch(() => null)) ?? null
 }
 
 /**
@@ -514,14 +510,14 @@ try {
     `${await rows(page).count()} account rows`
   )
   expect(
-    "menu offers Add another account, Log out and Sign out of all accounts",
+    "single account offers Add another account and Log out only",
     (await page
       .getByRole("menuitem", { name: "Add another account" })
       .count()) === 1 &&
       (await page.getByRole("menuitem", { name: "Log out" }).count()) === 1 &&
       (await page
         .getByRole("menuitem", { name: "Sign out of all accounts" })
-        .count()) === 1
+        .count()) === 0
   )
   await closeMenu(page)
   const heroDraftTyped = await typeDraft(page, drafts.hero)

@@ -6,7 +6,10 @@ import {
   getNotification,
   isNotificationPending,
   isNotificationUnread,
+  needsYouList,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
+  toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
@@ -86,6 +89,27 @@ describe("V2 notification tool approvals", () => {
       screen.getByRole("button", { name: /don't run notion__delete_page/i })
     ).toBeTruthy()
   })
+
+  it.each([true, false])(
+    "acknowledges the title in place without visiting /approvals (pending %s)",
+    (pending) => {
+      seedApproval({
+        approvalId: pending ? "approval-1" : undefined,
+        actionable: pending,
+        href: "/approvals?id=approval-1",
+      })
+      toggleNotificationsPopover(true)
+      flush()
+      render(() => <NotificationList compact />)
+      fireEvent.click(screen.getByText("Approval needed: Delete page"))
+      flush()
+      expect(isNotificationUnread("srv:notification-1")).toBe(false)
+      expect(notificationsPopoverOpen()).toBe(true)
+      expect(needsYouList()).toHaveLength(pending ? 1 : 0)
+      expect(mocks.approve).not.toHaveBeenCalled()
+      expect(mocks.reject).not.toHaveBeenCalled()
+    }
+  )
 
   it("allows the call through the approval id, not the notification id", async () => {
     mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })
@@ -192,5 +216,35 @@ describe("V2 notification tool approvals", () => {
     render(() => <NotificationList />)
     expect(screen.queryByRole("button", { name: /^allow/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /don't run/i })).toBeNull()
+  })
+
+  it("never offers a 15m grant button without a verified target app or origin", () => {
+    seedApproval({
+      id: "srv:comp-untargeted",
+      serverId: "comp-untargeted",
+      title: "Take screenshot on MacBook",
+      body: "Ditto wants to inspect MacBook.",
+      approvalId: "apr-untargeted",
+      approvalTool: "capture_screen",
+      approvalCanGrantScoped: true,
+    })
+    seedApproval({
+      id: "srv:comp-targeted",
+      serverId: "comp-targeted",
+      title: "Click New Note in Notes on MacBook",
+      body: "Ditto wants to act in Notes on MacBook.",
+      timestamp: Date.now() - 1000,
+      approvalId: "apr-targeted",
+      approvalTool: "click",
+      approvalCanGrantScoped: true,
+      approvalTargetApp: "com.apple.Notes",
+    })
+    flush()
+    render(() => <NotificationList />)
+    // Targeted row gets its scoped 15m button; untargeted row does NOT get an unscoped "Allow 15m" button.
+    expect(
+      screen.getByRole("button", { name: /allow com\.apple\.notes 15m/i })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^allow 15m$/i })).toBeNull()
   })
 })

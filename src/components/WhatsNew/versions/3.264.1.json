@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make Video Studio sessions more reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long-running desktop sessions connected",
+          "description": "Video Studio now refreshes sign-in when it needs to access your library or voice tools during a long session. Canceling work also stops related recording and upload tasks more reliably."
+        },
+        {
+          "type": "improved",
+          "title": "Get clearer feedback while recording",
+          "description": "Scene recording now reports page elements it can’t locate, and simulator startup gives a clearer result when a project is not ready to record."
+        }
+      ]
+    }
+  ]
+}

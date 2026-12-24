@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save only when agent details change",
+          "description": "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save."
+        }
+      ]
+    }
+  ]
+}

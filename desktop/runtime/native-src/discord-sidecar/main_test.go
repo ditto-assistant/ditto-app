@@ -99,7 +99,7 @@ func TestUnavailableOrUnloadedGuildDoesNotSuppressRESTFallback(t *testing.T) {
 		if err := session.State.GuildAdd(guild); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := cachedGuildConversations(session, &discordgo.UserGuild{ID: guild.ID}); ok {
+		if _, ok := cachedGuildConversations(session, &discordgo.UserGuild{ID: guild.ID}, 0, nil); ok {
 			t.Fatalf("incomplete state treated as a loaded directory: %s", guild.ID)
 		}
 	}

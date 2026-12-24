@@ -1,3 +1,4 @@
+import { libraryThumbnailURL } from "./libraryThumbnail"
 import { For, Match, onSettled, Show, Switch } from "solid-js"
 import { createListMotion } from "../shell/listMotion"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -14,6 +15,7 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
 import type { FileCategory } from "@/components/files/filesState"
 import FileRowMenu from "@/components/files/FileRowMenu"
+import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { msg, useT } from "@/i18n"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { artifactIcon } from "@/components/files/fileIcons"
@@ -142,15 +144,7 @@ function artifactLabel(artifact: AgentArtifact): string {
 
 function artifactPreviewURL(artifact: AgentArtifact): string {
   if (!isImageArtifact(artifact)) return ""
-  const value =
-    artifact.previewURL || artifact.fileURL || artifact.downloadURL || ""
-  if (!value) return ""
-  try {
-    const url = new URL(value, window.location.href)
-    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
-  } catch {
-    return ""
-  }
+  return libraryThumbnailURL(artifact)
 }
 
 function emptyDescription(category: FileCategory): string {
@@ -206,45 +200,47 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
         : formatFileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
 
   const fileRows = (items: () => AgentArtifact[], depth = 0) => (
-    <For each={items()}>
+    <For each={items()} keyed={fileIdentity}>
       {(artifact) => (
         <FileDirectoryRow
           class={isSidebar() ? "is-sidebar" : undefined}
           depth={depth}
-          icon={artifactIcon(artifact, directory.category())}
-          kind={fileKind(artifact)}
-          previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact)}
-          title={artifactLabel(artifact)}
+          icon={artifactIcon(artifact(), directory.category())}
+          kind={fileKind(artifact())}
+          previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact())}
+          title={artifactLabel(artifact())}
           detail={
             isSidebar()
-              ? artifactDetail(artifact)
+              ? artifactDetail(artifact())
               : [
-                  artifact.createdByName ||
-                    directory.agentDisplayName(artifact.agentId),
-                  fileKind(artifact),
-                  formatFileSize(artifact.sizeBytes),
+                  artifact().createdByName ||
+                    directory.agentDisplayName(artifact().agentId),
+                  fileKind(artifact()),
+                  formatFileSize(artifact().sizeBytes),
                 ]
                   .filter(Boolean)
                   .join(" · ")
           }
-          layoutKey={fileIdentity(artifact)}
-          location={isSidebar() ? undefined : fileFolder(artifact)}
-          addedAt={artifact.createdAt}
-          onLocation={() => directory.selectFolderFilter(fileFolder(artifact))}
-          starred={directory.isStarred(artifact)}
+          layoutKey={fileIdentity(artifact())}
+          location={isSidebar() ? undefined : fileFolder(artifact())}
+          addedAt={artifact().createdAt}
+          onLocation={() =>
+            directory.selectFolderFilter(fileFolder(artifact()))
+          }
+          starred={directory.isStarred(artifact())}
           onToggleStarred={
-            isSidebar() ? undefined : () => directory.toggleStarred(artifact)
+            isSidebar() ? undefined : () => directory.toggleStarred(artifact())
           }
           selected={
-            directory.previewTarget()?.artifactId === artifact.id &&
-            directory.previewTarget()?.agentId === artifact.agentId
+            directory.previewTarget()?.artifactId === artifact().id &&
+            directory.previewTarget()?.agentId === artifact().agentId
           }
-          onClick={() => openArtifact(artifact)}
+          onClick={() => openArtifact(artifact())}
           actions={
             isSidebar() ? undefined : (
               <FileRowMenu
-                artifact={artifact}
-                onOpen={() => openArtifact(artifact)}
+                artifact={artifact()}
+                onOpen={() => openArtifact(artifact())}
               />
             )
           }
@@ -411,7 +407,17 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
                 addedAt={project.createdAt}
                 onLocation={() => void openProject(project)}
                 actions={
-                  isSidebar() ? undefined : <span class="file-project-spacer" />
+                  isSidebar() ? undefined : (
+                    <Show
+                      when={
+                        project.projectType === "app" &&
+                        directory.canPublishProjects()
+                      }
+                      fallback={<span class="file-project-spacer" />}
+                    >
+                      <AppProjectMenu project={project} />
+                    </Show>
+                  )
                 }
                 onClick={() => void openProject(project)}
               />

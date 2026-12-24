@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A local-first desktop experience",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start chatting in Ditto Desktop",
+          "description": "Ditto Desktop now includes a local-first shell for chatting. When Ditto enables Instant Start for your account, you can also begin without signing up using a Bittensor wallet; otherwise, use the streamlined desktop sign-in."
+        }
+      ]
+    }
+  ]
+}

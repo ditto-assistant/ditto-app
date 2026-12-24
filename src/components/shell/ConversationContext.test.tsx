@@ -88,6 +88,71 @@ describe("compact conversation details", () => {
     expect(mocks.openMemory).toHaveBeenCalledWith("source-record")
     expect(document.querySelector(".context-recall__excerpt")).toBeNull()
   })
+  it("keeps the visible Open memory label when a recalled memory has provenance/temporal metadata but no preview, title, or source", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "meta-only",
+            matchKind: "date_backlink",
+            linkedDate: "2026-03-14",
+            temporalState: "superseded",
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Open memory")).toBeVisible()
+    expect(screen.getByText("Date link · Updated later")).toBeVisible()
+  })
+  it("shows explicit addressed correction links in the recalled memories drawer", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "corr-2",
+            preview: "Correction on Maya Lin: based in Austin",
+            temporalState: "current",
+            correctsMemoryID: "orig-2",
+          },
+          {
+            pairID: "orig-2",
+            preview: "Maya Lin is based in Denver",
+            temporalState: "superseded",
+            correctedByMemoryID: "corr-2",
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Corrects earlier note")).toBeVisible()
+    expect(screen.getByText("Corrected by later note")).toBeVisible()
+  })
+  it("shows Timeline anchor and disambiguated person hints in the recalled memories drawer", async () => {
+    mocks.messages = [
+      message({
+        seedMemories: [
+          {
+            pairID: "anchor-drawer-1",
+            preview: "Trip to Denver with Alex",
+            matchKind: "temporal_anchor",
+            bridgeTerm: "moved to Austin",
+            disambiguated_names: [
+              { mention: "Alex", resolved_full_name: "Alex Chen" },
+            ],
+          },
+        ],
+      }),
+    ]
+    const memories = render(() => <ConversationMemories />)
+    const summary = memories.container.querySelector("summary")!
+    await fireEvent.click(summary)
+    expect(screen.getByText("Timeline anchor · Alex → Alex Chen")).toBeVisible()
+  })
   it("groups actual files and links and preserves their destinations", async () => {
     mocks.messages = [
       message({
@@ -102,14 +167,48 @@ describe("compact conversation details", () => {
     ]
     render(() => <ConversationContext />)
     expect(
-      screen.getByRole("heading", { name: "Files & links 2" })
+      screen.getByRole("button", { name: "Files 1", pressed: true })
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: /Plan/ }))
     expect(mocks.openFile).toHaveBeenCalledWith("doc-1", "agent-1")
+    expect(screen.queryByRole("link")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Links 1" }))
     expect(screen.getByRole("link", { name: /Reference/ })).toHaveAttribute(
       "href",
       "https://example.com/ref"
     )
+  })
+  it("groups aliases by service without matching lookalike hosts and bounds long lists", async () => {
+    mocks.messages = [
+      message({
+        input: [
+          {
+            type: "text",
+            content: [
+              "app.t3.codes",
+              "t3.chat",
+              "x.com",
+              "mobile.twitter.com",
+              "t.co",
+              "notx.com",
+              "x.com.example.org",
+            ]
+              .map((host) => "https://" + host + "/post")
+              .join(" "),
+          },
+        ],
+      }),
+    ]
+    render(() => <ConversationContext />)
+    expect(screen.getAllByRole("link")).toHaveLength(4)
+    await fireEvent.click(screen.getByRole("button", { name: "Show more" }))
+    expect(screen.getAllByRole("link")).toHaveLength(7)
+    await fireEvent.click(screen.getByRole("button", { name: "X 3" }))
+    expect(screen.getAllByRole("link")).toHaveLength(3)
+    await fireEvent.click(screen.getByRole("button", { name: "T3 2" }))
+    expect(screen.getAllByRole("link")).toHaveLength(2)
+    await fireEvent.click(screen.getByRole("button", { name: "Recent" }))
+    expect(screen.getAllByRole("link")).toHaveLength(4)
   })
   it("shows an actionable retry instead of claiming a failed load is empty", async () => {
     mocks.error = true

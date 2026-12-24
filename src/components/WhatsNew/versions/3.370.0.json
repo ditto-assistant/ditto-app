@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay in control during Computer Use",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pause computer actions when you use your Mac",
+          "description": "When you interact with your Mac during a Computer Use session, Ditto pauses its actions and asks it to check the screen again before continuing. This helps prevent an action from going to the wrong place after you take control."
+        }
+      ]
+    }
+  ]
+}

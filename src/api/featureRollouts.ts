@@ -14,7 +14,7 @@ import { getErrorStatus, ResponseValidationError } from "@/types/errors"
  */
 
 /** The inbox-first setup holdout (backend featureexposure.InboxFirstSetupHoldout). */
-export const INBOX_FIRST_SETUP_ROLLOUT = "inbox-first-setup-2026-11"
+export const INBOX_FIRST_SETUP_ROLLOUT = "inbox-first-setup-2026-12"
 
 /** Surfaces the backend registers for that rollout, per variant. */
 export const INBOX_FIRST_SETUP_SURFACES = {

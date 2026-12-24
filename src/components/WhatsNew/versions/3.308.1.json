@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use chat reactions on your phone",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the full reaction picker",
+          "description": "The More button in connector chat reactions now stays visible on small screens, so you can open the full reaction picker even when the quick reactions overflow."
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
+import { DittoHTTPError } from "@/types/errors"
+import { requestTodoBoard } from "@/hooks/useHomeScreen"
 import Todos, { groupTodos } from "./Todos"
 
 const todo = (over: Partial<Todo>): Todo => ({
@@ -24,9 +26,17 @@ const todo = (over: Partial<Todo>): Todo => ({
 })
 
 const mocks = vi.hoisted(() => ({
-  navigate: vi.fn(),
+  uid: "alice",
+  setParams: vi.fn(),
+  active: { status: "main", kgID: "", alias: "main" },
   update: vi.fn(() => Promise.resolve({})),
   remove: vi.fn(() => Promise.resolve({})),
+  space: "",
+  issue: "",
+  single: undefined as object | undefined,
+  lookup: vi.fn(),
+  pull: "",
+  comment: vi.fn(() => Promise.resolve({})),
   create: vi.fn(() => Promise.resolve({})),
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
@@ -40,15 +50,65 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [
+    { space: mocks.space, issue: mocks.issue, pull: mocks.pull },
+    mocks.setParams,
+  ],
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.active,
+}))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
     viewMemoryBySourcePairID: mocks.viewSource,
     isSourcePairLoading: () => false,
   }),
 }))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isSuccess: true,
+    data: {
+      knowledgeGraphs: [
+        {
+          name: "Engineering",
+          kgID: "app_eng_org",
+          canRead: true,
+          canWrite: true,
+        },
+      ],
+    },
+  }),
+}))
 vi.mock("@/hooks/useTodos", () => ({
+  useTodoHistory: () => ({
+    isSuccess: true,
+    data: {
+      events: [{ at: "2026-12-01", field: "comment", to: "First post" }],
+    },
+  }),
+  useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
   useTodos: () => mocks.query,
+  useTodoIssue: (_graph: string, issue: string) => {
+    mocks.lookup(issue)
+    return mocks.single ?? { isSuccess: true, data: mocks.query.data.items[0] }
+  },
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
   useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
@@ -80,8 +140,14 @@ describe("groupTodos ordering", () => {
   })
 })
 
+function expand(title: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Details for " + title }))
+  flush()
+}
+
 describe("Todos", () => {
   beforeEach(() => {
+    mocks.space = ""
     mocks.update.mockClear()
     mocks.remove.mockClear()
     mocks.create.mockClear()
@@ -116,6 +182,7 @@ describe("Todos", () => {
       "Renew passport"
     )
     expect(screen.queryByText("Learn Rust")).toBeNull()
+    expand("Send Dana the deck")
     expect(screen.getByText("Found by Ditto")).toBeTruthy()
     expect(screen.getByTestId("todo-source").textContent).toBe(
       "I need to send Dana the deck by Friday"
@@ -123,9 +190,35 @@ describe("Todos", () => {
     expect(screen.getByText("Due Nov 6")).toBeTruthy()
   })
 
+  it("keeps the board quiet and exposes audit export through settings", () => {
+    render(() => <Todos />)
+    expect(screen.queryByText("Export audit log")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Delete Book the venue" })
+    ).toBeNull()
+    const gear = screen.getByRole("button", { name: "Board settings" })
+    fireEvent.click(gear)
+    flush()
+    expect(gear.getAttribute("aria-expanded")).toBe("true")
+    expect(
+      screen.getByRole("button", { name: "Export audit log" })
+    ).toBeTruthy()
+    fireEvent.click(gear)
+    flush()
+    expect(screen.queryByText("Export audit log")).toBeNull()
+    expand("Book the venue")
+    expect(
+      screen.getByRole("button", { name: "Edit details" }).querySelector("svg")
+    ).toBeTruthy()
+    expect(
+      screen.getByText("Opens a draft for you to review and send.")
+    ).toBeTruthy()
+  })
   it("opens the source memory the way About you does", () => {
     mocks.viewSource.mockClear()
     render(() => <Todos />)
+    expand("Send Dana the deck")
     fireEvent.click(screen.getByRole("button", { name: "See the memory" }))
     expect(mocks.viewSource).toHaveBeenCalledWith("pair-1")
   })
@@ -150,13 +243,16 @@ describe("Todos", () => {
     })
   })
 
-  it("adds a trimmed to-do and deletes one", async () => {
+  it("preserves long titles and deletes an issue", async () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
-    fireEvent.input(input, { target: { value: "  Call the dentist  " } })
+    const title = "  " + "Call the dentist ".repeat(50) + "  "
+    expect(input.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(input, { target: { value: title } })
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
-    expect(mocks.create).toHaveBeenCalledWith({ title: "Call the dentist" })
+    expect(mocks.create).toHaveBeenCalledWith({ title })
+    expand("Book the venue")
     fireEvent.click(
       screen.getByRole("button", { name: "Delete Book the venue" })
     )
@@ -221,6 +317,7 @@ describe("Todos", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todo-key").textContent).toBe("WORK-7")
     expect(screen.getByTestId("todo-priority").textContent).toContain("Highest")
+    expand("Fix login")
     const chips = screen.getAllByTestId("todo-link")
     expect(chips.map((c) => c.textContent)).toEqual(["ENG-12", "example.com"])
     expect(chips[0].getAttribute("href")).toBe(
@@ -284,6 +381,7 @@ describe("Todos", () => {
       ],
     }
     render(() => <Todos />)
+    expand("Sketchy")
     const chips = screen.getAllByTestId("todo-link")
     expect(chips).toHaveLength(3)
     expect(chips[0].hasAttribute("href")).toBe(false)
@@ -322,5 +420,288 @@ describe("Todos", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todos-empty")).toBeTruthy()
     expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
+  })
+
+  it("announces how many to-dos a search or project leaves", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({ id: "a", title: "Book flights" }),
+        todo({ id: "b", title: "Book hotel" }),
+        todo({ id: "c", title: "Ship it", key: "ENG-1", projectKey: "ENG" }),
+      ],
+    }
+    render(() => <Todos />)
+    // The same element throughout: a live region that mounts with its text may
+    // not be announced.
+    const status = screen.getByTestId("todos-result-count")
+    expect(status.getAttribute("role")).toBe("status")
+    expect(status.textContent).toBe("")
+
+    const search = screen.getByLabelText("Search to-dos")
+    const type = (value: string) => {
+      fireEvent.input(search, { target: { value } })
+      flush()
+      expect(screen.getByTestId("todos-result-count")).toBe(status)
+    }
+    type("book")
+    expect(status.textContent).toBe("2 results")
+    type("hotel")
+    expect(status.textContent).toBe("1 result")
+    type("zzqx")
+    expect(status.textContent).toBe("0 results")
+    expect(screen.getByTestId("todos-empty")).toBeTruthy()
+    type("")
+    expect(status.textContent).toBe("")
+
+    const pick = (value: string) => {
+      fireEvent.change(screen.getByLabelText("Project"), { target: { value } })
+      flush()
+    }
+    pick("ENG")
+    expect(status.textContent).toBe("1 result")
+    pick("+")
+    expect(status.textContent).toBe("")
+  })
+})
+
+describe("Space to-dos", () => {
+  afterEach(() => {
+    cleanup()
+    mocks.space = ""
+    mocks.issue = ""
+    mocks.pull = ""
+    mocks.single = undefined
+  })
+
+  const MISSING = "Couldn't open that to-do. It may have been moved or deleted."
+
+  it("says a link's to-do couldn't be opened when the server has none", () => {
+    mocks.issue = "QA-1"
+    mocks.single = {
+      isPending: false,
+      isSuccess: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404"),
+      refetch: vi.fn(),
+    }
+    render(() => <Todos />)
+    expect(screen.getByText(MISSING)).toBeTruthy()
+    // Trying again can't bring it back.
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("button", { name: "Back to board" })).toBeTruthy()
+  })
+
+  it("says so for a key no to-do can have, without looking it up", () => {
+    mocks.issue = "<script>"
+    // A lookup without a key stays disabled, which reads as pending.
+    mocks.single = { isPending: true, isSuccess: false, isError: false }
+    mocks.lookup.mockClear()
+    render(() => <Todos />)
+    expect(screen.getByText(MISSING)).toBeTruthy()
+    expect(screen.queryByText("Loading…")).toBeNull()
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(mocks.lookup).toHaveBeenCalledWith("")
+  })
+
+  it("still offers a retry when the lookup itself failed", () => {
+    mocks.issue = "QA-1"
+    mocks.single = {
+      isPending: false,
+      isSuccess: false,
+      isError: true,
+      error: new DittoHTTPError(503, "HTTP 503"),
+      refetch: vi.fn(),
+    }
+    render(() => <Todos />)
+    expect(screen.getByRole("alert")).toBeTruthy()
+    expect(screen.queryByText(MISSING)).toBeNull()
+  })
+  it("shows the active Space's board when the link names none", () => {
+    mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }
+    mocks.query.data.items = [todo({ key: "ENG-8", kgId: "app_eng_org" })]
+    render(() => <Todos />)
+    expect(screen.getByRole("combobox", { name: "Space" })).toHaveValue(
+      "app_eng_org"
+    )
+    expect(screen.getByTestId("todo-key").getAttribute("href")).toBe(
+      "/todos?space=app_eng_org&issue=ENG-8&graph=eng"
+    )
+    mocks.active = { status: "main", kgID: "", alias: "main" }
+  })
+
+  it.each(["issue", "pull"] as const)(
+    "opens a personal %s link while another Space is active",
+    (kind) => {
+      mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }
+      mocks[kind] = kind === "issue" ? "LIFE-2" : "ditto/app/7"
+      render(() => <Todos />)
+      expect(screen.getByRole("combobox", { name: "Space" })).toHaveValue(
+        "main"
+      )
+      mocks.active = { status: "main", kgID: "", alias: "main" }
+      mocks[kind] = ""
+    }
+  )
+
+  it("goes back to the board from an issue, in place or from the sidebar", () => {
+    mocks.issue = "ENG-8"
+    mocks.setParams.mockClear()
+    render(() => <Todos />)
+    fireEvent.click(screen.getByRole("button", { name: "Back to board" }))
+    expect(mocks.setParams).toHaveBeenCalledWith({
+      issue: undefined,
+      pull: undefined,
+    })
+    requestTodoBoard()
+    flush()
+    expect(mocks.setParams).toHaveBeenLastCalledWith({
+      space: undefined,
+      issue: undefined,
+      pull: undefined,
+    })
+  })
+
+  it("keeps issue details in the selected Space and opens discussion", () => {
+    mocks.space = "app_eng_org"
+    mocks.issue = "ENG-8"
+    mocks.query.data = {
+      items: [
+        todo({ title: "Space issue", key: "ENG-8", kgId: "app_eng_org" }),
+      ],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expect(screen.getByText("Space issue")).toBeTruthy()
+    expect(screen.getByText("First post")).toBeTruthy()
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(screen.getByTestId("todo-key").getAttribute("href")).toBe(
+      "/todos?space=app_eng_org&issue=ENG-8"
+    )
+  })
+  it("links to the original and keeps Jira formatting available on tracker-only boards", () => {
+    mocks.space = "app_eng_org"
+    mocks.issue = "ENG-8"
+    const url = "https://example.atlassian.net/browse/ENG-14"
+    mocks.query.data = {
+      items: [
+        todo({
+          key: "ENG-8",
+          kgId: "app_eng_org",
+          source: { provider: "jira", id: "example/1", url, mode: "mirror" },
+          notes: "Scope\n\nOriginal Jira document (ADF)\n{}",
+        }),
+      ],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expect(
+      screen.getByText("Jira · ENG-14").closest("a")?.getAttribute("href")
+    ).toBe(url)
+    expect(screen.getByText("Status mirror")).toBeTruthy()
+    expect(
+      screen.getByText("Original Jira document").closest("details")?.open
+    ).toBe(false)
+  })
+  it("never falls back to Personal for a missing Space", () => {
+    mocks.space = "app_missing_org"
+    render(() => <Todos />)
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(screen.queryByTestId("todo-row")).toBeNull()
+  })
+  it("prefills a review follow-up without submitting it", () => {
+    mocks.pull = "team/repo/42"
+    mocks.create.mockClear()
+    render(() => <Todos />)
+    expect(
+      screen.getByText("https://github.com/team/repo/pull/42")
+    ).toBeTruthy()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+  it("creates a project with its first issue in the selected space", () => {
+    mocks.space = "app_eng_org"
+    mocks.query.data = { items: [], extractionEnabled: true }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    fireEvent.input(screen.getByLabelText("Project key"), {
+      target: { value: "eng" },
+    })
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    flush()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).toHaveBeenCalledWith({
+      graph: "app_eng_org",
+      title: "Ship",
+      projectKey: "ENG",
+    })
+  })
+  it("filters legacy empty project keys as LIFE and offers them as parents", () => {
+    mocks.query.data = {
+      items: [todo({ title: "Migrated", projectKey: "" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "LIFE" },
+    })
+    flush()
+    expect(screen.getByText("Migrated")).toBeTruthy()
+    expect(screen.getByLabelText("Parent epic").textContent).toContain(
+      "Migrated"
+    )
+  })
+  it("edits the full description without rewriting the title", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc", title: "Keep this", notes: "Before" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expand("Keep this")
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
+    flush()
+    const notes = screen.getByLabelText("Description") as HTMLTextAreaElement
+    expect(notes.value).toBe("Before")
+    const body = "  " + "Details 🌎\n".repeat(2000) + "  "
+    fireEvent.input(notes, { target: { value: body } })
+    flush()
+    fireEvent.submit(notes.closest("form")!)
+    expect(mocks.update).toHaveBeenCalledWith({
+      id: "abc",
+      expectedUserID: "alice",
+      patch: { notes: body },
+    })
+  })
+  it("shows comments and posts to the selected issue", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expand("Untitled")
+    flush()
+    expect(screen.getByText("First post")).toBeTruthy()
+    const comment = screen.getByLabelText("Comment")
+    const body = "  " + "Hello 🌎\n".repeat(2000) + "  "
+    expect(comment.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(comment, { target: { value: body } })
+    flush()
+    mocks.uid = "bob"
+    try {
+      fireEvent.submit(comment.closest("form")!)
+      expect(mocks.comment).not.toHaveBeenCalled()
+    } finally {
+      mocks.uid = "alice"
+    }
+    fireEvent.submit(comment.closest("form")!)
+    expect(mocks.comment).toHaveBeenCalledWith({
+      id: "abc",
+      expectedUserID: "alice",
+      body,
+    })
   })
 })

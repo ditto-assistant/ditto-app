@@ -49,11 +49,9 @@ describe("Ditto PWA update configuration", () => {
     // A connector's sign-in lands on /oauth/consent from another app. With the
     // cached shell it renders whichever consent screen the browser installed
     // last, and the update prompt is no help to a one-off visit (DITTO-1057).
-    const denylist = config.slice(
-      config.indexOf("navigateFallbackDenylist:"),
-      config.indexOf("runtimeCaching:")
-    )
-    expect(denylist).toContain("/^\\/oauth\\//")
+    expect(config).toContain("navigateFallback: undefined")
+    expect(config).toContain("url: offlineShell")
+    expect(config).toMatch(/runtimeCaching:\s*\[\s*navigationRoute,/)
     // The network copy is only current because hosting never caches it.
     const hosting = JSON.parse(readRepoFile("firebase.json")) as {
       hosting: {

@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
@@ -24,6 +24,8 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
+import { rememberFilePreviewReturnFocusOrigin } from "./filePreviewFocusReturn"
+import type { FilePreviewTarget } from "./FilesDirectory"
 
 const artifact = {
   id: "artifact-1",
@@ -42,18 +44,41 @@ const artifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  pdfMounts: 0,
+  lastPdfProps: null as Record<string, unknown> | null,
   rename: vi.fn(),
   downloading: vi.fn(),
   download: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  mintStreamToken: vi.fn(),
   releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
   activeKgIDAccessor: vi.fn<() => string | undefined>(),
+  canAdministerAccessor: vi.fn<() => boolean>(),
+  activeGraphAccessor: vi.fn<
+    () => {
+      ready: boolean
+      kgID: string | undefined
+      companyID?: string
+      companySlug?: string
+      canWrite?: boolean
+      canAdminister?: boolean
+    }
+  >(),
   userAccessor: vi.fn<() => { uid: string }>(),
+  userProfile: {
+    data: { handle: "peyton", username: "peyton" } as
+      | { handle?: string; username?: string }
+      | undefined,
+  },
+  publishShare: vi.fn(),
+  unpublishShare: vi.fn(),
+  setHandle: vi.fn(),
+  shareRefetch: vi.fn(),
   read: {
     data: undefined as unknown,
     isPending: false,
@@ -64,6 +89,7 @@ const mocks = vi.hoisted(() => ({
     data: undefined as unknown,
     isPending: false,
     isLoading: false,
+    isError: false as boolean | undefined,
   },
   readAccessor: vi.fn<
     () => {
@@ -100,6 +126,7 @@ vi.mock("@/hooks/useArtifactFileDownload", () => ({
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   readAgentArtifact: mocks.readArtifact,
+  mintAgentArtifactStreamToken: mocks.mintStreamToken,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -116,6 +143,51 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => mocks.activeKgIDAccessor,
+  useActiveGraphState: () => () => {
+    const graph = mocks.activeGraphAccessor()
+    return {
+      ...graph,
+      canAdminister: graph.canAdminister ?? mocks.canAdministerAccessor(),
+    }
+  },
+  writableActiveGraphTarget: (graph: {
+    ready?: boolean
+    canWrite?: boolean
+    alias?: string
+    kgID?: string
+    label?: string
+    companyID?: string
+    companySlug?: string
+    companyName?: string
+  }) =>
+    graph.ready && graph.canWrite
+      ? {
+          alias: graph.alias,
+          kgID: graph.kgID,
+          label: graph.label,
+          companyID: graph.companyID,
+          companySlug: graph.companySlug,
+          companyName: graph.companyName,
+        }
+      : null,
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    get data() {
+      return mocks.userProfile.data
+    },
+    get isSuccess() {
+      return mocks.userProfile.data !== undefined
+    },
+    get isRefetchError() {
+      return false
+    },
+  }),
+  useSetDittoHandle: () => ({
+    isPending: false,
+    mutate: mocks.setHandle,
+  }),
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
@@ -166,6 +238,21 @@ vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
 
+vi.mock("@/components/PdfPreview", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.pdfMounts += 1
+    mocks.lastPdfProps = props
+    return (
+      <div
+        data-testid="pdf-preview-mock"
+        data-mount={String(mocks.pdfMounts)}
+        data-url={String(props.url ?? "")}
+        data-filename={String(props.filename ?? "")}
+      />
+    )
+  },
+}))
+
 const idleQuery = { data: undefined, isPending: false, isLoading: false }
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -201,12 +288,21 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     get data() {
       return mocks.share.data
     },
+    get isPending() {
+      return mocks.share.isPending
+    },
+    get isError() {
+      return mocks.share.isError
+    },
     get isSuccess() {
-      return !mocks.share.isPending && !!mocks.share.data
+      return (
+        !mocks.share.isPending && !mocks.share.isError && !!mocks.share.data
+      )
     },
     get isRefetchError() {
       return false
     },
+    refetch: mocks.shareRefetch,
   }),
   useShareAccessList: () => idleQuery,
   useUpdateAgentArtifactContent: () => ({
@@ -218,8 +314,14 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isPending: false,
     mutate: mocks.remove,
   }),
-  usePublishAgentArtifactShare: () => ({ isPending: false, mutate: vi.fn() }),
-  useUnpublishAgentArtifactShare: () => ({ isPending: false, mutate: vi.fn() }),
+  usePublishAgentArtifactShare: () => ({
+    isPending: false,
+    mutate: mocks.publishShare,
+  }),
+  useUnpublishAgentArtifactShare: () => ({
+    isPending: false,
+    mutate: mocks.unpublishShare,
+  }),
   useGrantShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -300,7 +402,28 @@ describe("FilePreview", () => {
       data: undefined,
       isPending: false,
       isLoading: false,
+      isError: false,
     }
+    mocks.userProfile = {
+      data: { handle: "peyton", username: "peyton" },
+    }
+    mocks.publishShare.mockReset()
+    mocks.publishShare.mockResolvedValue({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "share-1",
+      published: true,
+      visibility: "public",
+      publicUrl: "https://share.example.test/s/share-1",
+      username: "peyton",
+      handle: "peyton",
+      ownerType: "user",
+    })
+    mocks.unpublishShare.mockReset()
+    mocks.unpublishShare.mockResolvedValue(undefined)
+    mocks.setHandle.mockReset()
+    mocks.setHandle.mockResolvedValue({ handle: "newuser" })
+    mocks.shareRefetch.mockReset()
     mocks.readAccessor.mockImplementation(() => mocks.read)
     mocks.refetch.mockImplementation(async () => ({
       data: mocks.read.data,
@@ -309,8 +432,21 @@ describe("FilePreview", () => {
     mocks.update.mockReset()
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
+    mocks.mintStreamToken.mockReset()
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/test-token",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mp4",
+      sizeBytes: 4096,
+    })
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.canAdministerAccessor.mockReset()
+    mocks.canAdministerAccessor.mockReturnValue(true)
+    mocks.activeGraphAccessor.mockReset()
+    mocks.activeGraphAccessor.mockReturnValue({ ready: true, kgID: "" })
   })
   afterEach(() => {
     cleanup()
@@ -342,14 +478,223 @@ describe("FilePreview", () => {
     ))
     await waitFor(() => expect(document.querySelector(tag)).not.toBeNull())
     const media = document.querySelector(tag)!
-    expect(media).toHaveAttribute("src", file.downloadURL)
-    expect(media).toHaveAttribute("controls")
+    if (tag === "video") {
+      expect(media).toHaveAttribute("src", file.downloadURL)
+      expect(media).toHaveAttribute("controls")
+      expect(media).toHaveAttribute("playsinline")
+    } else {
+      await waitFor(() =>
+        expect(media).toHaveAttribute(
+          "src",
+          "https://api.example.test/api/v5/artifact-streams/test-token"
+        )
+      )
+      expect(media).not.toHaveAttribute("src", file.downloadURL)
+      expect(media).toHaveAttribute("controlslist", "nodownload noplaybackrate")
+      expect(
+        screen.getByRole("slider", { name: /audio progress/i })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("group", { name: /playback speed/i })
+      ).toBeInTheDocument()
+    }
     expect(media).toHaveAttribute("preload", "metadata")
     expect(media).not.toHaveAttribute("autoplay")
     expect(
       document.querySelector(tag === "video" ? "audio" : "video")
     ).toBeNull()
-    if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "checks Space audio trash access (admin %s, write %s)",
+    async (admin, write, allowed) => {
+      const kg = "app_course_owner"
+      mocks.activeKgIDAccessor.mockReturnValue(kg)
+      mocks.activeGraphAccessor.mockReturnValue({
+        ready: true,
+        kgID: kg,
+        canAdminister: admin,
+        canWrite: write,
+      })
+      const file = {
+        ...artifact,
+        kgId: kg,
+        revision: 3,
+        title: "Lesson",
+        path: "course/lesson.mp3",
+        artifactType: "attachment",
+        fileType: "mp3",
+        contentType: "audio/mpeg",
+        editable: false,
+        downloadURL: "",
+        previewURL: "",
+        fileURL: "",
+      }
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /more file actions/i })
+      )
+      const action = screen.queryByRole("menuitem", { name: "Delete" })
+      if (!allowed) {
+        expect(action).toBeNull()
+        return
+      }
+      await fireEvent.click(action!)
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Move to Trash" })
+      )
+      expect(mocks.remove).toHaveBeenCalledWith({
+        agentId: file.agentId,
+        artifactId: file.id,
+        kg,
+        retention: { uid: "user-1", revision: 3 },
+      })
+    }
+  )
+
+  it("hides Download and Open in new tab actions for non-admin Space viewers on audio artifacts", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    mocks.canAdministerAccessor.mockReturnValue(false)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/viewer-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 1",
+      path: "course/lecture-1.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/viewer-tok"
+      )
+    )
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /more file actions/i })
+    )
+    expect(screen.queryByRole("menuitem", { name: /download/i })).toBeNull()
+    expect(
+      screen.queryByRole("menuitem", { name: /open in new tab/i })
+    ).toBeNull()
+  })
+
+  it("honors the authoritative server canDownload verdict even when client role data is stale", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    // Stale client cache says non-admin, but backend stream-token authorizes download.
+    mocks.canAdministerAccessor.mockReturnValue(false)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/admin-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 1",
+      path: "course/lecture-1.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "https://example.test/admin-audio-open.mp3",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /^download$/i }).length
+      ).toBeGreaterThan(0)
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: /more file actions/i })
+    )
+    expect(screen.getByRole("menuitem", { name: /download/i })).toBeVisible()
+    expect(
+      screen.getByRole("menuitem", { name: /open in new tab/i })
+    ).toBeVisible()
+  })
+
+  it("hides Download when stale client role says admin but server canDownload is false", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    mocks.canAdministerAccessor.mockReturnValue(true)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL:
+        "https://api.example.test/api/v5/artifact-streams/demoted-viewer-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 2",
+      path: "course/lecture-2.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/demoted-viewer-tok"
+      )
+    )
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull()
   })
 
   it("labels read-MIME-only generic video as Video in actual file details", async () => {
@@ -566,6 +911,7 @@ describe("FilePreview", () => {
         data: { publicUrl: "https://share.example.test/project-brief" },
         isPending: false,
         isLoading: false,
+        isError: false,
       }
       renderPreview()
 
@@ -990,7 +1336,9 @@ describe("FilePreview", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Show document outline" })
     )
-    const outline = screen.getByRole("navigation", { name: "Document outline" })
+    const outline = screen.getByRole("navigation", {
+      name: "Document outline",
+    })
     for (const heading of ["Brief", "Scope", "Milestones"])
       expect(
         within(outline).getByRole("button", { name: heading })
@@ -1043,7 +1391,9 @@ describe("FilePreview", () => {
 
   it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
     renderPreview()
-    const toggle = screen.getByRole("button", { name: "Show document outline" })
+    const toggle = screen.getByRole("button", {
+      name: "Show document outline",
+    })
     toggle.focus()
     await fireEvent.click(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "true")
@@ -1094,7 +1444,9 @@ describe("FilePreview", () => {
     const heading = editor.querySelectorAll<HTMLElement>("h2")[1]
     const owner = editor.parentElement!
     const shell = document.querySelector<HTMLElement>(".file-preview")!
-    const toolbar = screen.getByRole("toolbar", { name: "Document formatting" })
+    const toolbar = screen.getByRole("toolbar", {
+      name: "Document formatting",
+    })
     vi.spyOn(heading, "getBoundingClientRect").mockReturnValue({
       top: 500,
     } as DOMRect)
@@ -1946,6 +2298,107 @@ describe("FilePreview", () => {
     ).toBeInTheDocument()
   })
 
+  it("says why a file opened by id does not exist (backend#4607)", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404", {
+        payload: {
+          message:
+            "This file doesn't exist. It may have been deleted, or the link to it is broken.",
+          code: "artifact_not_found",
+          ref: "ref-4607",
+          status: 404,
+        },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: "main:app_graph_uid00000a6",
+          agentId: "all",
+          artifact: null,
+        }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This file could not be opened."
+    )
+    expect(
+      screen.getByText("It may have been deleted, or the link to it is broken.")
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
+  it("leaves out a reason that points at an action this pane cannot take", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(401, "HTTP 401"),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("This file could not be opened.")
+    expect(alert.querySelectorAll("p")).toHaveLength(1)
+  })
+
+  it("keeps the reason for a transient failure that offers feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(503, "HTTP 503"),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    const alert = screen.getByRole("alert")
+    expect(alert.querySelectorAll("p")).toHaveLength(2)
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
+  it("keeps a reason with no action even when it offers no feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(451, "HTTP 451", {
+        payload: { code: "region_blocked", status: 451 },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText(
+        "Due to regulatory restrictions, Ditto can't be used from your current location."
+      )
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+  })
+
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
@@ -2709,7 +3162,9 @@ describe("FilePreview", () => {
     mocks.readAccessor.mockImplementation(read)
     render(() => <FilePreview target={target()} onBack={vi.fn()} />)
     const editor = await openSource()
-    await fireEvent.input(editor, { target: { value: "First document draft" } })
+    await fireEvent.input(editor, {
+      target: { value: "First document draft" },
+    })
     const next = { ...artifact, id: "artifact-2", title: "Second document" }
     setTarget({ artifactId: next.id, agentId: next.agentId, artifact: next })
     flush()
@@ -2788,5 +3243,1215 @@ describe("FilePreview", () => {
     await advanceAutosave()
     expect(mocks.update).not.toHaveBeenCalled()
     expect(readFileDraft(scope)?.content).toBe("Recoverable work")
+  })
+
+  it("opens, copies and revokes an unlisted link without publishing the file", async () => {
+    const url = "https://share.example.test/s/approved-copy"
+    mocks.share.data = {
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "approved-copy",
+      published: true,
+      visibility: "unlisted",
+      publicUrl: url,
+    }
+    const clipboard = await import("@/lib/clipboard")
+    const copy = vi
+      .spyOn(clipboard, "copyTextToClipboard")
+      .mockResolvedValue(true)
+    try {
+      renderPreview()
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      const unlisted = screen.getByRole("button", { name: /^Unlisted/ })
+      expect(unlisted).toHaveTextContent(
+        "Anyone with the link can view the approved copy"
+      )
+      expect(unlisted).toBeDisabled()
+      const options = within(unlisted.parentElement!)
+      expect(options.getByRole("button", { pressed: true })).toBe(unlisted)
+      expect(
+        screen.getByText("Choose Private to turn off the link.")
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: /^Public/ })).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      )
+      expect(
+        screen.getByText("List this file on your public profile")
+      ).toBeVisible()
+      expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
+        "href",
+        url
+      )
+      await fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+      expect(copy).toHaveBeenCalledWith(url)
+      await fireEvent.click(screen.getByRole("button", { name: /^Private/ }))
+      expect(mocks.unpublishShare).toHaveBeenCalledWith({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+      })
+      expect(mocks.publishShare).not.toHaveBeenCalled()
+    } finally {
+      copy.mockRestore()
+    }
+  })
+
+  it("opens Share in a compact anchored popover without a full-column sheet or backdrop", async () => {
+    renderPreview()
+    const shareButton = screen.getByRole("button", { name: "Share" })
+    await fireEvent.click(shareButton)
+
+    const popover = document.querySelector(".share-popover")
+    expect(popover).not.toBeNull()
+    expect(document.querySelector(".share-sheet")).toBeNull()
+    expect(document.querySelector(".top-drawer-backdrop")).toBeNull()
+    expect(shareButton).toHaveAttribute("aria-expanded", "true")
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Public/ }))
+    expect(mocks.publishShare).toHaveBeenCalledWith({
+      agentId: artifact.agentId,
+      artifactId: artifact.id,
+      visibility: "public",
+    })
+  })
+
+  it("prompts inline to claim a Ditto handle and retries sharing when personal user has no handle", async () => {
+    mocks.userProfile = { data: { handle: "", username: "" } }
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Public/ }))
+
+    expect(mocks.publishShare).not.toHaveBeenCalled()
+    expect(screen.getByText("Claim your Ditto handle")).toBeVisible()
+
+    const handleInput = screen.getByRole("textbox", { name: "Ditto handle" })
+    await fireEvent.input(handleInput, { target: { value: "newuser" } })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Claim and share" })
+    )
+
+    await waitFor(() => {
+      expect(mocks.setHandle).toHaveBeenCalledWith("newuser")
+      expect(mocks.publishShare).toHaveBeenCalledWith({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+        visibility: "public",
+      })
+    })
+  })
+
+  it("recovers into the inline handle prompt when the backend returns handle_required (403)", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    mocks.publishShare.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 403,
+        message: "username required for public sharing",
+        code: "handle_required",
+        action: "update_settings",
+      })
+    )
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Friends/ }))
+
+    await waitFor(() => {
+      expect(screen.getByText("Claim your Ditto handle")).toBeVisible()
+    })
+
+    await fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    for (const option of document.querySelectorAll<HTMLButtonElement>(
+      ".share-options button"
+    )) {
+      expect(option).not.toBeDisabled()
+    }
+  })
+
+  it("shows an inline error and keeps access options interactive when sharing fails", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    mocks.publishShare.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 500,
+        message: "failed to publish artifact share",
+      })
+    )
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Public/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeVisible()
+    })
+    for (const option of document.querySelectorAll<HTMLButtonElement>(
+      ".share-options button"
+    )) {
+      expect(option).not.toBeDisabled()
+    }
+  })
+
+  it("shows the real error instead of the handle prompt on unrelated 403 while profile is pending", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    mocks.userProfile = { data: undefined }
+    mocks.publishShare.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 403,
+        message: "share owner is unavailable",
+      })
+    )
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Public/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeVisible()
+    })
+    expect(screen.queryByText("Claim your Ditto handle")).toBeNull()
+  })
+
+  it("resets specific-friend sharing when the preview switches to another artifact", async () => {
+    const secondArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      path: "notes/other.md",
+      title: "Other note",
+      revision: 1,
+    } as AgentArtifact
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    const [currentTarget, setCurrentTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    const [shareState, setShareState] = createSignal<unknown>({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "share-a",
+      published: true,
+      visibility: "shared",
+      publicUrl: "https://share.example.test/s/share-a",
+    })
+    const shareDescriptor = Object.getOwnPropertyDescriptor(mocks.share, "data")
+    Object.defineProperty(mocks.share, "data", {
+      configurable: true,
+      get: () => shareState(),
+    })
+
+    try {
+      render(() => (
+        <FilePreview target={currentTarget()} onBack={vi.fn()} focusDocument />
+      ))
+
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Specific people/ })
+      )
+      expect(
+        screen.getByText("Only the friends you select can open this file.")
+      ).toBeVisible()
+
+      setRead({
+        data: { artifact: secondArtifact, content: "# Other", revision: 1 },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      })
+      setShareState({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        shareId: "",
+        published: false,
+        visibility: "",
+        publicUrl: "",
+      })
+      setCurrentTarget({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        artifact: secondArtifact,
+      })
+      flush()
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Only the friends you select can open this file.")
+        ).toBeNull()
+      })
+      expect(screen.getByRole("button", { name: /^Private/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+    } finally {
+      if (shareDescriptor) {
+        Object.defineProperty(mocks.share, "data", shareDescriptor)
+      }
+    }
+  })
+
+  it("ignores stale share mutation completions and rejections after switching artifacts", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    const secondArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      path: "notes/other.md",
+      title: "Other note",
+      revision: 1,
+    } as AgentArtifact
+
+    let resolvePublish: ((value: unknown) => void) | undefined
+    let rejectPublish: ((reason?: unknown) => void) | undefined
+
+    for (const outcome of ["resolve", "reject"] as const) {
+      const [read, setRead] = createSignal(mocks.read)
+      mocks.readAccessor.mockImplementation(read)
+      mocks.publishShare.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            resolvePublish = resolve
+            rejectPublish = reject
+          })
+      )
+      const [currentTarget, setCurrentTarget] = createSignal({
+        artifactId: artifact.id,
+        agentId: artifact.agentId,
+        artifact,
+      })
+
+      render(() => (
+        <FilePreview target={currentTarget()} onBack={vi.fn()} focusDocument />
+      ))
+
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Specific people/ })
+      )
+
+      setRead({
+        data: { artifact: secondArtifact, content: "# Other", revision: 1 },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      })
+      setCurrentTarget({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        artifact: secondArtifact,
+      })
+      flush()
+
+      if (outcome === "resolve") {
+        resolvePublish?.({
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          shareId: "share-a",
+          published: true,
+          visibility: "shared",
+          publicUrl: "https://share.example.test/s/share-a",
+        })
+      } else {
+        rejectPublish?.(
+          new DittoBackendError({
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          })
+        )
+      }
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.queryByText("Claim your Ditto handle")).toBeNull()
+      expect(
+        screen.queryByText("Only the friends you select can open this file.")
+      ).toBeNull()
+      for (const option of document.querySelectorAll<HTMLButtonElement>(
+        ".share-options button"
+      )) {
+        expect(option).not.toBeDisabled()
+      }
+
+      cleanup()
+    }
+  })
+
+  it("hides Friends visibility on company graphs", async () => {
+    mocks.activeGraphAccessor.mockReturnValue({
+      ready: true,
+      kgID: "app_co_user-1",
+      companyID: "company-1",
+      companySlug: "acme",
+    })
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    expect(screen.queryByRole("button", { name: /^Friends/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Private/ })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: /^Specific people/ })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Public/ })).toBeVisible()
+  })
+
+  it("exposes desktop fullscreen toggle, Open in Library, and layered Escape for embedded chat previews", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    const onBack = vi.fn()
+    const onFullscreenChange = vi.fn()
+    const onOpenInLibrary = vi.fn()
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        backLabel="Close file preview"
+        dismissStyle="close"
+        onFullscreenChange={onFullscreenChange}
+        onOpenInLibrary={onOpenInLibrary}
+      />
+    ))
+
+    const toggle = screen.getByRole("button", { name: "View full screen" })
+    expect(toggle).not.toHaveClass("preview-document-secondary")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+
+    await fireEvent.click(toggle)
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+    expect(onFullscreenChange).toHaveBeenLastCalledWith(true)
+    expect(
+      screen.getByRole("button", { name: "Exit full screen" })
+    ).not.toHaveClass("preview-document-secondary")
+
+    // Opening More menu inside fullscreen: Escape closes ONLY the menu.
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    expect(
+      screen.getByRole("menuitem", { name: "Exit full screen" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Open in Library" })
+    ).toBeInTheDocument()
+    await fireEvent.keyDown(
+      screen.getByRole("menu", { name: "File actions" }),
+      { key: "Escape" }
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+
+    // Escape now exits fullscreen without closing the preview.
+    await fireEvent.keyDown(window, { key: "Escape" })
+    expect(document.querySelector(".file-preview.is-fullscreen")).toBeNull()
+    expect(onFullscreenChange).toHaveBeenLastCalledWith(false)
+    expect(onBack).not.toHaveBeenCalled()
+
+    // Open in Library fires the handoff callback.
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Open in Library" })
+    )
+    expect(onOpenInLibrary).toHaveBeenCalledOnce()
+  })
+
+  it("preserves fullscreen mode across artifact metadata updates such as rename", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(() => read())
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "View full screen" })
+    )
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+
+    setRead({
+      ...mocks.read,
+      data: {
+        ...mocks.read.data!,
+        artifact: {
+          ...artifact,
+          title: "Renamed brief",
+          path: "docs/Renamed brief.md",
+          revision: 4,
+        },
+        revision: 4,
+      },
+    })
+    flush()
+
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+  })
+
+  it("restores focus inside the preview after dismissing Delete confirmation", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const more = screen.getByRole("button", { name: /^More file actions/ })
+    await fireEvent.click(more)
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+    await fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+
+    await waitFor(() => expect(document.activeElement).toBe(more))
+  })
+
+  it("moves focus into Share popover and consumes Escape even when focus leaves the popover", async () => {
+    const outerEscape = vi.fn()
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") outerEscape(event)
+    }
+    document.addEventListener("keydown", onDocumentKeyDown)
+    try {
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+          backLabel="Close file preview"
+        />
+      ))
+
+      const more = screen.getByRole("button", { name: /^More file actions/ })
+      await fireEvent.click(more)
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Share" }))
+
+      const popover = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(".share-popover")
+        expect(el).not.toBeNull()
+        return el!
+      })
+      await waitFor(() =>
+        expect(popover.contains(document.activeElement)).toBe(true)
+      )
+
+      // Tabbing past the last control inside Share cycles cleanly inside the popover.
+      const buttons = Array.from(
+        popover.querySelectorAll<HTMLElement>("button:not(:disabled)")
+      )
+      expect(buttons.length).toBeGreaterThan(1)
+      buttons[buttons.length - 1]!.focus()
+      await fireEvent.keyDown(buttons[buttons.length - 1]!, { key: "Tab" })
+      expect(document.activeElement).toBe(buttons[0])
+      expect(document.querySelector(".share-popover")).not.toBeNull()
+
+      // Move focus outside the Share popover (e.g., back to header button), then press Escape.
+      more.focus()
+      await fireEvent.keyDown(more, { key: "Escape" })
+      await waitFor(() =>
+        expect(document.querySelector(".share-popover")).toBeNull()
+      )
+      expect(outerEscape).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener("keydown", onDocumentKeyDown)
+    }
+  })
+
+  it("restores focus to the title button after committing a rename with Enter", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = await screen.findByRole("textbox", { name: "File path" })
+    await fireEvent.input(input, { target: { value: "docs/renamed.md" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+
+    await waitFor(() => {
+      const titleBtn = document.querySelector<HTMLElement>(".preview-title")
+      expect(titleBtn).not.toBeNull()
+      expect(document.activeElement).toBe(titleBtn)
+    })
+  })
+
+  it("selects only the filename stem and preserves folder and extension for plain renames", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = (await screen.findByRole("textbox", {
+      name: "File path",
+    })) as HTMLInputElement
+    expect(input.value).toBe("docs/Project brief.md")
+    expect(input.selectionStart).toBe("docs/".length)
+    expect(input.selectionEnd).toBe("docs/Project brief".length)
+
+    await fireEvent.input(input, { target: { value: "Memo QA title" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mocks.rename).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "docs/Memo QA title.md",
+        title: "Memo QA title",
+      })
+    )
+  })
+
+  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty basenames", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const renameWith = async (value: string) => {
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^More file actions/ })
+      )
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+      const input = (await screen.findByRole("textbox", {
+        name: "File path",
+      })) as HTMLInputElement
+      await fireEvent.input(input, { target: { value } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+    }
+
+    await renameWith("sub/")
+    expect(mocks.rename).not.toHaveBeenCalled()
+
+    await renameWith("v1.2 notes")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2 notes.md",
+        title: "v1.2 notes",
+      })
+    )
+
+    await renameWith("v1.2")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2.md",
+        title: "v1.2",
+      })
+    )
+
+    await renameWith("v1.2.txt")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2.txt",
+        title: "v1.2.txt",
+      })
+    )
+  })
+
+  it("remounts PdfPreview when switching between URL-less PDF artifacts", async () => {
+    mocks.pdfMounts = 0
+    mocks.lastPdfProps = null
+    const firstPdf = {
+      ...artifact,
+      id: "pdf-1",
+      title: "First report.pdf",
+      path: "reports/first.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: false,
+      content: "",
+    } as AgentArtifact
+    const secondPdf = {
+      ...firstPdf,
+      id: "pdf-2",
+      title: "Second report.pdf",
+      path: "reports/second.pdf",
+    } as AgentArtifact
+
+    const [current, setCurrent] = createSignal(firstPdf)
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: current(), content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: current().id,
+          agentId: current().agentId,
+          artifact: current(),
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const firstEl = await screen.findByTestId("pdf-preview-mock")
+    expect(firstEl.getAttribute("data-mount")).toBe("1")
+    expect(firstEl.getAttribute("data-filename")).toBe("First report.pdf")
+
+    setCurrent(secondPdf)
+    flush()
+
+    await waitFor(() => {
+      const nextEl = screen.getByTestId("pdf-preview-mock")
+      expect(nextEl.getAttribute("data-mount")).toBe("2")
+      expect(nextEl.getAttribute("data-filename")).toBe("Second report.pdf")
+    })
+  })
+
+  it("keeps durable fileURL for non-PDF video previews while preferring signed URL for PDFs", async () => {
+    mocks.pdfMounts = 0
+    mocks.lastPdfProps = null
+    const durableVideoURL = "https://s3.hippius.com/ditto/u1/clips/demo.mp4"
+    const signedVideoURL = `${durableVideoURL}?X-Amz-Signature=signed`
+    const videoArtifact = {
+      ...artifact,
+      id: "video-1",
+      title: "Demo clip",
+      path: "clips/demo.mp4",
+      originalFilename: "demo.mp4",
+      artifactType: "attachment",
+      fileType: "mp4",
+      contentType: "video/mp4",
+      fileURL: durableVideoURL,
+      downloadURL: signedVideoURL,
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: videoArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: videoArtifact.id,
+          agentId: videoArtifact.agentId,
+          artifact: videoArtifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const video = await screen.findByLabelText("Demo clip")
+    expect(video.getAttribute("src")).toBe(durableVideoURL)
+
+    cleanup()
+
+    const durablePdfURL = "https://s3.hippius.com/ditto/u1/reports/brief.pdf"
+    const signedPdfURL = `${durablePdfURL}?X-Amz-Signature=signed`
+    const pdfArtifact = {
+      ...artifact,
+      id: "pdf-signed-1",
+      title: "Signed brief.pdf",
+      path: "reports/brief.pdf",
+      originalFilename: "brief.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      fileURL: durablePdfURL,
+      downloadURL: signedPdfURL,
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: pdfArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: pdfArtifact.id,
+          agentId: pdfArtifact.agentId,
+          artifact: pdfArtifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const pdfEl = await screen.findByTestId("pdf-preview-mock")
+    expect(pdfEl.getAttribute("data-url")).toBe(signedPdfURL)
+  })
+
+  it.each(["escape", "close-button"] as const)(
+    "closes a focused Library PDF preview via %s and restores focus to the triggering file row (DITTO-3835)",
+    async (method) => {
+      const pdfArtifact = {
+        ...artifact,
+        id: "pdf-focus-1",
+        title: "qa1621.pdf",
+        path: "qa1621.pdf",
+        originalFilename: "qa1621.pdf",
+        artifactType: "attachment",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        fileURL: "https://example.com/qa1621.pdf",
+        downloadURL: "https://example.com/qa1621.pdf",
+        editable: false,
+        content: "",
+      } as AgentArtifact
+
+      mocks.readAccessor.mockImplementation(() => ({
+        data: { artifact: pdfArtifact, content: "" },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }))
+
+      const [previewOpen, setPreviewOpen] = createSignal(false)
+      const layoutKey = `ditto:${JSON.stringify([pdfArtifact.agentId, pdfArtifact.id])}`
+      render(() => (
+        <section class="files-surface">
+          <ul>
+            <li data-layout-key={layoutKey}>
+              <button
+                type="button"
+                class="library-row-main"
+                onClick={() => setPreviewOpen(true)}
+              >
+                Open qa1621.pdf
+              </button>
+            </li>
+          </ul>
+          <Show when={previewOpen()}>
+            <FilePreview
+              focusDocument
+              target={{
+                artifactId: pdfArtifact.id,
+                agentId: pdfArtifact.agentId,
+                artifact: pdfArtifact,
+              }}
+              onBack={() => setPreviewOpen(false)}
+              backLabel="Close file preview"
+            />
+          </Show>
+        </section>
+      ))
+
+      const trigger = screen.getByRole("button", { name: "Open qa1621.pdf" })
+      Object.defineProperty(trigger, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({
+          width: 240,
+          height: 44,
+          top: 10,
+          left: 10,
+          right: 250,
+          bottom: 54,
+          x: 10,
+          y: 10,
+          toJSON: () => ({}),
+        }),
+      })
+      trigger.focus()
+      expect(trigger).toHaveFocus()
+
+      fireEvent.click(trigger)
+      flush()
+      await screen.findByTestId("pdf-preview-mock")
+
+      if (method === "escape") {
+        fireEvent.keyDown(window, { key: "Escape" })
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Close file preview" })
+        )
+      }
+      flush()
+      await Promise.resolve()
+
+      expect(screen.queryByTestId("pdf-preview-mock")).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+    }
+  )
+
+  it("falls back to the serialized fileIdentity layout-key row when focus was not on a row on open (DITTO-3835)", async () => {
+    const pdfArtifact = {
+      ...artifact,
+      id: "pdf-focus-2",
+      title: "direct-route.pdf",
+      path: "direct-route.pdf",
+      originalFilename: "direct-route.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      fileURL: "https://example.com/direct-route.pdf",
+      downloadURL: "https://example.com/direct-route.pdf",
+      editable: false,
+      content: "",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: pdfArtifact, content: "" },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    const [previewOpen, setPreviewOpen] = createSignal(true)
+    const layoutKey = `ditto:${JSON.stringify([pdfArtifact.agentId, pdfArtifact.id])}`
+    render(() => (
+      <section class="files-surface">
+        <button type="button">Filter files</button>
+        <ul>
+          <li data-layout-key={layoutKey}>
+            <button type="button" class="library-row-main">
+              Open direct-route.pdf
+            </button>
+          </li>
+        </ul>
+        <Show when={previewOpen()}>
+          <FilePreview
+            focusDocument
+            target={{
+              artifactId: pdfArtifact.id,
+              agentId: pdfArtifact.agentId,
+              artifact: pdfArtifact,
+            }}
+            onBack={() => setPreviewOpen(false)}
+            backLabel="Close file preview"
+          />
+        </Show>
+      </section>
+    ))
+
+    const filterBtn = screen.getByRole("button", { name: "Filter files" })
+    const rowBtn = screen.getByRole("button", { name: "Open direct-route.pdf" })
+    for (const el of [filterBtn, rowBtn]) {
+      Object.defineProperty(el, "getBoundingClientRect", {
+        configurable: true,
+        value: () => ({
+          width: 240,
+          height: 44,
+          top: 10,
+          left: 10,
+          right: 250,
+          bottom: 54,
+          x: 10,
+          y: 10,
+          toJSON: () => ({}),
+        }),
+      })
+    }
+
+    await screen.findByTestId("pdf-preview-mock")
+    fireEvent.keyDown(window, { key: "Escape" })
+    flush()
+    await Promise.resolve()
+
+    expect(screen.queryByTestId("pdf-preview-mock")).toBeNull()
+    expect(document.activeElement).toBe(rowBtn)
+  })
+
+  it.each([
+    { kind: "pdf", method: "escape" },
+    { kind: "pdf", method: "close-button" },
+    { kind: "markdown", method: "escape" },
+    { kind: "markdown", method: "close-button" },
+  ] as const)(
+    "restores focus to the triggering Library row when closing a $kind preview via $method from a narrowed <Show> target with wide-screen hidden workspace (DITTO-3835)",
+    async ({ kind, method }) => {
+      const targetArtifact: AgentArtifact =
+        kind === "pdf"
+          ? ({
+              ...artifact,
+              id: "pdf-narrowed-1",
+              agentId: "main",
+              title: "qa1621.pdf",
+              path: "qa1621.pdf",
+              originalFilename: "qa1621.pdf",
+              artifactType: "attachment",
+              fileType: "pdf",
+              contentType: "application/pdf",
+              fileURL: "https://example.com/qa1621.pdf",
+              downloadURL: "https://example.com/qa1621.pdf",
+              editable: false,
+              content: "",
+            } as AgentArtifact)
+          : ({
+              ...artifact,
+              id: "md-narrowed-1",
+              agentId: "main",
+              title: "note1220.md",
+              path: "note1220.md",
+              originalFilename: "note1220.md",
+              artifactType: "document",
+              fileType: "md",
+              contentType: "text/markdown",
+              editable: true,
+              content: "# Note 1220\n\nBody copy.",
+            } as AgentArtifact)
+
+      mocks.readAccessor.mockImplementation(() => ({
+        data: {
+          artifact: targetArtifact,
+          content: targetArtifact.content ?? "",
+          revision: 1,
+        },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }))
+
+      const [previewTarget, setPreviewTarget] =
+        createSignal<FilePreviewTarget | null>(null)
+      const [previewMounted, setPreviewMounted] = createSignal(false)
+      const layoutKey = `ditto:${JSON.stringify([targetArtifact.agentId, targetArtifact.id])}`
+      const openPreview = () => {
+        rememberFilePreviewReturnFocusOrigin({ requireFilesSurface: true })
+        setPreviewTarget({
+          artifactId: targetArtifact.id,
+          agentId: targetArtifact.agentId,
+          artifact: targetArtifact,
+        })
+      }
+      const closePreview = () => {
+        setPreviewMounted(false)
+        setPreviewTarget(null)
+      }
+
+      render(() => (
+        <section class="files-surface">
+          <div
+            class="files-workspace"
+            style={{ display: previewTarget() ? "none" : "flex" }}
+          >
+            <ul>
+              <li data-layout-key={layoutKey}>
+                <button
+                  type="button"
+                  class="library-row-main"
+                  onClick={openPreview}
+                >
+                  Open {targetArtifact.title}
+                </button>
+              </li>
+            </ul>
+          </div>
+          <Show when={previewMounted() && previewTarget()}>
+            {(target) => (
+              <aside class="files-document-pane" aria-label="Selected file">
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={closePreview}
+                  backLabel="Close file preview"
+                  backText="Suggested"
+                />
+              </aside>
+            )}
+          </Show>
+        </section>
+      ))
+
+      const trigger = screen.getByRole("button", {
+        name: `Open ${targetArtifact.title}`,
+      })
+      trigger.focus()
+      expect(trigger).toHaveFocus()
+
+      // Simulate wide-screen CSS hiding `.files-workspace` (`display: none`)
+      // and a lazy-loaded FilePreview chunk mounting after Chrome already
+      // dropped focus to `document.body`.
+      fireEvent.click(trigger)
+      flush()
+      trigger.blur()
+      expect(document.activeElement).toBe(document.body)
+
+      setPreviewMounted(true)
+      flush()
+      if (kind === "pdf") {
+        await screen.findByTestId("pdf-preview-mock")
+      } else {
+        await screen.findByRole("button", { name: "Close file preview" })
+      }
+
+      if (method === "escape") {
+        fireEvent.keyDown(window, { key: "Escape" })
+      } else {
+        const closeBtn = screen.getByRole("button", {
+          name: "Close file preview",
+        })
+        closeBtn.focus()
+        fireEvent.click(closeBtn)
+      }
+      flush()
+      await Promise.resolve()
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Close file preview" })
+        ).toBeNull()
+        expect(document.activeElement).toBe(trigger)
+      })
+    }
+  )
+
+  it("does not steal focus when closing a preview via an external navigation button (DITTO-3835)", async () => {
+    const mdArtifact = {
+      ...artifact,
+      id: "md-external-1",
+      agentId: "main",
+      title: "note1220.md",
+      path: "note1220.md",
+      originalFilename: "note1220.md",
+      artifactType: "document",
+      fileType: "md",
+      contentType: "text/markdown",
+      editable: true,
+      content: "# Note 1220",
+    } as AgentArtifact
+
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: mdArtifact, content: mdArtifact.content, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+
+    const [previewTarget, setPreviewTarget] =
+      createSignal<FilePreviewTarget | null>(null)
+    const layoutKey = `ditto:${JSON.stringify([mdArtifact.agentId, mdArtifact.id])}`
+
+    render(() => (
+      <div>
+        <nav>
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewTarget(null)
+            }}
+          >
+            Go to Chat
+          </button>
+        </nav>
+        <section class="files-surface">
+          <ul>
+            <li data-layout-key={layoutKey}>
+              <button
+                type="button"
+                class="library-row-main"
+                onClick={() => {
+                  rememberFilePreviewReturnFocusOrigin({
+                    requireFilesSurface: true,
+                  })
+                  setPreviewTarget({
+                    artifactId: mdArtifact.id,
+                    agentId: mdArtifact.agentId,
+                    artifact: mdArtifact,
+                  })
+                }}
+              >
+                Open note1220.md
+              </button>
+            </li>
+          </ul>
+          <Show when={previewTarget()}>
+            {(target) => (
+              <aside class="files-document-pane" aria-label="Selected file">
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={() => setPreviewTarget(null)}
+                  backLabel="Close file preview"
+                />
+              </aside>
+            )}
+          </Show>
+        </section>
+      </div>
+    ))
+
+    const rowBtn = screen.getByRole("button", { name: "Open note1220.md" })
+    const navBtn = screen.getByRole("button", { name: "Go to Chat" })
+    rowBtn.focus()
+    fireEvent.click(rowBtn)
+    flush()
+    await screen.findByRole("button", { name: "Close file preview" })
+
+    navBtn.focus()
+    fireEvent.click(navBtn)
+    flush()
+    await Promise.resolve()
+
+    expect(
+      screen.queryByRole("button", { name: "Close file preview" })
+    ).toBeNull()
+    expect(document.activeElement).toBe(navBtn)
   })
 })

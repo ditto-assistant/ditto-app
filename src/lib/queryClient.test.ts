@@ -20,6 +20,7 @@ interface AsyncStorage {
   removeItem: (key: string) => Promise<void>
 }
 
+const restoreSnapshot = vi.fn()
 let capturedStorage: AsyncStorage | null = null
 let capturedKey: string | null = null
 
@@ -32,7 +33,7 @@ vi.mock("@tanstack/query-async-storage-persister", () => ({
     capturedKey = opts.key
     return {
       persistClient: vi.fn(),
-      restoreClient: vi.fn(),
+      restoreClient: restoreSnapshot,
       removeClient: vi.fn(),
     }
   },
@@ -112,10 +113,33 @@ describe("queryClient", () => {
     expect(defaults.queries?.refetchOnWindowFocus).toBe(false)
   })
 
-  it("sets retry to 1", async () => {
+  it("retries transient errors once and skips terminal 4xx errors", async () => {
+    const { queryClient } = await freshImport()
+    const { DittoHTTPError } = await import("@/types/errors")
+    const defaults = queryClient.getDefaultOptions()
+    const retry = defaults.queries?.retry
+    expect(typeof retry).toBe("function")
+    if (typeof retry !== "function") return
+    expect(retry(0, new Error("network blip"))).toBe(true)
+    expect(retry(1, new Error("network blip"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(503, "HTTP 503: Unavailable"))).toBe(
+      true
+    )
+    expect(retry(0, new DittoHTTPError(404, "HTTP 404: Not Found"))).toBe(false)
+    expect(
+      retry(0, new DittoHTTPError(402, "HTTP 402: Payment Required"))
+    ).toBe(false)
+    expect(retry(0, new DittoHTTPError(403, "HTTP 403: Forbidden"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(422, "HTTP 422: Invalid"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(401, "HTTP 401: Unauthorized"))).toBe(
+      true
+    )
+  })
+
+  it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {
     const { queryClient } = await freshImport()
     const defaults = queryClient.getDefaultOptions()
-    expect(defaults.queries?.retry).toBe(1)
+    expect(defaults.queries?.structuralSharing).toBe(false)
   })
 })
 
@@ -147,6 +171,25 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  it("does not persist OAuth account choices or grant handles", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(["oauth-consent-context", "client", "uid"], {
+        connectorChoices: [{ label: "Owner" }],
+      })
+      client.setQueryData(["oauthGrants", "uid"], {
+        grants: [{ connectorAccounts: [{ id: "private" }] }],
+      })
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries
+      ).toEqual([])
+    } finally {
+      client.clear()
+    }
+  })
+
   // The persister re-serializes the whole cache after every cache event, so a
   // multi-megabyte recipe run or tool catalog made every polling tick a long
   // main-thread task. Those roots stay in memory but never reach IndexedDB.
@@ -158,12 +201,62 @@ describe("persistOptions", () => {
       client.setQueryData(["recipe-run", "run-1", "uid"], { big: "run" })
       client.setQueryData(["recipe-runs", "recipe-1", "uid"], { big: "runs" })
       client.setQueryData(["automation-tools", "uid"], { big: "tools" })
+      client.setQueryData(["composio-apps", "uid", "", "", "", false], {
+        pages: [{ apps: [], total: 1679, categories: [] }],
+        pageParams: [""],
+      })
+      client.setQueryData(["openRouterModels"], { big: "models" })
+      client.setQueryData(["modelsV5"], { big: "v5-models" })
+      client.setQueryData(["agent-artifacts", "uid"], { big: "artifacts" })
+      client.setQueryData(["page-link-preview", "uid"], { source: "private" })
+      client.setQueryData(["public-space", "handle"], { title: "Space" })
+      client.setQueryData(["public-space-graph", "origin", "handle"], {
+        nodes: [],
+      })
+      client.setQueryData(["memory-search", "uid"], { big: "search" })
+      client.setQueryData(["memory-graph", "uid"], { big: "graph" })
+      client.setQueryData(["memory-facts", "uid"], { big: "facts" })
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "mirrored in localStorage",
+      })
+      client.setQueryData(["personality", "uid"], { kept: "personality" })
       client.setQueryData(["conversations", "uid", ""], { kept: true })
       const persisted = dehydrate(client, persistOptions.dehydrateOptions)
       expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "personality",
         "conversations",
       ])
     } finally {
+      client.clear()
+    }
+  })
+
+  it("persists agentDraft in IndexedDB when localStorage is unavailable", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    )
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError")
+      },
+    })
+    try {
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "fallback when localStorage is blocked",
+      })
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "agentDraft",
+      ])
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "localStorage", originalDescriptor)
+      }
       client.clear()
     }
   })
@@ -253,6 +346,34 @@ describe("persister", () => {
 
   afterEach(() => {
     uninstallFakeIndexedDB()
+  })
+
+  it("excludes Sovereign metadata on both startup and save", async () => {
+    const { persister, persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      for (const root of [
+        "sovereignStatus",
+        "sovereignRoster",
+        "sovereignLocalDevice",
+        "personality",
+      ]) {
+        client.setQueryData([root, "uid"], { synthetic: true })
+      }
+      restoreSnapshot.mockResolvedValueOnce({ clientState: dehydrate(client) })
+      const restored = await persister.restoreClient()
+      expect(
+        restored?.clientState.queries.map((query) => query.queryKey[0])
+      ).toEqual(["personality"])
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries.map(
+          (query) => query.queryKey[0]
+        )
+      ).toEqual(["personality"])
+    } finally {
+      client.clear()
+    }
   })
 
   it("exports a persister object", async () => {

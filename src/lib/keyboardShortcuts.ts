@@ -5,6 +5,7 @@ export type KeyboardShortcutAction =
   | "show-shortcuts"
   | "quick-search"
   | "search-chats"
+  | "search-this-chat"
   | "switch-workspace"
   | "open-settings"
   | "new-chat"
@@ -45,6 +46,13 @@ export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
     description: "Jump to the chat directory and search conversations.",
     group: "Navigation",
     defaultBinding: "Mod+Shift+F",
+  },
+  {
+    id: "search-this-chat",
+    label: "Search this chat",
+    description: "Search the messages, media, and files in the open chat.",
+    group: "Chat",
+    defaultBinding: "Mod+F",
   },
   {
     id: "switch-workspace",

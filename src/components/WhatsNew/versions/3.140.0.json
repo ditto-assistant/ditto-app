@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow an agent's work as it happens",
+      "features": [
+        {
+          "type": "new",
+          "title": "See concise progress updates in chat",
+          "description": "When an agent reports its progress, a single line updates as the work continues, keeping you informed without filling the conversation with a stream of status messages."
+        }
+      ]
+    }
+  ]
+}

@@ -70,6 +70,7 @@ const modeLabel = (props: ShareVisibilityControlProps) => {
   if (!props.published) return msg("Publish")
   if (props.visibility === "friends") return msg("Friends")
   if (props.visibility === "shared") return msg("Specific")
+  if (props.visibility === "unlisted") return msg("Unlisted")
   return msg("Public")
 }
 
@@ -78,6 +79,9 @@ function ModeIcon(props: ShareVisibilityControlProps) {
     cn("h-4 w-4", props.published ? "text-emerald-500" : "text-primary")
   return (
     <Switch fallback={<Globe class={iconClass()} />}>
+      <Match when={props.published && props.visibility === "unlisted"}>
+        <Link2 class={iconClass()} />
+      </Match>
       <Match when={props.published && props.visibility === "friends"}>
         <Users class={iconClass()} />
       </Match>
@@ -122,12 +126,15 @@ function ShareAccessDialog(props: {
     )
   const accessBusy = () => grantAccess.isPending || revokeAccess.isPending
 
+  // Friends who never claimed a username are granted by uid (FB-153).
   const toggleFriend = (uid: string, username: string) => {
     const grant = grantForUid(uid)
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
-    } else {
+    } else if (username) {
       grantAccess.mutate({ shareId: props.shareId, username })
+    } else {
+      grantAccess.mutate({ shareId: props.shareId, userId: uid })
     }
   }
   const toggleGroup = (appID: string, kgID: string) => {
@@ -188,10 +195,15 @@ function ShareAccessDialog(props: {
                               type="checkbox"
                               class="h-4 w-4 accent-primary"
                               checked={!!grantForUid(user().uid)}
-                              disabled={accessBusy() || !user().username}
-                              onChange={() =>
+                              disabled={accessBusy()}
+                              onChange={(event) => {
+                                // The grants list owns this box: undo the
+                                // browser's toggle until the server answers.
+                                event.currentTarget.checked = !!grantForUid(
+                                  user().uid
+                                )
                                 toggleFriend(user().uid, user().username ?? "")
-                              }
+                              }}
                             />
                             <span class="min-w-0 flex-1 truncate">
                               {friendDisplayName(user())}
@@ -230,7 +242,13 @@ function ShareAccessDialog(props: {
                         class="h-4 w-4 accent-primary"
                         checked={!!grantForGroup(group.appID, group.kgID)}
                         disabled={accessBusy()}
-                        onChange={() => toggleGroup(group.appID, group.kgID)}
+                        onChange={(event) => {
+                          event.currentTarget.checked = !!grantForGroup(
+                            group.appID,
+                            group.kgID
+                          )
+                          toggleGroup(group.appID, group.kgID)
+                        }}
                       />
                       <span
                         class="min-w-0 flex-1 truncate"
@@ -292,6 +310,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   const activeShareId = () => dialogShareId() || props.shareId
   const isDittoShare = () =>
     props.ownerType === "ditto" && !!props.canonicalHandle
+  // An approved copy has no editable Space identity. The handle API
+  // republishes the live file and cannot preserve unlisted access.
+  const canEditIdentity = () =>
+    isDittoShare() &&
+    props.canManagePublicHandle &&
+    props.visibility !== "unlisted"
 
   const openIdentityDialog = (visibility: ShareVisibility) => {
     setIdentityVisibility(visibility)
@@ -321,6 +345,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
   }
 
   const confirmIdentity = async () => {
+    if (props.visibility === "unlisted") return
     setIdentitySaving(true)
     setIdentityError("")
     try {
@@ -367,7 +392,11 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             class={triggerClass()}
             disabled={!props.canPublish || props.busy}
             onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label={t(msg("Copy public link"))}
+            aria-label={
+              props.visibility === "unlisted"
+                ? t(msg("Copy unlisted link"))
+                : t(msg("Copy share link"))
+            }
           >
             {triggerContent()}
           </Button>
@@ -393,7 +422,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => void publishAs("public")}>
               <Globe class="h-4 w-4" />
-              <T>Public</T>
+              <Show
+                when={props.visibility === "unlisted"}
+                fallback={<T>Public</T>}
+              >
+                <T>Publish on my profile</T>
+              </Show>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void publishAs("friends")}>
               <Users class="h-4 w-4" />
@@ -405,7 +439,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
             </DropdownMenuItem>
             <Show when={props.published}>
               <DropdownMenuSeparator />
-              <Show when={isDittoShare() && props.canManagePublicHandle}>
+              <Show when={canEditIdentity()}>
                 <DropdownMenuItem
                   onSelect={() =>
                     openIdentityDialog(
@@ -430,7 +464,10 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       </Show>
-      <Dialog open={identityDialogOpen()} onOpenChange={setIdentityDialogOpen}>
+      <Dialog
+        open={identityDialogOpen() && props.visibility !== "unlisted"}
+        onOpenChange={setIdentityDialogOpen}
+      >
         <DialogContent class="w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>

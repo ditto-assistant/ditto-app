@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { acquisitionForSetup } from "@/lib/acquisitionPrivacy"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -100,10 +101,20 @@ export const getOnboardingProfile = () =>
     cache: "no-store",
   })
 
-export const patchOnboardingProfile = (patch: OnboardingProfilePatch) =>
+export const patchOnboardingProfile = (
+  patch: OnboardingProfilePatch,
+  /** Refuse to write for any other account (an in-app switch). */
+  expectedUserID?: string
+) =>
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     method: "PATCH",
-    body: patch,
+    body: patch.acquisition
+      ? { ...patch, acquisition: acquisitionForSetup(patch.acquisition) }
+      : patch,
+    // Reloading after consent can cancel this small first-touch write before
+    // setup resumes. Leave unrelated patches out of the keepalive quota.
+    ...(patch.acquisition && expectedUserID ? { keepalive: true } : {}),
+    ...(expectedUserID ? { expectedUserID } : {}),
   })
 
 /** An account that has never started setup, as the server reports it. */

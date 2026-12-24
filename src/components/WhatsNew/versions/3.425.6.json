@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find ready-to-use skills and workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer guidance when the menu is empty",
+          "description": "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results."
+        }
+      ]
+    }
+  ]
+}

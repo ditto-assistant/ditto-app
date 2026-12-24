@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Shared PDF previews",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preview PDFs shared in Spaces",
+          "description": "PDF previews now load correctly for Space members who aren’t the file owner. When Ditto can’t open a preview directly, it offers an authenticated download instead."
+        }
+      ]
+    },
+    {
+      "title": "Agent setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep skill and project dialogs in view",
+          "description": "Skill and project dialogs now open above the agent editor, and slash-command results wait for fresh search results so you can choose the right item."
+        }
+      ]
+    }
+  ]
+}

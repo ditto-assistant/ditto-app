@@ -7,6 +7,18 @@ import { AgentModelField } from "@/components/threads/AgentModelField"
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
+let teeOnlyEnabled = false
+let currentAgentId = "agent-1"
+let mockAgents = [
+  { id: "agent-1", kind: "chat", name: "Researcher", kgId: "" },
+  { id: "main", kind: "main", name: "Main Ditto", kgId: "" },
+  {
+    id: "main:app_work_u1",
+    kind: "main",
+    name: "Space Main",
+    kgId: "app_work_u1",
+  },
+]
 
 function view(): AgentModel {
   const agentModel = stored
@@ -17,7 +29,7 @@ function view(): AgentModel {
     agentModel,
     source: agentModel && !unavailable ? "agent" : "account",
     agentModelUnavailable: !!agentModel && unavailable,
-    agentId: "agent-1",
+    agentId: currentAgentId,
     kgId: "",
   }
 }
@@ -49,11 +61,24 @@ vi.mock("@/lib/fetch", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
 }))
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    preferences: { mainModel: "ditto/auto", teeOnly: teeOnlyEnabled },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useModelsSync", () => ({
   useModelsSync: () => ({
     allModels: () => [
       { name: "anthropic/claude-opus-5.5", displayName: "Claude Opus 5.5" },
       { name: "openai/gpt-6", displayName: "GPT-6" },
+      {
+        name: "gm/deepseek-v3.2-tee",
+        displayName: "DeepSeek V3.2 TEE",
+        tee: true,
+      },
     ],
   }),
 }))
@@ -71,7 +96,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({
     isSuccess: true,
     isRefetchError: false,
-    data: { agents: [{ id: "agent-1", name: "Researcher", kgId: "" }] },
+    data: { agents: mockAgents },
   }),
 }))
 vi.mock("@/lib/toast", () => ({
@@ -81,12 +106,22 @@ vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: {
     defaultLabel?: string
+    teeOnly?: boolean
     onSelect: (name: string) => void
   }) => (
-    <div>
+    <div
+      data-testid="mock-model-picker"
+      data-tee-only={String(!!props.teeOnly)}
+    >
       <span>{props.defaultLabel}</span>
       <button type="button" onClick={() => props.onSelect("openai/gpt-6")}>
         Pick GPT-6
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onSelect("gm/deepseek-v3.2-tee")}
+      >
+        Pick DeepSeek TEE
       </button>
     </div>
   ),
@@ -114,6 +149,8 @@ describe("AgentModelField", () => {
     requests.length = 0
     stored = ""
     unavailable = false
+    teeOnlyEnabled = false
+    currentAgentId = "agent-1"
   })
   afterEach(() => vi.clearAllMocks())
 
@@ -186,5 +223,45 @@ describe("AgentModelField", () => {
     expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
       "Claude Opus 5.5"
     )
+  })
+
+  it("warns on a saved non-TEE model and blocks non-TEE selection while TEE-only mode is enabled", async () => {
+    stored = "openai/gpt-6"
+    teeOnlyEnabled = true
+    renderField()
+    expect(
+      await screen.findByText(/cannot run while TEE-only mode is enabled/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(await screen.findByTestId("mock-model-picker")).toHaveAttribute(
+      "data-tee-only",
+      "true"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick GPT-6" }))
+    expect(requests.some((r) => r.method === "PUT")).toBe(false)
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick DeepSeek TEE" }))
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        url: expect.stringContaining("/api/v5/chat-agents/agent-1/model?kg="),
+        method: "PUT",
+        body: { model: "gm/deepseek-v3.2-tee" },
+      })
+    )
+  })
+
+  it("hides Move… for personal Main Agent and Space Main Agent", async () => {
+    currentAgentId = "main"
+    const first = renderField()
+    expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
+    first.unmount()
+
+    currentAgentId = "main:app_work_u1"
+    renderField()
+    expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
   })
 })

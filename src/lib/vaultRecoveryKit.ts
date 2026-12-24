@@ -29,6 +29,7 @@ export function recoveryPng(qr: string): Blob {
 }
 
 export interface RecoveryPdfOptions {
+  accountLabel?: string
   design?: RecoveryKitDesign
   /** Set only by the demo script; never inferred from a real secret. */
   demo?: boolean
@@ -323,6 +324,19 @@ export async function recoveryPdf(
         "Set a new passphrase to regain access.",
       ],
       686
+    )
+  }
+  // Keep the account separate from the QR, recovery text and PDF metadata.
+  if (options.accountLabel) {
+    const label = options.accountLabel
+    const size = Math.min(13, (CW - 120) / medium.widthOfTextAtSize(label, 1))
+    text(
+      label,
+      W - M - medium.widthOfTextAtSize(label, size),
+      49,
+      size,
+      medium,
+      design === "tide" ? color("--ditto-action-ink") : ink
     )
   }
   footer()

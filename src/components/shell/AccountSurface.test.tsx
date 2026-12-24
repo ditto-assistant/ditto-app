@@ -55,11 +55,7 @@ const mocks = vi.hoisted(() => ({
     subscriptionStatus?: string
   },
   isDesktop: true,
-  featureFlags: {
-    apps: true,
-    chat_connectors: true,
-    companies: true,
-  } as Record<string, boolean>,
+  featureFlags: {} as Record<string, boolean>,
   addAccount: vi.fn(),
   switchAccount: vi.fn(),
   accountSessions: [
@@ -827,7 +823,7 @@ describe("AccountSurface", () => {
       for (const name of [
         "Connectors",
         "Models",
-        "Automation",
+        "Workflows",
         "Spaces & sharing",
         "Instructions & style",
       ]) {
@@ -836,7 +832,8 @@ describe("AccountSurface", () => {
       // One row per page: grouped tabs are reached through the page's strip.
       for (const name of [
         "Agents",
-        "Workflows",
+        "Ditto Code",
+        "Teleport",
         "Custom tools (MCP)",
         "Use Ditto in other apps",
         "Admin consoles",
@@ -1199,6 +1196,30 @@ describe("AccountSurface", () => {
 
     expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
     expect(screen.queryByText(`Plan tier ${planTier} · Active`)).toBeNull()
+  })
+
+  it("treats a trialing store subscription as a paid plan, not the free upsell", () => {
+    mocks.settingsTab = "general"
+    mocks.profileData = {
+      ...mocks.profileData,
+      planTier: 0,
+      subscriptionStatus: "trialing",
+    }
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    expect(screen.queryByText("Free plan")).toBeNull()
+    expect(screen.getByText(/· Active$/)).toBeInTheDocument()
   })
 
   // QA on DITTO-694: Pro bought on a legacy Strong account (tier 2) read

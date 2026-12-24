@@ -123,3 +123,44 @@ describe("buildCodeTaskPayload projects", () => {
     ])
   })
 })
+
+describe("buildCodeTaskPayload runtime overrides", () => {
+  it("forwards explicit harness and model for the platform harness", () => {
+    const payload = buildCodeTaskPayload({
+      prompt: "Refactor auth",
+      contextMentions: [],
+      workspace: ["a/b"],
+      harness: "ditto-code",
+      model: "openrouter::anthropic/claude-opus-4.8",
+      kgID: "",
+    })
+    expect(payload.harness).toBe("ditto-code")
+    expect(payload.model).toBe("openrouter::anthropic/claude-opus-4.8")
+  })
+
+  it("drops platform model overrides when a BYO harness is selected", () => {
+    const payload = buildCodeTaskPayload({
+      prompt: "Run codex pass",
+      contextMentions: [],
+      workspace: ["a/b"],
+      harness: "codex",
+      model: "openrouter::anthropic/claude-opus-4.8",
+      kgID: "",
+    })
+    expect(payload.harness).toBe("codex")
+    expect(payload.model).toBeUndefined()
+  })
+
+  it("omits blank harness and model values so backend defaults apply", () => {
+    const payload = buildCodeTaskPayload({
+      prompt: "Default run",
+      contextMentions: [],
+      workspace: [],
+      harness: "   ",
+      model: "",
+      kgID: "",
+    })
+    expect(payload.harness).toBeUndefined()
+    expect(payload.model).toBeUndefined()
+  })
+})

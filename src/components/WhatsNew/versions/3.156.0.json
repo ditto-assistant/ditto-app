@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Review connected-app actions before sending",
+      "features": [
+        {
+          "type": "new",
+          "title": "Edit message and email drafts before approval",
+          "description": "When Ditto proposes a message or email through a connected app, you can review and edit the content and recipients before you approve it. Email drafts include recipient, subject, sender, and message details, with checks for incomplete or invalid addresses."
+        },
+        {
+          "type": "improved",
+          "title": "Resolve draft issues before approval",
+          "description": "Approval cards explain when an edit or recipient needs attention and tell you when the app cannot confirm delivery. Your draft stays available when you need to correct it or try again."
+        }
+      ]
+    }
+  ]
+}

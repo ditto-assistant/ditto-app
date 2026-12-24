@@ -50,4 +50,19 @@ describe("automation payer resolution and autosaved model", () => {
       "ditto/auto-balanced"
     )
   })
+
+  it("strips non-TEE manual models while preserving TEE and Auto models when TEE-only is enabled", () => {
+    expect(automationModelForSpec("openai/gpt-6-luna", true, false, true)).toBe(
+      ""
+    )
+    expect(
+      automationModelForSpec("gm/deepseek-v3.2-tee", true, false, true)
+    ).toBe("gm/deepseek-v3.2-tee")
+    expect(
+      automationModelForSpec("ditto/auto-balanced", true, false, true)
+    ).toBe("ditto/auto-balanced")
+    expect(
+      automationModelForSpec("gm/custom-flagged", true, false, true, true)
+    ).toBe("gm/custom-flagged")
+  })
 })

@@ -37,9 +37,7 @@ type SimulatorGoogleSettingsUpdate = Partial<
 const initialGoogleStatus = (): SimulatorGoogleStatus => ({
   isConnected: !isNewUserScenario(),
   gmailEnabled: false,
-  calendarEnabled:
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("homeData") === "1",
+  calendarEnabled: false,
   docsEnabled: false,
   sheetsEnabled: false,
   driveEnabled: false,
@@ -49,7 +47,7 @@ const initialGoogleStatus = (): SimulatorGoogleStatus => ({
     : [
         {
           id: "sim-google-primary",
-          email: "maya@omniaura.ai",
+          email: "maya@northstar.example",
           givenName: "Maya",
           familyName: "Rivera",
           nickname: "Work",
@@ -81,7 +79,7 @@ export const connectSimulatorGoogle = (): SimulatorGoogleStatus => {
     simulatorGoogleStatus.accounts = [
       {
         id: "sim-google-primary",
-        email: "maya@omniaura.ai",
+        email: "maya@northstar.example",
         givenName: "Maya",
         familyName: "Rivera",
         nickname: "Work",

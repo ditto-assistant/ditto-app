@@ -361,7 +361,6 @@ function componentProps(
       return {
         streaming: true,
         compact: true,
-        queuedCount: 2,
         children: <span>AI</span>,
       }
     case "FileStarIcon":
@@ -397,8 +396,6 @@ function componentProps(
           { value: "work", label: "Work" },
         ],
       }
-    case "LiveModeFace":
-      return { state: "idle", amplitude: 0 }
     case "BrandWaveBanner":
       return { variant: "banner", animated: false, showReplay: false }
     case "LiveFaceWordmarkMorph":
@@ -431,22 +428,7 @@ function customIcon(
           fallback={
             <Show
               when={name === "BrandWaveBanner"}
-              fallback={
-                <Show
-                  when={name === "LiveModeFace"}
-                  fallback={<Icon {...componentProps(name, props)} />}
-                >
-                  <div
-                    style={{
-                      width: `${props.size ?? 40}px`,
-                      height: `${props.size ?? 40}px`,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Icon {...componentProps(name, props)} />
-                  </div>
-                </Show>
-              }
+              fallback={<Icon {...componentProps(name, props)} />}
             >
               <div
                 style={{
@@ -485,7 +467,6 @@ function customIcon(
   })
 }
 
-const module0 = () => import("@/components/LiveModeFace")
 const module1 = () => import("@/components/apps/AppIcon")
 const module2 = () => import("@/components/apps/GoogleIcons")
 const module3 = () => import("@/components/brand/BrandWaveBanner")
@@ -1724,11 +1705,6 @@ const icons: Record<string, CatalogIcon> = {
   ),
   "src/components/brand/LiveFaceWordmarkMorph.tsx#LiveFaceWordmarkMorph":
     customIcon(module16, "LiveFaceWordmarkMorph", "LiveFaceWordmarkMorph"),
-  "src/components/LiveModeFace.tsx#LiveModeFace": customIcon(
-    module0,
-    "default",
-    "LiveModeFace"
-  ),
   "src/components/brand/LiveFaceWordmarkMorph.tsx#LiveModeFaceMark": customIcon(
     module16,
     "LiveModeFaceMark",

@@ -1,3 +1,4 @@
+import { mockPersonalPR } from "./mockPersonalPR"
 import {
   benchmarkSpaceForPath,
   LARGE_SPACE_SPECS,
@@ -18,8 +19,11 @@ import {
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
   associateSimulatorResponse,
+  awaitSimulatorLatency,
   beginSimulatorRequest,
+  discardSimulatorRequest,
   finishSimulatorRequest,
+  simulatorRequestPath,
   simulatorResponseBodyBytes,
   simulatorWireOptions,
 } from "./simulatorLatency"
@@ -41,7 +45,14 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
-import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaSubjects,
+} from "./demoMemoryPersona"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 import { mockPromptSuggestions } from "./mockPromptSuggestions"
@@ -57,10 +68,10 @@ const simulatorProfileUploadResponse = () => ({
   username: "mayarivera",
   avatarURL: setSimulatorProfileAvatarUploaded(),
   profileDescription:
-    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+    "Product designer using Ditto to keep research, decisions and design work connected.",
   profileLinks: [
     { title: "Website", url: "https://heyditto.ai" },
-    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+    { title: "Portfolio", url: "https://example.com/portfolio" },
   ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
@@ -119,6 +130,7 @@ let simulatorSlackInstalls: SimulatorSlackInstall[] = isNewUserScenario()
     ]
 
 let simulatorDiscordInstalls: {
+  settings?: { discordAuthor: import("@/api/discord").DiscordAuthor }
   id: string
   provider: "discord"
   teamId: string
@@ -127,6 +139,7 @@ let simulatorDiscordInstalls: {
   createdAt: string
   botIdentity?: "canonical" | "byob"
   botApplicationId?: string
+  commandName?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -186,10 +199,54 @@ export const addSimulatorDiscordInstall = (
   const existing = simulatorDiscordInstalls.find(
     (candidate) => candidate.teamId === install.teamId
   )
-  if (existing) return existing
+  if (existing) {
+    if (install.settings) existing.settings = install.settings
+    return existing
+  }
   simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
   return install
 }
+
+/**
+ * The command each own bot last registered, by application id. Like the
+ * command on Discord, it outlives the bot's installs: deleting the last one
+ * and connecting again without a choice keeps it, as the backend does.
+ */
+const simulatorDiscordCommands = new Map<string, string>()
+
+/** Clears simulated Discord installs and remembered commands (tests). */
+export function resetSimulatorDiscordInstalls(): void {
+  simulatorDiscordInstalls = []
+  simulatorDiscordCommands.clear()
+}
+
+/** The command an own bot answers to now (DITTO-3532); undefined if none. */
+export const simulatorDiscordCommand = (applicationId: string) =>
+  simulatorDiscordInstalls.find(
+    (install) =>
+      install.botIdentity === "byob" &&
+      install.botApplicationId === applicationId &&
+      install.commandName
+  )?.commandName ?? simulatorDiscordCommands.get(applicationId)
+
+/**
+ * Records an own bot's command on every server it is connected to, as the
+ * backend does: the command belongs to the bot, not the server.
+ */
+export const setSimulatorDiscordCommand = (
+  applicationId: string,
+  commandName: string
+) => {
+  simulatorDiscordCommands.set(applicationId, commandName)
+  simulatorDiscordInstalls = simulatorDiscordInstalls.map((install) =>
+    install.botIdentity === "byob" && install.botApplicationId === applicationId
+      ? { ...install, commandName }
+      : install
+  )
+}
+
+export const findSimulatorDiscordInstall = (id: string) =>
+  simulatorDiscordInstalls.find((install) => install.id === id)
 
 /**
  * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer
@@ -288,7 +345,10 @@ type SimulatorAuthUser = {
  */
 export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
-  options: RequestInit & { headers?: Record<string, string> } = {}
+  options: RequestInit & {
+    headers?: Record<string, string>
+    simulatorLatencyWaitedMs?: number
+  } = {}
 ): Promise<Response> {
   return fetchWithDittoHeadersForUser(
     await waitForAuthReady(),
@@ -305,24 +365,42 @@ export async function fetchWithDittoHeaders(
 export async function fetchWithDittoHeadersForUser(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
-  options: RequestInit & { headers?: Record<string, string> } = {}
+  {
+    simulatorLatencyWaitedMs = 0,
+    ...options
+  }: RequestInit & {
+    headers?: Record<string, string>
+    /** Latency fetchDittoAPI already waited for this round trip, when it forwards. */
+    simulatorLatencyWaitedMs?: number
+  } = {}
 ): Promise<Response> {
   const raw =
     typeof urlOrFn === "function"
       ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
       : urlOrFn
   const parsed = new URL(raw, "https://simulator.local")
-  const record = beginSimulatorRequest(
-    parsed.pathname + parsed.search,
-    options.method ?? "GET"
-  )
-  const response =
-    (await applySimulatorUploadFault(
-      parsed.pathname,
-      options.method ?? "GET",
-      options.body,
-      options.signal
-    )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  const path = simulatorRequestPath(raw)
+  const record = beginSimulatorRequest(path, options.method ?? "GET")
+  // Under the benchmark transport the answer is built after the request's
+  // latency, as a server's is (DITTO-3065). A forwarded request waits only
+  // what its own latency exceeds the time already waited, so the round trip
+  // is waited once and a slower path's simSlow rule still applies.
+  await awaitSimulatorLatency(record, options.signal, simulatorLatencyWaitedMs)
+  let response: Response
+  try {
+    response =
+      (await applySimulatorUploadFault(
+        parsed.pathname,
+        options.method ?? "GET",
+        options.body,
+        options.signal
+      )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  } catch (error) {
+    // A failed request (an unmocked path the recorder blocked, an abort) is
+    // no longer in flight; leaving it logged would stall __dittoSim.ready().
+    discardSimulatorRequest(record)
+    throw error
+  }
   if (
     record &&
     simulatorWireOptions(record).enabled &&
@@ -472,12 +550,20 @@ async function answerSimulatorRequest(
   }
 
   if (sessionsMatch) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
     if (method === "GET" && !sessionsMatch[1]) {
       return simulatorRawResponse(listSimulatorSessions())
     }
     if (method === "POST" && !sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
-      return simulatorRawResponse(createSimulatorSession(body), { status: 201 })
+      return simulatorRawResponse(createSimulatorSession(body), {
+        status: 201,
+      })
     }
     if (method === "PATCH" && sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
@@ -533,6 +619,13 @@ async function answerSimulatorRequest(
         metadata: { limit, offset, totalCount },
       })
     }
+    if (demoMemoryPersonaActive()) {
+      const subjects = demoPersonaSubjects(isSimulatorPairDeleted)
+      return simulatorRawResponse({
+        results: subjects.slice(offset, offset + limit),
+        metadata: { limit, offset, totalCount: subjects.length },
+      })
+    }
     return simulatorRawResponse({
       results: simulatorTopSubjects(),
       metadata: { limit, offset, totalCount: simulatorTopSubjects().length },
@@ -543,8 +636,14 @@ async function answerSimulatorRequest(
     /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search$/.test(parsedURL.pathname)
   ) {
     const query = parsedURL.searchParams.get("query") ?? ""
+    const term = query.trim().toLowerCase()
     return simulatorRawResponse({
-      results: searchSimulatorSubjects(query),
+      results: demoMemoryPersonaActive()
+        ? demoPersonaSubjects(isSimulatorPairDeleted).filter(
+            (subject) =>
+              term && subject.subjectText.toLowerCase().includes(term)
+          )
+        : searchSimulatorSubjects(query),
       metadata: {
         query,
         topK: Number(parsedURL.searchParams.get("topK") ?? 5),
@@ -613,6 +712,8 @@ async function answerSimulatorRequest(
     return simulatorRawResponse(simulatorDiscordStatus())
   }
 
+  const pr = mockPersonalPR(parsedURL, method)
+  if (pr) return pr
   // GitHub, connected with an app installation. github.ts reaches the network
   // through this same helper, so Settings → Apps renders its connected branch
   // (login, repo picker, tool preferences) in the simulator instead of a

@@ -35,6 +35,9 @@ import type { JSX } from "@solidjs/web"
 // `currentColor` so it inherits light/dark mode from the parent text color.
 const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
 
+// Instagram camera glyph using `currentColor` so it adapts to light/dark mode.
+const instagramSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>`
+
 // Microsoft's four-square logo. Kept in its brand colours like the other
 // third-party identity marks; lobehub's static-svg package has no Microsoft
 // sign-in mark.
@@ -57,9 +60,18 @@ const chutesSvg = `<svg viewBox="0 0 62 41" fill="none" xmlns="http://www.w3.org
 // Engy logo from the official engy.ai mark (three staggered bars).
 const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="205" y="246" width="472" height="132" rx="66" fill="currentColor"/><rect x="347" y="444" width="472" height="134" rx="67" fill="currentColor"/><rect x="205" y="647" width="472" height="132" rx="66" fill="currentColor"/></svg>`
 
+// Bittensor (TAO) symbol. Uses `currentColor` so it adapts to light/dark mode.
+const taoSvg = `<svg viewBox="116 116 210 210" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M153.733 124.867c-7.066 1.866-14.133 6.933-18.4 12.933-2.8 3.867-6.666 14.267-6.666 18.133 0 1.334 7.066 1.734 37.333 1.734h37.333v66.4c0 74.533.134 75.866 8.934 84.933 7.466 7.6 15.066 10.533 27.733 10.533 8.533.134 12-.533 17.2-3.066l6.533-3.2-5.6-1.734c-7.6-2.266-11.6-5.066-14.4-10.266-2.133-3.867-2.533-10-3.066-60.267-.667-49.467-1.067-56.533-3.067-61.067-3.467-7.6-11.467-15.6-18.933-19.066l-6.667-3.2h34.8c41.467 0 45.467-.8 55.2-10.667 6-5.867 10.667-15.733 10.667-22.267 0-2.533-149.6-2.4-158.934.134Z"/></svg>`
+
 // Instant (Bittensor SN46) symbol from the official instantnetwork.ai favicon
 // (instant-symbol-circle-20261004), without its white circle backdrop.
 const instantSvg = `<svg viewBox="0 0 262 213" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M159.104 0C184.713 7.42186e-05 205.473 20.7599 205.473 46.3682C205.473 48.7351 205.293 51.0605 204.951 53.332C208.332 52.5473 211.856 52.1328 215.476 52.1328C241.084 52.1329 261.844 72.8927 261.844 98.501C261.844 124.109 241.084 144.869 215.476 144.869C214.765 144.869 214.058 144.852 213.355 144.82V144.86H167.935L155.83 166.359H184.52L145.945 212.004H114.037L132.293 169.625H85.4609L90.1885 144.86H47.2168C46.9345 144.865 46.6516 144.869 46.3682 144.869C46.0847 144.869 45.8018 144.865 45.5195 144.86H43.6426V144.786C19.303 143.375 7.1576e-05 123.194 0 98.501C0 72.8926 20.7598 52.1328 46.3682 52.1328C49.9861 52.1328 53.5072 52.5472 56.8867 53.3311C56.5447 51.0599 56.3672 48.7347 56.3672 46.3682C56.3672 20.7598 77.127 0 102.735 0C113.338 3.07295e-05 123.108 3.56151 130.919 9.5498C138.73 3.561 148.501 0 159.104 0ZM95.0078 76.0078V101.343H120.343V76.0078H95.0078ZM140.135 101.343H165.471V76.0078H140.135V101.343Z" fill="currentColor"/></svg>`
+
+// QwenCloud symbol extracted from the official qwencloud.com header SVG
+// (O1CN01SuIK6l1PPZ8wnefSt_!!6000000001833-55-tps-158-28.svg /
+// O1CN01FxM4fV22z4rr5xJN0_!!6000000007190-55-tps-158-28.svg), using
+// `currentColor` for light/dark mode adaptation.
+const qwencloudSvg = `<svg viewBox="-0.92 -0.5 29 29" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M26.631,16.092L22.863,13.917C22.956,13.757,23.007,13.572,23.007,13.382L23.007,12.217C23.007,11.834,22.803,11.48,22.472,11.288L21.463,10.707C21.132,10.514,20.723,10.514,20.392,10.707L17.304,12.489C16.973,12.682,16.769,13.035,16.769,13.418L16.769,14.583C16.769,14.965,16.973,15.319,17.304,15.511L24.551,19.696C24.883,19.888,25.291,19.888,25.622,19.696L26.631,19.114C26.962,18.922,27.166,18.568,27.166,18.186L27.166,17.021C27.166,16.638,26.962,16.285,26.631,16.092Z" fill="currentColor"/><path d="M21.919,3.745L18.151,5.921C18.059,5.762,17.925,5.624,17.759,5.528L16.75,4.947C16.418,4.754,16.01,4.754,15.679,4.947L14.67,5.528C14.339,5.72,14.135,6.074,14.135,6.456L14.135,10.022C14.135,10.404,14.339,10.758,14.67,10.95L15.679,11.532C16.01,11.724,16.418,11.724,16.75,11.532L23.997,7.347C24.328,7.155,24.532,6.801,24.532,6.419L24.532,5.254C24.532,4.871,24.328,4.518,23.997,4.325L22.988,3.744C22.657,3.552,22.249,3.552,21.918,3.744L21.919,3.745Z" fill="currentColor"/><path d="M8.873,1.654L8.873,6.005C8.687,6.005,8.502,6.053,8.337,6.149L7.328,6.731C6.997,6.923,6.793,7.277,6.793,7.659L6.793,8.824C6.793,9.207,6.997,9.56,7.328,9.753L10.417,11.535C10.748,11.727,11.156,11.727,11.487,11.535L12.496,10.954C12.827,10.761,13.032,10.408,13.032,10.025L13.032,1.654C13.032,1.271,12.827,0.918,12.496,0.726L11.487,0.144C11.156,-0.048,10.748,-0.048,10.417,0.144L9.408,0.726C9.077,0.918,8.873,1.271,8.873,1.654Z" fill="currentColor"/><path d="M0.535,11.907L4.303,14.083C4.211,14.243,4.159,14.428,4.159,14.618L4.159,15.783C4.159,16.166,4.363,16.519,4.694,16.712L5.703,17.293C6.034,17.485,6.443,17.485,6.774,17.293L9.862,15.511C10.194,15.318,10.398,14.965,10.398,14.582L10.398,13.417C10.398,13.035,10.194,12.681,9.862,12.489L2.615,8.304C2.284,8.112,1.875,8.112,1.544,8.304L0.535,8.886C0.204,9.078,0,9.432,0,9.814L0,10.979C0,11.362,0.204,11.715,0.535,11.907Z" fill="currentColor"/><path d="M5.247,24.253L9.015,22.077C9.107,22.237,9.241,22.374,9.408,22.47L10.417,23.052C10.748,23.244,11.156,23.244,11.487,23.052L12.496,22.47C12.827,22.278,13.031,21.924,13.031,21.542L13.031,17.976C13.031,17.594,12.827,17.24,12.496,17.048L11.487,16.466C11.156,16.274,10.748,16.274,10.417,16.466L3.169,20.651C2.838,20.843,2.634,21.197,2.634,21.579L2.634,22.744C2.634,23.127,2.838,23.481,3.169,23.673L4.178,24.254C4.509,24.447,4.918,24.447,5.249,24.254L5.247,24.253Z" fill="currentColor"/><path d="M18.296,26.346L18.296,21.995C18.481,21.995,18.666,21.947,18.831,21.851L19.84,21.269C20.171,21.077,20.375,20.724,20.375,20.341L20.375,19.176C20.375,18.793,20.171,18.44,19.84,18.248L16.752,16.465C16.42,16.273,16.012,16.273,15.681,16.465L14.672,17.047C14.341,17.239,14.137,17.592,14.137,17.975L14.137,26.344C14.137,26.727,14.341,27.081,14.672,27.273L15.681,27.854C16.012,28.047,16.42,28.047,16.752,27.854L17.76,27.273C18.092,27.081,18.296,26.727,18.296,26.344L18.296,26.346Z" fill="currentColor"/></svg>`
 
 // Ditto Router "Switchstream" mark: three lanes merging into one point
 // (brand-kit round 4 #06, chosen for the model picker in DITTO-2770).
@@ -118,7 +130,9 @@ export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 // user-facing brand is X. Keep the export name aligned with the Firebase
 // provider id so future maintainers can trace it back.
 export const SiTwitter = createLobeIcon(twitterSvg, "X")
+export const SiInstagram = createLobeIcon(instagramSvg, "Instagram")
 export const SiMicrosoft = createLobeIcon(microsoftColorSvg, "Microsoft")
+export const SiTao = createLobeIcon(taoSvg, "TAO")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
@@ -139,6 +153,7 @@ export const SiX = createLobeIcon(xaiSvg, "xAI")
 export const SiMistral = createLobeIcon(mistralSvg, "Mistral")
 export const SiMoonshot = createLobeIcon(moonshotSvg, "Moonshot")
 export const SiQwen = createLobeIcon(qwenSvg, "Qwen")
+export const SiQwenCloud = createLobeIcon(qwencloudSvg, "QwenCloud")
 export const SiDeepseek = createLobeIcon(deepseekSvg, "DeepSeek")
 export const SiNvidia = createLobeIcon(nvidiaSvg, "NVIDIA")
 export const SiBytedance = createLobeIcon(bytedanceSvg, "ByteDance")

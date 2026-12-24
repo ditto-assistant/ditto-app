@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review Discord recipients before sending",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the selected recipients in webhook approvals",
+          "description": "Discord webhook approvals now stay tied to the selected recipients and show complete recipient labels, making it clearer who will receive a message before you approve it."
+        }
+      ]
+    }
+  ]
+}

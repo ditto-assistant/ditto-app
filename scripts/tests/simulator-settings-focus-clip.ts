@@ -65,6 +65,7 @@ const tabs: SettingsSurfaceTab[] = [
   "consoles",
   "import",
   "passport",
+  "teleport",
   "dev",
   "danger",
   "about",

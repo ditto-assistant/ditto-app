@@ -1,5 +1,6 @@
-import { type Accessor, createEffect, createSignal, deep } from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import { deepData } from "@/lib/queryData"
 import { hasErrorStatus } from "@/types/errors"
 
 type ResettableQuery<D> = {
@@ -30,7 +31,8 @@ export function useRetainedQueryData<Q extends ResettableQuery<unknown>>(
       return {
         nextUID,
         error: query.error,
-        data: query.isSuccess && nextUID ? (deep(query.data) as D) : undefined,
+        data:
+          query.isSuccess && nextUID ? (deepData(query.data) as D) : undefined,
       }
     },
     ({ nextUID, error, data }) => {

@@ -22,6 +22,11 @@ export interface MediaMetadata {
    * display URL, which is a presigned storage URL that expires.
    */
   artifact?: ArtifactFileDownloadTarget & { kg?: string }
+  /**
+   * Custom download handler for media whose URL cannot be fetched directly by
+   * the renderer (e.g., local desktop Discord CDN attachments fetched via IPC).
+   */
+  onDownload?: () => Promise<void> | void
 }
 
 export interface ImageViewerItem extends Omit<MediaMetadata, "gallery"> {

@@ -60,6 +60,19 @@ vi.mock("@tanstack/solid-query", () => ({
 const waitFor: typeof waitForDOM = (callback, options) =>
   waitForDOM(callback, { timeout: 5000, ...options })
 let accountSequence = 0
+const previewBar = () =>
+  within(document.querySelector<HTMLElement>(".preview-bar")!)
+const toolbar = () =>
+  within(document.querySelector<HTMLElement>(".workbook-toolbar")!)
+const formulaBar = () =>
+  within(document.querySelector<HTMLElement>(".workbook-formula")!)
+const firstRow = () => {
+  const row = document.querySelector<HTMLElement>(".workbook-grid tbody tr")
+  if (!row) throw new Error("Workbook grid row not mounted yet")
+  return within(row)
+}
+const sheetTabs = () =>
+  within(document.querySelector<HTMLElement>(".workbook-tabs")!)
 function mount(canSave: boolean | (() => boolean) = true) {
   render(() => (
     <WorkbookEditor
@@ -69,7 +82,7 @@ function mount(canSave: boolean | (() => boolean) = true) {
       canSave={typeof canSave === "function" ? canSave() : canSave}
     />
   ))
-  return screen.getByRole("button", { name: "Save workbook to Library" })
+  return previewBar().getByRole("button", { name: "Save workbook to Library" })
 }
 async function seedDraft(
   baseRevision?: number,
@@ -127,7 +140,7 @@ describe("Workbook editor persistence and permissions", () => {
       })
     )
     await fireEvent.click(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     )
     flush()
     await fireEvent.input(
@@ -160,14 +173,14 @@ describe("Workbook editor persistence and permissions", () => {
     const open = () => render(() => <WorkbookEditor onBack={() => {}} />)
     open()
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
     )
     expect(screen.getByText(/Recovered an older local workbook/)).toBeVisible()
     cleanup()
     // The migration preserves unsaved content across another remount.
     open()
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
     )
     await saveAttachment()
     expect(mocks.create).toHaveBeenCalledTimes(1)
@@ -183,7 +196,7 @@ describe("Workbook editor persistence and permissions", () => {
       />
     ))
   async function saveAttachment() {
-    const save = screen.getByRole("button", {
+    const save = previewBar().getByRole("button", {
       name: "Save workbook copy to Library",
     })
     await waitFor(() => expect(save).toBeEnabled())
@@ -208,14 +221,14 @@ describe("Workbook editor persistence and permissions", () => {
       .mockResolvedValueOnce({ id: "copy-b", revision: 1 })
     openAttachment("attachment-a", "https://example.com/a.xlsx")
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 12" })).toBeVisible()
     )
     await saveAttachment()
     cleanup()
 
     openAttachment("attachment-b", "https://example.com/b.xlsx")
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 34" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 34" })).toBeVisible()
     )
     await saveAttachment()
     expect(mocks.create).toHaveBeenCalledTimes(2)
@@ -227,10 +240,10 @@ describe("Workbook editor persistence and permissions", () => {
     // The originating attachment still reopens its own canonical copy.
     openAttachment("attachment-a", "https://example.com/a.xlsx?refreshed=1")
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 12" })).toBeVisible()
     )
     expect(fetchSource).not.toHaveBeenCalled()
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "19" } })
@@ -239,7 +252,9 @@ describe("Workbook editor persistence and permissions", () => {
     flush()
     await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
     await fireEvent.click(
-      screen.getByRole("button", { name: "Save workbook copy to Library" })
+      previewBar().getByRole("button", {
+        name: "Save workbook copy to Library",
+      })
     )
     flush()
     await waitFor(() =>
@@ -315,40 +330,40 @@ describe("Workbook editor persistence and permissions", () => {
   it("accepts case-only dropdown matches through the cell editor and rejects other values", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    await fireEvent.click(screen.getByRole("button", { name: "Data" }))
+    await fireEvent.click(toolbar().getByRole("button", { name: "Data" }))
     flush()
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "Dropdown values" }),
+      toolbar().getByRole("textbox", { name: "Dropdown values" }),
       {
         target: { value: "Apple, Pear" },
       }
     )
     flush()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Apply dropdown" })
+      toolbar().getByRole("button", { name: "Apply dropdown" })
     )
     flush()
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "apple" } })
     flush()
     await fireEvent.keyDown(input, { key: "Enter" })
     flush()
-    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: apple" })).toBeVisible()
     expect(
       screen.queryByText("Choose a value from the dropdown.")
     ).not.toBeInTheDocument()
-    await fireEvent.click(screen.getByRole("button", { name: "A1: apple" }))
+    await fireEvent.click(firstRow().getByRole("button", { name: "A1: apple" }))
     flush()
     await fireEvent.input(input, { target: { value: "Banana" } })
     flush()
     await fireEvent.keyDown(input, { key: "Enter" })
     flush()
     expect(screen.getByText("Choose a value from the dropdown.")).toBeVisible()
-    expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: apple" })).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: "A1: Banana" })
+      firstRow().queryByRole("button", { name: "A1: Banana" })
     ).not.toBeInTheDocument()
   })
   it("keeps a failed proposal available and only marks successful edits applied", async () => {
@@ -374,17 +389,19 @@ describe("Workbook editor persistence and permissions", () => {
       expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
     )
     expect(
-      screen.getByRole("button", { name: "A1: 99", hidden: true })
+      firstRow().getByRole("button", { name: "A1: 99", hidden: true })
     ).toBeInTheDocument()
   }, 15000)
   it("does not render a stale proposal after undo removes its sheet", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    await fireEvent.click(
+      sheetTabs().getByRole("button", { name: "Add sheet" })
+    )
     flush()
     await propose("Sheet2")
     await fireEvent.click(
-      screen.getByRole("button", {
+      toolbar().getByRole("button", {
         name: "Undo workbook changes",
         hidden: true,
       })
@@ -404,7 +421,7 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(
-      screen.getByRole("button", { name: "Workbook sheets" })
+      previewBar().getByRole("button", { name: "Workbook sheets" })
     )
     flush()
     await fireEvent.input(
@@ -426,19 +443,21 @@ describe("Workbook editor persistence and permissions", () => {
   it("preserves dirty drafts when replacement is cancelled and replaces only on confirmation", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
     flush()
     await fireEvent.keyDown(input, { key: "Enter" })
     flush()
-    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    await fireEvent.click(toolbar().getByRole("button", { name: "View" }))
     flush()
     const confirm = mocks.confirm
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true)
-    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await fireEvent.click(
+      toolbar().getByRole("button", { name: "New workbook" })
+    )
     flush()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
     expect(confirm).toHaveBeenCalledWith(
@@ -448,26 +467,28 @@ describe("Workbook editor persistence and permissions", () => {
         variant: "destructive",
       })
     )
-    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
-    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    expect(firstRow().getByRole("button", { name: "A1: 73" })).toBeVisible()
+    await fireEvent.click(
+      toolbar().getByRole("button", { name: "New workbook" })
+    )
     flush()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
+      expect(firstRow().queryByRole("button", { name: "A1: 73" })).toBeNull()
     )
     expect(input).toHaveValue("")
   })
   it("does not replace a draft after the account changes while confirmation is open", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
     flush()
     await fireEvent.keyDown(input, { key: "Enter" })
     flush()
-    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    await fireEvent.click(toolbar().getByRole("button", { name: "View" }))
     flush()
     let accept!: (approved: boolean) => void
     mocks.confirm.mockReturnValueOnce(
@@ -475,14 +496,16 @@ describe("Workbook editor persistence and permissions", () => {
         accept = resolve
       })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await fireEvent.click(
+      toolbar().getByRole("button", { name: "New workbook" })
+    )
     flush()
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
     const priorInput = (input as HTMLInputElement).value
     mocks.uid = "different-account"
     accept(true)
     await Promise.resolve()
-    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 73" })).toBeVisible()
     expect(input).toHaveValue(priorInput)
   })
   it.each(["graph", "artifact"] as const)(
@@ -491,14 +514,14 @@ describe("Workbook editor persistence and permissions", () => {
       const [canSave, setCanSave] = createSignal(true)
       const save = mount(canSave)
       await waitFor(() => expect(save).toBeEnabled())
-      const input = screen.getByRole("textbox", {
+      const input = formulaBar().getByRole("textbox", {
         name: "Selected cell value or formula",
       })
       await fireEvent.input(input, { target: { value: "73" } })
       flush()
       await fireEvent.keyDown(input, { key: "Enter" })
       flush()
-      await fireEvent.click(screen.getByRole("button", { name: "View" }))
+      await fireEvent.click(toolbar().getByRole("button", { name: "View" }))
       flush()
       let accept!: (approved: boolean) => void
       mocks.confirm.mockReturnValueOnce(
@@ -507,7 +530,7 @@ describe("Workbook editor persistence and permissions", () => {
         })
       )
       await fireEvent.click(
-        screen.getByRole("button", { name: "New workbook" })
+        toolbar().getByRole("button", { name: "New workbook" })
       )
       flush()
       await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
@@ -517,7 +540,7 @@ describe("Workbook editor persistence and permissions", () => {
       flush()
       accept(true)
       await Promise.resolve()
-      expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 73" })).toBeVisible()
       expect(mocks.create).not.toHaveBeenCalled()
       expect(mocks.update).not.toHaveBeenCalled()
     }
@@ -525,45 +548,49 @@ describe("Workbook editor persistence and permissions", () => {
   it("keeps the draft and shows an error when replacement confirmation rejects", async () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
     flush()
     await fireEvent.keyDown(input, { key: "Enter" })
     flush()
-    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    await fireEvent.click(toolbar().getByRole("button", { name: "View" }))
     flush()
     mocks.confirm.mockRejectedValueOnce(new Error("confirmation unavailable"))
-    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await fireEvent.click(
+      toolbar().getByRole("button", { name: "New workbook" })
+    )
     flush()
     expect(
       await screen.findByText("Could not replace this workbook. Try again.")
     ).toBeVisible()
-    expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 73" })).toBeVisible()
   })
   it("can start a local copy from a file that was already read-only", async () => {
     await seedDraft(3, true)
     mount(false)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Download Excel workbook" })
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
       ).toBeEnabled()
     )
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
-    await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
+    await fireEvent.click(toolbar().getByRole("button", { name: "View" }))
     flush()
     mocks.confirm.mockResolvedValueOnce(true)
-    await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    await fireEvent.click(
+      toolbar().getByRole("button", { name: "New workbook" })
+    )
     flush()
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "A1: 42" })).toBeNull()
+      expect(firstRow().queryByRole("button", { name: "A1: 42" })).toBeNull()
     )
     expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
     expect(
-      screen.getByRole("button", { name: "Save workbook to Library" })
+      previewBar().getByRole("button", { name: "Save workbook to Library" })
     ).toBeDisabled()
   })
   it("keeps malformed legacy validation recovery view-only", async () => {
@@ -589,28 +616,30 @@ describe("Workbook editor persistence and permissions", () => {
     ))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "A1: Recover me" })
+        firstRow().getByRole("button", { name: "A1: Recover me" })
       ).toBeVisible()
     )
     expect(
       screen.getByText(/validation rules could not be recovered/)
     ).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Save workbook to Library" })
+      previewBar().getByRole("button", { name: "Save workbook to Library" })
     ).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
-    await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    await fireEvent.click(
+      sheetTabs().getByRole("button", { name: "Add sheet" })
+    )
     flush()
-    expect(screen.queryByRole("button", { name: "Sheet2" })).toBeNull()
+    expect(sheetTabs().queryByRole("button", { name: "Sheet2" })).toBeNull()
     expect(mocks.upload).not.toHaveBeenCalled()
   })
   it("blocks Library writes for a read-only file", async () => {
     const save = mount(false)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Download Excel workbook" })
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
       ).toBeEnabled()
     )
     expect(save).toBeDisabled()
@@ -669,11 +698,11 @@ describe("Workbook editor persistence and permissions", () => {
     mount(false)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Download Excel workbook" })
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
       ).toBeEnabled()
     )
     expect(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
   })
   it("rejects AI results after cells changed during the request", async () => {
@@ -687,7 +716,7 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     )
     flush()
     await fireEvent.input(
@@ -700,7 +729,7 @@ describe("Workbook editor persistence and permissions", () => {
     )
     flush()
     await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
       hidden: true,
     })
@@ -727,7 +756,7 @@ describe("Workbook editor persistence and permissions", () => {
     mocks.update.mockRejectedValueOnce(new Error("QA save failed"))
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
@@ -743,7 +772,7 @@ describe("Workbook editor persistence and permissions", () => {
     cleanup()
     const nextSave = mount()
     await waitFor(() => expect(nextSave).toBeEnabled())
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
   it.each(["qa-workbook", undefined])(
     "recovers imported edits after remount under artifact scope %s and saves a copy",
@@ -770,7 +799,7 @@ describe("Workbook editor persistence and permissions", () => {
       open(3)
       await waitFor(() =>
         expect(
-          screen.getByRole("button", {
+          previewBar().getByRole("button", {
             name: /Save workbook(?: copy)? to Library/,
           })
         ).toBeEnabled()
@@ -780,9 +809,9 @@ describe("Workbook editor persistence and permissions", () => {
       })
       flush()
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
+        expect(firstRow().getByRole("button", { name: "A1: 12" })).toBeVisible()
       )
-      const input = screen.getByRole("textbox", {
+      const input = formulaBar().getByRole("textbox", {
         name: "Selected cell value or formula",
       })
       await fireEvent.input(input, { target: { value: "71" } })
@@ -797,10 +826,10 @@ describe("Workbook editor persistence and permissions", () => {
       // attach its contents to that remote revision for an overwrite.
       open(4)
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "A1: 71" })).toBeVisible()
+        expect(firstRow().getByRole("button", { name: "A1: 71" })).toBeVisible()
       )
       expect(screen.getByText("Imported.xlsx")).toBeVisible()
-      const save = screen.getByRole("button", {
+      const save = previewBar().getByRole("button", {
         name: /Save workbook(?: copy)? to Library/,
       })
       expect(save).toBeEnabled()
@@ -831,25 +860,29 @@ describe("Workbook editor persistence and permissions", () => {
   it("does not clear a cell when the clipboard has no plain text", async () => {
     await seedDraft(3, false)
     mount()
-    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    const cell = await waitFor(() =>
+      firstRow().getByRole("button", { name: "A1: 42" })
+    )
     await fireEvent.paste(cell, {
       clipboardData: { getData: () => "" },
     })
     flush()
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: "Undo workbook changes" })
+      toolbar().queryByRole("button", { name: "Undo workbook changes" })
     ).toBeDisabled()
   })
   it("does not copy a read-only cell when Cut is pressed", async () => {
     await seedDraft(3, false)
     mount(false)
-    const cell = await screen.findByRole("button", { name: "A1: 42" })
+    const cell = await waitFor(() =>
+      firstRow().getByRole("button", { name: "A1: 42" })
+    )
     const setData = vi.fn()
     await fireEvent.cut(cell, { clipboardData: { setData } })
     flush()
     expect(setData).not.toHaveBeenCalled()
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
   it("prevents new AI requests when write access is revoked", async () => {
     const [graph, setGraph] = createSignal({
@@ -861,7 +894,7 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     )
     flush()
     await fireEvent.input(
@@ -880,7 +913,7 @@ describe("Workbook editor persistence and permissions", () => {
       ).toBeNull()
     )
     expect(
-      screen.getByRole("button", { name: "Edit with Ditto" })
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
     expect(mocks.request).not.toHaveBeenCalled()
   })
@@ -903,7 +936,7 @@ describe("Workbook editor persistence and permissions", () => {
       />
     ))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 99" })).toBeVisible()
     )
     expect(fetchSource).toHaveBeenCalledTimes(1)
   })
@@ -934,7 +967,7 @@ describe("Workbook editor persistence and permissions", () => {
       />
     ))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "A1: 99" })).toBeVisible()
+      expect(firstRow().getByRole("button", { name: "A1: 99" })).toBeVisible()
     )
     expect(fetchSource).toHaveBeenCalledTimes(1)
   })
@@ -954,13 +987,13 @@ describe("Workbook editor persistence and permissions", () => {
         />
       ))
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+        expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
       )
       expect(
-        screen.getByRole("button", { name: "Save workbook to Library" })
+        previewBar().getByRole("button", { name: "Save workbook to Library" })
       ).toBeDisabled()
       expect(
-        screen.getByRole("button", { name: "Download Excel workbook" })
+        previewBar().getByRole("button", { name: "Download Excel workbook" })
       ).toBeEnabled()
       expect(screen.getByText(/Library version changed/i)).toBeVisible()
       expect(fetchSource).not.toHaveBeenCalled()
@@ -979,10 +1012,10 @@ describe("Workbook editor persistence and permissions", () => {
     ))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save workbook to Library" })
+        previewBar().getByRole("button", { name: "Save workbook to Library" })
       ).toBeEnabled()
     )
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
@@ -993,10 +1026,10 @@ describe("Workbook editor persistence and permissions", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save workbook to Library" })
+        previewBar().getByRole("button", { name: "Save workbook to Library" })
       ).toBeDisabled()
     )
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
     expect(mocks.update).not.toHaveBeenCalled()
   })
   it("uses the acknowledged revision for the next save", async () => {
@@ -1021,7 +1054,7 @@ describe("Workbook editor persistence and permissions", () => {
     mocks.graph.mockImplementation(graph)
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    const input = screen.getByRole("textbox", {
+    const input = formulaBar().getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
@@ -1032,11 +1065,11 @@ describe("Workbook editor persistence and permissions", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Undo workbook changes" })
+        toolbar().getByRole("button", { name: "Undo workbook changes" })
       ).toBeDisabled()
     )
     await fireEvent.keyDown(input, { key: "z", ctrlKey: true })
     flush()
-    expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
+    expect(firstRow().getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
 })

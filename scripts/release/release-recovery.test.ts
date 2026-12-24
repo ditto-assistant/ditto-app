@@ -14,7 +14,19 @@ import {
   type RecoveryCache,
   reuseReleaseTranslations,
 } from "./reuse-release-translations"
-import { recoveryCommit } from "./publish-release-recovery"
+import {
+  recoveryCommit,
+  resolveSupersededBotThreads,
+} from "./publish-release-recovery"
+import {
+  extractReviewGuidance,
+  validateRecovery,
+} from "./prepare-release-recovery"
+import { RELEASE_BOT } from "./auto-merge-release-notes.mjs"
+import {
+  purgeDefectiveTranslations,
+  readHeadCatalog,
+} from "./generate-release-translations"
 
 const entry = (source: string, context?: string) => ({
   source,
@@ -124,6 +136,356 @@ describe("verified translation reuse", () => {
       expect(f.read("src/locales/es.json")).toEqual({ Hello: "Hola de main" })
     } finally {
       rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("refuses to reuse corrupted or review-excluded translations and applies verified bot suggestions", () => {
+    const f = fixture()
+    try {
+      // Corrupt de translation in cache -> must not be reused
+      ;(
+        f.cache.translations["src/locales/de.json"] as Record<string, string>
+      ).New = "Neu范围"
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(0)
+      expect(f.read("src/locales/de.json")).toEqual({ Hello: "Hallo main" })
+
+      // Provide a verified bot suggestion -> replaces corrupted value cleanly
+      f.cache.suggestedTranslations = { de: { New: "Neu" } }
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(2)
+      expect(f.read("src/locales/de.json")).toEqual({
+        Hello: "Hallo main",
+        New: "Neu",
+      })
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("refuses to reuse cached translations for an excluded locale", () => {
+    const f = fixture()
+    try {
+      f.cache.excludedLocales = ["de"]
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(0)
+      expect(f.read("src/locales/de.json")).toEqual({ Hello: "Hallo main" })
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("extracts review guidance from bot threads and skips flagged notes/keys", () => {
+    const head = "a".repeat(40)
+    const rawZh = ["{", '  "Auto note": "在路由请求时учиты功能"', "}"].join(
+      "\n"
+    )
+    const fakeApi = ((endpoint: string) => {
+      if (endpoint === "graphql") {
+        return {
+          data: {
+            repository: {
+              pullRequest: {
+                mergeStateStatus: "BLOCKED",
+                reviewThreads: {
+                  nodes: [
+                    {
+                      id: "T_zh",
+                      isResolved: false,
+                      path: "src/locales/zh-CN.json",
+                      line: 2,
+                      originalLine: 2,
+                      comments: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            createdAt: "2026-11-23T18:56:09Z",
+                            author: { __typename: "Bot", login: "ditto-code" },
+                            body: 'Fix Cyrillic:\n```suggestion\n  "Auto note": "在路由请求时考虑到功能",\n```',
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      id: "T_note",
+                      isResolved: false,
+                      path: "src/components/WhatsNew/versions/3.134.1.json",
+                      line: 5,
+                      originalLine: 5,
+                      comments: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            createdAt: "2026-11-23T18:56:09Z",
+                            author: { __typename: "Bot", login: "ditto-code" },
+                            body: "Fix wording",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        }
+      }
+      if (endpoint.includes("contents/src/locales/zh-CN.json")) {
+        return {
+          encoding: "base64",
+          content: Buffer.from(rawZh).toString("base64"),
+        }
+      }
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as never
+
+    const guidance = extractReviewGuidance(
+      4415,
+      head,
+      { sourceLocale: "en", targetLocales: ["zh-CN"] },
+      { "Auto note": "Account for model support when routing your request." },
+      fakeApi
+    )
+    expect(guidance.unresolvedBot).toBe(2)
+    expect(
+      guidance.flaggedNotes.has("src/components/WhatsNew/versions/3.134.1.json")
+    ).toBe(true)
+    expect(guidance.suggestedTranslations["zh-CN"]["Auto note"]).toBe(
+      "在路由请求时考虑到功能"
+    )
+  })
+
+  it("purges defective translations while preserving the shared lock and healthy locales", () => {
+    const f = fixture()
+    try {
+      f.write("src/locales/de.json", { Hello: "Hallo范围" })
+      f.write("src/locales/es.json", { Hello: "Hola" })
+      f.write("src/locales/en.json", { Hello: "Hello" })
+      const issues = purgeDefectiveTranslations(
+        { sourceLocale: "en", targetLocales: ["es", "de"] },
+        f.cwd
+      )
+      expect(issues).toHaveLength(1)
+      expect(issues[0].locale).toBe("de")
+      expect(f.read("src/locales/de.json")).toEqual({})
+      expect(f.read("src/locales/es.json")).toEqual({ Hello: "Hola" })
+      expect(f.read("src/locales/.solid-translate.lock").keys.Hello).toEqual(
+        entry("Hello")
+      )
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("resolves only pre-push bot-only review threads after recovery push without refetching PR inventory", () => {
+    const resolvedIds: string[] = []
+    let inventoryCalls = 0
+    let singleThreadCalls = 0
+    const allThreads = [
+      {
+        id: "T_old_bot",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:00:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_old_bot_2",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:01:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_human",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:00:00Z",
+              author: { __typename: "User", login: "Peyton-Spencer" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_new_bot",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T19:05:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+    ]
+    const fakeApi = ((
+      endpoint: string,
+      options?: { body?: { query?: string; variables?: { threadId?: string } } }
+    ) => {
+      if (
+        endpoint === "graphql" &&
+        options?.body?.query?.includes("mutation")
+      ) {
+        resolvedIds.push(options.body.variables?.threadId ?? "")
+        return {
+          data: {
+            resolveReviewThread: {
+              thread: {
+                id: options.body.variables?.threadId,
+                isResolved: true,
+              },
+            },
+          },
+        }
+      }
+      if (
+        endpoint === "graphql" &&
+        options?.body?.query?.includes("node(id:$threadId)")
+      ) {
+        singleThreadCalls++
+        const node = allThreads.find(
+          (t) => t.id === options.body?.variables?.threadId
+        )
+        return { data: { node } }
+      }
+      inventoryCalls++
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              mergeStateStatus: "BLOCKED",
+              reviewThreads: {
+                nodes: allThreads,
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          },
+        },
+      }
+    }) as never
+
+    expect(
+      resolveSupersededBotThreads(4415, "2026-11-23T19:00:00Z", fakeApi)
+    ).toEqual(["T_old_bot", "T_old_bot_2"])
+    expect(resolvedIds).toEqual(["T_old_bot", "T_old_bot_2"])
+    expect(inventoryCalls).toBe(1)
+    expect(singleThreadCalls).toBe(3)
+  })
+
+  it("allows recovery validation on PRs with translation quality defects while still rejecting structural defects", () => {
+    const head = "a".repeat(40)
+    const pkg = (version: string) => `{\n  "version": "${version}"\n}\n`
+    const snapshot = {
+      pr: {
+        number: 4419,
+        state: "open",
+        draft: false,
+        changed_files: 1,
+        user: {
+          id: RELEASE_BOT,
+          type: "Bot",
+          login: "ditto-release-notes[bot]",
+        },
+        title: "chore(release): v3.135.0 release notes and translations",
+        head: {
+          ref: "release-notes/v3.135.0",
+          sha: head,
+          repo: { id: 433285336 },
+        },
+        base: {
+          ref: "main",
+          repo: { id: 433285336, full_name: "ditto-assistant/ditto-app" },
+        },
+      },
+      files: [{ filename: "src/locales/zh-CN.json", status: "modified" }],
+      basePackage: pkg("3.128.5"),
+      headPackage: pkg("3.128.5"),
+      mainPackage: pkg("3.128.5"),
+      releaseTag: "refs/tags/v3.135.0",
+      notesTags: [],
+      notes: {},
+      translationConfig: { sourceLocale: "en", targetLocales: ["zh-CN"] },
+      translations: {
+        "src/locales/en.json": { Hello: "Hello" },
+        "src/locales/zh-CN.json": { Hello: "你好учиты" },
+        "src/locales/.solid-translate.lock": {
+          version: 1,
+          sourceLocale: "en",
+          keys: { Hello: entry("Hello") },
+        },
+      },
+      baseTranslations: { "src/locales/zh-CN.json": {} },
+    }
+    expect(
+      validateRecovery(snapshot as never, {
+        number: 4419,
+        head,
+        mode: "supersede",
+      })
+    ).toEqual({
+      number: 4419,
+      head,
+      branch: "release-notes/v3.135.0",
+      mode: "supersede",
+    })
+
+    const forged = structuredClone(snapshot)
+    forged.translations["src/locales/.solid-translate.lock"].keys.Hello.hash =
+      "forged"
+    expect(() =>
+      validateRecovery(forged as never, {
+        number: 4419,
+        head,
+        mode: "supersede",
+      })
+    ).toThrow(/Unsafe recovery scope/)
+  })
+
+  it("reads committed locale catalogs larger than Node's 1 MiB default maxBuffer", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "release-head-catalog-"))
+    const git = (args: string[]) =>
+      execFileSync("git", args, { cwd, stdio: "ignore" })
+    try {
+      git(["init", "-q", "-b", "main"])
+      git(["config", "user.name", "test"])
+      git(["config", "user.email", "test@example.test"])
+      mkdirSync(join(cwd, "src/locales"), { recursive: true })
+      const large: Record<string, string> = {}
+      const payload = "x".repeat(1024)
+      for (let i = 0; i < 1600; i++) {
+        large[`key_${i}`] = payload
+      }
+      const raw = JSON.stringify(large, null, 2) + "\n"
+      expect(Buffer.byteLength(raw)).toBeGreaterThan(1.5 * 1024 * 1024)
+      writeFileSync(join(cwd, "src/locales/es.json"), raw)
+      git(["add", "src/locales/es.json"])
+      git(["commit", "-q", "-m", "add large locale"])
+
+      const loaded = readHeadCatalog("es", cwd)
+      expect(loaded.key_0).toBe(payload)
+      expect(loaded.key_1599).toBe(payload)
+      expect(readHeadCatalog("missing", cwd)).toEqual({})
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
     }
   })
 })

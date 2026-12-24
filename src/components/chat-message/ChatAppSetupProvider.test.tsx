@@ -21,10 +21,8 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { CONNECTOR_OAUTH_POPUP_DONE_KEY } from "@/lib/connectorOAuth"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 // DITTO-2778: during conversational onboarding a chat app connects inside the
 // setup chat's card: no dialog over the chat, no link to Settings, and an
@@ -39,6 +37,12 @@ const composio = vi.hoisted(() => ({ mutate: vi.fn() }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => composio,
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),
@@ -138,7 +142,7 @@ beforeAll(async () => {
 }, 60_000)
 
 beforeEach(() => {
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
   setApps([chatApp("telegram", "Telegram"), chatApp("slack", "Slack")])
   setPaid(false)
   handleConnect.mockReset()
@@ -303,16 +307,16 @@ describe("connecting a chat app during setup", () => {
     expect(takeOnboardingReturn()).toBe("/")
   })
 
-  it("says a chat app needs a paid plan, with no way into Settings", async () => {
+  it("shows an unavailable chat app without an upsell", async () => {
     setPaid(true)
     const { container } = render(() => (
       <ChatAppConnectionsCard apps={[tile("telegram", "Telegram")]} />
     ))
     // A receipt that says so, not a control that opens a form.
     const receipt = await screen.findByRole("group", {
-      name: "Telegram: On paid plans",
+      name: "Telegram: Unavailable for this account",
     })
-    expect(receipt).toHaveTextContent("On paid plans")
+    expect(receipt).toHaveTextContent("Unavailable for this account")
     expect(
       screen.queryByRole("button", { name: "Connect Telegram" })
     ).toBeNull()
@@ -410,7 +414,7 @@ describe("connecting a chat app during setup", () => {
 
   it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
     // The setup chat (DITTO-2778) ships behind its flag.
-    setTestFlags({ chat_app_discovery: true, inbox_first_setup: true })
+    setTestFlags({ inbox_first_setup: true })
     const gmail: ChatAppDiscoveryApp = {
       slug: "gmail",
       name: "Gmail",

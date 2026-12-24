@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose which chat apps can connect",
+      "features": [
+        {
+          "type": "new",
+          "title": "Control chat app access",
+          "description": "When connecting an app, choose which of your available chat apps it can access. You can review connected chat app access in Settings and update which chat tools are available to each connection or key."
+        }
+      ]
+    }
+  ]
+}

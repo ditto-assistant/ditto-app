@@ -8,6 +8,7 @@ import {
   CompanyDomainsListSchema,
   CompanyInvitationsListSchema,
   CompanyInviteLinksListSchema,
+  type CompanyInviteShowcaseInput,
   CompanyInvitesListSchema,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
@@ -15,7 +16,6 @@ import {
   CompanyMCPConnectionRequestsListSchema,
   type CompanyMember,
   CompanyMembersListSchema,
-  type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
   createCompany,
   createCompanyInviteLink,
@@ -31,6 +31,7 @@ import {
   revokeCompanyInvite,
   revokeCompanyInviteLink,
   updateCompany,
+  updateCompanyInviteLink,
   updateCompanyMember,
   updateCompanySlug,
   upgradeHandleToCompany,
@@ -173,19 +174,12 @@ export function useCompanyInvites(companyId: Accessor<string>) {
   })
 }
 
-export function useCompanyMetrics(companyId: Accessor<string>) {
+export function useSpaceMetrics(url: string) {
   return useDittoQuery({
-    queryKey: () => ["companyMetrics", companyId()],
-    url: () =>
-      `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
+    queryKey: ["spaceSubscriberMetrics", url],
+    url: () => url,
     schema: CompanySubscriberMetricsSchema,
-    enabled: () => companyId().length > 0,
-    fallback: {
-      kgID: "",
-      currentSubscribers: 0,
-      series: [],
-    } as CompanySubscriberMetrics,
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
 }
 
@@ -448,8 +442,30 @@ export function useCreateCompanyInviteLink(companyId: Accessor<string>) {
       allowedEmails?: string[]
       role: string
       expiresInDays?: number
+      maxUses?: number
+      showcase?: CompanyInviteShowcaseInput
     }) => {
       const r = await createCompanyInviteLink(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInviteLinks", companyId()],
+      }),
+  }))
+}
+
+export function useUpdateCompanyInviteLink(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      linkId: string
+      showcase: CompanyInviteShowcaseInput | null
+    }) => {
+      const r = await updateCompanyInviteLink(companyId(), input.linkId, {
+        showcase: input.showcase,
+      })
       if (r.err) throw r.err
       return r.ok
     },

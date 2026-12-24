@@ -5,6 +5,8 @@ import {
   BrowserLoginSchema,
   GrantSchema,
   KeyringSchema,
+  ReissueRecoveryKitResponseSchema,
+  RotatePassphraseResponseSchema,
   SecretMetadataSchema,
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
@@ -51,6 +53,8 @@ describe("secrets API contract", () => {
       "grants_list",
       "keyring_absent",
       "keyring_present",
+      "keyring_recovery_kit",
+      "keyring_rotate",
       "keyring_setup",
       "secret_patch",
       "secret_put",
@@ -82,6 +86,22 @@ describe("secrets API contract", () => {
     const setup = expectValid(SetupKeyringResponseSchema, "keyring_setup")
     expect(setup.recoveryCode).toMatch(/^ditto_rec_/)
     expect(setup.keyring.configured).toBe(true)
+  })
+
+  it("matches the replacement recovery kit and passphrase rotation responses", () => {
+    const setup = expectValid(SetupKeyringResponseSchema, "keyring_setup")
+    const reissued = expectValid(
+      ReissueRecoveryKitResponseSchema,
+      "keyring_recovery_kit"
+    )
+    expect(reissued.recoveryCode).toMatch(/^ditto_rec_/)
+    expect(reissued.recoveryCode).not.toBe(setup.recoveryCode)
+    expect(Number.isNaN(Date.parse(reissued.issuedAt))).toBe(false)
+    const rotated = expectValid(
+      RotatePassphraseResponseSchema,
+      "keyring_rotate"
+    )
+    expect(rotated.status).toBe("rotated")
   })
 
   it("matches secret metadata and never carries a value", () => {
@@ -177,6 +197,9 @@ describe("secrets API contract", () => {
       "denied_sealed",
       "denied_not_found",
       "failed_unlock",
+      "failed_recovery",
+      "passphrase_recovered",
+      "recovery_kit_reissued",
     ])
     for (const entry of log.entries) {
       expect(known.has(entry.outcome)).toBe(true)

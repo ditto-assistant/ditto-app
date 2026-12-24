@@ -9,7 +9,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo, {
@@ -19,94 +18,43 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { useBrandedConnectors } from "@/api/brandedConnectors"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import {
+  findOfficialMcpServer,
+  officialMcpAppStatus,
+} from "@/components/apps/officialMcpApps"
+import { brandedConnectorForKey } from "@/lib/brandedConnectors"
+import {
+  pendingComposioAppConnect,
+  pendingComposioAppReconnect,
+} from "@/hooks/useComposioConnectionCompletion"
+import {
+  FLAG_GSC_CONNECTOR_RECOVERY,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
-import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { GSC_CONNECTOR_SLUG } from "@/lib/desktopComposioConnect"
 import { queryData } from "@/lib/queryData"
-import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 import type { JSX } from "@solidjs/web"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 // Only conversational onboarding connects chat apps in the card, so its forms
 // stay out of the chat bundle.
 const ChatAppSetupProvider = lazy(() => import("./ChatAppSetupProvider"))
 
-const AppSchema = z.object({
-  setupInstructions: z.string().optional(),
-  slug: z.string().min(1).max(64),
-  name: z.string().trim().min(1).max(200),
-  source: z.enum(["ditto", "composio"]),
-})
-const DiscoveryAppSchema = z.discriminatedUnion("connectionStatus", [
-  AppSchema.extend({
-    connectionStatus: z.literal("available"),
-    connectUrl: z.string(),
-  }),
-  AppSchema.extend({ connectionStatus: z.literal("connected") }),
-  AppSchema.extend({ connectionStatus: z.literal("needs_attention") }),
-  AppSchema.extend({ connectionStatus: z.literal("connecting") }),
-  AppSchema.extend({ connectionStatus: z.literal("unknown") }),
-])
-export type ChatAppDiscoveryApp = z.infer<typeof DiscoveryAppSchema>
-
-/** Only the server's flagged discovery contract can offer these local routes. */
-export function parseChatAppDiscoveryApps(
-  value: unknown
-): ChatAppDiscoveryApp[] {
-  return parseConnectorApps(value, "chat_discovery")
-}
-
-export function parseChatConnectorPanelApps(
-  value: unknown
-): ChatAppDiscoveryApp[] {
-  return parseConnectorApps(value, "connector_panel")
-}
-
-function parseConnectorApps(
-  value: unknown,
-  kind: string
-): ChatAppDiscoveryApp[] {
-  const record = findStructuredOutputRecord(
-    value,
-    (record) => record.kind === kind
-  )
-  if (
-    record?.kind !== kind ||
-    record.showConnectActions !== true ||
-    !Array.isArray(record.apps) ||
-    record.apps.length > 5
-  )
-    return []
-  return record.apps.flatMap<ChatAppDiscoveryApp>((value) => {
-    const parsed = DiscoveryAppSchema.safeParse(value)
-    if (!parsed.success) return []
-    const app = parsed.data
-    if (normalizeConnectSlug(app.slug) !== app.slug) return []
-    if (app.connectionStatus !== "available") return [app]
-    const expected = `/connections/apps?connect=${encodeURIComponent(app.slug)}&connectSource=${app.source}`
-    return app.connectUrl === expected ? [app] : []
-  })
-}
-
-export function isChatAppDiscoveryTool(name: string | undefined): boolean {
-  return name === "search_tools" || name === "discover_apps"
-}
-
-export function isChatConnectorPanelTool(name: string | undefined): boolean {
-  return name === "present_connector_panel"
-}
-
 /** Verified connected apps are receipts; available apps remain connection controls. */
 export function ChatAppConnectionsCard(props: {
   apps: ChatAppDiscoveryApp[]
   /**
-   * The flag that admits this card. Defaults to chat_app_discovery, which owns
-   * tiles Ditto presents in a reply; chat-first onboarding passes its own.
+   * A rollout flag that admits this card. Tiles Ditto presents in a reply are
+   * always admitted (chat_app_discovery is retired); setup passes its own.
    */
   flag?: string
   /** The card's heading; defaults to "Apps for this request". */
@@ -117,7 +65,8 @@ export function ChatAppConnectionsCard(props: {
    */
   footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
-  const enabled = useFeature(props.flag ?? "chat_app_discovery")
+  const flag = props.flag
+  const enabled = flag ? useFeature(flag) : () => true
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
   // chat app connects inside this card, never in a dialog or in Settings.
   const onboardingPhase = useConversationalOnboarding()
@@ -125,11 +74,16 @@ export function ChatAppConnectionsCard(props: {
   return (
     <Show when={enabled() && props.apps.length > 0}>
       <Show when={inOnboarding()} fallback={<CardBody {...props} />}>
-        <Loading fallback={<CardBody {...props} setupLoading />}>
-          <ChatAppSetupProvider>
-            <CardBody {...props} />
-          </ChatAppSetupProvider>
-        </Loading>
+        <OptionalLazyBoundary
+          name="ChatAppSetupProvider"
+          fallback={<CardBody {...props} setupLoading />}
+        >
+          <Loading fallback={<CardBody {...props} setupLoading />}>
+            <ChatAppSetupProvider>
+              <CardBody {...props} />
+            </ChatAppSetupProvider>
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </Show>
   )
@@ -151,6 +105,9 @@ function CardBody(props: {
   // ships behind its flag, and off, a connection asks for Ditto's reply here
   // as it always has.
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const gscRecovery = useFeature(FLAG_GSC_CONNECTOR_RECOVERY)
+  const isGscRecovery = (slug: string) =>
+    gscRecovery() && slug === GSC_CONNECTOR_SLUG
   const panelBase = createUniqueId()
   const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
@@ -170,6 +127,80 @@ function CardBody(props: {
     limit: 5,
     enabled: slugs().length > 0,
   }))
+  const brandedMcpConnectorIds = createMemo(() =>
+    [
+      ...new Set(
+        props.apps
+          .filter(
+            (app) => app.source === "ditto" && app.slug.startsWith("mcp-")
+          )
+          .map((app) => app.slug.slice("mcp-".length))
+          .filter(Boolean)
+      ),
+    ].sort()
+  )
+  const mcpServers = useMCPServersList(
+    () => brandedMcpConnectorIds().length > 0,
+    {
+      refetchOnMount: "always",
+      refetchOnWindowFocus: "always",
+    }
+  )
+  const brandedConnectors = useBrandedConnectors(
+    () => brandedMcpConnectorIds().length > 0
+  )
+  const liveBrandedMcpStatuses = createMemo(() => {
+    void user()?.uid
+    const ids = brandedMcpConnectorIds()
+    const statuses = new Map<string, string>()
+    const data = queryData(mcpServers)
+    if (
+      ids.length === 0 ||
+      !user()?.uid ||
+      mcpServers.isPending ||
+      mcpServers.isPlaceholderData ||
+      (mcpServers.isError && !mcpServers.dataUpdatedAt) ||
+      !data
+    ) {
+      return statuses
+    }
+    const servers = data.servers
+    const catalogById = new Map(
+      (queryData(brandedConnectors)?.connectors ?? []).map((connector) => [
+        connector.id.toLowerCase(),
+        connector,
+      ])
+    )
+    const catalogPending = brandedConnectors.isPending
+    for (const id of ids) {
+      const connector =
+        catalogById.get(id.toLowerCase()) ?? brandedConnectorForKey(id)
+      const best = connector
+        ? findOfficialMcpServer(connector, servers)
+        : (() => {
+            const matches = servers.filter(
+              (server) =>
+                server.connector?.id.toLowerCase() === id.toLowerCase()
+            )
+            return (
+              matches.find(
+                (server) =>
+                  officialMcpAppStatus(server, server.connector) === "connected"
+              ) ??
+              matches.find((server) => server.config.auth_type === "oauth") ??
+              matches[0]
+            )
+          })()
+      if (!best) {
+        if (!connector && catalogPending) continue
+        statuses.set(`mcp-${id}`, "available")
+        continue
+      }
+      const next = officialMcpAppStatus(best, connector ?? best.connector)
+      statuses.set(`mcp-${id}`, next === "attention" ? "needs_attention" : next)
+    }
+    return statuses
+  })
   const liveApps = createMemo(() => {
     void user()?.uid
     const selected = slugs()
@@ -192,10 +223,12 @@ function CardBody(props: {
         return t(msg("Needs attention"))
       case "connecting":
         return t(msg("Connecting"))
+      case "not_finished":
+        return t(msg("Not finished"))
       case "setup_required":
         return t(msg("Setup required"))
       case "paid_plan":
-        return t(msg("On paid plans"))
+        return t(msg("Unavailable for this account"))
       case "coming_soon":
         return t(msg("Coming soon"))
       case "unknown":
@@ -205,17 +238,25 @@ function CardBody(props: {
     }
   }
   const effectiveStatus = (app: ChatAppDiscoveryApp): string => {
-    if (app.source !== "composio")
-      return setup?.status(app.slug) ?? app.connectionStatus
+    if (app.source !== "composio") {
+      return (
+        setup?.status(app.slug) ??
+        liveBrandedMcpStatuses().get(app.slug) ??
+        app.connectionStatus
+      )
+    }
     const current =
       liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
     const uid = user()?.uid
+    if (uid && isGscRecovery(app.slug) && current === "connecting") {
+      const connectAttempt = pendingComposioAppConnect(uid, app.slug)
+      if (connectAttempt?.notFinished) return "not_finished"
+    }
     const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
-    return current === "connected" && attempt
-      ? attempt.verifying
-        ? "connecting"
-        : "needs_attention"
-      : current
+    if (attempt && (current === "connected" || current === "connecting")) {
+      return attempt.verifying ? "connecting" : "needs_attention"
+    }
+    return current
   }
   const connected = createMemo(() =>
     props.apps.filter((app) => effectiveStatus(app) === "connected")
@@ -353,7 +394,13 @@ function CardBody(props: {
                       </Button>
                     </Match>
                     <Match
-                      when={!inSetup() && app.connectionStatus === "available"}
+                      when={
+                        !inSetup() &&
+                        app.connectionStatus === "available" &&
+                        (status() === "available" ||
+                          (app.slug.startsWith("mcp-") &&
+                            status() === "needs_attention"))
+                      }
                     >
                       <Button
                         as="a"
@@ -381,6 +428,21 @@ function CardBody(props: {
                   // The setup chat answers in this card, not with a reply
                   // elsewhere.
                   reply={!(inSetup() && setupChat())}
+                  gscRecovery={isGscRecovery(app.slug)}
+                  pendingConnectionId={
+                    isGscRecovery(app.slug)
+                      ? ((user()?.uid
+                          ? pendingComposioAppConnect(user()!.uid, app.slug)?.id
+                          : undefined) ??
+                        liveApps()
+                          .get(app.slug)
+                          ?.connections.find(
+                            (connection) =>
+                              connection.status === "INITIATED" ||
+                              connection.status === "INITIALIZING"
+                          )?.id)
+                      : undefined
+                  }
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}

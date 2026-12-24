@@ -11,6 +11,7 @@ type MockQuery<T> = {
   isLoading: boolean
   isSuccess: boolean
   isError: boolean
+  isRefetchError: boolean
   data: T | undefined
 }
 
@@ -30,6 +31,7 @@ const {
   state,
   mockUpdateSettingsMutate,
   mockRevokeFriendShareMutate,
+  mockShare,
   mockShowConfirmationDialog,
   mutationStub,
 } = vi.hoisted(() => {
@@ -38,6 +40,7 @@ const {
     isLoading: true,
     isSuccess: false,
     isError: false,
+    isRefetchError: false,
     data: undefined,
   })
   const successQuery = <T,>(data: T): MockQuery<T> => ({
@@ -45,6 +48,7 @@ const {
     isLoading: false,
     isSuccess: true,
     isError: false,
+    isRefetchError: false,
     data,
   })
   const errorQuery = <T,>(data?: T): MockQuery<T> => ({
@@ -52,6 +56,8 @@ const {
     isLoading: false,
     isSuccess: false,
     isError: true,
+    // v6: an error with cached data is a refetch error; without, a cold error.
+    isRefetchError: data !== undefined,
     data,
   })
   return {
@@ -64,6 +70,7 @@ const {
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
+    mockShare: vi.fn(async () => {}),
     mockShowConfirmationDialog: vi.fn(),
     mutationStub: () => ({ mutate: vi.fn(), isPending: false }),
   }
@@ -113,7 +120,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
     mutate: mockRevokeFriendShareMutate,
     isPending: false,
   }),
-  useShareKnowledgeGraphWithFriend: mutationStub,
+  useShareKnowledgeGraphWithFriend: () => ({
+    mutate: mockShare,
+    isPending: false,
+  }),
   useDismissKnowledgeGraphShare: mutationStub,
   useKnowledgeGraphSharesToMe: () => pendingQuery(),
   useKnowledgeGraphSubscribers: () => pendingQuery(),
@@ -128,14 +138,34 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
   useShareGraph: mutationStub,
+  useSpacePrivacySettings: () => pendingQuery(),
+  useUpdateSpacePrivacySettings: mutationStub,
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({
   useCompanies: () => pendingQuery(),
+  useSpaceMetrics: () => successQuery({ currentSubscribers: 0, series: [] }),
 }))
 
-vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => pendingQuery(),
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/hooks/useAccessibleKnowledgeGraphs")
+  >()),
+  useAccessibleKnowledgeGraphs: () =>
+    successQuery({
+      knowledgeGraphs: [
+        {
+          alias: "main",
+          kgID: "user_memories_test-uid",
+          mode: "personal",
+          role: "owner",
+          isMain: true,
+          appID: "",
+          canRead: true,
+          canWrite: true,
+        },
+      ],
+    }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -149,7 +179,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
-  activeGraphAlias: () => "",
+  activeGraphAlias: () => "main",
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -169,13 +199,27 @@ vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
 }))
 
 vi.mock("@/components/UsernameAutocomplete", () => ({
-  UsernameAutocomplete: (props: { value: string }) => (
-    <input value={props.value} />
+  UsernameAutocomplete: (props: {
+    value: string
+    onInput: (value: string) => void
+  }) => (
+    <input
+      value={props.value}
+      onInput={(e) => props.onInput(e.currentTarget.value)}
+    />
   ),
 }))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import {
+vi.mock("@/components/mobile/MobileEgressTunnel", () => ({
+  default: () => null,
+}))
+
+vi.mock("@/components/spaceTemplates/SpaceTemplatesSection", () => ({
+  SpaceTemplatesSection: () => <div>Templates</div>,
+}))
+
+import KnowledgeGraphsTabContent, {
   canEditVisibility,
   GraphIdentity,
   GraphSharingPanel,
@@ -198,6 +242,21 @@ const subscription = (
   createdAt: "",
   updatedAt: "",
   ...over,
+})
+
+it("mounts Space adoption on the personal Space when opening sharing settings", async () => {
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <KnowledgeGraphsTabContent />
+    </QueryClientProvider>
+  ))
+  expect(await screen.findByText("Space adoption")).toBeInTheDocument()
+  const subscribe = screen.getByText("Subscribe to a Space")
+  expect(subscribe.closest("details")).toBeNull()
+  expect(
+    subscribe.compareDocumentPosition(screen.getByText("Templates")) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
 })
 
 describe("GraphIdentity", () => {
@@ -393,6 +452,37 @@ describe("GraphSharingPanel", () => {
       title: "Keep title",
       description: "Keep description",
     })
+  })
+
+  it("requires explicit consent for the entire Personal Space and named friend", async () => {
+    state.settings = successQuery<SharingSettings>({
+      publicSubscriptionsEnabled: false,
+      title: "",
+      description: "",
+    })
+    state.friendShares = successQuery<FriendShare[]>([])
+    renderPanel()
+    fireEvent.click(screen.getByRole("radio", { name: "Specific friends" }))
+    flush()
+    const input = screen.getByRole("textbox")
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    expect(mockShare).not.toHaveBeenCalled()
+    const dialog = mockShowConfirmationDialog.mock.calls[0][0]
+    expect(dialog.title).toContain("entire Personal Space")
+    expect(dialog.content).toContain("@maya")
+    expect(dialog.content).toContain("future")
+    expect(dialog.content).toContain("Revoke")
+    fireEvent.input(input, { target: { value: "@other" } })
+    flush()
+    await dialog.onConfirm()
+    expect(mockShare).not.toHaveBeenCalled()
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    await mockShowConfirmationDialog.mock.calls[1][0].onConfirm()
+    expect(mockShare).toHaveBeenCalledWith("maya")
   })
 
   it("revokes each loaded friend share via the confirmed make-private flow", () => {

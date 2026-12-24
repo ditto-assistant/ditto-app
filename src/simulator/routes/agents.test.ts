@@ -34,8 +34,8 @@ import {
   getAgentThreads,
   listAgentAccounts,
   pauseAgentAccount,
-  revokeAgentAccount,
   resumeAgentAccount,
+  revokeAgentAccount,
   setAgentThreads,
   updateAgentAccount,
 } from "@/api/agentAccounts"
@@ -141,7 +141,7 @@ const { fetchWithDittoHeadersForUser } = simulatorFetch
 const uid = SIMULATOR_USER_ID
 const principal = {
   uid,
-  email: "maya@northstarlabs.ai",
+  email: "maya@northstar.example",
   getIdToken: async () => "simulator-token",
 }
 const statusOf = (error: unknown) => getErrorStatus(error)

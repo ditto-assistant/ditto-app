@@ -1,3 +1,4 @@
+import { spaceTrial, type SpaceTrial } from "./spaceTrial"
 import { createSignal, flush } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import type { ContentV2 } from "@/types/memory"
@@ -51,6 +52,7 @@ export interface TemporaryChatMessage {
 }
 
 export interface TemporaryChat {
+  spaceTrial?: SpaceTrial
   id: string
   title: string
   /** ms since epoch. */
@@ -186,6 +188,7 @@ function parseChat(raw: unknown): TemporaryChat | null {
     id: value.id,
     title: typeof value.title === "string" ? value.title : "",
     createdAt: value.createdAt,
+    spaceTrial: spaceTrial(value.spaceTrial),
     expiresAt: value.expiresAt,
     messages: value.messages
       .map(parseMessage)
@@ -396,11 +399,15 @@ export function temporaryChatTitleFor(text: string): string {
 }
 
 /** Start a chat and make it active. Its clock starts now. */
-export function createTemporaryChat(now = Date.now()): TemporaryChat {
+export function createTemporaryChat(
+  now = Date.now(),
+  trial?: SpaceTrial
+): TemporaryChat {
   const chat: TemporaryChat = {
     id: newID(),
     title: "",
     createdAt: now,
+    spaceTrial: trial,
     expiresAt: now + TEMPORARY_CHAT_TTL_MS,
     messages: [],
     uploads: [],

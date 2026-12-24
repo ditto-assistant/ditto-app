@@ -79,6 +79,25 @@ function Controls() {
         Open CSV
       </button>
       <button
+        onClick={() =>
+          viewer.setMediaUrl("https://api.example.test/download/3", {
+            contentType: "application/json",
+            filename: "ledger.json",
+          })
+        }
+      >
+        Open JSON
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl(
+            "https://storage.example/RECORDS.JSON?signature=test"
+          )
+        }
+      >
+        Open old JSON
+      </button>
+      <button
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
@@ -524,6 +543,29 @@ describe("URL-only document preview", () => {
     ).toBeInTheDocument()
   })
 
+  it("displays native JSON as literal text with its original name", async () => {
+    const data = '{"label":"<b>not markup</b>","n":9007199254740993}'
+    authenticatedFetch.mockResolvedValue(new Response(data))
+    setup()
+    fireEvent.click(screen.getByText("Open JSON"))
+    flush()
+    expect((await screen.findByText(data)).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "ledger.json" })
+    ).toBeInTheDocument()
+  })
+
+  it("opens a signed JSON URL without attachment metadata", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[1,2]")))
+    setup()
+    fireEvent.click(screen.getByText("Open old JSON"))
+    flush()
+    expect((await screen.findByText("[1,2]")).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "RECORDS.JSON" })
+    ).toBeInTheDocument()
+  })
+
   it("uses authenticated downloads for API files and renders CSV cells", async () => {
     authenticatedFetch.mockResolvedValue(
       new Response('name,note\nAda,"one, two"')
@@ -865,6 +907,51 @@ describe("image and media viewing", () => {
     expect(screen.getByAltText("next.png").style.transform).toContain(
       "translate(0px, 0px)"
     )
+  })
+
+  it("transfers focus to Zoom in when Zoom out returns to fit and becomes disabled", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(832)
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(696)
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    flush()
+    const image = screen.getByAltText("photo.png") as HTMLImageElement
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(image)
+    flush()
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" })
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" })
+    fireEvent.click(zoomIn)
+    flush()
+    zoomOut.focus()
+    expect(document.activeElement).toBe(zoomOut)
+    fireEvent.click(zoomOut)
+    flush()
+    expect(zoomOut).toBeDisabled()
+    expect(document.activeElement).toBe(zoomIn)
+  })
+
+  it("ignores double-click events bubbling from Zoom in so rapid taps never reset zoom", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    flush()
+    const image = screen.getByAltText("photo.png") as HTMLImageElement
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(image)
+    flush()
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" })
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" })
+    fireEvent.click(zoomIn)
+    fireEvent.click(zoomIn)
+    fireEvent.dblClick(zoomIn)
+    flush()
+    expect(zoomOut).toBeEnabled()
   })
 })
 

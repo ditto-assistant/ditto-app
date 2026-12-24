@@ -29,6 +29,7 @@ export const OpenRouterModelSchema = z.object({
   free: z.boolean(),
   recommended: z.boolean(),
   zeroDataRetentionSupported: z.boolean().optional(),
+  tee: z.boolean().optional(),
 })
 
 export const OpenRouterModelFilterOptionSchema = z.object({

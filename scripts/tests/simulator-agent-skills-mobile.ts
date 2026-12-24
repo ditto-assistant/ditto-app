@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /** Touch-device skill picker QA; run simulator-agent-skills.ts first for its exported skill fixture. */
 import { chromium, devices } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { mkdir, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 const output = resolve(process.env.QA_OUTPUT ?? ".tmp/skills-qa")
@@ -30,7 +31,7 @@ try {
     .getByRole("button", { name: /^(Open navigation|Open app menu)$/ })
     .click()
   await page
-    .getByRole("button", { name: "Ditto actions for Main Ditto", exact: true })
+    .getByRole("button", { name: "Actions for Main Ditto", exact: true })
     .click()
   await page.getByRole("menuitem", { name: "Skills…", exact: true }).click()
   await page.getByText("Import a SKILL.md", { exact: true }).click()
@@ -61,12 +62,15 @@ try {
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .fill("/")
   await page
-    .getByRole("heading", { name: "Choose a skill", exact: true })
+    .getByRole("heading", { name: "Choose a skill or workflow", exact: true })
     .waitFor()
   const option = page.getByRole("option", { name: /^\/release-review/ })
   await option.waitFor()
   await page
-    .getByRole("searchbox", { name: "Search skills", exact: true })
+    .getByRole("searchbox", {
+      name: "Search skills and workflows",
+      exact: true,
+    })
     .fill("release")
   await option.waitFor()
   await page.waitForTimeout(1500)
@@ -76,14 +80,14 @@ try {
     name: "Message Ditto",
     exact: true,
   })
-  if ((await composer.inputValue()) !== "/release-review ")
+  if ((await readComposerValue(composer)) !== "/release-review ")
     throw new Error("Touch selection did not insert the skill command")
   await composer.fill(
     "/release-review Review version 1.0. Do not post anything."
   )
   await page.waitForTimeout(1000)
   if (
-    (await composer.inputValue()) !==
+    (await readComposerValue(composer)) !==
     "/release-review Review version 1.0. Do not post anything."
   )
     throw new Error("Composer dropped the user's constraint text")

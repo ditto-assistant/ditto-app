@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Entry point for the video engine CLI. Resolves symlinks (node_modules/.bin)
+# and hands off to src/cli.ts under Bun. See ../README.md.
+set -euo pipefail
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ "$src" != /* ]] && src="$dir/$src"
+done
+here="$(cd -P "$(dirname "$src")" && pwd)"
+if ! command -v bun >/dev/null 2>&1; then
+  echo "video-engine: bun is not installed; install it from https://bun.sh" >&2
+  exit 127
+fi
+exec bun "$here/../src/cli.ts" "$@"

@@ -19,7 +19,6 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
-  chatEnabled: false,
   retryChatLists: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
@@ -105,20 +104,14 @@ vi.mock("@/components/apps/useOfficialMcpApps", async () => {
       isError: () => state.officialMcpErrorNow?.() ?? state.officialMcpError,
       isPending: () => false,
       retry: state.retryOfficialMcp,
+      keyEntry: () => undefined,
+      closeKeyEntry: vi.fn(),
+      submitKey: vi.fn(),
       skillsReview: () => undefined,
       closeSkillsReview: () => {},
     }),
   }
 })
-vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
   GitHubLinkedAccounts: () => null,
 }))
@@ -196,6 +189,16 @@ vi.mock("@/hooks/useDiscord", () => ({
     error: null,
   }),
 }))
+vi.mock("@/hooks/useBittensorDiscord", () => ({
+  useBittensorDiscordConnections: () => ({
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    data: { connections: [] },
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isSuccess: true,
@@ -203,8 +206,7 @@ vi.mock("@/hooks/useFeatures", () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useFeature: (key: string) => () =>
-    key === "chat_connectors" && state.chatEnabled,
+  useFeature: () => () => false,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
   useMyAppInvites: () => ({
@@ -214,13 +216,6 @@ vi.mock("@/hooks/useAppStore", () => ({
   }),
   useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
   useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
-}))
-vi.mock("@/hooks/useCodeModePreference", () => ({
-  useCodeModePreference: () => ({
-    codeMode: () => false,
-    setCodeMode: vi.fn(),
-    isPending: () => false,
-  }),
 }))
 // V2-only surfaces the Apps tab mounts unconditionally.
 vi.mock("./useChatApps", () => ({
@@ -282,7 +277,6 @@ const google = {
 beforeEach(() => {
   state.officialMcpError = false
   state.retryOfficialMcp.mockClear()
-  state.chatEnabled = false
   state.retryChatLists.mockClear()
   state.pending = undefined
   state.githubNeedsAuth = false
@@ -306,24 +300,20 @@ afterEach(() => {
 })
 
 describe("Linked connector retries", () => {
-  it.each([false, true])(
-    "respects chat connector access when enabled=%s",
-    async (enabled) => {
-      state.chatEnabled = enabled
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      render(() => (
-        <QueryClientProvider client={client}>
-          <AppsTabContent />
-        </QueryClientProvider>
-      ))
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Retry linked connector" })
-      )
-      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
-    }
-  )
+  it("retries the chat-app lists with no feature flags", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry linked connector" })
+    )
+    expect(state.retryChatLists).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("Official MCP apps", () => {
@@ -480,6 +470,7 @@ describe("Official MCP apps", () => {
     expect(banner.textContent).toContain("couldn't be refreshed")
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(state.retryOfficialMcp).toHaveBeenCalledOnce()
+    expect(state.retryChatLists).not.toHaveBeenCalled()
     await fireEvent.click(
       screen.getByRole("button", { name: "Retry linked connector" })
     )
@@ -513,6 +504,30 @@ describe("GitHub access recovery", () => {
 })
 
 describe("Apps native Google manager query reset", () => {
+  it("shows granted YouTube Analytics independently from Google Workspace", async () => {
+    state.fetch.mockResolvedValue({
+      ...google,
+      youtubeAvailable: true,
+      accounts: google.accounts.map((a) => ({ ...a, youtubeAnalytics: true })),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const row = await screen.findByRole("button", {
+      name: "Open YouTube Analytics",
+    })
+    expect(row).toHaveAttribute("data-connected", "true")
+    await fireEvent.click(row)
+    expect(await screen.findByText("work@example.com")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Manage Google accounts" })
+    ).toBeInTheDocument()
+  })
   it("excludes only the catalog services actually covered by native accounts", async () => {
     state.workspaceConnected = ["googledocs", "googlesheets"]
     const client = new QueryClient({

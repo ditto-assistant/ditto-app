@@ -180,6 +180,7 @@ function workingTreeChanges(): WorkingTreeChange[] {
     ["status", "--porcelain", "--untracked-files=all"],
     {
       encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
     }
   )
   return out
@@ -194,7 +195,10 @@ if (import.meta.main) {
     : undefined
   const verdict = checkReleaseNotesDiff(
     workingTreeChanges(),
-    execFileSync("git", ["show", "HEAD:package.json"], { encoding: "utf8" }),
+    execFileSync("git", ["show", "HEAD:package.json"], {
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    }),
     readFileSync("package.json", "utf8"),
     (path) => readFileSync(path, "utf8"),
     process.env.RELEASE_VERSION || undefined,

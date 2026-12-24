@@ -18,13 +18,21 @@
         Ask Ditto Live to work in your apps. You stay in control and can stop it at any time.
       </p>
       <section>
-        <h2>Allow two permissions</h2>
+        <h2>Allow two macOS permissions</h2>
         <div class="permission">
-          <div><strong>Accessibility</strong><span id="accessibility">Not checked</span></div>
+          <div>
+            <strong>Accessibility</strong>
+            <span id="accessibility">Not checked</span>
+            <span class="detail">Lets Ditto Computer Use read app controls and send clicks or keystrokes.</span>
+          </div>
           <button data-permission="accessibility">Open settings</button>
         </div>
         <div class="permission">
-          <div><strong>Screen Recording</strong><span id="screenRecording">Not checked</span></div>
+          <div>
+            <strong>Screen Recording</strong>
+            <span id="screenRecording">Not checked</span>
+            <span class="detail">Lets Ditto Computer Use capture screenshots of the apps you ask it to use.</span>
+          </div>
           <button data-permission="screenRecording">Open settings</button>
         </div>
         <button
@@ -37,8 +45,13 @@
           ><span>Drag into the permission list ↗</span>
         </button>
         <p class="hint">
-          Turn on <strong>Ditto Computer Use</strong> in each list. After granting access, restart
+          Turn on <strong>Ditto Computer Use</strong> in each list on this Mac (remote enablement is
+          disabled by design). Accessibility updates live; after granting Screen Recording, restart
           the helper below. Ditto Desktop stays open.
+        </p>
+        <p class="hint">
+          macOS 15+ periodically re-confirms Screen Recording (about once a month). If access
+          lapses, Ditto reports it here and on your phone instead of failing silently.
         </p>
       </section>
       <div class="row">

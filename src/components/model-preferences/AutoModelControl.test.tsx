@@ -56,7 +56,7 @@ describe("AutoModelControl", () => {
     flush()
     expect(change).not.toHaveBeenCalled()
   })
-  it("turns on at the quick level, the fastest and cheapest", () => {
+  it("turns on at the balanced default level", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level={undefined} onChange={onChange} />)
     flush()
@@ -73,7 +73,7 @@ describe("AutoModelControl", () => {
     fireEvent.click(toggle)
     flush()
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
   })
 
   it("offers three levels and says what the selected one does", () => {
@@ -218,7 +218,7 @@ describe("AutoModelControl", () => {
     fireEvent.click(toggle)
     flush()
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("balanced")
   })
 
   it("describes what it picks a model for when that is not a chat message", () => {

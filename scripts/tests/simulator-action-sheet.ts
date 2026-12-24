@@ -14,10 +14,10 @@
 import { strict as assert } from "node:assert"
 import { mkdirSync } from "node:fs"
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type CDPSession,
+  chromium,
   type Page,
 } from "playwright"
 
@@ -158,6 +158,8 @@ async function phoneRun(browser: Browser, dark: boolean) {
     const rows = [
       ...document.querySelectorAll(".chat-message-row.is-assistant-bubble"),
     ]
+    const answer = rows[0]?.querySelector<HTMLElement>(".chat-answer-bubble")
+    const answerStyle = answer ? getComputedStyle(answer) : null
     return {
       bubbles: rows.length,
       withSheet: rows.filter((r) => r.classList.contains("has-action-sheet"))
@@ -169,6 +171,17 @@ async function phoneRun(browser: Browser, dark: boolean) {
             rows[0].querySelector(".chat-message-card")!
           ).getPropertyValue("-webkit-touch-callout")
         : null,
+      answerBubble: answerStyle
+        ? {
+            backgroundColor: answerStyle.backgroundColor,
+            borderTopWidth: parseFloat(answerStyle.borderTopWidth),
+            borderTopLeftRadius: parseFloat(answerStyle.borderTopLeftRadius),
+            borderBottomLeftRadius: parseFloat(
+              answerStyle.borderBottomLeftRadius
+            ),
+            paddingLeft: parseFloat(answerStyle.paddingLeft),
+          }
+        : null,
     }
   })
   assert.ok(layout.bubbles > 0, "bubbles render")
@@ -178,6 +191,21 @@ async function phoneRun(browser: Browser, dark: boolean) {
     "every reply bubble has a sheet"
   )
   assert.equal(layout.footerRows, 0, "no action row inside phone bubbles")
+  assert.ok(layout.answerBubble, "phone assistant reply renders answer bubble")
+  assert.ok(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(
+      layout.answerBubble!.backgroundColor
+    ),
+    `phone ${tag} answer bubble has filled background (${layout.answerBubble!.backgroundColor})`
+  )
+  assert.ok(
+    layout.answerBubble!.borderTopWidth >= 0.5 &&
+      layout.answerBubble!.borderTopLeftRadius >= 18 &&
+      layout.answerBubble!.borderBottomLeftRadius > 0 &&
+      layout.answerBubble!.borderBottomLeftRadius <= 8 &&
+      layout.answerBubble!.paddingLeft >= 12,
+    `phone ${tag} answer bubble keeps SMS bubble styling (${JSON.stringify(layout.answerBubble)})`
+  )
   results[`${tag}.layout`] = layout
   await page.screenshot({ path: `${OUT}/phone-${tag}-chat.png` })
 
@@ -264,6 +292,74 @@ async function phoneRun(browser: Browser, dark: boolean) {
   results[`${tag}.sheet`] = geometry
   await page.screenshot({ path: `${OUT}/phone-${tag}-sheet.png` })
 
+  // More actions inside the sheet must open above the sheet and respond on the
+  // first tap (FB-132), with a visible pressed/expanded state on the row.
+  const moreButton = sheet(page).locator('button[aria-label="More actions"]')
+  if ((await moreButton.count()) > 0) {
+    const restBg = await moreButton.evaluate(
+      (el) => getComputedStyle(el).backgroundColor
+    )
+    await moreButton.tap()
+    await page.waitForTimeout(250)
+    const moreState = await page.evaluate(() => {
+      const sheetEl = document.querySelector<HTMLElement>(
+        '[data-testid="message-action-sheet"]'
+      )
+      const trigger = sheetEl?.querySelector<HTMLElement>(
+        'button[aria-label="More actions"]'
+      )
+      const menu = document.querySelector<HTMLElement>(
+        '[data-slot="dropdown-menu-content"]'
+      )
+      const rect = menu?.getBoundingClientRect()
+      const hit = rect
+        ? document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + Math.min(24, rect.height / 2)
+          )
+        : null
+      return {
+        expanded: trigger?.getAttribute("aria-expanded"),
+        activeBg: trigger ? getComputedStyle(trigger).backgroundColor : null,
+        menuOpen: !!menu,
+        samePortalRoot:
+          !!menu &&
+          !!sheetEl &&
+          menu.closest("#v2-top-drawer-root") ===
+            sheetEl.closest("#v2-top-drawer-root"),
+        hitInMenu: !!(menu && hit && menu.contains(hit)),
+      }
+    })
+    assert.equal(
+      moreState.expanded,
+      "true",
+      "More actions sets aria-expanded=true on first tap"
+    )
+    assert.equal(
+      moreState.menuOpen,
+      true,
+      "More actions opens its menu on first tap"
+    )
+    assert.equal(
+      moreState.samePortalRoot,
+      true,
+      "More actions menu portals into #v2-top-drawer-root above the sheet"
+    )
+    assert.equal(
+      moreState.hitInMenu,
+      true,
+      "More actions menu paints above the sheet and receives taps"
+    )
+    assert.notEqual(
+      moreState.activeBg,
+      restBg,
+      "More actions row shows a visible expanded/pressed background"
+    )
+    results[`${tag}.moreActions`] = { restBg, ...moreState }
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(200)
+  }
+
   // Select text: the reply in a selectable view.
   await page.getByTestId("message-action-sheet-select").tap()
   const body = page.getByTestId("message-action-sheet-select-body")
@@ -342,17 +438,48 @@ async function desktopRun(browser: Browser, dark: boolean) {
     const rows = [
       ...document.querySelectorAll(".chat-message-row.is-assistant-bubble"),
     ]
+    const answer = rows[0]?.querySelector<HTMLElement>(".chat-answer-bubble")
+    const answerStyle = answer ? getComputedStyle(answer) : null
     return {
       bubbles: rows.length,
       withSheet: rows.filter((r) => r.classList.contains("has-action-sheet"))
         .length,
       footerRows: rows.filter((r) => r.querySelector(".chat-message-meta"))
         .length,
+      answerBubble: answerStyle
+        ? {
+            backgroundColor: answerStyle.backgroundColor,
+            borderTopWidth: parseFloat(answerStyle.borderTopWidth),
+            borderTopLeftRadius: parseFloat(answerStyle.borderTopLeftRadius),
+            borderBottomLeftRadius: parseFloat(
+              answerStyle.borderBottomLeftRadius
+            ),
+            paddingLeft: parseFloat(answerStyle.paddingLeft),
+          }
+        : null,
     }
   })
   assert.ok(layout.bubbles > 0)
   assert.equal(layout.withSheet, 0, "desktop keeps inline actions")
   assert.ok(layout.footerRows > 0, "desktop bubbles keep their action row")
+  assert.ok(
+    layout.answerBubble,
+    "desktop assistant reply renders answer bubble"
+  )
+  assert.ok(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(
+      layout.answerBubble!.backgroundColor
+    ),
+    `desktop ${tag} answer bubble has filled background (${layout.answerBubble!.backgroundColor})`
+  )
+  assert.ok(
+    layout.answerBubble!.borderTopWidth >= 0.5 &&
+      layout.answerBubble!.borderTopLeftRadius >= 18 &&
+      layout.answerBubble!.borderBottomLeftRadius > 0 &&
+      layout.answerBubble!.borderBottomLeftRadius <= 8 &&
+      layout.answerBubble!.paddingLeft >= 16,
+    `desktop ${tag} answer bubble keeps SMS bubble styling (${JSON.stringify(layout.answerBubble)})`
+  )
   results[`desktop.${tag}`] = layout
   await page.screenshot({ path: `${OUT}/desktop-${tag}-chat.png` })
   await context.close()
@@ -373,11 +500,13 @@ async function codeRun(browser: Browser) {
   const code = await page.evaluate(() => ({
     bubbles: document.querySelectorAll(".chat-message-row.is-assistant-bubble")
       .length,
+    answerBubbles: document.querySelectorAll(".chat-answer-bubble").length,
     replies: document.querySelectorAll(
       ".chat-message-row.is-assistant, [data-testid='inference-trace-turn']"
     ).length,
   }))
   assert.equal(code.bubbles, 0, "Ditto Code stays flat")
+  assert.equal(code.answerBubbles, 0, "Ditto Code renders no answer bubbles")
   results.code = code
   await page.screenshot({ path: `${OUT}/desktop-code-flat.png` })
   await context.close()

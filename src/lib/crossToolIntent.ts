@@ -1,5 +1,6 @@
 import { type CrossToolIntent, isCrossToolIntent } from "@/api/crossTool"
 import type { Acquisition } from "@/api/onboarding"
+import { acquisitionForSetup } from "@/lib/acquisitionPrivacy"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 
 /**
@@ -58,7 +59,7 @@ function boundedLanding(value: unknown, intent: CrossToolIntent): Acquisition {
     }
   }
   params.set("intent", intent)
-  return parseOnboardingAcquisition(params)
+  return acquisitionForSetup(parseOnboardingAcquisition(params))
 }
 
 /**

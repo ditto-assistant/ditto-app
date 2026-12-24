@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep onboarding and reactions in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Handle delayed updates more reliably",
+          "description": "Onboarding items now recover more reliably when restored or retried. A delayed reaction failure also no longer changes a reaction that was already acknowledged."
+        }
+      ]
+    }
+  ]
+}

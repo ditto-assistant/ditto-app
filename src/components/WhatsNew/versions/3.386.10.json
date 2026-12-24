@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep conversations feeling quick",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to recent agent replies faster",
+          "description": "Switching between agents now keeps their latest conversation pages ready while releasing older pages you are not viewing. This helps preserve a quick return to recent replies without holding on to as much conversation history."
+        }
+      ]
+    }
+  ]
+}

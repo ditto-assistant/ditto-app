@@ -8,15 +8,23 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
+import {
+  hideChatApp,
+  messagingAppKey,
+  resetChatAppsPrefsForTests,
+  setChatAppOrder,
+} from "./chatAppsPrefs"
 
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
   agents: (() => []) as () => ChatAgent[],
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
+  sessions: [] as { id: string; metadata?: { provider?: string } }[],
   surface: "chat",
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
@@ -53,14 +61,14 @@ vi.mock("./agentPane", async (importOriginal) => {
 })
 vi.mock("./Launcher", () => ({
   default: () => (
-    <button type="button" aria-label="Apps, code and tools">
+    <button type="button" aria-label="Tools">
       Launcher
     </button>
   ),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sessions: () => [],
+    sessions: () => mocks.sessions,
     activeThreadId: () => mocks.activeThreadId,
     registerThreadMetadata: vi.fn(),
     setEditingSession: vi.fn(),
@@ -107,7 +115,6 @@ const renderRail = () =>
     >
       <StudioRail
         account={<button type="button">Account menu</button>}
-        settings={<button type="button">Settings</button>}
         settingsNav={() => (
           <nav role="tablist" aria-label="Settings sections" />
         )}
@@ -163,6 +170,7 @@ beforeEach(() => {
     { provider: "groupme", unread: 0, total: 12 },
   ]
   mocks.activeThreadId = "thread-romanee"
+  mocks.sessions = []
   mocks.surface = "chat"
 })
 
@@ -170,6 +178,8 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  resetPixelStage()
+  resetChatAppsPrefsForTests()
   setSidebarDrill(null)
 })
 
@@ -184,7 +194,7 @@ describe("StudioRail", () => {
     expect(names).toEqual([
       "Search",
       "New chat",
-      "Apps, code and tools",
+      "Tools",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
       "GroupMe",
@@ -192,7 +202,6 @@ describe("StudioRail", () => {
       "subnet, subnet needs 2 approvals",
       "New agent",
       "Account menu",
-      "Settings",
     ])
     // The visible badge caps at 99+; waiting on you outranks unread.
     const ditto = within(rail).getByRole("button", { name: /^Ditto/ })
@@ -228,6 +237,24 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: "New agent" })
     )
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
+    // Code moved into the Tools launcher; the rail has no Code button.
+    expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
+  })
+
+  it("marks the chat app whose chat is open, as the pane does", () => {
+    mocks.sessions = [{ id: "tg-chat", metadata: { provider: "telegram" } }]
+    mocks.activeThreadId = "tg-chat"
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const telegram = within(rail).getByRole("button", { name: /^Telegram/ })
+    expect(telegram).toHaveAttribute("aria-current", "page")
+    expect(telegram.querySelector(".app-avatar")).toHaveAttribute("data-active")
+    expect(
+      within(rail).getByRole("button", { name: "GroupMe" })
+    ).not.toHaveAttribute("aria-current")
+    expect(
+      within(rail).getByRole("button", { name: "Romanee" })
+    ).not.toHaveAttribute("aria-current")
   })
 
   it("unfolds the pane onto a chat app's chats, which need its width", async () => {
@@ -315,6 +342,50 @@ describe("StudioRail", () => {
     expect(faces()).toBe(24)
   })
 
+  it("keeps the selected agent avatar visible without disturbing badges", () => {
+    claimPixelStage("romanee")
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const romanee = within(rail).getByRole("button", { name: "Romanee" })
+    const ditto = within(rail).getByRole("button", { name: /^Ditto/ })
+    expect(romanee).toHaveAttribute("aria-current", "page")
+    expect(
+      romanee.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      romanee.querySelector(".pixel-avatar--active .pixel-avatar__svg")
+    ).not.toBeNull()
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(ditto.querySelector(".studio-rail__badge")).toHaveTextContent("99+")
+
+    // Switch stage & active thread to Main Ditto.
+    cleanup()
+    mocks.activeThreadId = "main"
+    claimPixelStage("main")
+    renderRail()
+    const refreshedRail = screen.getByRole("navigation", {
+      name: "Collapsed sidebar",
+    })
+    const activeDitto = within(refreshedRail).getByRole("button", {
+      name: /^Ditto/,
+    })
+    expect(activeDitto).toHaveAttribute("aria-current", "page")
+    expect(
+      activeDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeDitto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
+    ).not.toBeNull()
+    expect(activeDitto.querySelector(".studio-rail__badge")).toHaveTextContent(
+      "99+"
+    )
+    expect(
+      within(refreshedRail)
+        .getByRole("button", { name: "Romanee" })
+        .querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+  })
+
   it("shows Settings' sections in place of the agents while Settings is open", () => {
     mocks.surface = "settings"
     renderRail()
@@ -323,8 +394,30 @@ describe("StudioRail", () => {
       within(rail).getByRole("tablist", { name: "Settings sections" })
     ).toBeInTheDocument()
     expect(within(rail).queryByRole("button", { name: /^Ditto/ })).toBeNull()
-    // Search, New chat, the launcher, the account and Settings stay.
-    expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
+    expect(
+      within(rail).getByRole("button", { name: "Account menu" })
+    ).toBeVisible()
     expect(within(rail).getByRole("button", { name: "New chat" })).toBeVisible()
+  })
+
+  it("omits apps the user hid from the sidebar", () => {
+    hideChatApp(messagingAppKey("groupme"))
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: /^Telegram/ })
+    ).toBeVisible()
+    expect(within(rail).queryByRole("button", { name: "GroupMe" })).toBeNull()
+  })
+
+  it("renders apps in the user's persisted custom order", () => {
+    setChatAppOrder([messagingAppKey("groupme"), messagingAppKey("telegram")])
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const appButtons = [...rail.querySelectorAll(".studio-rail__app")]
+    expect(appButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
+      "GroupMe",
+      "Telegram, 98 unread messages",
+    ])
   })
 })

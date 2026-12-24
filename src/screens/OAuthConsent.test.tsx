@@ -67,6 +67,9 @@ const mocks = vi.hoisted(() => ({
     visibility?: string
     ownerName?: string
     canLinkAccounts?: boolean
+    chatsEnabled?: boolean
+    chatApps?: unknown[]
+    connectorChoices?: unknown[]
   },
   params: {
     client_id: "example-app",
@@ -78,6 +81,8 @@ const mocks = vi.hoisted(() => ({
     scope: "credits:spend",
     nonce: "nonce-value",
     resource: "",
+    required_connectors: "",
+    optional_connectors: "",
     _api_base: "",
   },
   navigate: vi.fn(),
@@ -275,6 +280,25 @@ describe("OAuth multi-agent consent UI", () => {
     expect(await screen.findByText("Ditto Partners has moved")).toBeVisible()
     expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText(/does not grant memory access/)).toBeNull()
+  })
+
+  it("never auto-approves app files even for a trusted app", () => {
+    expect(usesAgentConnection("openid artifacts:app offline_access")).toBe(
+      false
+    )
+    expect(usesAgentConnection("openid artifacts:app memory:read")).toBe(true)
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        "openid artifacts:app"
+      )
+    ).toBe(false)
   })
 
   it("never auto-approves partner guidance even for a trusted app", () => {
@@ -1107,6 +1131,100 @@ describe("OAuth consent link hardening", () => {
     mocks.params.redirect_uri = "https://example.com/callback"
   })
 
+  it("explains an incompatible required report without a dead account form", async () => {
+    mocks.params.required_connectors = "google_analytics"
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByText(/This request cannot share reports/)
+      ).toBeVisible()
+      expect(screen.queryByText(/Share reports from your accounts/)).toBeNull()
+      expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    } finally {
+      mocks.params.required_connectors = ""
+    }
+  })
+
+  it("offers retry without downgrading a required report when context is unavailable", async () => {
+    mocks.params.scope = "openid email profile"
+    mocks.params.required_connectors = "google_analytics"
+    mocks.context = null
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("button", { name: "Retry accounts" })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    } finally {
+      mocks.params.required_connectors = ""
+    }
+  })
+
+  it("requires an explicit account choice even for a trusted app and sends only selected handles", async () => {
+    mocks.params.scope = "openid email profile offline_access"
+    mocks.params.required_connectors = "google_analytics"
+    mocks.params.optional_connectors =
+      "google_analytics, google_search_console, google_search_console "
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: true,
+      connectorChoices: [
+        {
+          provider: "google_analytics",
+          choice: "collision",
+          label: "Ambiguous GA",
+        },
+        {
+          provider: "google_search_console",
+          choice: "collision",
+          label: "Ambiguous Search",
+        },
+        { provider: "google_analytics", choice: "one", label: "Main" },
+        { provider: "google_analytics", choice: "two", label: "Secondary" },
+        {
+          provider: "google_search_console",
+          choice: "three",
+          label: "Search account",
+        },
+      ],
+    }
+    mocks.authorize.mockResolvedValue({ err: new Error("stop") })
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      const main = await screen.findByRole("checkbox", { name: "Main" })
+      const second = screen.getByRole("checkbox", { name: "Secondary" })
+      const optional = screen.getByRole("checkbox", { name: "Search account" })
+      expect(mocks.authorize).not.toHaveBeenCalled()
+      expect(screen.queryByRole("checkbox", { name: /Ambiguous/ })).toBeNull()
+      expect(main).not.toBeChecked()
+      expect(screen.getByText(/your personal Ditto credits/)).toBeTruthy()
+      expect(optional).not.toBeChecked()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      fireEvent.click(main)
+      flush()
+      fireEvent.click(second)
+      flush()
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        required_connectors: "google_analytics",
+        optional_connectors: "google_search_console",
+        connector_choices: ["one", "two"],
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("checkbox", { name: "Main" })).toBeChecked()
+      )
+    } finally {
+      mocks.params.required_connectors = ""
+      mocks.params.optional_connectors = ""
+    }
+  })
+
   it("never sends authenticated requests to a link-chosen API host", async () => {
     mocks.params._api_base = "https://attacker.example"
     mocks.authorize.mockResolvedValue({ err: new Error("stop") })
@@ -1888,9 +2006,9 @@ describe("OAuth consent connecting several accounts", () => {
     ).toBeInTheDocument()
   })
 
-  it("withdraws it when ticked CRM access would replace the default scope", async () => {
-    // An empty request is the default connector scope; ticking CRM sends CRM
-    // alone, which cannot reach other accounts.
+  it("keeps it when ticked CRM access joins the default scope", async () => {
+    // An empty request is the default connector scope; a ticked opt-in now
+    // joins that default instead of replacing it, so linking stays offered.
     mocks.params.scope = ""
     mocks.features = { partner_program: true }
     render(withQuery(() => <OAuthConsent />))
@@ -1900,7 +2018,7 @@ describe("OAuth consent connecting several accounts", () => {
     )
     flush()
     await waitFor(() =>
-      expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+      expect(screen.getByTestId("oauth-link-accounts")).toBeInTheDocument()
     )
   })
 
@@ -1919,5 +2037,111 @@ describe("OAuth consent connecting several accounts", () => {
     expect(consentCanLinkAccounts("partner:guide offline_access", true)).toBe(
       false
     )
+  })
+})
+
+describe("OAuth consent: chat apps (DITTO-2804)", () => {
+  const apps = [
+    {
+      connection_id: "tg",
+      account_binding:
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      platform: "telegram",
+      platform_name: "Telegram",
+      label: "@alice",
+      available: true,
+    },
+    {
+      connection_id: "gone",
+      platform: "slack",
+      platform_name: "Slack",
+      label: "Acme",
+      available: false,
+      unavailable_reason: "disconnected",
+    },
+  ]
+  beforeEach(() => {
+    mocks.context = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+      chatsEnabled: true,
+      chatApps: apps,
+    }
+    mocks.features = {}
+    mocks.setUid("user")
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Stop before redirect"),
+    })
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.client_id = "dcr-connector"
+    mocks.params.redirect_uri = "https://example.com/callback"
+    mocks.params._api_base = ""
+    mocks.params.resource = ""
+  })
+
+  it("lists chat apps with nothing ticked and asks for no chat access by default", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const group = await screen.findByTestId("oauth-chat-apps-group")
+    expect(group).toHaveTextContent("Telegram · @alice")
+    expect(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("checkbox", { name: /Slack · Acme/ })
+    ).toBeDisabled()
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope.split(" ")).not.toContain("chats:read")
+    expect(body.chat_connections).toBeUndefined()
+  })
+
+  it("Select all grants chats:read with exactly the apps shown", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByTestId("oauth-chat-apps-group")
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope.split(" ")).toContain("chats:read")
+    expect(body.confirmed_scopes).toContain("chats:read")
+    expect(body.chat_connections).toEqual([
+      {
+        connection_id: "tg",
+        account_binding:
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+    ])
+  })
+
+  it("asks the person to pick again when an app changed meanwhile", async () => {
+    mocks.authorize.mockResolvedValue({
+      err: Object.assign(new Error("changed"), {
+        code: "mcp_chat_selection_changed",
+      }),
+    })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByTestId("oauth-chat-apps-group")
+    await fireEvent.click(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    )
+    await clickContinue()
+    expect(await screen.findByText(/Your chat apps changed/)).toBeVisible()
+    expect(
+      screen.getByRole("checkbox", { name: /Telegram · @alice/ })
+    ).not.toBeChecked()
+  })
+
+  it("shows no chat section when the account may not use chats", async () => {
+    mocks.context = { ...mocks.context!, chatsEnabled: false }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    expect(screen.queryByTestId("oauth-chat-apps-group")).toBeNull()
   })
 })

@@ -123,13 +123,6 @@ export async function markAllFileNotificationsRead() {
 }
 
 /**
- * Server notification kind for "a queued turn finished". Unlike a file share,
- * this one is a COME-BACK-TO-THIS reminder, so it is only worth surfacing when
- * the user isn't already looking at the conversation it belongs to.
- */
-const TURN_COMPLETED = "turn_completed"
-
-/**
  * Is the user currently watching the thread this notification is about?
  *
  * The backend deliberately does NOT answer this (see
@@ -201,9 +194,7 @@ export function handleIncomingNotification(
     })
     return true
   }
-  const watching =
-    (notification.kind || notification.type) === TURN_COMPLETED &&
-    isWatchingNotifiedThread(notification, activeSessionId)
+  const watching = isWatchingNotifiedThread(notification, activeSessionId)
   if (!storeNotification(notification, notification.read || watching))
     return false
   if (watching) {

@@ -41,6 +41,10 @@ const shortcutCopy = {
     msg("Search chats"),
     msg("Jump to the chat directory and search conversations."),
   ],
+  "search-this-chat": [
+    msg("Search this chat"),
+    msg("Search the messages, media, and files in the open chat."),
+  ],
   "switch-workspace": [
     msg("Switch workspace"),
     msg("Move between your personal and shared workspaces."),

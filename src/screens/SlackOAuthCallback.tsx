@@ -1,5 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
+import { resolveOAuthReturnUrl } from "@/lib/desktopOAuthReturn"
 import {
   createSlackNativeCallbackURL,
   SLACK_OAUTH_CALLBACK_MESSAGE_TYPE,
@@ -32,9 +33,12 @@ export default function SlackOAuthCallback() {
     }
 
     setMessage(t(msg("Returning to Ditto...")))
-    const nativeURL = createSlackNativeCallbackURL(window.location.search)
-    setNativeReturnURL(nativeURL)
-    window.location.assign(nativeURL)
+    const returnURL = resolveOAuthReturnUrl({
+      hostedCallbackUrl: window.location.href,
+      nativeMobileUrl: createSlackNativeCallbackURL(window.location.search),
+    })
+    setNativeReturnURL(returnURL)
+    window.location.assign(returnURL)
 
     window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting Slack.")))

@@ -16,6 +16,9 @@ import {
 import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
 
 const transport = vi.hoisted(() => ({ phase: 0, fail: false, reads: 0 }))
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [{}, vi.fn()],
+}))
 vi.mock("@/api/userContent", () => ({ uploadFile: vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "synthetic-user" }) }),

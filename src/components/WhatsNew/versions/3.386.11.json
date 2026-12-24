@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make waiting requests easier to understand",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear the Needs you count clearly",
+          "description": "The Needs you tab now has an accessible name that includes how many requests are waiting. Screen readers also hear count changes as a separate status update."
+        }
+      ]
+    }
+  ]
+}

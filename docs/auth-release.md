@@ -2,7 +2,7 @@
 
 `.github/workflows/auth-release.yml` is a manual artifact build on `main`. Choose a full reviewed commit from `main`, or leave the input blank for the workflow's main head. It installs the frozen lockfile, builds only `apps/auth`, and uploads `auth-release-<commit>-<run-id>`. It uses the existing public Firebase browser configuration and has no deployment credential, cloud identity or SSH access. Running it does not change a host, DNS, ingress or backend routing.
 
-Download the tarball, `.sha256` and `.json` manifest from that successful run. The infrastructure repository's dedicated `ansible/playbooks/auth-runtime.yml` and [runtime runbook](https://github.com/ditto-assistant/infra/blob/main/docs/auth-runtime.md) own the reviewed host installation, candidate health, activation and rollback. This manual route is deliberate: the infra repository token cannot read private app artifacts across repositories, and this work does not add a cross-repository secret or expand a CI identity.
+Download the tarball, `.sha256` and `.json` manifest from that successful run. The infrastructure repository's dedicated `ansible/playbooks/auth-runtime.yml` and [runtime runbook](https://github.com/ditto-assistant/infra/blob/main/docs/auth-runtime.md) own the reviewed host installation, candidate health, activation and rollback. The infrastructure workflow uses its own artifact-read credential when automatic activation is enabled. Manual activation follows the same reviewed artifact verification.
 
 For an existing downloaded preview artifact, preserve its real CI provider and identifiers rather than inventing a GitHub run ID. The helper accepts both Depot and GitHub provenance:
 

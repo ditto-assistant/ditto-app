@@ -1,4 +1,9 @@
-import { createRouter, type RouteSectionProps } from "@solidjs/router"
+import {
+  createRouter,
+  hashHistory,
+  type RouteSectionProps,
+  useLocation,
+} from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
@@ -12,6 +17,7 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -25,12 +31,17 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
+import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
+import MCPOAuthPasteHost from "@/components/apps/MCPOAuthPasteHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { useAuth } from "@/hooks/useAuth"
+import { isDesktopApp } from "@/lib/platform"
+import PlayInstallReferrerConsent from "@/components/PlayInstallReferrerConsent"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
@@ -48,8 +59,6 @@ import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
@@ -61,6 +70,8 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
+import { BrowserEnvironmentSync } from "@/hooks/useBrowserEnvironmentSync"
 import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
@@ -73,11 +84,46 @@ import type { JSX } from "@solidjs/web"
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
 )
+const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
+const DesktopObsidianController = lazy(
+  () => import("@/desktop/DesktopObsidianController")
+)
+const XLocalChatAccountsController = lazy(
+  () => import("@/desktop/XLocalChatAccountsController")
+)
+const DesktopEgressController = lazy(
+  () => import("@/desktop/DesktopEgressController")
+)
+const DesktopMacComputeController = lazy(
+  () => import("@/desktop/DesktopMacComputeController")
+)
+const MobileEgressController = lazy(
+  () => import("@/mobile/MobileEgressController")
+)
+const DesktopComputerRelayController = lazy(
+  () => import("@/desktop/DesktopComputerRelayController")
+)
+const DesktopChannelRelayController = lazy(
+  () => import("@/desktop/DesktopChannelRelayController")
+)
+const DesktopSecurityKeyController = lazy(
+  () => import("@/desktop/DesktopSecurityKeyController")
+)
+const DesktopInstagramSchedulerController = lazy(
+  () => import("@/desktop/DesktopInstagramSchedulerController")
+)
+const DesktopSessionPersistenceController = lazy(
+  () => import("@/desktop/DesktopSessionPersistenceController")
+)
+const DesktopMachineConnectorsController = lazy(
+  () => import("@/desktop/DesktopMachineConnectorsController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -102,13 +148,14 @@ const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
+const PublicSpace = lazy(() => import("@/screens/PublicSpace"))
+const PartnerStorefront = lazy(() => import("@/screens/PartnerStorefront"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const AccountExportDownload = lazy(
   () => import("@/screens/AccountExportDownload")
 )
-const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -177,6 +224,26 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
+/** Holds the frame of the agent, chat and task editors while they load. */
+const EditorSkeletonModal = (props: {
+  id: (typeof ModalId)["newThread" | "newAgent"]
+}) => {
+  const t = useT()
+  return (
+    <Modal
+      id={props.id}
+      title={t(msg("Loading…"))}
+      initialSize={{ width: 660, height: 720 }}
+    >
+      <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="h-24 w-full animate-skeleton-pulse rounded bg-muted/45" />
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -220,13 +287,37 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/threads/NewThreadModal").then((module) => ({
+            default: module.NewThreadModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newThread} />}
+        cacheKey="new-thread-modal"
+      >
+        {(NewThreadModal) => <NewThreadModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
   [ModalId.newAgent]: {
-    component: () => <NewAgentModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/agent-tasks/NewAgentModal").then((module) => ({
+            default: module.NewAgentModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newAgent} />}
+        cacheKey="new-agent-modal"
+      >
+        {(NewAgentModal) => <NewAgentModal />}
+      </LazyShow>
+    ),
   },
 }
 
@@ -267,6 +358,9 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 }
 
 const FullAppRouter = createRouter({
+  ...(import.meta.env.MODE === "chrome-extension"
+    ? { history: hashHistory() }
+    : {}),
   routes: [
     {
       path: "/",
@@ -290,6 +384,17 @@ const FullAppRouter = createRouter({
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
                 <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/auth/action",
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <AuthAction />
               </Loading>
             </Layout>
           ),
@@ -541,14 +646,23 @@ const FullAppRouter = createRouter({
         },
 
         {
+          path: "/build/:id",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <Layout class="device-auth-layout">
+                <PartnerStorefront />
+              </Layout>
+            </Loading>
+          ),
+        },
+
+        {
           path: "/companies/join/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <Layout class="device-auth-layout">
-                  <CompanyInviteAccept />
-                </Layout>
-              </AuthenticatedRoute>
+              <Layout class="device-auth-layout">
+                <CompanyInviteAccept />
+              </Layout>
             </Loading>
           ),
         },
@@ -593,25 +707,6 @@ const FullAppRouter = createRouter({
                 <Layout class="device-auth-layout">
                   <GraphTransfers />
                 </Layout>
-              </AuthenticatedRoute>
-            </Loading>
-          ),
-        },
-
-        {
-          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here. A standalone page outside the app shell's onboarding
-          // gate, so it asks for the Terms itself before anything can be
-          // added (DITTO-2776).
-          path: "/todos",
-          component: () => (
-            <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <ConsentGate>
-                  <Layout class="device-auth-layout">
-                    <Todos />
-                  </Layout>
-                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -692,15 +787,24 @@ const FullAppRouter = createRouter({
 
         {
           path: "*",
-          component: () => (
-            <Loading fallback={<AppSkeleton />}>
-              <RegionGate>
-                <AuthenticatedRoute preserveRedirect={false}>
-                  <ShellRoute />
-                </AuthenticatedRoute>
-              </RegionGate>
-            </Loading>
-          ),
+          component: () => {
+            const location = useLocation()
+            const target = () =>
+              location.pathname === "/"
+                ? new URLSearchParams(location.search).get("subscribe")
+                : null
+            return (
+              <Show when={target()} keyed fallback={<MainAppEntry />}>
+                {(handle) => (
+                  <Loading fallback={<PageLoader />}>
+                    <Layout class="device-auth-layout">
+                      <PublicSpace handle={handle} />
+                    </Layout>
+                  </Loading>
+                )}
+              </Show>
+            )
+          },
         },
       ],
     },
@@ -753,6 +857,8 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <WakeWordController />
+                              <PlayInstallReferrerConsent />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
@@ -763,21 +869,111 @@ const FullApp = () => {
                                   <DesktopMusicController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.capabilities
+                                    ?.obsidianRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopObsidianController />
+                                </Loading>
+                              </Show>
                               <Show when={window.dittoDesktop?.computerLive}>
                                 <Loading fallback={null}>
                                   <DesktopComputerController />
                                 </Loading>
                               </Show>
+                              <Show when={window.dittoDesktop?.xLocalAuth}>
+                                <Loading fallback={null}>
+                                  <XLocalChatAccountsController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={window.dittoDesktop?.egressTunnel?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show when={window.dittoDesktop?.macRunner}>
+                                <Loading fallback={null}>
+                                  <DesktopMacComputeController />
+                                </Loading>
+                              </Show>
+                              <Loading fallback={null}>
+                                <MobileEgressController />
+                              </Loading>
+                              <Show
+                                when={window.dittoDesktop?.computerRelay?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopComputerRelayController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.channelRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopChannelRelayController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.securityKeyBridge?.link
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSecurityKeyController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.instagramWrite
+                                    ?.setFeatureEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopInstagramSchedulerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.identity
+                                    ?.setSessionPersistenceEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSessionPersistenceController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.connectorGrantsSetEnabled
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMachineConnectorsController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
+                              <AutoUpdateResumeGuard />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <ProfileNameSync />
+                              <BrowserEnvironmentSync />
                               <TermsSendHoldSync />
                               <ReferralClaimSync />
                               <MemoryLinkHandler />
                               <ComposeModal />
                               <FullAppRouter />
                               <FeedbackCommentModalHost />
+                              <MCPOAuthPasteHost />
                             </BookmarkProvider>
                           </ModalProvider>
                         </MemoryNodeViewerProvider>
@@ -797,6 +993,40 @@ const FullApp = () => {
 }
 
 export default FullApp
+
+function MainAppEntry() {
+  // Start the lazy Code chunk while auth and region checks settle on a
+  // direct visit. The surface still mounts only inside AuthenticatedRoute.
+  if (typeof window !== "undefined" && window.location.pathname === "/code") {
+    void import("@/components/code/CodeSurface").catch(() => {
+      // The lazy route owns the load error and retry UI.
+    })
+  }
+  const { user, isLoading } = useAuth()
+  const desktopHydrating = () => isDesktopApp() && isLoading()
+  const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()
+
+  return (
+    <Loading fallback={<AppSkeleton />}>
+      <RegionGate>
+        <Show when={!desktopHydrating()} fallback={<AppSkeleton />}>
+          <Show
+            when={!desktopLocalFirst()}
+            fallback={
+              <Loading fallback={<AppSkeleton />}>
+                <DesktopLocalShell />
+              </Loading>
+            }
+          >
+            <AuthenticatedRoute preserveRedirect={false}>
+              <ShellRoute />
+            </AuthenticatedRoute>
+          </Show>
+        </Show>
+      </RegionGate>
+    </Loading>
+  )
+}
 
 function SimulatorSnapshotController() {
   const threads = useThreads()

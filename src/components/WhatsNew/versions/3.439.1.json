@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find memories more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Load on-device search on the published site",
+          "description": "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected."
+        }
+      ]
+    }
+  ]
+}

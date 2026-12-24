@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A faster desktop experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get started faster and find mentions more easily",
+          "description": "Desktop startup is faster, and mention suggestions respond more quickly. The selected avatar also stays visible as you switch between accounts."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage Android subscriptions",
+      "features": [
+        {
+          "type": "new",
+          "title": "Subscribe through Google Play",
+          "description": "Android users can manage Ditto subscriptions through Google Play when the feature is available for their account. Choose a plan in Ditto and complete the purchase using the Play billing flow."
+        }
+      ]
+    }
+  ]
+}

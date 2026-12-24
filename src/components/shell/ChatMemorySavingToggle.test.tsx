@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import {
   cleanup,
   fireEvent,
@@ -12,8 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import ChatMemorySavingToggle from "./ChatMemorySavingToggle"
 
+const [threadMuteFlag, setThreadMuteFlag] = createSignal(false)
+
 const mocks = vi.hoisted(() => ({
   setMemorySaving: vi.fn(),
+  listMutedThreads: vi.fn(),
+  muteThread: vi.fn(),
+  unmuteThread: vi.fn(),
   toastSuccess: vi.fn(),
   notifyError: vi.fn(),
 }))
@@ -63,6 +69,15 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/api/connectors", () => ({
   setConnectorThreadMemorySaving: (...args: unknown[]) =>
     mocks.setMemorySaving(...args),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => threadMuteFlag,
+}))
+vi.mock("@/api/threadMutes", () => ({
+  listMutedThreads: (...args: unknown[]) => mocks.listMutedThreads(...args),
+  muteThread: (...args: unknown[]) => mocks.muteThread(...args),
+  unmuteThread: (...args: unknown[]) => mocks.unmuteThread(...args),
+  listThreadMuteAudit: vi.fn(),
 }))
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
@@ -121,8 +136,12 @@ const memorySwitch = () =>
 describe("ChatMemorySavingToggle", () => {
   beforeEach(() => {
     currentAccount = "user-a"
+    setThreadMuteFlag(false)
     setStores({})
     mocks.setMemorySaving.mockReset()
+    mocks.listMutedThreads.mockReset()
+    mocks.muteThread.mockReset()
+    mocks.unmuteThread.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.notifyError.mockReset()
   })
@@ -246,8 +265,12 @@ describe("ChatMemorySavingToggle", () => {
 describe("ChatMemorySavingToggle re-entry", () => {
   beforeEach(() => {
     currentAccount = "user-a"
+    setThreadMuteFlag(false)
     setStores({})
     mocks.setMemorySaving.mockReset()
+    mocks.listMutedThreads.mockReset()
+    mocks.muteThread.mockReset()
+    mocks.unmuteThread.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.notifyError.mockReset()
   })
@@ -285,8 +308,12 @@ describe("ChatMemorySavingToggle re-entry", () => {
 describe("ChatMemorySavingToggle account scope", () => {
   beforeEach(() => {
     currentAccount = "user-a"
+    setThreadMuteFlag(false)
     setStores({})
     mocks.setMemorySaving.mockReset()
+    mocks.listMutedThreads.mockReset()
+    mocks.muteThread.mockReset()
+    mocks.unmuteThread.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.notifyError.mockReset()
   })
@@ -314,7 +341,9 @@ describe("ChatMemorySavingToggle account scope", () => {
     renderToggle(telegram(true))
     fireEvent.click(memorySwitch())
     await waitFor(() => expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1))
-    expect(mocks.setMemorySaving.mock.calls[0]?.[2]).toMatchObject({ uid: "user-a" })
+    expect(mocks.setMemorySaving.mock.calls[0]?.[2]).toMatchObject({
+      uid: "user-a",
+    })
     switchAccount("user-b")
     answer(ok(false))
     await waitFor(() => expect(invalidate).toHaveBeenCalled())
@@ -322,7 +351,10 @@ describe("ChatMemorySavingToggle account scope", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     // Only the initiating account's cache is marked stale, without a refetch.
     expect(invalidate).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ["sessions", "", "user-a"], refetchType: "none" })
+      expect.objectContaining({
+        queryKey: ["sessions", "", "user-a"],
+        refetchType: "none",
+      })
     )
   })
 
@@ -366,5 +398,143 @@ describe("ChatMemorySavingToggle account scope", () => {
     expect(mocks.setMemorySaving).not.toHaveBeenCalled()
     expect(sessionsOf("user-a")[0]?.memorySaving).toBe(true)
     expect(sessionsOf("user-b")[0]?.memorySaving).toBe(true)
+  })
+})
+
+describe("ChatMemorySavingToggle thread mute controls", () => {
+  beforeEach(() => {
+    currentAccount = "user-a"
+    setThreadMuteFlag(true)
+    setStores({})
+    mocks.setMemorySaving.mockReset()
+    mocks.listMutedThreads.mockReset()
+    mocks.muteThread.mockReset()
+    mocks.unmuteThread.mockReset()
+    mocks.toastSuccess.mockReset()
+    mocks.notifyError.mockReset()
+  })
+  afterEach(cleanup)
+
+  it("lets mute actions wrap before they squeeze the chat description", async () => {
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    renderToggle(dittoChat)
+    const button = await screen.findByRole("button", { name: "Mute" })
+    const row = button.closest(".settings-row")!
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      "src/components/shell/ConversationContext.css",
+      "utf8"
+    )
+    document.head.append(style)
+    try {
+      expect(getComputedStyle(row).flexWrap).toBe("wrap")
+      const copy = row.querySelector(".settings-row-copy")!
+      expect(getComputedStyle(copy).flexBasis).toBe("16rem")
+    } finally {
+      style.remove()
+    }
+  })
+
+  it("shows Mute and Snooze 24h controls when thread_mute flag is enabled", async () => {
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    mocks.muteThread.mockResolvedValue({
+      ok: {
+        mutedThread: {
+          sessionId: "external:telegram-ab12cd",
+          source: "telegram",
+          scope: "until_revoked",
+          active: true,
+          mutedBy: "user",
+          changedAt: "2026-12-08T18:00:00Z",
+        },
+        auditId: "audit-1",
+      },
+    })
+
+    renderToggle(telegram(true))
+
+    const muteBtn = await screen.findByRole("button", { name: "Mute" })
+    expect(screen.getByRole("button", { name: "Snooze 24h" })).toBeTruthy()
+    fireEvent.click(muteBtn)
+
+    await waitFor(() =>
+      expect(mocks.muteThread).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "external:telegram-ab12cd",
+          source: "telegram",
+          scope: "until_revoked",
+        }),
+        { uid: "user-a" }
+      )
+    )
+  })
+
+  it("shows Unmute when the connected thread is actively muted", async () => {
+    mocks.listMutedThreads.mockResolvedValue({
+      ok: [
+        {
+          sessionId: "external:telegram-ab12cd",
+          source: "telegram",
+          scope: "until_revoked",
+          active: true,
+          mutedBy: "user",
+          changedAt: "2026-12-08T18:00:00Z",
+        },
+      ],
+    })
+    mocks.unmuteThread.mockResolvedValue({
+      ok: {
+        sessionId: "external:telegram-ab12cd",
+        unmuted: true,
+        auditId: "audit-2",
+      },
+    })
+
+    renderToggle(telegram(false))
+
+    const unmuteBtn = await screen.findByRole("button", { name: "Unmute" })
+    fireEvent.click(unmuteBtn)
+
+    await waitFor(() =>
+      expect(mocks.unmuteThread).toHaveBeenCalledWith(
+        "external:telegram-ab12cd",
+        undefined,
+        { uid: "user-a" }
+      )
+    )
+  })
+
+  it("shows Mute and Snooze 24h controls for a Ditto agent chat thread when flag is enabled", async () => {
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    mocks.muteThread.mockResolvedValue({
+      ok: {
+        mutedThread: {
+          sessionId: "sim-thread-1",
+          source: "ditto",
+          scope: "until_revoked",
+          active: true,
+          mutedBy: "user",
+          changedAt: "2026-12-08T18:00:00Z",
+        },
+        auditId: "audit-3",
+      },
+    })
+
+    renderToggle(dittoChat)
+
+    expect(screen.queryByRole("switch")).toBeNull()
+    const muteBtn = await screen.findByRole("button", { name: "Mute" })
+    fireEvent.click(muteBtn)
+
+    await waitFor(() =>
+      expect(mocks.muteThread).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "sim-thread-1",
+          source: "ditto",
+          scope: "until_revoked",
+        }),
+        { uid: "user-a" }
+      )
+    )
   })
 })

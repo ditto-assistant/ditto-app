@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explore custom desktop experiences",
+      "features": [
+        {
+          "type": "new",
+          "title": "Custom frontends for Ditto Desktop",
+          "description": "A preview option lets supported experiences open in a custom frontend within Ditto Desktop. Availability depends on your account."
+        }
+      ]
+    }
+  ]
+}

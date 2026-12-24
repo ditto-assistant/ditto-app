@@ -5,8 +5,10 @@ import {
   catalogSearchRank,
   catalogVendorKey,
   compareCatalogSearchResults,
+  isPunctuationOnlyCatalogQuery,
   normalizeCatalogText,
   presentComposioApp,
+  requiresStrictCatalogSearchFilter,
 } from "./catalogPresentation"
 
 const app = (slug: string, name: string, description: string): ComposioApp => ({
@@ -123,5 +125,63 @@ describe("catalog presentation", () => {
 
   it("finds the native app when the query names its MCP variant", () => {
     expect(catalogSearchRank(app("github", "GitHub", ""), "GitHub MCP")).toBe(0)
+  })
+
+  // DITTO-4021: punctuation-only queries strip to empty and must miss, not
+  // match the entire catalog.
+  it.each(["@#$%", "---", "...", "!!!", "+++"])(
+    "treats punctuation-only query %j as a miss instead of matching all apps",
+    (query) => {
+      expect(isPunctuationOnlyCatalogQuery(query)).toBe(true)
+      expect(requiresStrictCatalogSearchFilter(query)).toBe(true)
+      expect(catalogSearchRank(app("gmail", "Gmail", ""), query)).toBe(
+        CATALOG_SEARCH_MISS
+      )
+    }
+  )
+
+  it("treats empty and whitespace-only queries as unfiltered", () => {
+    expect(isPunctuationOnlyCatalogQuery("")).toBe(false)
+    expect(isPunctuationOnlyCatalogQuery("   ")).toBe(false)
+    expect(requiresStrictCatalogSearchFilter("")).toBe(false)
+    expect(catalogSearchRank(app("gmail", "Gmail", ""), "")).toBe(0)
+    expect(catalogSearchRank(app("gmail", "Gmail", ""), "   ")).toBe(0)
+  })
+
+  // DITTO-4021: symbol queries ("c++", "c#") and single-char queries must not
+  // fan out across every app starting with "c".
+  it("tightens matching for symbol-bearing and single-character queries", () => {
+    const canva = app("canva", "Canva", "Design")
+    const confluence = app("confluence", "Confluence", "Docs")
+    const cal = app("cal", "Cal.com", "Scheduling")
+    const cpp = app("cpp", "C++", "Compiler")
+    const cppDocs = app("cpp_docs", "C++ Docs", "Reference")
+    const learnCpp = app("learn_cpp", "Learn C++", "Tutorials")
+    const dotPrefixCpp = app("my_cpp_toolkit", "my.C++ toolkit", "SDK")
+    const dotSuffixCpp = app("cpp_io", "Tool C++.io", "Runtime")
+    const cppPlus = app("cpp_plus", "Learn C+++", "Not C++")
+    const xApp = app("x", "X", "Social")
+    const xAds = app("x_ads", "X Ads", "Advertising")
+    const xero = app("xero", "Xero", "Accounting")
+
+    expect(requiresStrictCatalogSearchFilter("c++")).toBe(true)
+    expect(catalogSearchRank(canva, "c++")).toBe(CATALOG_SEARCH_MISS)
+    expect(catalogSearchRank(confluence, "c++")).toBe(CATALOG_SEARCH_MISS)
+    expect(catalogSearchRank(cal, "c++")).toBe(CATALOG_SEARCH_MISS)
+    expect(catalogSearchRank(canva, "c#")).toBe(CATALOG_SEARCH_MISS)
+    expect(catalogSearchRank(canva, "c---")).toBe(CATALOG_SEARCH_MISS)
+
+    expect(catalogSearchRank(cpp, "c++")).toBe(0)
+    expect(catalogSearchRank(cppDocs, "c++")).toBe(1)
+    expect(catalogSearchRank(learnCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(dotPrefixCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(dotSuffixCpp, "c++")).toBe(2)
+    expect(catalogSearchRank(cppPlus, "c++")).toBe(CATALOG_SEARCH_MISS)
+
+    // Single-letter queries match exact/whole-word names (e.g. "X"), not
+    // unrelated prefix matches like "Xero".
+    expect(catalogSearchRank(xApp, "x")).toBe(0)
+    expect(catalogSearchRank(xAds, "x")).toBe(2)
+    expect(catalogSearchRank(xero, "x")).toBe(CATALOG_SEARCH_MISS)
   })
 })

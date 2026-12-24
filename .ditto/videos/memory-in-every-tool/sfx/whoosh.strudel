@@ -1,0 +1,6 @@
+// Send whoosh: band-passed pink noise swell with a grain trail on NOTE.
+setcpm(60)
+stack(
+  s("pink").attack(0.18).decay(0.2).sustain(0).bpf(BPF).bpq(1.5).gain(0.4),
+  n("[~ ~ ~ 0 2 4 ~ ~]").scale("NOTE:minor").s("sine").attack(0.001).decay(0.025).sustain(0).gain(0.1)
+)

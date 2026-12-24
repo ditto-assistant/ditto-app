@@ -1,10 +1,7 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import { plainText } from "@/lib/plainText"
-import {
-  CompactionStatusPayloadSchema,
-  hasCompactedContent,
-} from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
   isVisibleNotificationThread,
@@ -20,9 +17,9 @@ import type { JSX } from "@solidjs/web"
  *
  * Sources (v1, kept deliberately simple — see the Aug 28 meeting decision):
  * - Gen UI cards that need a decision, pushed by ChatFeed's collector.
- * - Live `notification`, `agent.job`, and completed `compaction.status` events
- *   riding the existing chat WebSocket user topic (the same pipeline
- *   agent_job_realtime.go already publishes on) — no new transport or table.
+ * - Live `notification` and `agent.job` events riding the existing chat
+ *   WebSocket user topic (the same pipeline agent_job_realtime.go already
+ *   publishes on) — no new transport or table.
  *
  * Read state is per-browser (localStorage), scoped by user id. Cross-device
  * read sync is an explicit later step, not a prerequisite.
@@ -46,6 +43,9 @@ export type NotificationKind =
   // An error the app showed as a toast. The toast is gone in seconds; this is
   // the copy the person can come back to and act on (see errorInbox.ts).
   | "error"
+  // The Ditto team started working on, fixed, or closed (with a note)
+  // feedback the person filed. Taps open the report in Settings ▸ Feedback.
+  | "feedback"
   | "system"
 
 /**
@@ -113,6 +113,8 @@ export function kindFromServerKind(kind: string): NotificationKind {
       return "tool_approval"
     case "error":
       return "error"
+    case "feedback_status_changed":
+      return "feedback"
     default:
       return "system"
   }
@@ -143,6 +145,15 @@ export type Notification = {
   fileSuggestionTarget?: { kgID: string }
   /** Read is independent of whether an underlying decision has been resolved. */
   read?: boolean
+  /** Live decision state, independent of the alert's read or dismiss state. */
+  actionable?: boolean
+  /** Set only for a live ask matched to the exact waiting step by the inbox. */
+  workflowQuestion?: {
+    recipeId: string
+    runId: string
+    stepRunId: string
+    pairId?: string
+  }
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /** Local feedback uses the same drawer as durable events. */
@@ -186,6 +197,14 @@ export type Notification = {
   approvalId?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
+  /** True when approving this row requires a WebAuthn passkey ceremony. */
+  approvalRequiresPasskey?: boolean
+  /** Local computer approval metadata (DITTO-3258). */
+  approvalCanGrantScoped?: boolean
+  approvalComputerName?: string
+  approvalActionClass?: string
+  approvalTargetApp?: string
+  approvalTargetOrigin?: string
   /**
    * Set on error entries: the client-safe facts behind the row's detail view
    * and its buttons. Never raw error text — only what the toast could show.
@@ -312,6 +331,15 @@ const [pendingActions, setPendingActions, latestPendingActions] = storeSignal<
 const runtimes = new Map<string, NotificationRuntime>()
 const presentationIds = new Map<string, string>()
 const suppressedPeeks = new Set<string>()
+/**
+ * When each server-backed row reached this client outside a list fetch: a
+ * realtime frame, or an error this client filed and promoted to its server id.
+ * A list REQUESTED before that moment cannot contain the row, so a wholesale
+ * replace from it must not delete the row and its toast mid-read (DITTO-3823:
+ * "Couldn't open that chat" vanished as the inbox refreshed). A list
+ * requested afterwards is authoritative either way.
+ */
+const serverArrivals = new Map<string, number>()
 const scopeCleanups = new Set<() => void>()
 let peekTimeout: ReturnType<typeof setTimeout> | undefined
 let peekPaused = false
@@ -564,6 +592,7 @@ export function replaceNotificationIdentity(
   }
   const previous = latestEntries().get(oldId)
   const runtime = runtimes.get(oldId)
+  if (next.serverId) serverArrivals.set(next.id, Date.now())
   pausePeekClock()
   presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
   presentationIds.delete(oldId)
@@ -603,6 +632,7 @@ function resetLocalFeedback(): void {
   runtimes.clear()
   presentationIds.clear()
   suppressedPeeks.clear()
+  serverArrivals.clear()
   setPeekQueue([])
   setPendingActions(new Set<PendingNotificationAction>())
   for (const cleanup of scopeCleanups) cleanup()
@@ -727,6 +757,11 @@ function persistSeen(): void {
   }
 }
 
+/** The signed-in uid the store is bound to; "" before an account is known. */
+export function notificationScopeUserId(): string {
+  return seenScope
+}
+
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setNotificationScope(scope: string): void {
   if (scope === seenScope) return
@@ -759,12 +794,15 @@ export function setVisibleThread(
 
 /**
  * True when this entry announces something the user is already watching, so it
- * should land already-read rather than lighting the bell. Today that is only a
- * finished turn on the open thread: everything else (a friend request, a
- * finished agent task) is worth a badge even while you are in the app.
+ * should land already-read rather than lighting the bell. A question on the
+ * visible authoring thread still needs an answer even if the alert is read.
  */
 function isAlreadyWitnessed(entry: Notification): boolean {
-  if (entry.serverKind !== "turn_completed") return false
+  if (
+    entry.serverKind !== "turn_completed" &&
+    entry.serverKind !== "workflow_needs_you"
+  )
+    return false
   return isVisibleNotificationThread(entry.threadKey)
 }
 
@@ -785,6 +823,8 @@ function upsertNotificationImpl(entry: Notification): void {
       previous.title !== entry.title ||
       previous.body !== entry.body ||
       previous.feedback?.status !== entry.feedback?.status)
+  // A row that reached us outside a list fetch; see serverArrivals.
+  if (entry.serverId && !previous) serverArrivals.set(entry.id, Date.now())
   // Arriving for the thread on screen: record it (so it is still in the
   // history) but never as unread. The read is pushed to the server too, so the
   // badge doesn't light up on the user's other devices either.
@@ -801,7 +841,7 @@ function upsertNotificationImpl(entry: Notification): void {
       return nextSeen
     })
     persistSeen()
-    if (entry.serverId) readSync?.([entry.serverId])
+    if (entry.serverId && !entry.read) readSync?.([entry.serverId])
     return
   }
   const existing = latestEntries().get(entry.id)
@@ -857,6 +897,7 @@ function removeNotificationImpl(id: string): void {
   const wasActive = latestPeekQueue()[0] === id
   runtimes.delete(id)
   presentationIds.delete(id)
+  serverArrivals.delete(id)
   setPendingActions(
     (current) =>
       new Set([...current].filter((operation) => operation.id !== id))
@@ -879,6 +920,36 @@ export const notificationList = createMemo<Notification[]>(() =>
     .filter((entry) => entry.feedback?.retention !== "transient")
     .sort((a, b) => b.timestamp - a.timestamp)
 )
+
+/** Never infer a decision from warning severity, unread state, or a link. */
+export function needsYou(entry: Notification): boolean {
+  if (entry.done) return false
+  if (entry.kind === "tool_approval") return !!entry.approvalId
+  if (entry.kind === "gen_ui") return !!entry.cardUI
+  return entry.actionable === true
+}
+
+export const needsYouList = createMemo(() =>
+  notificationList().filter(needsYou)
+)
+
+/** Acknowledging an alert never discards an open decision. Socket alerts can
+ * arrive before the authoritative inbox and the caller's approval queue. */
+export function canDismissNotification(entry: Notification): boolean {
+  return (
+    !needsYou(entry) &&
+    !entry.serverId?.startsWith("pending:") &&
+    !(
+      entry.actionable === undefined &&
+      !entry.done &&
+      (entry.kind === "tool_approval" ||
+        entry.serverKind === "workflow_needs_you")
+    ) &&
+    entry.action !== "apply_update" &&
+    !!(entry.serverId || entry.error || entry.feedback) &&
+    entry.feedback?.dismissible !== false
+  )
+}
 
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isNotificationUnread(id: string): boolean {
@@ -911,7 +982,10 @@ export function markAllNotificationsSeen(): void {
   // is per-browser, so without this the badge would come back on every other
   // device the user owns.
   const serverIds = entries
-    .filter((entry) => entry.serverId && !entry.read)
+    .filter(
+      (entry) =>
+        entry.serverId && !entry.read && !entry.serverId.startsWith("pending:")
+    )
     .map((entry) => entry.serverId as string)
   if (serverIds.length > 0) readSync?.(serverIds)
 }
@@ -926,7 +1000,8 @@ export function markNotificationSeen(id: string): void {
     return next
   })
   persistSeen()
-  if (entry?.serverId) readSync?.([entry.serverId])
+  if (entry?.serverId && !entry.read && !entry.serverId.startsWith("pending:"))
+    readSync?.([entry.serverId])
 }
 
 /**
@@ -935,18 +1010,50 @@ export function markNotificationSeen(id: string): void {
  * a read made on another device converges on the next fetch instead of leaving
  * a ghost row behind forever.
  */
-export function replaceServerNotifications(rows: Notification[]): void {
-  untrack(() => replaceServerNotificationsImpl(rows))
+export function replaceServerNotifications(
+  rows: Notification[],
+  options: {
+    /** When the list was requested; rows that arrived later are kept. */
+    requestedAt?: number
+  } = {}
+): void {
+  untrack(() => replaceServerNotificationsImpl(rows, options.requestedAt))
 }
 
-function replaceServerNotificationsImpl(rows: Notification[]): void {
+function replaceServerNotificationsImpl(
+  rows: Notification[],
+  // No request time: the caller vouches the list is current.
+  requestedAt = Number.POSITIVE_INFINITY
+): void {
   const previousPeek = latestPeekQueue()[0]
+  const listed = new Set(rows.map((row) => row.id))
+  for (const [id, arrivedAt] of serverArrivals) {
+    // Strictly before: a row that arrived in the same millisecond the list
+    // was requested may not be in it, so wait for the next list.
+    if (listed.has(id) || arrivedAt < requestedAt) serverArrivals.delete(id)
+  }
   setEntries((current) => {
     const next = new Map<string, Notification>()
     for (const [id, entry] of current) {
-      if (!entry.serverId) next.set(id, entry)
+      if (!entry.serverId || serverArrivals.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
+      // A fetch started before answer acceptance may still say this exact
+      // question is open. A later step, even in the same run, is independent.
+      const previous = current.get(row.id)
+      if (
+        previous?.done &&
+        previous.workflowQuestion &&
+        row.serverKind === "workflow_needs_you" &&
+        ((!row.workflowQuestion && row.actionable === false) ||
+          (row.workflowQuestion?.runId === previous.workflowQuestion.runId &&
+            row.workflowQuestion.stepRunId ===
+              previous.workflowQuestion.stepRunId &&
+            needsYou(row)))
+      ) {
+        next.set(row.id, previous)
+        continue
+      }
       const localFeedback = runtimes.has(row.id)
         ? current.get(row.id)?.feedback
         : undefined
@@ -968,7 +1075,12 @@ function replaceServerNotificationsImpl(rows: Notification[]): void {
   for (const id of runtimes.keys()) {
     if (!latestEntries().has(id)) runtimes.delete(id)
   }
-  setPeekQueue((queue) => queue.filter((id) => latestEntries().has(id)))
+  setPeekQueue((queue) =>
+    queue.filter((id) => {
+      const entry = latestEntries().get(id)
+      return entry && !entry.done && entry.actionable !== false
+    })
+  )
   if (previousPeek !== latestPeekQueue()[0]) startPeekTimer(true)
   // Rows the server already considers read must not light up the badge. Seed
   // them into the seen set so a reload doesn't resurrect a cleared count.
@@ -1009,49 +1121,6 @@ export function ingestSocketNotification(
   taskScope?: { userId: string }
 ): void {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
-  if (event.type === "compaction.status") {
-    const parsed = CompactionStatusPayloadSchema.safeParse(event.data ?? {})
-    if (!parsed.success) return
-    const data = parsed.data
-    const status = data.status || event.status || ""
-    const threadID = data.sessionID || event.threadID || event.agentID || ""
-    if (
-      status !== "completed" ||
-      !threadID ||
-      !hasCompactedContent(data.compactedState)
-    ) {
-      return
-    }
-    const compactedAt = Date.parse(data.lastCompactedAt ?? "")
-    const timestamp = Number.isFinite(compactedAt)
-      ? compactedAt
-      : Number.isFinite(at)
-        ? at
-        : Date.now()
-    const identity =
-      (data.compactionID > 0 && String(data.compactionID)) ||
-      data.anchorPairID ||
-      data.lastCompactedAt ||
-      event.eventID ||
-      event.id ||
-      String(timestamp)
-    const count = data.foldedPairs
-    const graphId = notificationGraphId(event.graphID ?? "", taskScope?.userId)
-    upsertNotification({
-      id: `compaction:${event.graphID ?? ""}:${threadID}:${identity}`,
-      kind: "memory",
-      serverKind: "thread_compacted",
-      title: "Conversation summarized",
-      body:
-        count > 0
-          ? `Ditto folded ${count} earlier ${count === 1 ? "turn" : "turns"} into a working summary.`
-          : "Ditto folded the earlier conversation into a working summary.",
-      threadKey: `${graphId}:${threadID}`,
-      thread: { graphId, sessionId: threadID },
-      timestamp,
-    })
-    return
-  }
   if (event.type === "notification") {
     const data = (notificationEventData(event) ?? {}) as {
       notificationId?: string
@@ -1080,6 +1149,14 @@ export function ingestSocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
+    // A redelivery must never overwrite the inbox's authoritative step,
+    // resolution, or validated chat destination with an older socket payload.
+    if (
+      serverId &&
+      serverKind === "workflow_needs_you" &&
+      getNotification(`srv:${serverId}`)
+    )
+      return
     const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
@@ -1088,7 +1165,7 @@ export function ingestSocketNotification(
       serverId: serverId || undefined,
       title: data.title,
       body: data.body ?? "",
-      href: data.href,
+      href: workflowCompletionHref(data) ?? data.href,
       taskTarget:
         taskScope?.userId &&
         data.resourceType === "agent_job" &&

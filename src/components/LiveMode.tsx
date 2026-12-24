@@ -1,43 +1,9 @@
-import {
-  Camera,
-  CameraOff,
-  Mic,
-  MicOff,
-  Minimize2,
-  NotebookPen,
-  Phone,
-  RotateCcw,
-  Square,
-  WifiOff,
-} from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  Errored,
-  For,
-  lazy,
-  Loading,
-  onSettled,
-  Show,
-} from "solid-js"
-import {
-  installExpandedLiveKeyGuard,
-  restoreFocusOnClose,
-  useTopPeekClearance,
-} from "@/components/live/expandedLiveKeys"
-import { useLiveAgentLabel } from "@/components/live/LiveModeDock"
+import { NotebookPen, Square } from "lucide-solid"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
-import VideoPreview from "@/components/VideoPreview"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { msg, T, useT, Var } from "@/i18n"
-import { cn } from "@/lib/utils"
-
-// Paper Ditto's face is a 38 KB inline SVG that is only on screen in an
-// expanded Live session (DITTO-2802).
-const LiveModeFace = lazy(() => import("@/components/LiveModeFace"))
+import { T } from "@/i18n"
 
 function formatMeetingTime(elapsedSeconds: number): string {
   const hours = Math.floor(elapsedSeconds / 3600)
@@ -61,20 +27,6 @@ function TranscriptNotice(props: { show: boolean }) {
           Your call can continue, but some speech may be missing from the
           transcript.
         </T>
-      </p>
-    </Show>
-  )
-}
-
-function CallControlNotice(props: { show: boolean }) {
-  return (
-    <Show when={props.show}>
-      <p
-        role="status"
-        aria-live="polite"
-        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
-      >
-        <T>Call is still active. You can ask a new question or end the call.</T>
       </p>
     </Show>
   )
@@ -269,144 +221,18 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   )
 }
 
-/** The expanded view's header: state, the agent live is talking to, and
- * Minimize. Escape minimizes too, and keys never reach the app behind. */
-function ExpandedLiveHeader(props: {
-  stateLabel: string
-  stateDotClass: string
-  onMinimize: () => void
-}) {
-  const t = useT()
-  const agent = useLiveAgentLabel()
-  const peekBottom = useTopPeekClearance()
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let headerRef: HTMLDivElement | undefined
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let minimizeRef: HTMLButtonElement | undefined
-
-  // Must run before Minimize takes focus below, so it records the opener.
-  restoreFocusOnClose(() => document.querySelector<HTMLElement>(".live-orb"))
-  const minimize = () => props.onMinimize()
-  installExpandedLiveKeyGuard({
-    overlay: () =>
-      headerRef?.closest<HTMLElement>('[data-testid="live-mode-expanded"]') ??
-      undefined,
-    onEscape: minimize,
-  })
-  onSettled(() => {
-    minimizeRef?.focus()
-  })
-
-  return (
-    <div
-      ref={headerRef}
-      class="flex items-center justify-between gap-3 px-4 pb-4"
-      data-testid="live-mode-expanded-header"
-      style={{
-        "padding-top": `max(calc(env(safe-area-inset-top, 0px) + 1rem), ${
-          peekBottom() + 12
-        }px)`,
-      }}
-    >
-      <div class="flex min-w-0 items-center gap-2">
-        <div
-          class={cn("h-2.5 w-2.5 shrink-0 rounded-full", props.stateDotClass)}
-        />
-        <span
-          class="text-sm text-muted-foreground"
-          role="status"
-          aria-live="polite"
-        >
-          {props.stateLabel}
-        </span>
-        <Show when={agent()}>
-          {(name) => (
-            <span
-              class="min-w-0 truncate text-sm text-foreground"
-              data-testid="live-mode-expanded-agent"
-            >
-              {t(msg("with {{agent}}"), { agent: name() })}
-            </span>
-          )}
-        </Show>
-      </div>
-      <Button
-        ref={minimizeRef}
-        variant="ghost"
-        size="icon"
-        onClick={minimize}
-        aria-label={t(msg("Minimize live mode"))}
-        aria-keyshortcuts="Escape"
-        class="h-11 w-11 shrink-0 rounded-full"
-      >
-        <Minimize2 class="h-5 w-5" aria-hidden="true" />
-      </Button>
-    </div>
-  )
-}
-
 export default function LiveMode() {
-  const t = useT()
   const liveMode = useLiveMode()
-
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let transcriptContainerRef: HTMLDivElement | undefined
-
-  // Auto-scroll transcripts to bottom
-  createEffect(
-    () => liveMode.transcripts(),
-    () => {
-      if (transcriptContainerRef) {
-        transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
-      }
-    }
-  )
-
-  const stateLabel = createMemo(() => {
-    switch (liveMode.state()) {
-      case "connecting":
-        return t(msg("Connecting..."))
-      case "reconnecting":
-        return t(msg("Reconnecting..."))
-      case "listening":
-        return t(msg("Listening..."))
-      case "speaking":
-        return t(msg("Speaking..."))
-      case "tool_calling":
-        return t(msg("Thinking..."))
-      case "resume_unavailable":
-        return t(msg("Connection lost"))
-      default:
-        return ""
-    }
-  })
-
-  const stateDotClass = createMemo(() => {
-    switch (liveMode.state()) {
-      case "connecting":
-      case "reconnecting":
-        return "bg-amber-400 animate-pulse"
-      case "listening":
-        return "bg-blue-500 animate-pulse"
-      case "speaking":
-        return "bg-emerald-500"
-      case "tool_calling":
-        return "bg-orange-500 animate-pulse"
-      case "resume_unavailable":
-        return "bg-destructive"
-      default:
-        return "bg-muted-foreground"
-    }
-  })
-
-  const isLive = () => liveMode.isActive() && liveMode.mode() === "live"
 
   return (
     <>
-      {/* User approval card: a tool call is parked server-side until the
-        user taps Approve/Decline (or it times out as a denial). It is a
-        modal, so it shows over the orb as well as the expanded view. */}
-      <Show when={isLive() && liveMode.pendingApproval()}>
+      <Show
+        when={
+          liveMode.isActive() &&
+          liveMode.mode() === "live" &&
+          liveMode.pendingApproval()
+        }
+      >
         {(approval) => (
           <LiveModeApprovalDialog
             approval={approval()}
@@ -414,196 +240,8 @@ export default function LiveMode() {
           />
         )}
       </Show>
-      <Show
-        when={isLive() && liveMode.liveView() === "expanded"}
-        fallback={
-          <Show when={liveMode.isActive() && liveMode.mode() === "meeting"}>
-            <MeetingModeView liveMode={liveMode} />
-          </Show>
-        }
-      >
-        <div
-          class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col"
-          data-testid="live-mode-expanded"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t(msg("Live mode"))}
-        >
-          <ExpandedLiveHeader
-            stateLabel={stateLabel()}
-            stateDotClass={stateDotClass()}
-            onMinimize={() => liveMode.setLiveView("orb")}
-          />
-
-          <RecoveryNotice
-            show={liveMode.recoveryNeedsInput()}
-            unmute={liveMode.recoveryNeedsUnmute()}
-          />
-          <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
-          <CallControlNotice show={liveMode.callControlNotice()} />
-
-          {/* Paper Ditto reflects the live voice state in the center. */}
-          <div
-            class={cn(
-              "min-h-0 flex-1 flex items-center justify-center overflow-hidden",
-              liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
-            )}
-          >
-            {/* Decorative: a face that fails to load leaves the call as is. */}
-            <Errored fallback={null}>
-              <Loading fallback={null}>
-                <LiveModeFace
-                  state={liveMode.state()}
-                  amplitude={liveMode.speechAmplitude()}
-                />
-              </Loading>
-            </Errored>
-          </div>
-
-          {/* The preview occupies its own row so it cannot cover the transcript or controls. */}
-          <VideoPreview
-            cameraOn={liveMode.cameraOn()}
-            cameraBusy={liveMode.cameraBusy()}
-            cameraAvailable={liveMode.cameraAvailable()}
-            cameras={liveMode.cameras()}
-            selectedCameraId={liveMode.selectedCameraId()}
-            getVideoElement={liveMode.getVideoElement}
-            selectCamera={liveMode.selectCamera}
-            flipCamera={liveMode.flipCamera}
-          />
-
-          {/* Transcripts - scrolling at bottom */}
-          <div
-            ref={transcriptContainerRef}
-            class="max-h-[30vh] overflow-y-auto px-4 pb-2"
-          >
-            <For each={liveMode.transcripts()}>
-              {(line) => (
-                <div
-                  class={cn(
-                    "text-sm py-1",
-                    line.role === "user"
-                      ? "text-muted-foreground"
-                      : "text-foreground"
-                  )}
-                >
-                  <span class="font-medium">
-                    {line.role === "user" ? <T>You</T> : "Ditto"}:
-                  </span>{" "}
-                  {line.text}
-                </div>
-              )}
-            </For>
-          </div>
-
-          <Show when={liveMode.state() === "resume_unavailable"}>
-            <div class="flex justify-center px-4 pb-2">
-              <div
-                role="alert"
-                class="w-full max-w-md rounded-lg border border-destructive/40 bg-card p-4 shadow-lg"
-              >
-                <div class="flex items-start gap-3">
-                  <WifiOff size={18} class="mt-0.5 text-destructive" />
-                  <div class="min-w-0 flex-1">
-                    <h3 class="font-medium">
-                      <T>This call couldn’t be resumed</T>
-                    </h3>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      <T>
-                        Your transcript is still here. Start a new call when
-                        you’re ready, or end Live Mode.
-                      </T>
-                    </p>
-                    <Button
-                      size="sm"
-                      class="mt-3 min-h-11 w-full"
-                      onClick={() => void liveMode.restartLiveMode()}
-                    >
-                      <RotateCcw size={16} /> <T>Start new call</T>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Show>
-
-          {/* Tool call badge (hidden while the approval card is up) */}
-          <Show
-            when={
-              liveMode.activeToolCall() &&
-              !liveMode.pendingApproval() &&
-              !liveMode.approvalResolution()
-            }
-          >
-            <div class="flex justify-center px-4 pb-2">
-              <Badge variant="secondary">
-                <T>
-                  Using <Var>{liveMode.activeToolCall()?.name}</Var>...
-                </T>
-              </Badge>
-            </div>
-          </Show>
-
-          {/* Controls */}
-          <div class="mt-auto flex shrink-0 items-center justify-center gap-4 p-6 pb-safe">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={liveMode.toggleMute}
-              disabled={liveMode.state() === "resume_unavailable"}
-              aria-label={
-                liveMode.isMuted()
-                  ? t(msg("Unmute microphone"))
-                  : t(msg("Mute microphone"))
-              }
-              class="h-12 w-12 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
-            >
-              <Show
-                when={liveMode.isMuted()}
-                fallback={<Mic class="h-5 w-5" />}
-              >
-                <MicOff class="h-5 w-5 text-destructive" />
-              </Show>
-            </Button>
-
-            <Button
-              variant="destructive"
-              size="lg"
-              onClick={liveMode.stopLiveMode}
-              aria-label={t(msg("End live mode"))}
-              class="rounded-full h-16 w-16 shadow-lg"
-            >
-              <Phone class="h-6 w-6 rotate-[135deg]" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={liveMode.toggleCamera}
-              disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
-              aria-pressed={liveMode.cameraOn() ? "true" : "false"}
-              aria-busy={liveMode.cameraBusy() ? "true" : "false"}
-              aria-label={
-                liveMode.cameraOn()
-                  ? t(msg("Turn off camera"))
-                  : t(msg("Turn on camera"))
-              }
-              class={cn(
-                "h-12 w-12 rounded-full ring-1 transition-all",
-                liveMode.cameraOn()
-                  ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
-                  : "ring-border hover:ring-foreground/50"
-              )}
-            >
-              <Show
-                when={liveMode.cameraOn()}
-                fallback={<CameraOff class="h-5 w-5" />}
-              >
-                <Camera class="h-5 w-5 text-green-400" />
-              </Show>
-            </Button>
-          </div>
-        </div>
+      <Show when={liveMode.isActive() && liveMode.mode() === "meeting"}>
+        <MeetingModeView liveMode={liveMode} />
       </Show>
     </>
   )

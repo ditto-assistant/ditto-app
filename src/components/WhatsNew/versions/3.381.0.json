@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the source of Gmail replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review sourced replies in chat",
+          "description": "Gmail replies can now show the email sources behind them, making it easier to review the information used in a response. Your unsent edits remain available when the card updates."
+        }
+      ]
+    }
+  ]
+}

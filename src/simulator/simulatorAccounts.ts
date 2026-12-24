@@ -59,9 +59,16 @@ const MERGE_FLAGS = new Set(
 export const simulatorMultiAccount =
   ACCOUNTS_FLAG === "1" || ACCOUNTS_FLAG === "on" || ACCOUNTS_FLAG === "true"
 
-export const simulatorMergeFlag = (
-  flag: "incoming" | "blocked" | "failed" | "requests-error" | "target-error"
-): boolean => MERGE_FLAGS.has(flag)
+export type SimulatorMergeFlag =
+  | "incoming"
+  | "blocked"
+  | "failed"
+  | "pre-move-failed"
+  | "requests-error"
+  | "target-error"
+
+export const simulatorMergeFlag = (flag: SimulatorMergeFlag): boolean =>
+  MERGE_FLAGS.has(flag)
 
 export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {
   id: "default",
@@ -74,7 +81,7 @@ export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {
 export const SIM_GMAIL_ACCOUNT: SimulatorAccount = {
   id: "sim-gmail",
   uid: "sim-user-002",
-  email: "maya.rivera@gmail.com",
+  email: "maya.rivera@example.com",
   displayName: "Maya Rivera",
 }
 
@@ -82,7 +89,7 @@ export const SIM_GMAIL_ACCOUNT: SimulatorAccount = {
 export const SIM_STUDIO_ACCOUNT: SimulatorAccount = {
   id: "sim-studio",
   uid: "sim-user-003",
-  email: "maya@riveradesign.studio",
+  email: "maya@riveradesign.example",
   displayName: "Rivera Design",
 }
 
@@ -90,7 +97,7 @@ export const SIM_STUDIO_ACCOUNT: SimulatorAccount = {
 export const SIM_REMOTE_ACCOUNT: SimulatorAccount = {
   id: "",
   uid: "sim-user-009",
-  email: "maya@oldagency.co",
+  email: "maya@oldagency.example",
   displayName: "Maya at Old Agency",
 }
 

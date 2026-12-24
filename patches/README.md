@@ -1,5 +1,25 @@
 # Kobalte menu fixes
 
+## Solid `<Show>` narrowed accessor during held `<Loading>` transitions
+
+`solid-js@2.0.0-rc.19`'s `Show` stores its active flag in a plain mutable
+closure variable (`let shown = false; ... shown = c;`). When an update inside a
+`<Loading>` boundary flips `props.when` to falsy while another read in the same
+flush suspends (`NotReadyError`), `<Loading>` keeps the committed `<Show>`
+children mounted while the uncommitted transition has already overwritten
+`shown` to `false`. Any unrelated reactive update inside those still-mounted
+children then reads the narrowed accessor and throws `Stale read from <Show>.`,
+crashing the surrounding error boundary (such as `ChatFeedErrorBoundary` during
+a space switch) even though the branch is still committed and mounted.
+
+`Switch`/`Match` in the same file already avoids this by reading its
+transactional memo (`untrack(switchFunc)()`). The patch drops `let shown` and
+checks `!untrack(condition)` in `dist/solid.js`, `dist/solid.dev.js`, and
+`dist/solid.observe.js`, so committed reads stay valid while a transition is
+held and genuinely post-unmount stale reads still throw.
+`src/lib/solidShowTransition.test.tsx` fails without the patch. Remove this
+patch when an upstream `solid-js` release fixes `Show`.
+
 ## Solid pending-marker sharing (DITTO-2529)
 
 `@solidjs/signals@2.0.0-rc.19`'s `settlePendingSource` walks every dependent
@@ -115,13 +135,22 @@ menu or its trigger. The desktop scroll harness covers the immediate animated
 handoff without inserting an artificial delay. Remove this patch when an
 upstream upgrade includes the same behavior.
 
-## Non-modal menu focus restoration
+## Non-modal menu focus restoration and open autofocus
 
 Kobalte 2 only activates its focus trap for modal menus, leaving non-modal
-menus without close-autofocus callbacks or trigger restoration. The menu-base
-patch adds `createFocusRestore` for non-modal open menus in both published
-runtime variants, without trapping Tab navigation. The direct-primitive tests
-cover callback cancellation and ordinary Escape restoration.
+menus without close-autofocus callbacks or trigger restoration. In addition,
+`MenuContentBase` runs `createSelectableList`'s deferred `tryAutoFocus`
+unconditionally — ignoring `onOpenAutoFocus` preventDefault for both modal and
+non-modal root menus, which steals focus from an active composer textarea and
+collapses the mobile soft keyboard when tapping the composer attach menu.
+
+The menu-base patch adds `createFocusRestore` for non-modal open menus and
+gates `createSelectableList`'s `autoFocus` (and modal `createFocusTrap`
+`onInitialFocus`) on `onOpenAutoFocus` in both published runtime variants,
+without trapping Tab navigation or affecting submenus. The direct-primitive
+tests (`src/lib/kobalte-dropdown-focus.test.tsx`) cover open-autofocus
+cancellation for modal and non-modal menus, close-autofocus cancellation, and
+ordinary Escape restoration.
 
 ## lucide-solid on Solid 2
 
@@ -149,3 +178,20 @@ for cleanup in both runtime variants. Escape uses an owned document listener
 rather than the keyboard primitive's window listener: consumer handlers can
 stop propagation before a surrounding route's window listener sees the event.
 Remove these hunks once upstream handles deferred refs and Escape ownership.
+
+## Windows installer folder lookup
+
+The app-builder-lib 26.8.1 patch backports [electron-builder #9769](https://github.com/electron-userland/electron-builder/commit/a356198ec7c54c7795659342bff36d9a5162cd93).
+The previous NSIS template could crash during silent installation while
+reading the per-user program folder. Drop only the NSIS hunk when the pinned template
+includes the bounded copy and balanced register restoration. Verify the
+packaged app, silent install, installed app launch and uninstall on Windows.
+
+## Windows Artifact Signing
+
+The same app-builder-lib patch lets TrustedSigning use the Azure CLI session
+from azure/login when WIN_AZURE_USE_CLI is true. Drop the Azure hunk once
+the pinned builder delegates authentication to TrustedSigning without
+requiring environment credentials. Verify a signed Windows build, including
+the publisher and timestamp on both binaries. Remove the patch file and
+its Bun registration only after both fixes are upstream.

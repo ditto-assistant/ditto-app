@@ -5,18 +5,19 @@ import { useAllServices } from "./useAllServices"
 const mocks = vi.hoisted(() => {
   const state = {
     data: undefined as unknown,
+    keyStorageData: undefined as unknown,
     isLoading: false,
     isPending: true,
     isError: false,
     throwOnDataRead: false,
   }
 
-  const makeQuery = () => ({
+  const makeQuery = (dataKey: "data" | "keyStorageData" = "data") => ({
     get data() {
       if (state.throwOnDataRead) {
         throw new Error("pending data read")
       }
-      return state.data
+      return state[dataKey]
     },
     get isLoading() {
       return state.isLoading
@@ -35,7 +36,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     state,
-    keyStorageQuery: makeQuery(),
+    keyStorageQuery: makeQuery("keyStorageData"),
     promptModelsQuery: makeQuery(),
     openRouterModelsQuery: makeQuery(),
     gmModelsQuery: makeQuery(),
@@ -92,6 +93,7 @@ vi.mock("./useProviderModels", () => ({
 describe("useAllServices", () => {
   beforeEach(() => {
     mocks.state.data = undefined
+    mocks.state.keyStorageData = undefined
     mocks.state.isLoading = false
     mocks.state.isPending = true
     mocks.state.isError = false
@@ -102,11 +104,11 @@ describe("useAllServices", () => {
     cleanup()
   })
 
-  function renderServices() {
+  function renderServices(options?: Parameters<typeof useAllServices>[0]) {
     let services!: ReturnType<typeof useAllServices>
 
     const Harness = () => {
-      services = useAllServices()
+      services = useAllServices(options)
       return null
     }
 
@@ -130,5 +132,22 @@ describe("useAllServices", () => {
     })
     expect(services().isLoadingPromptModels()).toBe(false)
     expect(services().isErrorPromptModels()).toBe(false)
+  })
+
+  it("reports an error in TEE-only openRouterOnly mode when no TEE catalog is eligible", () => {
+    mocks.state.isPending = false
+    mocks.state.isLoading = false
+    mocks.state.isError = false
+    // Saved keys settled with neither GM nor Chutes configured/enabled.
+    mocks.state.keyStorageData = { keys: [] }
+
+    const services = renderServices({
+      openRouterOnly: true,
+      teeOnly: () => true,
+    })
+
+    expect(services().promptModels()).toEqual([])
+    expect(services().isLoadingPromptModels()).toBe(false)
+    expect(services().isErrorPromptModels()).toBe(true)
   })
 })

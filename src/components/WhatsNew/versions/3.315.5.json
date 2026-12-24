@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate dialogs more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the app menu after closing New agent",
+          "description": "On phones, keyboard focus now returns to the app menu after you close the New agent dialog, so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}

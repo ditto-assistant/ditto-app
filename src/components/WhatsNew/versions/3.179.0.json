@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A simpler desktop update experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Track updates from the sidebar",
+          "description": "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date."
+        }
+      ]
+    }
+  ]
+}

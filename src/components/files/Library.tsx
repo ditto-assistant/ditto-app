@@ -1,7 +1,12 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import {
+  createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -47,24 +52,23 @@ import {
   libraryTypeIcon,
 } from "@/components/files/libraryModel"
 import type { LibraryItem } from "@/api/library"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
+import { useSafePreviewURL } from "@/components/files/useSafePreviewURL"
 import { createListMotion } from "@/components/shell/listMotion"
 import {
   FILE_CATEGORIES,
   FILE_SOURCE_FILTERS,
   type FileCategory,
 } from "@/components/files/filesState"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   requestAgentTasks,
   requestSettings,
   requestThread,
 } from "@/hooks/useHomeScreen"
-import {
-  useWorkspaceDirectory,
-  workspaceLabel,
-} from "@/hooks/useWorkspaceDirectory"
+import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { msg, useT } from "@/i18n"
-import { safeBrowserURL } from "@/lib/artifactTypes"
+import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
 
 import "./Library.css"
@@ -103,9 +107,10 @@ export default function Library(props: {
     >
       {props.returnToTasks}
       <header class="library-header">
-        <h1 id="v2-library-title">{t(msg("Library"))}</h1>
+        <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
         <div class="library-toolbar">
           <LibrarySearch />
+          <LibraryTrash />
           <LibraryNewMenu />
           <FileFilterMenu class="library-icon-button" placement="bottom-end" />
           <FileLayoutToggle />
@@ -368,6 +373,38 @@ function LibraryNewMenu() {
   )
 }
 
+const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+
+function LibraryTrash() {
+  const t = useT()
+  const active = useActiveGraphState()
+  const [kg, setKg] = createSignal("")
+  createEffect(
+    () => (active().ready && active().canWrite ? active().kgID : ""),
+    (next) => {
+      setKg((previous) => (previous === next ? previous : ""))
+    }
+  )
+  return (
+    <Show when={active().ready && active().canWrite && active().kgID}>
+      <button
+        type="button"
+        class="library-icon-button library-trash-trigger"
+        aria-label={t(msg("Space Trash"))}
+        title={t(msg("Space Trash"))}
+        onClick={() => setKg(active().kgID)}
+      >
+        <BrandIcon name="trash" />
+      </button>
+      <Show when={kg() === active().kgID}>
+        <Loading>
+          <SpaceRecovery onClose={() => setKg("")} />
+        </Loading>
+      </Show>
+    </Show>
+  )
+}
+
 function LibrarySettings() {
   const t = useT()
   const directory = useFilesDirectory()
@@ -454,6 +491,7 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
+  const detailIdPrefix = createUniqueId()
   const graphCount = () => workspaces.workspaces().length
   const drive = () => {
     const source = directory.driveSource()
@@ -529,47 +567,68 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
         : []),
     ]
   )
+  // The search box stays in the toolbar on every tab, so the Folders tab
+  // narrows its cards by the same query instead of ignoring it.
+  const visibleFolders = createMemo(() => {
+    const term = directory.query().trim().toLocaleLowerCase()
+    if (!term) return folders()
+    return folders().filter((folder) =>
+      [t(folder.label), t(folder.detail)].some((text) =>
+        text.toLocaleLowerCase().includes(term)
+      )
+    )
+  })
   return (
-    <div
-      class="library-folders"
-      role="group"
-      aria-label={t(msg("File folders"))}
-    >
-      <For each={folders()}>
-        {(folder) => (
-          <button
-            type="button"
-            class={`library-folder is-${folder.id}`}
-            aria-label={t(msg("Open {{folder}} folder"), {
-              folder: t(folder.label),
-            })}
-            onClick={folder.open}
-          >
-            <span class="library-folder-art" aria-hidden="true">
-              <Show
-                when={folder.logo}
-                fallback={<BrandIcon name={folder.icon} />}
-              >
-                <DriveLogo size={34} aria-hidden="true" />
-              </Show>
-            </span>
-            <span class="library-folder-copy">
-              <strong>{t(folder.label)}</strong>
-              <small>{t(folder.detail)}</small>
-            </span>
+    <Show
+      when={visibleFolders().length > 0}
+      fallback={
+        <div class="library-empty" role="status">
+          <h2>{t(msg("No matching folders"))}</h2>
+          <p>{t(msg("Try another name or clear your search."))}</p>
+          <button type="button" onClick={() => directory.setQuery("")}>
+            {t(msg("Clear search"))}
           </button>
-        )}
-      </For>
-      <Show when={workspaces.workspaces()[0]}>
-        {(graph) => (
-          <p class="sr-only">
-            {t(msg("Personal Space: {{name}}"), {
-              name: workspaceLabel(graph()),
-            })}
-          </p>
-        )}
-      </Show>
-    </div>
+        </div>
+      }
+    >
+      <div
+        class="library-folders"
+        role="group"
+        aria-label={t(msg("File folders"))}
+      >
+        <For each={visibleFolders()}>
+          {(folder) => (
+            <button
+              type="button"
+              class={`library-folder is-${folder.id}`}
+              aria-label={t(msg("Open {{folder}} folder"), {
+                folder: t(folder.label),
+              })}
+              // The label names the action; the visible detail ("17 graphs",
+              // "Agent runs") stays available to screen readers as the
+              // button's description instead of being masked by the label.
+              aria-describedby={`${detailIdPrefix}-${folder.id}`}
+              onClick={folder.open}
+            >
+              <span class="library-folder-art" aria-hidden="true">
+                <Show
+                  when={folder.logo}
+                  fallback={<BrandIcon name={folder.icon} />}
+                >
+                  <DriveLogo size={34} aria-hidden="true" />
+                </Show>
+              </span>
+              <span class="library-folder-copy">
+                <strong>{t(folder.label)}</strong>
+                <small id={`${detailIdPrefix}-${folder.id}`}>
+                  {t(folder.detail)}
+                </small>
+              </span>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
   )
 }
 
@@ -678,15 +737,15 @@ function LibraryEntries() {
             <span />
           </div>
           <ul class="library-rows" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryRow entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryRow entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>
         <Match when={isGrid()}>
           <ul class="library-grid" aria-label={t(msg("Files"))}>
-            <For each={entries()}>
-              {(entry) => <LibraryCard entry={entry} now={activityNow()} />}
+            <For each={entries()} keyed={(entry) => entry.key}>
+              {(entry) => <LibraryCard entry={entry()} now={activityNow()} />}
             </For>
           </ul>
         </Match>
@@ -712,12 +771,37 @@ function LibraryEntries() {
   )
 }
 
-function entryPreviewURL(entry: LibraryEntry): string {
+function entryPreviewURL(entry: LibraryEntry, grid = false): string {
   if (entry.source !== "ditto" || entry.fileType !== "image") return ""
-  return safeBrowserURL(
-    entry.artifact.previewURL ||
-      entry.artifact.fileURL ||
-      entry.artifact.downloadURL
+  return libraryThumbnailURL(entry.artifact, grid)
+}
+
+// Native lazy loading can fetch several screens ahead. Wait for the actual
+// scroll viewport, then keep the image mounted when scrolling back.
+function LibraryImage(props: { url: string; fail: (url: string) => void }) {
+  let image!: HTMLImageElement
+  const [visible, setVisible] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
+  onSettled(() => {
+    if (typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      observer.disconnect()
+      setVisible(true)
+    })
+    observer.observe(image)
+    return () => observer.disconnect()
+  })
+  return (
+    <img
+      ref={image}
+      src={visible() ? props.url : undefined}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => props.fail(props.url)}
+    />
   )
 }
 
@@ -898,7 +982,11 @@ function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
 function LibraryRow(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry),
+    androidRenderingStability
+  )
   const hidden = () =>
     props.entry.source === "google_drive" && props.entry.item.hidden
   return (
@@ -915,11 +1003,12 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       >
         <Show
           when={previewURL()}
+          keyed
           fallback={<LibraryGlyph entry={props.entry} />}
         >
           {(url) => (
             <span class="library-thumb" aria-hidden="true">
-              <img src={url()} alt="" loading="lazy" />
+              <LibraryImage url={url} fail={markFailed} />
             </span>
           )}
         </Show>
@@ -971,7 +1060,11 @@ export function LibraryCompactActivity(props: {
 function LibraryCard(props: { entry: LibraryEntry; now: number }) {
   const t = useT()
   const directory = useFilesDirectory()
-  const previewURL = () => entryPreviewURL(props.entry)
+  const androidRenderingStability = useAndroidRenderingStability()
+  const { previewURL, markFailed } = useSafePreviewURL(
+    () => entryPreviewURL(props.entry, true),
+    androidRenderingStability
+  )
   return (
     <li
       class="library-card"
@@ -991,9 +1084,10 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
         <span class="library-card-art" aria-hidden="true">
           <Show
             when={previewURL()}
+            keyed
             fallback={<LibraryGlyph entry={props.entry} large />}
           >
-            {(url) => <img src={url()} alt="" loading="lazy" />}
+            {(url) => <LibraryImage url={url} fail={markFailed} />}
           </Show>
         </span>
         <span class="library-card-footer">

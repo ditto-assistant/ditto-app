@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Consistent memory labels",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Memories under one name",
+          "description": "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab."
+        }
+      ]
+    }
+  ]
+}

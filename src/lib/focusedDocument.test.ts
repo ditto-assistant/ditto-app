@@ -221,4 +221,30 @@ describe("focused document accessibility", () => {
     await Promise.resolve()
     expect(replacement).toHaveFocus()
   })
+
+  it("skips automatic close focus restoration when the owner manages return focus", async () => {
+    const app = document.createElement("div")
+    app.innerHTML = `
+      <section class="files">
+        <button class="first-tabbable">Filter</button>
+        <button class="opener">Open note1220.md</button>
+        <div class="preview" tabindex="-1">
+          <button class="close">Close</button>
+        </div>
+      </section>`
+    document.body.append(app)
+    elements.push(app)
+    const root = app.querySelector<HTMLElement>(".preview")!
+    const opener = app.querySelector<HTMLButtonElement>(".opener")!
+    const scope = app.querySelector<HTMLElement>(".files")!
+    opener.focus()
+    const release = containFocusedDocument(root, opener, scope, {
+      restoreFocusOnClose: false,
+    })
+    opener.remove()
+    root.remove()
+    release()
+    await Promise.resolve()
+    expect(document.activeElement).toBe(document.body)
+  })
 })

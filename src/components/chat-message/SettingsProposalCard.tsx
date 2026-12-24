@@ -7,39 +7,15 @@ import {
   X,
 } from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
 import { User } from "@/api/getUser"
-import {
-  UserPreferencesUpdate,
-  UserPreferencesUpdateSchema,
-} from "@/api/userPreferences"
+import { UserPreferencesUpdate } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
-
-const SettingChangeSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  from: z.string().default(""),
-  to: z.string(),
-})
-
-/**
- * SettingsProposalSchema mirrors the backend settingsProposal emitted by the
- * in-chat set_* tools (pkg/api/v2/chatv2-settings-tools.go). The tool only
- * PROPOSES a change; this card applies it when the user confirms.
- */
-export const SettingsProposalSchema = z.object({
-  kind: z.literal("settings_proposal"),
-  domain: z.string(),
-  changes: z.array(SettingChangeSchema),
-  patch: UserPreferencesUpdateSchema,
-  status: z.string(),
-})
-
-export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
+import { DEFAULT_BYOK_FALLBACK_LIMIT_CENTS } from "./EnableDittoFallback"
+import { type SettingsProposal } from "./settingsProposalCardProtocol"
 
 /**
  * patchSatisfiedBy reports whether applying the proposal's patch would be a
@@ -47,7 +23,7 @@ export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
  * state on reload (and right after a successful apply, once the user cache
  * updates) without persisting any extra state server-side.
  */
-function patchSatisfiedBy(
+export function patchSatisfiedBy(
   patch: UserPreferencesUpdate,
   prefs: User["preferences"] | undefined
 ): boolean {
@@ -63,22 +39,115 @@ function patchSatisfiedBy(
     patch.enterKeyBehavior !== prefs.enterKeyBehavior
   )
     return false
-  if (
-    patch.preferredModels?.mainModel !== undefined &&
-    patch.preferredModels.mainModel !== prefs.preferredModels.mainModel
-  )
-    return false
+  if (patch.preferredModels) {
+    const pmKeys = [
+      "mainModel",
+      "programmerModel",
+      "imageModel",
+      "imageModelSize",
+    ] as const
+    for (const k of pmKeys) {
+      if (
+        patch.preferredModels[k] !== undefined &&
+        patch.preferredModels[k] !== prefs.preferredModels[k]
+      )
+        return false
+    }
+  }
   if (
     patch.voice?.readAloudVoice !== undefined &&
     patch.voice.readAloudVoice !== prefs.voice?.readAloudVoice
   )
     return false
+  if (
+    patch.voice?.realtimeModel !== undefined &&
+    patch.voice.realtimeModel !== prefs.voice?.realtimeModel
+  )
+    return false
   if (patch.tools) {
-    const keys = ["imageGeneration", "googleSearch", "readLinks"] as const
+    const effectiveTools = {
+      ...prefs.tools,
+      githubTools: prefs.tools.githubTools ?? true,
+      githubReadOnly: prefs.tools.githubReadOnly ?? false,
+    }
+    const keys = [
+      "imageGeneration",
+      "googleSearch",
+      "readLinks",
+      "githubTools",
+      "githubReadOnly",
+      "codeMode",
+    ] as const
     for (const k of keys) {
-      if (patch.tools[k] !== undefined && patch.tools[k] !== prefs.tools[k])
+      if (patch.tools[k] !== undefined && patch.tools[k] !== effectiveTools[k])
         return false
     }
+  }
+  if (patch.dittoCode) {
+    const cur = prefs.dittoCode
+    if (
+      patch.dittoCode.model !== undefined &&
+      patch.dittoCode.model !== (cur?.model ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.customInstructions !== undefined &&
+      patch.dittoCode.customInstructions !== (cur?.customInstructions ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.harness !== undefined &&
+      patch.dittoCode.harness !== (cur?.harness ?? "")
+    )
+      return false
+  }
+  if (
+    patch.remoteControlDeliveryMode !== undefined &&
+    patch.remoteControlDeliveryMode !== prefs.remoteControlDeliveryMode
+  )
+    return false
+  if (
+    patch.promptAutocomplete !== undefined &&
+    patch.promptAutocomplete !== (prefs.promptAutocomplete ?? true)
+  )
+    return false
+  if (patch.teeOnly !== undefined && patch.teeOnly !== prefs.teeOnly)
+    return false
+  if (patch.sidebar) {
+    if (
+      patch.sidebar.organize !== undefined &&
+      patch.sidebar.organize !== prefs.sidebar?.organize
+    )
+      return false
+    if (
+      patch.sidebar.sort !== undefined &&
+      patch.sidebar.sort !== prefs.sidebar?.sort
+    )
+      return false
+  }
+  if (patch.timezone !== undefined && patch.timezone !== prefs.timezone)
+    return false
+  if (patch.byokFallback) {
+    const cur = prefs.byokFallback
+    const want = patch.byokFallback
+    if (want.enabled !== undefined && want.enabled !== (cur?.enabled ?? false))
+      return false
+    if (
+      want.targetKind !== undefined &&
+      want.targetKind !== (cur?.targetKind ?? "all")
+    )
+      return false
+    if (
+      want.targetValue !== undefined &&
+      want.targetValue !== (cur?.targetValue ?? "")
+    )
+      return false
+    if (
+      want.monthlyLimitCents !== undefined &&
+      want.monthlyLimitCents !==
+        (cur?.monthlyLimitCents ?? DEFAULT_BYOK_FALLBACK_LIMIT_CENTS)
+    )
+      return false
   }
   if (patch.appearance) {
     // Appearance fields include nested objects (accent, customPalette), so

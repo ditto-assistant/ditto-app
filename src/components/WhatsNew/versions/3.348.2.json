@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother sign-in experience",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover onboarding assets when retrying",
+          "description": "If sign-up needs another try, Ditto repairs onboarding assets before continuing. Email confirmation links also no longer appear as separate sign-up views."
+        }
+      ]
+    }
+  ]
+}

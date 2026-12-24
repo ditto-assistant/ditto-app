@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep prompt suggestions ready",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Inline prompt completion is on by default",
+          "description": "New and returning users can see inline prompt completions without first changing a preference. You can still turn autocomplete off in Preferences."
+        }
+      ]
+    }
+  ]
+}

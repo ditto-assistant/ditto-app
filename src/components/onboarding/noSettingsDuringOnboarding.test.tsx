@@ -5,12 +5,20 @@ import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnect
 import {
   mainSurface,
   requestSettings,
+  returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import {
+  finishProviderKeysReveal,
+  openProviderKeys,
+  providerKeysRevealPending,
+} from "@/lib/providerKeys"
 import {
   answerHeldSettingsRequests,
   setSettingsHeld,
   settingsHeld,
+  settingsHeldForConsent,
 } from "@/lib/settingsHold"
 import { setTestFlags } from "@/test/featureFlags"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
@@ -28,6 +36,12 @@ vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "onboarding-thread" }),
 }))
@@ -39,12 +53,14 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 beforeEach(() => {
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
 })
 afterEach(() => {
   cleanup()
   setConversationalOnboarding(null)
   setSettingsHeld(false)
+  setMainSurface("chat")
+  finishProviderKeysReveal()
   flush()
   setTestFlags({})
 })
@@ -54,16 +70,20 @@ describe("Settings during conversational onboarding", () => {
     setConversationalOnboarding({ uid: "new-account", stage: "consent" })
     flush()
     expect(settingsHeld()).toBe(true)
+    expect(settingsHeldForConsent()).toBe(true)
     setConversationalOnboarding({ uid: "new-account", stage: "agents" })
     flush()
     expect(settingsHeld()).toBe(true)
+    expect(settingsHeldForConsent()).toBe(false)
     setConversationalOnboarding(null)
     flush()
     expect(settingsHeld()).toBe(false)
+    expect(settingsHeldForConsent()).toBe(false)
     // A re-acceptance is not setup: it keeps all of its chrome, Settings too.
     setConversationalOnboarding({ uid: "new-account", reconsent: true })
     flush()
     expect(settingsHeld()).toBe(false)
+    expect(settingsHeldForConsent()).toBe(false)
   })
 
   it("still opens Friends and Archive while held: they are not Settings", () => {
@@ -117,6 +137,85 @@ describe("Settings during conversational onboarding", () => {
       stop()
       setMainSurface("chat")
       flush()
+    }
+  })
+
+  it("opens Billing and setup-recovery Settings after consent without losing setup, and returns cleanly", () => {
+    const asked: (string | undefined)[] = []
+    const stop = answerHeldSettingsRequests((tab) => asked.push(tab))
+    try {
+      setMainSurface("new-chat")
+      setConversationalOnboarding({ uid: "new-account", stage: "chat" })
+      flush()
+
+      // Explicit Billing ("usage") opens Settings › Billing during setup.
+      requestSettings("usage")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).toBe("usage")
+      expect(asked).toEqual([])
+      expect(settingsHeld()).toBe(true)
+
+      // While already inside Settings, switching tabs (e.g. Receipts / Models) works.
+      requestSettings("receipts")
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).toBe("receipts")
+      expect(asked).toEqual([])
+
+      // Returning goes straight back to the setup chat with setup still held.
+      returnFromSettings()
+      flush()
+      expect(mainSurface()).toBe("new-chat")
+      expect(settingsHeld()).toBe(true)
+
+      // Returning after visiting Billing or Models must not let a generic
+      // Settings shortcut (bare requestSettings()) bypass the onboarding hold
+      // or pretend the user asked for Models.
+      requestSettings("usage")
+      flush()
+      returnFromSettings()
+      flush()
+      requestSettings()
+      flush()
+      expect(mainSurface()).toBe("new-chat")
+      expect(asked).toEqual([undefined])
+
+      // Out-of-usage BYOK recovery can also open Models with provider keys revealed.
+      openProviderKeys(undefined, { allowDuringSetup: true })
+      flush()
+      expect(mainSurface()).toBe("settings")
+      expect(settingsSurfaceTab()).toBe("models")
+      expect(providerKeysRevealPending()).toBe(true)
+
+      returnFromSettings()
+      flush()
+      requestSettings()
+      flush()
+      expect(mainSurface()).toBe("new-chat")
+      expect(asked).toEqual([undefined, undefined])
+    } finally {
+      stop()
+    }
+  })
+
+  it("still holds Billing and recovery Settings requests before consent is accepted", () => {
+    const asked: (string | undefined)[] = []
+    const stop = answerHeldSettingsRequests((tab) => asked.push(tab))
+    try {
+      setMainSurface("new-chat")
+      setConversationalOnboarding({ uid: "new-account", stage: "consent" })
+      flush()
+
+      requestSettings("usage")
+      requestSettings("usage", { allowDuringSetup: true })
+      openProviderKeys(undefined, { allowDuringSetup: true })
+      flush()
+
+      expect(mainSurface()).toBe("new-chat")
+      expect(asked).toEqual(["usage", "usage", "models"])
+    } finally {
+      stop()
     }
   })
 

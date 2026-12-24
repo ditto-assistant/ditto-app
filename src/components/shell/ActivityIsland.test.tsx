@@ -14,25 +14,29 @@ const ActivityIsland = () => (
   </>
 )
 import {
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   upsertNotification,
-  notificationsPopoverOpen,
 } from "../notifications/notificationList"
 
 const mocks = vi.hoisted(() => ({
-  flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
   count: vi.fn(() => 0),
+  countEnabled: undefined as (() => boolean) | undefined,
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
   presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
-  useRunningJobCount: () => ({ count: mocks.count }),
+  useRunningJobCount: (enabled?: () => boolean) => {
+    mocks.countEnabled = enabled
+    return { count: mocks.count }
+  },
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => mocks.flags[key] ?? false,
+  useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
@@ -61,7 +65,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 afterEach(() => {
   resetNotificationsForTest()
-  mocks.flags = { gen_ui: true, notifications: false }
   mocks.count.mockReturnValue(0)
   mocks.requestAgentTasks.mockClear()
   mocks.runtime = "web"
@@ -69,6 +72,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe("ActivityIsland", () => {
+  it.each([
+    ["software", false],
+    ["resolving", false],
+    ["physical", true],
+  ] as const)(
+    "asks for the task count on a %s island: %s",
+    (mode, expected) => {
+      mocks.presentationMode = mode
+      render(() => <ActivityIsland />)
+      expect(mocks.countEnabled?.()).toBe(expected)
+    }
+  )
+
   it("keeps notifications in the shared header drawer and closes on Escape or outside press", async () => {
     render(() => (
       <header>
@@ -193,14 +209,7 @@ describe("ActivityIsland", () => {
     expect(notificationsPopoverOpen()).toBe(true)
   })
 
-  it("renders no bell when both flags are off", () => {
-    mocks.flags = { gen_ui: false, notifications: false }
-    const { container } = render(() => <ActivityIsland />)
-    expect(container.querySelector("button")).toBeNull()
-  })
-
-  it("shows the bell for a notifications-only user", () => {
-    mocks.flags = { gen_ui: false, notifications: true }
+  it("shows the bell with an empty feature map (gen_ui and notifications are retired)", () => {
     render(() => <ActivityIsland />)
     expect(
       screen.getByRole("button", { name: "Notifications" })

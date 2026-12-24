@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   setDittoHandle: vi.fn(),
   updateProfileDetails: vi.fn(),
   updateUserName: vi.fn(),
+  notifyError: vi.fn(),
   uploadProfileAvatar: vi.fn(),
   isNativeIOS: false,
 }))
@@ -96,7 +97,8 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
   }),
 }))
 
-vi.mock("@/lib/platform", () => ({
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
   isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
 
@@ -113,6 +115,17 @@ vi.mock("@/api/profile", () => ({
   updateProfileDetails: mocks.updateProfileDetails,
   uploadProfileAvatar: mocks.uploadProfileAvatar,
 }))
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return {
+    ...actual,
+    notifyError: (...args: Parameters<typeof actual.notifyError>) => {
+      mocks.notifyError(...args)
+      return actual.notifyError(...args)
+    },
+  }
+})
 
 vi.mock("@/api/updateUserName", () => ({
   updateUserName: mocks.updateUserName,
@@ -452,6 +465,89 @@ describe("AccountTabContent", () => {
     expect(screen.getByLabelText("Link 1 title")).toHaveValue("Website")
   })
 
+  it("flags an over-limit description on the field and its counter", async () => {
+    renderAccount()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByRole("textbox", { name: "Description" })
+    const counter = screen.getByTestId("settings-description-count")
+
+    expect(field).not.toHaveAttribute("aria-invalid")
+    expect(field).toHaveAttribute("aria-describedby", counter.id)
+    expect(counter).toHaveClass("text-muted-foreground")
+    expect(counter).not.toHaveClass("text-destructive")
+
+    await fireEvent.input(field, { target: { value: "x".repeat(289) } })
+
+    expect(counter).toHaveTextContent("289/280")
+    expect(counter).toHaveClass("text-destructive")
+    expect(counter).not.toHaveClass("text-muted-foreground")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("caps both name fields at the backend's 255-character limit (DITTO-4119)", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const first = screen.getByRole("textbox", { name: "First name" })
+    const last = screen.getByRole("textbox", { name: "Last name" })
+    expect(first).toHaveAttribute("maxlength", "255")
+    expect(last).toHaveAttribute("maxlength", "255")
+    expect(screen.queryByTestId("settings-name-limit")).toBeNull()
+
+    // Typing stops at the limit; say so next to the field.
+    await fireEvent.input(last, { target: { value: "x".repeat(255) } })
+    const hint = screen.getByTestId("settings-name-limit")
+    expect(hint).toHaveTextContent("Use 255 characters or fewer.")
+    expect(hint).toHaveClass("text-muted-foreground")
+    expect(last).toHaveAttribute("aria-describedby", hint.id)
+    expect(last).not.toHaveAttribute("aria-invalid")
+  })
+
+  it("keeps an over-limit saved name out of the request and points at the field", async () => {
+    mocks.userQuery.data = makeUser({ lastName: "y".repeat(256) })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const last = screen.getByRole("textbox", { name: "Last name" })
+    const hint = screen.getByTestId("settings-name-limit")
+    expect(hint).toHaveClass("text-destructive")
+    expect(last).toHaveAttribute("aria-invalid", "true")
+
+    await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
+      target: { value: "Changed" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(last)
+  })
+
+  it("reports a failed name save through notifyError, never the raw error", async () => {
+    const { toast } = await import("@/lib/toast")
+    vi.mocked(toast.error).mockClear()
+    mocks.notifyError.mockClear()
+    const err = new DittoBackendError({
+      status: 500,
+      message: "pq: value too long for type character varying(255)",
+    })
+    mocks.updateUserName.mockResolvedValueOnce({ err })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
+      target: { value: "Changed" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      err,
+      expect.any(Function),
+      expect.objectContaining({ operation: "Couldn't update your name" })
+    )
+    expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).not.toContain(
+      "value too long"
+    )
+    expect(document.body.textContent).not.toContain("value too long")
+  })
+
   it("preserves line breaks in the read-only profile description", async () => {
     mocks.userQuery.data = makeUser({
       profileDescription: "First line\nSecond line",
@@ -693,6 +789,89 @@ describe("AccountTabContent", () => {
     })
   })
 
+  it("enables Save Profile and Reset changes only while the profile has unsaved edits", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const save = screen.getByRole("button", { name: "Save Profile" })
+    const reset = screen.getByRole("button", { name: "Reset changes" })
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    const description = screen.getByRole("textbox", { name: "Description" })
+    await fireEvent.input(description, { target: { value: "Something new." } })
+    expect(save).not.toBeDisabled()
+    expect(reset).not.toBeDisabled()
+
+    // Typing the saved value back is not an edit.
+    await fireEvent.input(description, {
+      target: { value: "Building useful tools." },
+    })
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    // Whitespace around a name and an empty link row save nothing either.
+    await fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: " Test " },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    expect(save).toBeDisabled()
+    expect(reset).toBeDisabled()
+
+    await fireEvent.input(screen.getByLabelText("Link 1 URL"), {
+      target: { value: "https://example.org" },
+    })
+    expect(save).not.toBeDisabled()
+    await fireEvent.click(reset)
+    await waitFor(() =>
+      expect(screen.getByLabelText("Link 1 URL")).toHaveValue(
+        "https://example.com"
+      )
+    )
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+  })
+
+  it("moves focus to the first profile field after Reset changes (DITTO-3864)", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    // The embedded editor does not steal focus when it first opens.
+    expect(screen.getByLabelText("First name")).not.toHaveFocus()
+    const description = screen.getByRole("textbox", { name: "Description" })
+    await fireEvent.input(description, { target: { value: "Something new." } })
+    const reset = screen.getByRole("button", { name: "Reset changes" })
+    reset.focus()
+    await fireEvent.click(reset)
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+        "Building useful tools."
+      )
+    )
+    // Reset disables itself and remounts the form; focus must not fall to
+    // the page body.
+    await waitFor(() =>
+      expect(screen.getByLabelText("First name")).toHaveFocus()
+    )
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+  })
+
+  it("keeps Cancel available in the standalone editor while Save waits for an edit", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    expect(cancel).not.toBeDisabled()
+    await fireEvent.click(cancel)
+    expect(
+      screen.getByRole("button", { name: "Edit profile" })
+    ).toBeInTheDocument()
+  })
+
   it("uses the saved profile as the next baseline without remounting an embedded editor", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
@@ -702,19 +881,19 @@ describe("AccountTabContent", () => {
     const firstName = screen.getByLabelText("First name")
     await fireEvent.input(firstName, { target: { value: "Updated" } })
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
-    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save Profile" })
-      ).not.toBeDisabled()
+      expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+        firstName: "Updated",
+      })
     )
+    // Wait for the save to settle: the button reads "Saving" while pending.
+    await screen.findByRole("button", { name: "Save Profile" })
     expect(screen.getByLabelText("First name")).toBe(firstName)
+    // The saved name is the new baseline, so there is nothing left to save
+    // or reset until the person edits again.
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save Profile" })
-      ).not.toBeDisabled()
-    )
     expect(mocks.updateUserName).toHaveBeenCalledOnce()
     expect(mocks.setDittoHandle).not.toHaveBeenCalled()
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
@@ -775,5 +954,48 @@ describe("AccountTabContent", () => {
       container.querySelector(".studio-profile-form > div:first-child > span")
     ).toHaveAttribute("hidden")
     expect(screen.getByRole("button", { name: /Upload/ })).toBeInTheDocument()
+  })
+
+  it("allows saving a first-name-only profile", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Peyton" },
+    })
+    await fireEvent.input(screen.getByLabelText("Last name"), {
+      target: { value: "" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "",
+      })
+    )
+  })
+
+  it("persists an auth displayName when the backend profile name is still empty", async () => {
+    mocks.authUser.displayName = "Peyton Spencer"
+    mocks.userQuery.data = makeUser({ firstName: "", lastName: "" })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByLabelText("First name")).toHaveValue("Peyton")
+    expect(screen.getByLabelText("Last name")).toHaveValue("Spencer")
+    // Saving would persist the prefilled name, but resetting would show the
+    // same fields again.
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+    )
   })
 })

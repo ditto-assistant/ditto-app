@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { recoverPassphrase, rotatePassphrase } from "./secrets"
+import {
+  recoverPassphrase,
+  reissueRecoveryKit,
+  rotatePassphrase,
+} from "./secrets"
 import { ResponseValidationError } from "@/types/errors"
 
 const fetchHeaders = vi.hoisted(() => vi.fn())
@@ -38,6 +42,31 @@ describe("vault passphrase mutation response contracts", () => {
     fetchHeaders.mockResolvedValue(new Response(JSON.stringify({})))
     expect(
       (await recoverPassphrase("synthetic-code", "synthetic passphrase")).err
+    ).toBeInstanceOf(ResponseValidationError)
+  })
+
+  it("posts currentPassphrase to /secrets/keyring/recovery-kit and parses the reissued kit", async () => {
+    const body = {
+      recoveryCode: `ditto_rec_${"b".repeat(64)}`,
+      issuedAt: "2026-11-26T00:00:00Z",
+    }
+    fetchHeaders.mockResolvedValue(new Response(JSON.stringify(body)))
+    const result = await reissueRecoveryKit("synthetic current passphrase")
+    expect(result.err).toBeUndefined()
+    expect(result.ok).toEqual(body)
+    expect(fetchHeaders).toHaveBeenCalledOnce()
+    const [url, init] = fetchHeaders.mock.calls[0]
+    expect(url).toContain("/api/v5/secrets/keyring/recovery-kit")
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual({
+      currentPassphrase: "synthetic current passphrase",
+    })
+  })
+
+  it("rejects a malformed recovery-kit reissue response", async () => {
+    fetchHeaders.mockResolvedValue(new Response(JSON.stringify({})))
+    expect(
+      (await reissueRecoveryKit("synthetic current passphrase")).err
     ).toBeInstanceOf(ResponseValidationError)
   })
 })

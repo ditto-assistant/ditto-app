@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after jumping to the latest",
+          "description": "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}

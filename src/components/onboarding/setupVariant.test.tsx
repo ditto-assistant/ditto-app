@@ -105,7 +105,7 @@ vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => null,
 }))
 
-const ROLLOUT = "inbox-first-setup-2026-11"
+const ROLLOUT = "inbox-first-setup-2026-12"
 const askAnything = () => screen.queryByText(/Ask me anything to get started/)
 
 let isInViewport = true

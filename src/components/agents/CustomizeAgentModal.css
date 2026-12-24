@@ -1,0 +1,84 @@
+#v2-top-drawer-root .top-drawer-dialog.customize-agent-modal,
+.customize-agent-modal {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(428px, calc(100vw - 32px)) !important;
+  max-width: 428px !important;
+  max-height: calc(100dvh - 32px) !important;
+  overflow-y: auto;
+  padding: 24px 24px 20px !important;
+  border: 1px solid var(--app-line, var(--border)) !important;
+  border-radius: 22px !important;
+  background: var(--app-surface, var(--card, var(--background))) !important;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.44),
+    0 4px 16px rgba(0, 0, 0, 0.24) !important;
+}
+
+.customize-agent-modal__form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+#v2-top-drawer-root
+  .top-drawer-dialog.customize-agent-modal
+  .customize-agent-modal__title,
+.customize-agent-modal__title {
+  display: block;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--app-ink, var(--foreground));
+}
+
+.customize-agent-modal__preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0 2px;
+}
+
+.customize-agent-modal__name-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--app-line, var(--border));
+  background: var(--app-control-rest, var(--background));
+  color: var(--app-ink, var(--foreground));
+  font-size: 14px;
+  text-align: center;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.customize-agent-modal__name-input::placeholder {
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.customize-agent-modal__name-input:focus {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 25%, transparent);
+}
+
+.customize-agent-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  padding-top: 4px;
+}

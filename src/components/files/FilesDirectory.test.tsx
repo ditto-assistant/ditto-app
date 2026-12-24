@@ -1,9 +1,21 @@
 import { Buffer } from "node:buffer"
 import { readFileSync } from "node:fs"
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  getNotification,
+  runNotificationAction,
+} from "@/components/notifications/notificationList"
+import { toast } from "@/lib/toast"
+import { DittoHTTPError } from "@/types/errors"
 import { FilesDirectoryProvider, useFilesDirectory } from "./FilesDirectory"
 import {
   filePreviewRequest,
@@ -21,6 +33,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
 const artifact = {
@@ -81,8 +94,13 @@ const mocks = vi.hoisted(() => ({
   projectsError: false,
   artifactsError: false,
   libraryError: false,
+  docxEnabled: true,
+  appDomainsEnabled: true,
+  encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
   refetchLibrary: vi.fn(),
   refetchArtifacts: vi.fn(),
+  refetchProjects: vi.fn(),
+  redeployApp: vi.fn(),
   projectRows: [] as ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -127,6 +145,15 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     setHidden: async () => {},
     setSourceEnabled: async () => {},
   }),
+}))
+
+// The Library Folders tab reads the graph list for its Memories card.
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  useWorkspaceDirectory: () => ({
+    workspaces: () => [],
+    isPending: () => false,
+  }),
+  workspaceLabel: () => "Personal Space",
 }))
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
@@ -182,8 +209,33 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.scope().uid }) }),
 }))
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => false,
+  useFeature: (key: string) => () =>
+    key === "app_custom_domains" ? mocks.appDomainsEnabled : mocks.docxEnabled,
+}))
+
+vi.mock("@/api/agentJobs", async (original) => ({
+  ...(await original<typeof import("@/api/agentJobs")>()),
+  redeployAgentApp: mocks.redeployApp,
+}))
+
+vi.mock("@/lib/docxImport", () => ({
+  encodeValidatedDocxFileInWorker: (...args: [File, AbortSignal?]) =>
+    mocks.encodeDocx(...args),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.scope().kgID,
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: mocks.scope().kgID ?? "",
+    status: "main",
+    label: "Main",
+    canWrite: true,
+    canAdminister: true,
+    ready: mocks.scope().kgID !== undefined,
+  }),
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
@@ -243,6 +295,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mocks.useProjects(...args)
     return {
       data: mocks.projectRows,
+      refetch: mocks.refetchProjects,
       isError: mocks.projectsError,
       isLoading: false,
       isPending: false,
@@ -253,6 +306,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isPending: false,
     isSuccess: true,
     mutate: mocks.createArtifact,
+  }),
+  useUploadSpaceAudioArtifact: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: vi.fn(),
   }),
 }))
 
@@ -651,7 +709,9 @@ describe("FilesDirectory", () => {
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
     expect(mocks.feed.fetches).toBe(0)
-    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.hasMoreFiles()).toBe(false)
+    await waitFor(() => expect(directory.hasMoreFiles()).toBe(true))
+    expect(mocks.feed.fetches).toBe(0)
     mocks.refetchLibrary.mockImplementationOnce(() => {
       mocks.libraryError = false
       mocks.feed.bump()
@@ -728,6 +788,9 @@ describe("FilesDirectory", () => {
   })
 
   it("continues uploading selected files after a workbook read fails", async () => {
+    // Pre-warm the lazy workbookEngine/exceljs chunk so cold transform under
+    // parallel full-suite load does not outlast waitFor's default timeout.
+    await import("../workbook/workbookEngine")
     render(() => (
       <FilesDirectoryProvider>
         <div />
@@ -1004,6 +1067,141 @@ describe("FilesDirectory", () => {
     expect(screen.getByRole("button", { name: "Open Project brief" })).toBe(row)
   })
 
+  it("keeps the Library Images card button mounted when opening an image so ImageViewer can restore focus (DITTO-2838)", () => {
+    const image = {
+      ...artifact,
+      id: "img-grape-1",
+      title: "QA1620 Grape Label",
+      path: "QA1620 Grape Label.png",
+      originalFilename: "QA1620 Grape Label.png",
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "https://example.com/grape.png",
+    }
+    mocks.feed.loaded = [{ items: [image] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    flush()
+    const cardButton = screen.getByRole("button", {
+      name: "Open QA1620 Grape Label",
+    })
+    cardButton.focus()
+    fireEvent.click(cardButton)
+    flush()
+    expect(cardButton.isConnected).toBe(true)
+    expect(
+      screen.getByRole("button", { name: "Open QA1620 Grape Label" })
+    ).toBe(cardButton)
+  })
+
+  it("settles only the final search prefix and clears immediately", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return null
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      const options = mocks.useArtifacts.mock.lastCall![0]
+      for (const term of ["c", "ca", "calendar"]) {
+        directory.setQuery(term)
+        flush()
+        expect(directory.query()).toBe(term)
+        expect(options.query()).toBe("")
+        expect(options.enabled()).toBe(false)
+        vi.advanceTimersByTime(100)
+      }
+      vi.advanceTimersByTime(150)
+      flush()
+      expect(options.query()).toBe("calendar")
+      directory.setQuery("")
+      flush()
+      expect(options.query()).toBe("")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("narrows the Library Folders tab by the search box and shows an empty state with no match (DITTO-3980)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("folders")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Audio folder" })
+    ).toBeInTheDocument()
+
+    directory.setQuery("aud")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open Audio folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Docs folder" })
+    ).not.toBeInTheDocument()
+
+    directory.setQuery("zzqqxx")
+    flush()
+    expect(screen.queryByRole("group", { name: "File folders" })).toBeNull()
+    expect(screen.getByText("No matching folders")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    flush()
+    expect(directory.query()).toBe("")
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("folders")
+    flush()
+    const group = screen.getByRole("group", { name: "File folders" })
+    const buttons = within(group).getAllByRole("button")
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      const detail = button.querySelector("small")
+      expect(detail?.textContent?.trim()).toBeTruthy()
+      expect(button).toHaveAccessibleDescription(detail!.textContent!.trim())
+    }
+    expect(group.querySelector(".sr-only")).toBeNull()
+  })
+
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {
     render(() => (
       <FilesDirectoryProvider>
@@ -1127,6 +1325,7 @@ describe("FilesDirectory", () => {
     mocks.projectsError = false
     mocks.artifactsError = false
     mocks.libraryError = false
+    mocks.appDomainsEnabled = true
     mocks.projectRows = []
     setFilesRouteState({
       category: "docs",
@@ -1202,6 +1401,138 @@ describe("FilesDirectory", () => {
       flush()
       return { directory, unmount: rendered.unmount }
     }
+
+    it("publishes the selected app and opens domains for that exact project", async () => {
+      const liveProject = { ...project, serviceURL: "https://pilot.run.app" }
+      mocks.projectRows = [liveProject]
+      mocks.redeployApp.mockResolvedValueOnce({
+        serviceUrl: liveProject.serviceURL,
+      })
+      mocks.loadProject.mockResolvedValueOnce(artifact)
+      const { directory } = mountDirectory()
+
+      await directory.openProject(project)
+      expect(directory.previewProject()).toEqual(liveProject)
+      await directory.publishProject(project)
+      flush()
+      expect(mocks.redeployApp).toHaveBeenCalledWith(
+        "user-1",
+        project.projectDir,
+        ""
+      )
+      expect(mocks.refetchProjects).toHaveBeenCalledOnce()
+      directory.openAppDomains(liveProject)
+      flush()
+      expect(directory.appDomainsProject()).toEqual({
+        name: project.name,
+        target: { userId: "user-1", kgID: "", projectDir: project.projectDir },
+      })
+      directory.closeAppDomains()
+      flush()
+      directory.openAppDomains(project)
+      expect(directory.appDomainsProject()).toBeNull()
+      mocks.appDomainsEnabled = false
+      directory.openAppDomains(liveProject)
+      flush()
+      expect(directory.appDomainsProject()).toBeNull()
+      await directory.publishProject({ ...project, projectType: "code" })
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+    })
+
+    it("keeps the project visible and gives a failed publish a safe reference", async () => {
+      const ref = "publish-failure-test-ref"
+      mocks.redeployApp.mockRejectedValueOnce(
+        new DittoHTTPError(500, "failed to execute agent job", {
+          referenceId: ref,
+        })
+      )
+      mocks.projectRows = [project]
+      const { directory } = mountDirectory()
+
+      await directory.publishProject(project)
+      flush()
+
+      expect(directory.projects()).toEqual([project])
+      expect(directory.isProjectPublishing(project)).toBe(false)
+      const notice = getNotification(`err:ref:${ref}`)
+      expect(notice?.title).toBe("Couldn't publish the app")
+      expect(notice?.body).toContain("Try again")
+      expect(notice?.body).not.toContain("failed to execute agent job")
+      expect(notice?.error?.ref).toBe(ref)
+      expect(notice?.feedback?.actions).toContainEqual(
+        expect.objectContaining({ label: "Try again" })
+      )
+
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "other-space",
+        surface: "files",
+      })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Workspace changed. Switch back to Main and try again."
+      )
+
+      mocks.scope = () => ({ uid: "user-1", kgID: undefined, surface: "files" })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Wait for the workspace to load, then try again."
+      )
+
+      mocks.scope = () => ({ uid: "user-2", kgID: "", surface: "files" })
+      await runNotificationAction(`err:ref:${ref}`, "primary")
+      flush()
+      expect(toast.error).toHaveBeenCalledWith(
+        "Account changed. Switch back and try again."
+      )
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+    })
+
+    it("allows unrelated app actions and keeps the original publish locked across workspace changes", async () => {
+      const other = {
+        ...project,
+        projectDir: "projects/second",
+        serviceURL: "https://second.run.app",
+      }
+      const pending = deferred()
+      mocks.redeployApp.mockReturnValueOnce(pending.promise)
+      const { directory } = mountDirectory()
+
+      const first = directory.publishProject(project)
+      await directory.publishProject(project)
+      flush()
+      expect(directory.isProjectPublishing(project)).toBe(true)
+      expect(mocks.redeployApp).toHaveBeenCalledOnce()
+
+      directory.openAppDomains(other)
+      flush()
+      expect(directory.appDomainsProject()?.target.projectDir).toBe(
+        other.projectDir
+      )
+      const firstScope = mocks.scope
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "other-space",
+        surface: "files",
+      })
+      await directory.publishProject(project)
+      expect(mocks.redeployApp).toHaveBeenLastCalledWith(
+        "user-1",
+        project.projectDir,
+        "other-space"
+      )
+      mocks.scope = firstScope
+      await directory.publishProject(project)
+      expect(mocks.redeployApp).toHaveBeenCalledTimes(2)
+
+      pending.resolve(null)
+      await first
+      flush()
+      expect(directory.isProjectPublishing(project)).toBe(false)
+    })
 
     it.each([
       "category",
@@ -2183,5 +2514,126 @@ describe("FilesDirectory", () => {
     } finally {
       release()
     }
+  })
+
+  it("gates and validates Word uploads in FilesDirectory without leaving bad files uploaded", async () => {
+    mocks.docxEnabled = false
+    mocks.createArtifact.mockReset()
+    mocks.encodeDocx.mockReset().mockResolvedValue("UEsDBBQ=")
+
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <DirectoryHarness />
+      </FilesDirectoryProvider>
+    ))
+    const input = container.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement
+
+    // Reject .docm and feature-disabled .docx
+    const docm = new File([new Uint8Array([1, 2])], "macro.docm")
+    const docx = new File([new Uint8Array([0x50, 0x4b])], "report.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    Object.defineProperty(input, "files", {
+      value: [docm, docx],
+      configurable: true,
+    })
+    await fireEvent.change(input)
+    await waitFor(() => expect(mocks.createArtifact).not.toHaveBeenCalled())
+    expect(mocks.encodeDocx).not.toHaveBeenCalled()
+
+    // Once enabled, valid .docx goes through encodeValidatedDocxFileInWorker
+    mocks.docxEnabled = true
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      id: "docx-uploaded",
+      path: "report.docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    Object.defineProperty(input, "files", {
+      value: [docx],
+      configurable: true,
+    })
+    await fireEvent.change(input)
+    await waitFor(() => expect(mocks.encodeDocx).toHaveBeenCalledWith(docx))
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: "report.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          contentBase64: "UEsDBBQ=",
+        })
+      )
+    )
+  })
+
+  it("persists chosen sort order across reload and falls back to date for invalid stored values (DITTO-4042)", () => {
+    const SortProbe = () => {
+      const directory = useFilesDirectory()
+      return (
+        <div>
+          <span data-testid="sort-value">{directory.sort()}</span>
+          <span data-testid="layout-value">{directory.layout()}</span>
+          <span data-testid="sorted-titles">
+            {directory
+              .artifacts()
+              .map((item) => item.title)
+              .join(",")}
+          </span>
+          <button type="button" onClick={() => directory.selectLayout("grid")}>
+            Grid
+          </button>
+          <button type="button" onClick={() => directory.selectSort("name")}>
+            Sort A-Z
+          </button>
+        </div>
+      )
+    }
+
+    const firstMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    fireEvent.click(screen.getByRole("button", { name: "Grid" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sort A-Z" }))
+    flush()
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    firstMount.unmount()
+
+    // Simulate reload: fresh provider reads durable library preferences.
+    const secondMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    secondMount.unmount()
+
+    // Corrupt/invalid stored sort falls back to "date" while preserving layout.
+    window.localStorage.setItem(
+      "ditto.v2.library.v1",
+      JSON.stringify({ layout: "grid", sort: "bogus", showHidden: false })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
   })
 })

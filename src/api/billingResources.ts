@@ -17,6 +17,7 @@ export const ResourceAllowanceSchema = z.object({
   rateQuantity: z.number().positive(),
 })
 export const BillingPlanSchema = z.object({
+  weeklyCreditUnits: z.number().int().positive().optional(),
   planKey: z.string(),
   planVersion: z.string(),
   billingModel: z.literal("flexible_credits").optional(),
@@ -71,6 +72,32 @@ export const BillingResourcesSchema = z.object({
       used: z.number().nonnegative(),
       reserved: z.number().nonnegative(),
       remaining: z.number().nonnegative(),
+    })
+    .optional(),
+  weeklyLimit: z
+    .object({
+      weekStart: z.string(),
+      weekEnd: z.string(),
+      resetDay: z.string(),
+      included: z.number().nonnegative(),
+      bonusIncluded: z.number().nonnegative(),
+      totalLimit: z.number().nonnegative(),
+      used: z.number().nonnegative(),
+      reserved: z.number().nonnegative(),
+      remaining: z.number().nonnegative(),
+      unlimitedActive: z.boolean(),
+      unlimitedUntil: z.string().optional(),
+      configId: z.string().optional(),
+      migrationNotice: z
+        .object({
+          migratedAt: z.string(),
+          firstWeekStart: z.string(),
+          monthlyPeriodEnd: z.string(),
+          monthlyRemainingCredits: z.number().nonnegative(),
+          graceCredits: z.number().nonnegative(),
+          remainingWeeks: z.number().int().positive(),
+        })
+        .optional(),
     })
     .optional(),
   planKey: z.string(),

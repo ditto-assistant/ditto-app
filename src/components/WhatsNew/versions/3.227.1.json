@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review long approval cards more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand long approval details when needed",
+          "description": "Long approval cards now stay within the chat layout instead of squeezing the conversation column. Expand lengthy details with Show more and scroll them using the keyboard."
+        }
+      ]
+    }
+  ]
+}

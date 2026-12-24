@@ -1,6 +1,16 @@
-import { queryData } from "@/lib/queryData"
-import { useQueryClient } from "@tanstack/solid-query"
-import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
+import { activePersonalPRThreadId } from "@/lib/codeThreads"
+import { latestQueryData } from "@/lib/queryData"
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+import {
+  Check,
+  Copy,
+  Loader2,
+  Monitor,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -9,22 +19,50 @@ import {
   flush,
   For,
   onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
-import { z } from "zod"
+import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
   rejectToolApproval,
+  type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import {
+  spaceChatAppPermissionsQueryKey,
+  spaceChatAppReadAuditQueryKey,
+} from "@/api/spaceChatAppPermissions"
+import { grantToolStandingApproval } from "@/api/standingApprovals"
+import { StandingApprovalBar } from "./StandingApprovalBar"
+import { PageLinkApproval } from "./PageLinkApproval"
+import {
+  formatPasskeyError,
+  isBundledDesktopPasskeyUnsupported,
+  requestPasskeyApprovalProof,
+} from "@/api/passkeys"
+import { isNativePlatform } from "@/lib/platform"
+import {
+  FLAG_AGENT_DIRECT_MESSAGING,
+  FLAG_LOCAL_COMPUTERS,
+  FLAG_TWEET_CARD,
+} from "@/api/features"
 import { Button } from "@/components/ui/button"
+import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { requestLocalComputerLiveView } from "@/hooks/useHomeScreen"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
   isToolApprovalUnavailable,
   toolApprovalQueryKey,
   useToolApproval,
 } from "@/hooks/useToolApproval"
+import {
+  hydratedCardState,
+  syncToolApprovalCardState,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
@@ -34,57 +72,64 @@ import {
   saveGenUIDraft,
 } from "@/lib/genUIDrafts"
 import { requestRetryReply } from "@/lib/retryReply"
+import {
+  type EmailDraft,
+  emailDraftFromFields,
+  emailDraftToFields,
+  emailEdits,
+} from "@/lib/sendEdit"
+import { invalidateSpaceQueries, isSpaceMutationTool } from "@/lib/spaceTools"
 import { toast } from "@/lib/toast"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
-import { TelegramSendApproval } from "./TelegramSendApproval"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
+import {
+  type EmailOutcome,
+  EmailSendApproval,
+  emailSendConfirmed,
+} from "./EmailSendApproval"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
+import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
+import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
+import { TweetCard } from "./TweetCard"
+import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
+import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { agentHandoffFromApproval } from "@/lib/agentHandoff"
+import { AgentHandoffThread } from "./AgentHandoffThread"
+import { type ToolApprovalProposal } from "./toolApprovalCardProtocol"
+
+/** The held chat sends a card draws as a message, by tool name. */
+const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
+  telegram_send_message: "telegram",
+  whatsapp_send_message: "whatsapp",
+  slack_personal_send_message: "slack",
+  google_messages_send_message: "googlemessages",
+  discord_send_message: "discord",
+  discord_reply_message: "discord",
+  groupme_send_message: "groupme",
+  groupme_send_composed_message: "groupme",
+  groupme_send_availability_reminder: "groupme",
+  teamsnap_create_forum_post: "teamsnap",
+  teamsnap_create_forum_topic: "teamsnap",
+}
+
+/** Native email sends a card draws as an email, by tool name. */
+const EMAIL_SEND_TOOLS: Readonly<
+  Record<string, { provider: "gmail"; isReply?: boolean }>
+> = {
+  gmail_send: { provider: "gmail" },
+}
 
 /**
- * Envelope the backend returns in place of a held tool call (backend
- * pkg/api/v2/chatv2-tool-approval.go). The call has NOT run; it waits in the
- * tool_approvals queue until the user answers this card or it expires.
- *
- * Only `approvalId` is trusted. Everything the card shows once loaded, and
- * everything Approve executes, comes from the server row: a tool result can
- * carry arbitrary JSON, including a lookalike envelope reusing a real id.
+ * Applied Space approvals already invalidated for a QueryClient session, keyed
+ * by `${uid}:${approvalId}` so multiple cards or remounts for the same
+ * historical approval do not trigger repeated Space query refetches.
  */
-const ToolApprovalProposalSchema = z.object({
-  kind: z.literal("tool_approval_proposal"),
-  approvalId: z.string().nullish(),
-  status: z.string().nullish(),
-  message: z.string().nullish(),
-  spec: z.object({
-    approvalId: z.string().min(1),
-    toolName: z.string(),
-    toolTitle: z.string().nullish(),
-    summary: z.string().nullish(),
-    arguments: z.record(z.string(), z.unknown()).nullish(),
-    expiresAt: z.string().nullish(),
-    /** The operation a generic "run an operation" tool performs (HighLevel's
-     * execute_operation), as the connection's own schema names it. */
-    operation: z.string().nullish(),
-    /** The connected app's display name, for an MCP call. */
-    app: z.string().nullish(),
-    /** Argument labels in Title Case from the backend's one case formatter
-     * (go-kit caseconv). Values always come from the server row. */
-    fields: z
-      .array(z.object({ key: z.string(), label: z.string() }).passthrough())
-      .nullish()
-      .catch(undefined),
-    /** Present when the card may offer "Always allow". */
-    alwaysAllowKey: z.string().nullish(),
-    /** A send the agent finished talking around: it is not waiting on it. */
-    continue: z.boolean().nullish(),
-  }),
-})
-
-export type ToolApprovalProposal = z.infer<typeof ToolApprovalProposalSchema>
-
-export function parseToolApprovalProposal(
-  value: unknown
-): ToolApprovalProposal | null {
-  const result = ToolApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
+const invalidatedSpaceApprovals = new WeakMap<QueryClient, Set<string>>()
 
 type CardState =
   | "loading"
@@ -112,6 +157,9 @@ const HIGHLIGHT_FIELDS = [
   "cc",
   "bcc",
   "subject",
+  "task",
+  "project",
+  "prompt",
   "summary",
   "title",
   "name",
@@ -130,6 +178,9 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   cc: msg("Cc"),
   bcc: msg("Bcc"),
   subject: msg("Subject"),
+  task: msg("Task"),
+  project: msg("Project"),
+  prompt: msg("Prompt"),
   summary: msg("Title"),
   title: msg("Title"),
   name: msg("Name"),
@@ -142,6 +193,30 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   content: msg("Content"),
   description: msg("Description"),
 }
+
+const GITHUB_REVIEW_FIELDS = [
+  ["actor", msg("GitHub account")],
+  ["repository", msg("Repository")],
+  ["pullRequest", msg("Pull request")],
+  ["commit", msg("Commit")],
+  ["event", msg("Review action")],
+  ["body", msg("Message")],
+] as const
+
+// A chat app's sending permission change (DITTO-3802): the server sends the
+// change in words (channelprivileges.CardFields), never the account binding
+// or state fingerprint. Labelled here so the card reads the same in chat, in
+// Settings and on the Approvals page, where no envelope carries labels.
+const CHANNEL_PRIVILEGE_TOOL = "propose_channel_privilege_change"
+const CHANNEL_PRIVILEGE_FIELDS = [
+  ["channel", msg("Chat app")],
+  ["current_permission", msg("Now")],
+  ["new_permission", msg("Change to")],
+  ["what_it_means", msg("What it means")],
+  ["recipients", msg("Allowlisted chats")],
+  ["automation_account", msg("Automation account")],
+  ["reason_given_by_ditto", msg("Ditto's reason")],
+] as const
 
 function displayValue(value: unknown): string | null {
   if (typeof value === "string") return value.trim() || null
@@ -205,11 +280,86 @@ const hasLapsed = (expiresAt: string | null | undefined, now: number) => {
   return Number.isFinite(at) && at <= now
 }
 
+/**
+ * Renders one approval argument value with bounded width and clean wrapping.
+ * Long values stay collapsed to 12rem with a visible bottom fade and an
+ * explicit "Show more" / "Show less" toggle instead of an invisible inner
+ * scrollbar or scroll trap, so reviewers always see when more text exists.
+ */
+const ApprovalRowValue: Component<{ value: string }> = (props) => {
+  const [expanded, setExpanded] = createSignal(false)
+  const [overflows, setOverflows] = createSignal(false)
+  let valueRef: HTMLDivElement | undefined
+
+  const measureOverflow = () => {
+    if (!valueRef || expanded()) return
+    setOverflows(valueRef.scrollHeight > valueRef.clientHeight + 1)
+  }
+
+  createEffect(
+    () => props.value,
+    () => {
+      setExpanded(false)
+      queueMicrotask(measureOverflow)
+    }
+  )
+
+  onSettled(() => {
+    measureOverflow()
+    if (!valueRef || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measureOverflow)
+    observer.observe(valueRef)
+    return () => observer.disconnect()
+  })
+
+  return (
+    <dd class="min-w-0 max-w-full">
+      <div class="relative min-w-0 max-w-full">
+        <div
+          ref={(el) => {
+            valueRef = el
+          }}
+          data-approval-row-value
+          class={
+            expanded()
+              ? "min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
+              : "min-w-0 max-w-full max-h-48 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]"
+          }
+        >
+          {props.value}
+        </div>
+        <Show when={overflows() && !expanded()}>
+          <div
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-muted/95 to-transparent"
+          />
+        </Show>
+      </div>
+      <Show when={overflows() || expanded()}>
+        <button
+          type="button"
+          class="mt-1 inline-flex items-center rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={expanded() ? "true" : "false"}
+          data-approval-row-toggle
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <Show when={expanded()} fallback={<T>Show more</T>}>
+            <T>Show less</T>
+          </Show>
+        </button>
+      </Show>
+    </dd>
+  )
+}
+
 export const ToolApprovalCard: Component<{
   proposal: ToolApprovalProposal
+  fromDigest?: boolean
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
+  const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
   const query = useToolApproval(approvalId)
@@ -218,9 +368,21 @@ export const ToolApprovalCard: Component<{
     "approve" | "always" | "reject" | null
   >(null)
   // "Always allow" was what landed, for the outcome line.
+  const [reviewAlways, setReviewAlways] = createSignal(false)
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
+  // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
+  const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  // A passkey proof is being asked for: the person is still approving.
+  const [provingPasskey, setProvingPasskey] = createSignal(false)
+  // An Approve sent without a passkey proof has not landed yet: the first
+  // request has not answered (the server may still ask for a passkey added
+  // after the card loaded), a passkey retry is still out, or a failed
+  // request's row is still being re-read. Cleared only once the decision has
+  // settled, never when a request merely answers.
+  const [awaitingServerGate, setAwaitingServerGate] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
   const [retrying, setRetrying] = createSignal(false)
@@ -251,6 +413,26 @@ export const ToolApprovalCard: Component<{
     if (value === undefined) clearGenUIDraft(key)
     else saveGenUIDraft(key, { reply: value })
   }
+  // An email's changes, field by field, in the same store and under the
+  // same key: `fields` holds To, Cc, Bcc, subject and body, each absent
+  // until the person changes it.
+  const [localEmailDraft, setLocalEmailDraft] = createSignal<EmailDraft>({})
+  const emailDraft = (): EmailDraft => {
+    const key = draftKey()
+    return key
+      ? emailDraftFromFields(genUIDraftFor(key)?.fields)
+      : localEmailDraft()
+  }
+  const setEmailDraft = (next: EmailDraft) => {
+    const key = draftKey()
+    const empty = Object.keys(next).length === 0
+    if (!key) {
+      setLocalEmailDraft(next)
+      return
+    }
+    if (empty) clearGenUIDraft(key)
+    else saveGenUIDraft(key, { fields: emailDraftToFields(next) })
+  }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
 
@@ -265,11 +447,17 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setRefused(false)
       setDecidedHere(false)
+      setProvingPasskey(false)
+      setAwaitingServerGate(false)
+      setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
+      setReviewAlways(false)
       setAlwaysAllowed(false)
       setLocalDraft(undefined)
+      setLocalEmailDraft({})
     }
   )
   onCleanup(() => {
@@ -283,10 +471,12 @@ export const ToolApprovalCard: Component<{
   onCleanup(() => clearInterval(clock))
 
   // Guarded read: a pending query never suspends the message list, and a
-  // failed background refetch keeps the last row on screen.
+  // background refetch (such as invalidateQueries right after a decision)
+  // never holds local card interactions like expanding a decided card.
   const row = (): ToolApproval | undefined => {
     const local = confirmed()
-    const current = queryData(query)
+    if (local && local.status !== "applying") return local
+    const current = latestQueryData(query)
     // Approval can return before execution finishes; adopt later poll outcomes.
     if (local?.status === "applying" && current?.status !== "pending")
       return current ?? local
@@ -296,14 +486,58 @@ export const ToolApprovalCard: Component<{
   const state = createMemo<CardState>(() => {
     const local = deciding()
     if (local) return local === "reject" ? "rejecting" : "approving"
+    const hydrated = hydratedCardState(
+      auth.user()?.uid,
+      toolApprovalCardKey(approvalId())
+    )
+    const hydratedTerminalState = (
+      status: string | undefined
+    ): CardState | undefined => {
+      switch (status) {
+        case "applied":
+        case "approved":
+          return "applied"
+        case "rejected":
+        case "denied":
+        case "dismissed":
+        case "cancelled":
+          return "rejected"
+        case "failed":
+          return "failed"
+        case "expired":
+          return "expired"
+        default:
+          return undefined
+      }
+    }
     const current = row()
     if (current) {
       const fromRow = stateFromRow(current)
-      return fromRow === "pending" && hasLapsed(current.expiresAt, now())
-        ? "expired"
-        : fromRow
+      if (fromRow === "pending") {
+        // Server-authoritative hydrated card state (from history or realtime
+        // chat.card.updated) outranks a stale cached pending row so a decided
+        // card never stays actionable.
+        const settled = hydratedTerminalState(hydrated?.status)
+        if (settled) return settled
+        if (hasLapsed(current.expiresAt, now())) return "expired"
+      }
+      return fromRow
     }
     if (hasLapsed(props.proposal.spec.expiresAt, now())) return "expired"
+    if (hydrated) {
+      const settled = hydratedTerminalState(hydrated.status)
+      if (settled) return settled
+      switch (hydrated.status) {
+        case "unavailable":
+          return "unavailable"
+        case "applying":
+          return "approving"
+        default:
+          // Status-only pending frame without an authorized ToolApproval row
+          // (non-decider thread viewer): never expose Approve/Reject controls.
+          return "unavailable"
+      }
+    }
     if (query.isError) {
       return isToolApprovalUnavailable(query.error)
         ? "unavailable"
@@ -311,6 +545,24 @@ export const ToolApprovalCard: Component<{
     }
     return "loading"
   })
+
+  // Report currently shown pending chat approval card IDs to the active live
+  // voice session so verbal approval enforces exact single-card matching
+  // (DITTO-3497). No screen-visibility gating is performed.
+  createEffect(
+    () => ({
+      id: approvalId(),
+      pending: state() === "pending",
+      active: liveMode?.isActive() ?? false,
+    }),
+    ({ id, pending, active }) => {
+      if (!liveMode || !id || !active || !pending) return
+      liveMode.reportShownApprovalCard(id, true)
+      return () => {
+        liveMode.reportShownApprovalCard(id, false)
+      }
+    }
+  )
 
   // A tool that runs any operation is stored under its generic title
   // ("Execute Operation"), which says nothing about what is being approved.
@@ -329,24 +581,82 @@ export const ToolApprovalCard: Component<{
       : undefined
   }
 
-  const title = () =>
-    operationTitle() ||
-    row()?.toolTitle?.trim() ||
-    props.proposal.spec.toolTitle?.trim() ||
-    row()?.toolName ||
-    props.proposal.spec.toolName
+  const chatAppRead = () => {
+    const current = row()
+    if (current) return current.chatAppRead ?? undefined
+    return props.proposal.spec.chatAppRead ?? undefined
+  }
 
-  const appName = () => props.proposal.spec.app?.trim() || undefined
-  const offersAlwaysAllow = () => !!props.proposal.spec.alwaysAllowKey
+  const isNonOwnerChatAppReadViewer = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    const viewerUid = auth.user()?.uid
+    if (info.ownerUid && viewerUid) return viewerUid !== info.ownerUid
+    return state() === "unavailable"
+  }
+
+  const isMemberTriggeredChatAppRead = () => {
+    const info = chatAppRead()
+    if (!info) return false
+    const calledBy = row()?.calledByUid?.trim()
+    const viewerUid = auth.user()?.uid
+    if (calledBy && viewerUid && calledBy !== viewerUid) return true
+    return Boolean(info.requesterName?.trim())
+  }
+
+  const title = () => {
+    const info = chatAppRead()
+    if (info) {
+      if (isNonOwnerChatAppReadViewer()) {
+        return t(msg("Waiting for space owner to allow {{appName}} messages"), {
+          appName: info.appName,
+        })
+      }
+      if (info.prompt?.trim()) return info.prompt.trim()
+    }
+    return (
+      operationTitle() ||
+      row()?.toolTitle?.trim() ||
+      props.proposal.spec.toolTitle?.trim() ||
+      row()?.toolName ||
+      props.proposal.spec.toolName
+    )
+  }
+
+  const appName = () =>
+    chatAppRead()?.appName?.trim() ||
+    props.proposal.spec.app?.trim() ||
+    undefined
+  const isGitHubReview = () =>
+    (row()?.toolName ?? props.proposal.spec.toolName) ===
+    "personal_github_submit_review"
+  const isXWrite = () =>
+    !!X_WRITE_TOOLS[row()?.toolName ?? props.proposal.spec.toolName] ||
+    row()?.presentation?.kind === "tweet_send" ||
+    row()?.presentation?.standingApprovalDisabled === true
+  const offersAlwaysAllow = () =>
+    (chatAppRead()
+      ? !isMemberTriggeredChatAppRead() && !isNonOwnerChatAppReadViewer()
+      : !!props.proposal.spec.alwaysAllowKey) &&
+    !row()?.requiresPasskey &&
+    !isGitHubReview() &&
+    !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
 
   // Before the row loads the envelope fills the card so it does not jump, but
-  // Approve stays disabled until the server's copy replaces it.
+  // Approve stays disabled until the server's copy replaces it. A GitHub
+  // review or a sending permission change shows nothing until then: unverified
+  // values would read as the account's current and proposed settings.
   const args = createMemo<Record<string, unknown>>(() => {
     const current = row()
     if (current) return current.arguments ?? {}
+    if (
+      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
+    )
+      return {}
     return props.proposal.spec.arguments ?? {}
   })
 
@@ -359,12 +669,122 @@ export const ToolApprovalCard: Component<{
     return labels
   })
 
+  const compose = useOptionalComposeContext()
+  const postedLabel = () =>
+    args().event === "COMMENT"
+      ? t(msg("Comment posted on GitHub"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Changes requested on GitHub"))
+        : t(msg("PR approved on GitHub"))
+  const reviewAction = () =>
+    args().event === "COMMENT"
+      ? t(msg("Post comment"))
+      : args().event === "REQUEST_CHANGES"
+        ? t(msg("Request changes"))
+        : t(msg("Approve PR"))
+  const githubReviewNotSent = () =>
+    isGitHubReview() &&
+    row()?.error ===
+      "This review was not sent. Check the pull request and connection, then request a new approval."
+  const githubReviewComments = createMemo(() => {
+    if (!isGitHubReview()) return []
+    const raw = args().comments
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return []
+      const item = entry as Record<string, unknown>
+      if (
+        typeof item.path !== "string" ||
+        !item.path.trim() ||
+        typeof item.line !== "number" ||
+        !Number.isSafeInteger(item.line) ||
+        item.line < 1 ||
+        typeof item.body !== "string" ||
+        !item.body.trim()
+      ) {
+        return []
+      }
+      const side =
+        item.side === "LEFT" || item.side === "RIGHT" ? item.side : "RIGHT"
+      return [{ path: item.path, line: item.line, side, body: item.body }]
+    })
+  })
+  const githubReviewUrl = createMemo(() => {
+    if (!isGitHubReview()) return null
+    const value = args()
+    if (
+      typeof value.repository !== "string" ||
+      typeof value.pullRequest !== "number" ||
+      !Number.isSafeInteger(value.pullRequest) ||
+      value.pullRequest < 1
+    ) {
+      return null
+    }
+    const parts = value.repository.split("/")
+    if (
+      parts.length !== 2 ||
+      parts.some(
+        (seg) =>
+          !seg || seg === "." || seg === ".." || !/^[A-Za-z0-9_.-]+$/.test(seg)
+      )
+    ) {
+      return null
+    }
+    return `https://github.com/${parts[0]}/${parts[1]}/pull/${value.pullRequest}`
+  })
+  const githubReviewDetailsComplete = () => {
+    if (!isGitHubReview()) return true
+    const value = args()
+    const rawComments = value.comments
+    const commentsValid =
+      rawComments === undefined ||
+      (Array.isArray(rawComments) &&
+        rawComments.length === githubReviewComments().length)
+    return (
+      typeof value.actor === "string" &&
+      !!value.actor.trim() &&
+      typeof value.repository === "string" &&
+      !!value.repository.trim() &&
+      typeof value.pullRequest === "number" &&
+      Number.isSafeInteger(value.pullRequest) &&
+      value.pullRequest > 0 &&
+      typeof value.commit === "string" &&
+      /^[0-9a-f]{40}$/.test(value.commit) &&
+      typeof value.event === "string" &&
+      ["APPROVE", "REQUEST_CHANGES", "COMMENT"].includes(value.event) &&
+      typeof value.body === "string" &&
+      commentsValid
+    )
+  }
+
   // Readable rows: the familiar fields first (translated labels), then every
   // other argument the backend labelled, so an unfamiliar tool (a HighLevel
   // calendar lookup) still shows what it will do. Values are the server row's.
   const rows = createMemo(() => {
+    if (isGitHubReview()) {
+      return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
+    // The server row is authoritative once loaded; the envelope may be a
+    // lookalike (as isGitHubReview and isXWrite).
+    if (
+      (row()?.toolName ?? props.proposal.spec.toolName) ===
+      CHANNEL_PRIVILEGE_TOOL
+    ) {
+      return CHANNEL_PRIVILEGE_FIELDS.flatMap(([key, label]) => {
+        const value = displayValue(args()[key])
+        return value ? [{ key, label: t(label), value }] : []
+      })
+    }
     const current = args()
     const known = HIGHLIGHT_FIELDS.flatMap((key) => {
+      if (
+        (key === "task" || key === "project" || key === "prompt") &&
+        !props.fromDigest
+      )
+        return []
       const value = displayValue(current[key])
       return value ? [{ key, label: t(FIELD_LABELS[key]), value }] : []
     })
@@ -383,6 +803,52 @@ export const ToolApprovalCard: Component<{
     })
     return [...known, ...labelled].slice(0, 10)
   })
+
+  const localComputerId = () => {
+    if (!localComputersEnabled()) return undefined
+    const id = row()?.computerId
+    return id && id.startsWith("host:") ? id : undefined
+  }
+  const openLocalComputerLiveView = () => {
+    const computerId = localComputerId()
+    if (!computerId) return
+    const currentArgs = args()
+    const parseCoord = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined
+      if (typeof value === "string" && value.trim() === "") return undefined
+      const n = Number(value)
+      return Number.isFinite(n) ? n : undefined
+    }
+    const parsedX = parseCoord(currentArgs.x ?? currentArgs.targetX)
+    const parsedY = parseCoord(currentArgs.y ?? currentArgs.targetY)
+    const parsedW = parseCoord(
+      currentArgs.frameWidth ??
+        currentArgs.screenWidth ??
+        currentArgs.screenshotWidth
+    )
+    const parsedH = parseCoord(
+      currentArgs.frameHeight ??
+        currentArgs.screenHeight ??
+        currentArgs.screenshotHeight
+    )
+    const hasCoords = parsedX !== undefined && parsedY !== undefined
+    const label =
+      (typeof currentArgs.app === "string" && currentArgs.app.trim()) ||
+      (typeof currentArgs.targetApp === "string" &&
+        currentArgs.targetApp.trim()) ||
+      title()
+    requestLocalComputerLiveView({
+      computerId,
+      focusTarget: {
+        x: hasCoords ? parsedX : undefined,
+        y: hasCoords ? parsedY : undefined,
+        frameWidth: parsedW,
+        frameHeight: parsedH,
+        label,
+        approvalId: approvalId(),
+      },
+    })
+  }
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
@@ -440,28 +906,10 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    switch (getErrorCode(error)) {
-      case "approval_edit_review_changed":
-        return t(
-          msg("Nothing was sent. Ask Ditto for a new draft of this message.")
-        )
-      case "approval_edit_empty":
-        return t(msg("Write a message to send, or choose Don't send."))
-      case "approval_edit_too_long":
-        return t(
-          msg("This message is too long to send. Shorten it and try again.")
-        )
-      case "approval_edit_not_allowed":
-        return t(
-          msg(
-            "This message can't be changed here. Send it as it is, or choose Don't send."
-          )
-        )
-      case "approval_edit_always":
-        return t(
-          msg("An edited message is sent once. Send it without Always allow.")
-        )
-    }
+    const refusal =
+      sendEditRefusalText(t, getErrorCode(error)) ??
+      channelPrivilegeRefusalText(t, getErrorCode(error))
+    if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:
         return t(
@@ -476,30 +924,199 @@ export const ToolApprovalCard: Component<{
       default:
         // A lost response may still have reached Ditto, so the Telegram card
         // promises only what it knows: the person's words are still here.
-        return isTelegramSend()
-          ? t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        if (isChatSend() || isEmailSend())
+          return t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        // A known send drawn on the generic card (its row has no
+        // presentation) may still have gone out: never say nothing changed
+        // (review f_254a8150147f).
+        if (isGitHubReview())
+          return t(
+            msg(
+              "Couldn’t confirm the decision. Check the PR on GitHub before retrying."
+            )
+          )
+        return sendIntent()
+          ? t(
+              msg(
+                "Ditto couldn't confirm whether this was sent. Check before trying again."
+              )
+            )
           : t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
     }
   }
 
+  // A signed proposal is immutable. Require a confirmed discard before
+  // putting editable text in this PR's composer for a fresh proposal.
+  const editReview = async () => {
+    const thread = activePersonalPRThreadId(),
+      uid = auth.user()?.uid,
+      id = approvalId()
+    if (
+      !compose ||
+      !thread ||
+      !uid ||
+      compose.message() ||
+      !isGitHubReview() ||
+      !githubReviewDetailsComplete()
+    )
+      return
+    const { event, body } = args()
+    const comments = githubReviewComments()
+    const replacement =
+      t(
+        msg(
+          "Prepare a new GitHub review draft for my confirmation. Keep this event and text."
+        )
+      ) +
+      "\n" +
+      JSON.stringify(
+        { event, body, ...(comments.length ? { comments } : {}) },
+        null,
+        2
+      )
+    if (
+      !(await decide("reject")) ||
+      auth.user()?.uid !== uid ||
+      thread !== activePersonalPRThreadId() ||
+      id !== approvalId() ||
+      compose.message()
+    )
+      return
+    compose.setMessage(replacement)
+    compose.focusMainInput()
+  }
   const decide = async (
     decision: "approve" | "always" | "reject",
-    text?: string
+    send: { edits?: SendEdits; expectedSender?: string } = {}
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const response = await (decision === "reject"
+    let passkeyProof: string | undefined
+    if (decision !== "reject" && row()?.requiresPasskey) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
+        decisionInFlight = false
+        setDecisionError(
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
+        )
+        setDeciding(null)
+        return
+      }
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        setDeciding(null)
+        return
+      }
+      passkeyProof = proofRes.ok
+    }
+
+    const prePresentation = emailPresentation()
+    const gated = decision !== "reject" && !passkeyProof
+    // The gate stays closed until this decision settles below: a 428 leads to
+    // a passkey retry, and a failed request to a re-read of the row, and the
+    // thread must not open on either while the row still reads pending.
+    const releaseGate = () => {
+      if (gated && generation === decisionGeneration)
+        setAwaitingServerGate(false)
+    }
+    if (gated) setAwaitingServerGate(true)
+    let response = await (decision === "reject"
       ? rejectToolApproval(id)
-      : approveToolApproval(id, { always: decision === "always", text }))
+      : approveToolApproval(id, {
+          always: decision === "always" && !passkeyProof,
+          edits: send.edits,
+          expectedSender: send.expectedSender,
+          passkeyProof,
+        }))
+
+    // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
+    // (e.g. a passkey was added after the card loaded), prompt for passkey
+    // verification once and retry as a single approval.
+    if (
+      decision !== "reject" &&
+      !passkeyProof &&
+      response.err &&
+      (getErrorStatus(response.err) === 428 ||
+        getErrorCode(response.err) === "passkey_required" ||
+        getErrorCode(response.err) === "passkey_always_not_allowed")
+    ) {
+      if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
+        decisionInFlight = false
+        setDecisionError(
+          isBundledDesktopPasskeyUnsupported()
+            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+            : t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
+        )
+        releaseGate()
+        setDeciding(null)
+        return
+      }
+      setProvingPasskey(true)
+      const proofRes = await requestPasskeyApprovalProof(id).finally(() =>
+        setProvingPasskey(false)
+      )
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        releaseGate()
+        setDeciding(null)
+        return
+      }
+      passkeyProof = proofRes.ok
+      response = await approveToolApproval(id, {
+        always: false,
+        edits: send.edits,
+        expectedSender: send.expectedSender,
+        passkeyProof,
+      })
+    }
     // Whatever the outcome, the server row moved (or was already settled), so
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
+    if (
+      !response.err &&
+      decision !== "reject" &&
+      auth.user()?.uid === uid &&
+      response.ok.status === "applied" &&
+      emailSendConfirmed(response.ok.result)
+    ) {
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation: response.ok.presentation ?? prePresentation,
+        t,
+      })
+    }
     if (
       generation !== decisionGeneration ||
       approvalId() !== id ||
@@ -508,34 +1125,131 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
-      setAlwaysAllowed(decision === "always")
+      // The server answered with the decision it recorded: it has landed.
+      releaseGate()
+      const downgradedFromAlways =
+        decision === "always" && Boolean(passkeyProof)
+      setAlwaysAllowed(decision === "always" && !passkeyProof)
+      if (downgradedFromAlways) {
+        toast.info(
+          t(
+            msg(
+              "Approved once. Passkey-protected purchases can't be always allowed."
+            )
+          )
+        )
+      }
       setConfirmed(response.ok)
-      queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+      syncToolApprovalCardState(queryClient, uid, response.ok)
+      if (decision !== "reject" && (response.ok.chatAppRead || chatAppRead())) {
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppPermissionsQueryKey(uid),
+          })
+          .catch(() => {})
+        void queryClient
+          .invalidateQueries({
+            queryKey: spaceChatAppReadAuditQueryKey(uid),
+          })
+          .catch(() => {})
+      }
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
+      if (decision !== "reject") setApprovedHere(true)
       setDeciding(null)
-      // Publish the confirmed outcome before the refresh opens a transition.
+      // Publish the confirmed outcome; sibling clients mirror via WebSocket
+      // `chat.card.updated`, so no follow-up GET refetch is needed here.
       flush()
-      void queryClient
-        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
-        .catch(() => {})
-      return
+      return response.ok.status === "rejected"
     }
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
-      setDecisionError(decisionErrorText(response.err))
+      const status = getErrorStatus(response.err)
+      if (
+        decision === "reject" &&
+        (isChatSend() || isEmailSend()) &&
+        status !== 404 &&
+        status !== 409
+      ) {
+        // A failed dismiss changes nothing about the draft: the edits and
+        // any earlier send refusal stay (review f_99fa5f4a59d3).
+        setDecisionError(t(msg("Couldn't dismiss this draft. Try again.")))
+      } else if (
+        decision !== "reject" &&
+        (status === 428 || getErrorCode(response.err) === "passkey_required")
+      ) {
+        setDecisionError(
+          t(msg("Passkey verification is required to approve this purchase."))
+        )
+      } else {
+        setDecisionError(decisionErrorText(response.err))
+        if (decision !== "reject")
+          setRefused(
+            TERMINAL_EDIT_REFUSALS.has(getErrorCode(response.err) ?? "")
+          )
+      }
     }
-    // Every card showing this id, here or in another thread, re-reads the row.
+    // Explicitly refetch the live row even when the query is disabled for a
+    // hydrated pending card (`invalidateQueries` skips disabled queries, which
+    // left cards stuck on pending after a 409 or a server-side 500 after DB
+    // commit).
+    const refetchResult = await query.refetch().catch(() => undefined)
     await queryClient
       .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
       .catch(() => {})
-    if (generation !== decisionGeneration) return
+    if (
+      generation !== decisionGeneration ||
+      approvalId() !== id ||
+      auth.user()?.uid !== uid
+    )
+      return
+    const refreshed = refetchResult?.data
+    if (refreshed && refreshed.status !== "pending") {
+      syncToolApprovalCardState(queryClient, uid, refreshed)
+      if (refreshed.status !== "applying") {
+        setConfirmed(refreshed)
+        // The card now renders its authoritative terminal outcome (rejected,
+        // expired, applied, or failed) instead of stale actionable buttons.
+        setDecisionError("")
+      }
+    }
     setDecidedHere(true)
+    if (decision !== "reject") {
+      const refreshedStatus = refreshed?.status ?? row()?.status
+      if (refreshedStatus && refreshedStatus !== "pending") {
+        setApprovedHere(true)
+      }
+    }
+    releaseGate()
     setDeciding(null)
   }
+
+  // Refresh Space switcher/settings caches when an approval reaches confirmed
+  // completion ("applied"), including when the card remounts after the row was
+  // applied while unmounted. Deduplicated per QueryClient + user + approval ID
+  // so multiple or remounted cards do not refetch repeatedly.
+  createEffect(
+    () =>
+      [state(), approvalId(), row()?.toolName, auth.user()?.uid ?? ""] as const,
+    ([currentState, id, rowToolName, uid]) => {
+      if (currentState !== "applied") return
+      if (!id) return
+      const toolName = rowToolName ?? props.proposal.spec.toolName
+      if (!isSpaceMutationTool(toolName)) return
+      let seen = invalidatedSpaceApprovals.get(queryClient)
+      if (!seen) {
+        seen = new Set()
+        invalidatedSpaceApprovals.set(queryClient, seen)
+      }
+      const key = `${uid}:${id}`
+      if (seen.has(key)) return
+      seen.add(key)
+      invalidateSpaceQueries(queryClient)
+    }
+  )
 
   // A decided approval has nothing left to edit. Its draft is dropped only
   // once the row says so (sent, not sent, expired or failed), never on a
@@ -561,457 +1275,1295 @@ export const ToolApprovalCard: Component<{
     }
   )
 
-  // A Telegram message the server describes (DITTO-2469). Until the row
-  // loads, the envelope only picks the layout; the draft shown stays read-only
-  // and Send stays off until the server's copy arrives. A row without a
-  // presentation (an older server) keeps the generic card.
-  const telegramPresentation = () => {
+  // A chat message or an email the server describes (DITTO-2469). Until
+  // the row loads, the envelope only picks the layout; what is shown stays
+  // read-only and Send stays off until the server's copy arrives. A row
+  // without a presentation (an older server) keeps the generic card.
+  const chatPresentation = () => {
     const p = row()?.presentation
-    return p?.kind === "connected_send" && p.provider === "telegram"
+    return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
       ? p
       : undefined
   }
-  const isTelegramSend = () =>
-    !!telegramPresentation() ||
-    (!row() && props.proposal.spec.toolName === "telegram_send_message")
+  const emailPresentation = () => {
+    const p = row()?.presentation
+    // Native email is Gmail only; any other provider keeps the generic card.
+    return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
+  }
+  const tweetCardEnabled = useCachedFeature(FLAG_TWEET_CARD)
+  const tweetPresentation = () => {
+    const p = row()?.presentation
+    return p?.kind === "tweet_send" && p.provider === "x" ? p : undefined
+  }
+  const envelopeTool = () => props.proposal.spec.toolName
+  // The held call is a known send, whichever card draws it.
+  const sendIntent = () => {
+    const tool = row()?.toolName ?? envelopeTool()
+    return (
+      !!CHAT_SEND_TOOLS[tool] ||
+      !!X_WRITE_TOOLS[tool] ||
+      tool === "gmail_send" ||
+      GROUPME_SENDS.has(tool)
+    )
+  }
+  const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
+  // Render TweetCard on a cloud ToolApprovalCard ONLY when the server
+  // explicitly returned a `tweet_send` presentation for a held backend tool
+  // and `tweet_card` is enabled. Proposal-only device-local X writes use
+  // `x_write_proposal` / `TweetDraftCard` and execute on-device instead.
+  const isTweetSend = () => tweetCardEnabled() && !!tweetPresentation()
+  const isChatSend = () =>
+    !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
+  // Before the row loads, known email tools draw the calm email card rather
+  // than flashing the generic fallback card; once the row loads (or if the
+  // proposal is already expired/unavailable without a row), a missing email
+  // presentation falls back to the generic card so its outcome copy stays visible.
+  const isEmailSend = () =>
+    !!emailPresentation() ||
+    (state() === "loading" && !row() && !!preloadEmail())
   const envelopeText = () => {
-    const text = props.proposal.spec.arguments?.text
+    const raw = props.proposal.spec.arguments
+    const text = raw?.text ?? raw?.message ?? raw?.title
     return typeof text === "string" ? text.trim() : ""
   }
-  const sendTelegram = () => {
-    const presentation = telegramPresentation()
+  const sendChat = () => {
+    const presentation = chatPresentation()
     const shown = presentation?.text ?? ""
     // A send that is no longer editable (the server says so on a refetch)
     // sends its own text: a kept draft from before would only be refused.
     // The draft stays stored; it is just not offered for this send.
     const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
     // Only a real change travels; the server runs the draft otherwise.
-    // Leading and trailing whitespace is not a change: every Telegram send
-    // delivers strings.TrimSpace(text) (backend chatconnect.SendAgentMessage,
-    // edited or not), and the approve endpoint trims an edit the same way,
-    // so an edit that only adds or removes outer whitespace would deliver
-    // exactly the draft's text either way.
+    // Leading and trailing whitespace is not a change: every chat send
+    // delivers strings.TrimSpace(text), and Approve transmits the exact
+    // trimmed text shown on the card.
     void decide(
       "approve",
-      typed !== undefined && typed.trim() !== shown.trim() ? typed : undefined
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
+        : {}
     )
   }
+  const sendTweet = () => {
+    const presentation = tweetPresentation()
+    const shown = presentation?.text ?? ""
+    const typed = presentation?.editable ? draft() : undefined
+    const trimmed = typed?.trim()
+    // X write actions NEVER pass `always: true` from cloud approvals — every
+    // parked card requires an explicit tap; opt-in autonomous execution is
+    // governed exclusively by the device-local X session policy.
+    void decide(
+      "approve",
+      trimmed !== undefined && trimmed !== shown.trim()
+        ? { edits: { text: trimmed } }
+        : {}
+    )
+  }
+  const sendEmail = (draft: EmailDraft) => {
+    const presentation = emailPresentation()
+    if (!presentation) return
+    const edits = presentation.editable
+      ? emailEdits(presentation, draft, presentation.editableFields ?? [])
+      : {}
+    // The sender the card showed travels even with no edit: the server pins
+    // the email to it and refuses rather than send from another account.
+    void decide("approve", {
+      edits,
+      expectedSender: presentation.sender?.trim() || undefined,
+    })
+  }
+  const emailOutcome = (): EmailOutcome =>
+    emailSendConfirmed(row()?.result) ? "sent" : "uncertain"
+
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including applying -> applied polling
+  // and recovered responses after a lost network reply).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        state(),
+        emailOutcome(),
+        emailPresentation(),
+        approvalId(),
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
 
   const showButtons = () =>
-    state() === "pending" ||
-    state() === "loading" ||
-    state() === "approving" ||
-    state() === "rejecting"
+    !isNonOwnerChatAppReadViewer() &&
+    (state() === "pending" ||
+      state() === "loading" ||
+      state() === "approving" ||
+      state() === "rejecting")
 
-  return (
-    <Show when={isTelegramSend()} fallback={genericCard()}>
-      <TelegramSendApproval
-        approvalId={approvalId()}
-        state={state}
-        presentation={telegramPresentation}
-        placeholderText={envelopeText}
-        result={() => row()?.result}
-        draft={draft}
-        setDraft={setDraft}
-        decisionError={decisionError}
-        onSend={sendTelegram}
-        onDiscard={() => void decide("reject")}
-        onReload={() => void query.refetch()}
-        setStatusRef={(el) => (statusRef = el)}
+  const canCollapse = createMemo(() => {
+    const current = state()
+    if (current === "rejected") return true
+    if (current !== "applied") return false
+    // Keep unconfirmed WhatsApp sends and pending/failed GroupMe deliveries
+    // expanded so warnings, reference numbers, and retry/check actions stay visible.
+    if (isWhatsAppSend() && !whatsAppSendConfirmed()) return false
+    const outcome = delivery()
+    if (outcome && outcome.status !== "delivered") return false
+    return true
+  })
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`
+  )
+
+  const refreshAfterStandingChange = () => {
+    const id = approvalId()
+    const uid = auth.user()?.uid
+    if (uid) {
+      void query.refetch().catch(() => {})
+      void queryClient
+        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
+        .catch(() => {})
+    }
+  }
+
+  const standingBar = () => (
+    <Show when={!isXWrite()}>
+      <StandingApprovalBar
+        standing={() => row()?.standingApproval ?? undefined}
+        onGrant={(opts) =>
+          opts
+            ? grantToolStandingApproval(approvalId(), opts)
+            : grantToolStandingApproval(approvalId())
+        }
+        onChanged={refreshAfterStandingChange}
       />
     </Show>
   )
 
-  function genericCard() {
+  // An approved message to another agent is a conversation, not a decided
+  // permission: it draws as a thread under this turn with the agent's reply
+  // (FB-128). It opens the moment Approve is tapped, so the request is never
+  // replaced by a spinner card. Rejected, failed and undecided rows keep the
+  // approval card.
+  const agentDirectMessagingEnabled = useCachedFeature(
+    FLAG_AGENT_DIRECT_MESSAGING
+  )
+  const agentHandoff = createMemo(() => {
+    if (!agentDirectMessagingEnabled()) return null
+    // A passkey-gated approval is still asking the person while "approving"
+    // (known from the row, or a passkey the server asked for on Approve), so
+    // its thread waits for the decision to land. Until the first Approve
+    // request answers, the server may still ask for a passkey; it checks that
+    // before it claims the row, so the thread opens once the server says the
+    // row is applying (chat.card.updated, mirrored into the row) or the
+    // request answers, never on the tap alone.
+    const serverClaimed =
+      row()?.status === "applying" ||
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status === "applying"
+    const sending =
+      state() === "approving" &&
+      deciding() !== "reject" &&
+      !!row() &&
+      !row()?.requiresPasskey &&
+      !provingPasskey() &&
+      (!awaitingServerGate() || serverClaimed)
+    return agentHandoffFromApproval(row(), { sending })
+  })
+
+  const chatOpenTarget = createMemo(() => {
+    const pres = chatPresentation()
+    const tool = row()?.toolName ?? envelopeTool()
+    return resolveChatAppLink({
+      provider: pres?.provider ?? CHAT_SEND_TOOLS[tool],
+      toolName: tool,
+      openTarget: pres?.openTarget,
+      destinationKind: pres?.destinationKind,
+      arguments: args(),
+      result: row()?.result,
+    })
+  })
+
+  return (
+    <Show when={agentHandoff()} fallback={approvalCard()}>
+      {(handoff) => (
+        <AgentHandoffThread
+          handoff={handoff()}
+          id={approvalId()}
+          setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
+        />
+      )}
+    </Show>
+  )
+
+  function approvalCard() {
     return (
-      <div
-        class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
-        data-tool-approval={approvalId()}
-      >
-        <div class="flex items-start gap-3">
+      <Show
+        when={isTweetSend()}
+        fallback={
           <Show
-            when={
-              whatsAppApproved() &&
-              (whatsAppSendConfirmed() || delivery()?.status === "delivered")
-            }
+            when={isChatSend()}
             fallback={
-              <ShieldAlert
-                size={18}
-                class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
-                aria-hidden="true"
-              />
+              <Show when={isEmailSend()} fallback={genericCard()}>
+                <EmailSendApproval
+                  approvalId={approvalId()}
+                  state={state}
+                  presentation={emailPresentation}
+                  artifacts={row()?.arguments?.artifacts}
+                  provider={() => preloadEmail()?.provider}
+                  isReply={() => preloadEmail()?.isReply}
+                  draft={emailDraft}
+                  setDraft={setEmailDraft}
+                  decisionError={decisionError}
+                  refused={refused}
+                  outcome={emailOutcome}
+                  search={(query, signal) =>
+                    searchApprovalContacts(
+                      { source: "tool", id: approvalId() },
+                      query,
+                      signal
+                    )
+                  }
+                  onSend={sendEmail}
+                  onDiscard={() => void decide("reject")}
+                  onReload={() => void query.refetch()}
+                  setStatusRef={(el) => (statusRef = el)}
+                  footer={standingBar()}
+                />
+              </Show>
             }
           >
-            <Check
-              size={18}
-              class="mt-0.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
+            <ChatSendApproval
+              approvalId={approvalId()}
+              state={state}
+              presentation={chatPresentation}
+              artifacts={row()?.arguments?.artifacts}
+              provider={CHAT_SEND_TOOLS[envelopeTool()]}
+              discordTargets={() =>
+                args().source === "webhook" ? args().mentions : undefined
+              }
+              literalAtNames={() => args().literal_at_names === true}
+              placeholderText={envelopeText}
+              result={() => row()?.result}
+              delivery={delivery}
+              deliveryRef={deliveryRef}
+              onCopyRef={() => void copyReference()}
+              onRetryDelivery={
+                isGroupMeSend() ? () => void retryDelivery() : undefined
+              }
+              retrying={retrying}
+              checkingDelivery={() => query.isFetching}
+              draft={draft}
+              setDraft={setDraft}
+              decisionError={decisionError}
+              refused={refused}
+              onSend={sendChat}
+              onDiscard={() => void decide("reject")}
+              onReload={() => void query.refetch()}
+              setStatusRef={(el) => (statusRef = el)}
+              openTarget={chatOpenTarget}
+              footer={standingBar()}
             />
           </Show>
-          <div class="min-w-0 flex-1">
-            <p
-              class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
-            >
+        }
+      >
+        <TweetCard
+          cardId={approvalId()}
+          state={state}
+          presentation={tweetPresentation}
+          action={X_WRITE_TOOLS[envelopeTool()]}
+          placeholderText={envelopeText}
+          result={() => row()?.result}
+          draft={draft}
+          setDraft={setDraft}
+          decisionError={decisionError}
+          refused={refused}
+          errorRef={deliveryRef}
+          onCopyRef={() => void copyReference()}
+          onSend={sendTweet}
+          onDiscard={() => void decide("reject")}
+          onReload={() => void query.refetch()}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
+  function genericCard() {
+    return (
+      <Show
+        when={
+          row()?.toolName === "publish_artifact" &&
+          row()?.surface === "chat" &&
+          ["pending", "approving", "rejecting", "applied"].includes(state())
+        }
+        fallback={defaultApprovalCard()}
+      >
+        <PageLinkApproval
+          approval={row()!}
+          userId={auth.user()?.uid}
+          state={state()}
+          error={decisionError()}
+          onApprove={() => void decide("approve")}
+          onReject={() => void decide("reject")}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
+    )
+  }
+
+  function defaultApprovalCard() {
+    const decidedView = () => (
+      <DecidedApprovalShell
+        expanded={collapse.expanded}
+        onToggle={collapse.toggle}
+        dataToolApproval={approvalId()}
+        dataDelivery={delivery()?.status}
+        titleDataAttr
+        icon={
+          <Show
+            when={state() === "applied"}
+            fallback={
+              <X size={16} class="text-muted-foreground" aria-hidden="true" />
+            }
+          >
+            <Check size={16} class="text-muted-foreground" aria-hidden="true" />
+          </Show>
+        }
+        title={title()}
+        subtitle={appName()}
+        statusRef={(el: HTMLElement) => (statusRef = el)}
+        headerAction={<OpenInChatAppButton target={chatOpenTarget} compact />}
+        footer={standingBar()}
+        outcome={
+          <Show
+            when={delivery()?.status === "delivered"}
+            fallback={
               <Show
-                when={whatsAppApproved()}
-                fallback={<T>Approval required</T>}
-              >
-                <T>Approved</T>
-              </Show>
-            </p>
-            <h3 class="mt-0.5 font-medium" data-tool-approval-title>
-              {title()}
-            </h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              <Show
-                when={whatsAppApproved()}
+                when={state() === "applied"}
                 fallback={
-                  <>
-                    <Show when={appName()}>
-                      {(app) => <span class="font-medium">{app()} · </span>}
-                    </Show>
-                    <Show
-                      when={isSend()}
-                      fallback={
-                        <T>
-                          Ditto is waiting for your answer and continues once
-                          you decide.
-                        </T>
-                      }
-                    >
-                      <T>Ready for you to review and send.</T>
-                    </Show>
-                  </>
+                  <Show
+                    when={isGitHubReview()}
+                    fallback={<T>Rejected. Nothing was sent or changed.</T>}
+                  >
+                    <T>Draft discarded. Nothing was posted.</T>
+                  </Show>
                 }
               >
-                <T>Approved for this message.</T>
-              </Show>
-            </p>
-
-            <Show when={rows().length > 0}>
-              <dl class="mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-                <For each={rows()}>
-                  {(item) => (
-                    <div class="grid grid-cols-[5.5rem_1fr] gap-2">
-                      <dt class="text-xs text-muted-foreground">
-                        {item.label}
-                      </dt>
-                      <dd class="min-w-0 whitespace-pre-wrap break-words">
-                        {item.value}
-                      </dd>
-                    </div>
-                  )}
-                </For>
-              </dl>
-            </Show>
-
-            <details class="mt-3 rounded-md border border-border px-3 py-2">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                <T>Review exact arguments</T>
-              </summary>
-              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {argumentsJSON()}
-              </pre>
-            </details>
-
-            <Show when={state() === "pending" || state() === "loading"}>
-              <p class="mt-2 text-xs text-muted-foreground">
-                <T>Nothing happens unless you tap Approve.</T>
-              </p>
-            </Show>
-
-            <Show when={decisionError() && state() === "pending"}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                {decisionError()}
-              </p>
-            </Show>
-
-            <Show when={state() === "failed" && !delivery()}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                <T>The approved action could not be completed.</T>
-              </p>
-              <Show when={row()?.error}>
-                {(detail) => (
-                  <p class="mt-1 break-words text-xs text-muted-foreground">
-                    {detail()}
-                  </p>
-                )}
-              </Show>
-            </Show>
-
-            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
-              <Show when={showButtons()}>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void decide("approve")}
-                  disabled={state() !== "pending"}
-                >
-                  <Show
-                    when={state() === "approving" && deciding() !== "always"}
-                    fallback={
-                      <Show when={isSend()} fallback={<T>Approve</T>}>
-                        <T>Send</T>
-                      </Show>
-                    }
-                  >
-                    <Loader2
-                      size={14}
-                      class="animate-spin"
-                      aria-hidden="true"
-                    />{" "}
+                <Show
+                  when={isWhatsAppSend()}
+                  fallback={
                     <Show
-                      when={isWhatsAppSend()}
+                      when={alwaysAllowed()}
                       fallback={
-                        <Show when={isGroupMeSend()} fallback={<T>Running…</T>}>
-                          <T>Sending GroupMe message…</T>
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={
+                            <T>Approved. Ditto is picking it up from here.</T>
+                          }
+                        >
+                          {postedLabel()}
                         </Show>
                       }
                     >
-                      <T>Sending WhatsApp message…</T>
+                      <T>Always allowed. Ditto is picking it up from here.</T>
                     </Show>
-                  </Show>
-                </Button>
-                <Show when={offersAlwaysAllow()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="min-h-11 sm:min-h-9"
-                    onClick={() => void decide("always")}
-                    disabled={state() !== "pending"}
-                    data-tool-approval-always
+                  }
+                >
+                  <T>WhatsApp message sent</T>
+                </Show>
+              </Show>
+            }
+          >
+            <T>GroupMe message delivered</T>
+          </Show>
+        }
+      >
+        <Show when={rows().length > 0}>
+          <dl class="min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+            <For each={rows()}>
+              {(item) => (
+                <div class="grid min-w-0 grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+                  <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {item.label}
+                  </dt>
+                  <ApprovalRowValue value={item.value} />
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
+
+        <Show when={isGitHubReview() && githubReviewComments().length > 0}>
+          <div
+            class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+            data-testid="github-review-inline-comments"
+          >
+            <p class="font-medium text-muted-foreground">
+              {githubReviewComments().length === 1
+                ? t(msg("1 inline comment"))
+                : t(msg("{{count}} inline comments"), {
+                    count: githubReviewComments().length,
+                  })}
+            </p>
+            <ul class="space-y-1.5">
+              <For each={githubReviewComments()}>
+                {(comment) => (
+                  <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                    <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {comment.path}:{comment.line}
+                      <Show when={comment.side === "LEFT"}>{" (base)"}</Show>
+                    </div>
+                    <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {comment.body}
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+
+        <Show
+          when={isGitHubReview() && state() === "applied" && githubReviewUrl()}
+        >
+          {(url) => (
+            <div class="mt-2">
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+              >
+                <T>View pull request on GitHub</T>
+              </a>
+            </div>
+          )}
+        </Show>
+
+        <details
+          class={
+            rows().length > 0
+              ? "mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
+              : "min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
+          }
+        >
+          <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+            <T>Review exact arguments</T>
+          </summary>
+          <pre
+            tabindex="0"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {argumentsJSON()}
+          </pre>
+        </details>
+      </DecidedApprovalShell>
+    )
+
+    return (
+      <Show when={!collapse.collapsible()} fallback={decidedView()}>
+        <div
+          class={`not-prose my-2 w-full min-w-0 max-w-full overflow-hidden rounded-lg border bg-card p-4 ${whatsAppApproved() || state() === "expired" ? "border-border" : "border-destructive/30"} ${state() === "expired" ? "opacity-60" : ""}`}
+          data-tool-approval={approvalId()}
+          data-approval-expired={state() === "expired" ? "" : undefined}
+        >
+          <div class="flex min-w-0 items-start gap-3">
+            <Show
+              when={
+                whatsAppApproved() &&
+                (whatsAppSendConfirmed() || delivery()?.status === "delivered")
+              }
+              fallback={
+                <ShieldAlert
+                  size={18}
+                  class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+                  aria-hidden="true"
+                />
+              }
+            >
+              <Check
+                size={18}
+                class="mt-0.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Show>
+            <div class="min-w-0 flex-1">
+              <p
+                class={`text-xs font-medium ${whatsAppApproved() || state() === "expired" ? "text-muted-foreground" : "text-destructive"}`}
+              >
+                <Show
+                  when={whatsAppApproved()}
+                  fallback={
+                    <Show
+                      when={state() === "expired"}
+                      fallback={
+                        <Show
+                          when={isGitHubReview()}
+                          fallback={<T>Approval required</T>}
+                        >
+                          <T>GitHub review draft</T>
+                        </Show>
+                      }
+                    >
+                      <T>Expired, older approval</T>
+                    </Show>
+                  }
+                >
+                  <T>Approved</T>
+                </Show>
+              </p>
+              <h3
+                class="mt-0.5 min-w-0 font-medium [overflow-wrap:anywhere]"
+                data-tool-approval-title
+              >
+                {title()}
+              </h3>
+              <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                <Show
+                  when={chatAppRead()}
+                  fallback={
+                    <Show
+                      when={whatsAppApproved()}
+                      fallback={
+                        <>
+                          <Show when={appName()}>
+                            {(app) => (
+                              <span class="font-medium">{app()} · </span>
+                            )}
+                          </Show>
+                          <Show
+                            when={state() === "expired"}
+                            fallback={
+                              <Show
+                                when={isSend()}
+                                fallback={
+                                  <Show
+                                    when={props.fromDigest}
+                                    fallback={
+                                      <T>
+                                        Ditto is waiting for your answer and
+                                        continues once you decide.
+                                      </T>
+                                    }
+                                  >
+                                    <T>Review this request before deciding.</T>
+                                  </Show>
+                                }
+                              >
+                                <T>Ready for you to review and send.</T>
+                              </Show>
+                            }
+                          >
+                            <T>
+                              No longer waiting. Ask Ditto again if you still
+                              want this.
+                            </T>
+                          </Show>
+                        </>
+                      }
+                    >
+                      <T>Approved for this message.</T>
+                    </Show>
+                  }
+                >
+                  {(info) => (
+                    <span data-chat-app-read-summary>
+                      <span class="font-medium">{info().spaceName} · </span>
+                      <Show
+                        when={isNonOwnerChatAppReadViewer()}
+                        fallback={
+                          <Show
+                            when={isMemberTriggeredChatAppRead()}
+                            fallback={t(
+                              msg(
+                                "Read-only access to your {{appName}} messages in this space. Sending, editing, reacting, and deleting always stay separately gated."
+                              ),
+                              { appName: info().appName }
+                            )}
+                          >
+                            <>
+                              <span class="font-medium">
+                                {info().requesterName?.trim()
+                                  ? t(msg("Requested by {{requester}} · "), {
+                                      requester:
+                                        info().requesterName?.trim() ?? "",
+                                    })
+                                  : t(msg("Requested by another member · "))}
+                              </span>
+                              {t(
+                                msg(
+                                  "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access."
+                                ),
+                                { appName: info().appName }
+                              )}
+                            </>
+                          </Show>
+                        }
+                      >
+                        {t(
+                          msg(
+                            "Waiting for the space owner to approve reading their {{appName}} messages."
+                          ),
+                          { appName: info().appName }
+                        )}
+                      </Show>
+                    </span>
+                  )}
+                </Show>
+              </p>
+
+              <Show when={rows().length > 0}>
+                <dl class="mt-3 min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                  <For each={rows()}>
+                    {(item) => (
+                      <div class="grid min-w-0 grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+                        <dt class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                          {item.label}
+                        </dt>
+                        <ApprovalRowValue value={item.value} />
+                      </div>
+                    )}
+                  </For>
+                </dl>
+              </Show>
+
+              <Show
+                when={isGitHubReview() && githubReviewComments().length > 0}
+              >
+                <div
+                  class="mt-2 space-y-1.5 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+                  data-testid="github-review-inline-comments"
+                >
+                  <p class="font-medium text-muted-foreground">
+                    {githubReviewComments().length === 1
+                      ? t(msg("1 inline comment"))
+                      : t(msg("{{count}} inline comments"), {
+                          count: githubReviewComments().length,
+                        })}
+                  </p>
+                  <ul class="space-y-1.5">
+                    <For each={githubReviewComments()}>
+                      {(comment) => (
+                        <li class="border-t border-border/60 pt-1.5 first:border-t-0 first:pt-0">
+                          <div class="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {comment.path}:{comment.line}
+                            <Show when={comment.side === "LEFT"}>
+                              {" (base)"}
+                            </Show>
+                          </div>
+                          <p class="mt-0.5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                            {comment.body}
+                          </p>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  isGitHubReview() && state() === "applied" && githubReviewUrl()
+                }
+              >
+                {(url) => (
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      <T>View pull request on GitHub</T>
+                    </a>
+                  </p>
+                )}
+              </Show>
+
+              <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
+                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                  <T>Review exact arguments</T>
+                </summary>
+                <pre
+                  tabindex="0"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {argumentsJSON()}
+                </pre>
+              </details>
+
+              <Show
+                when={
+                  (state() === "pending" || state() === "loading") &&
+                  !isNonOwnerChatAppReadViewer()
+                }
+              >
+                <Show
+                  when={row()?.requiresPasskey && isNativePlatform()}
+                  fallback={
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      <Show
+                        when={chatAppRead()}
+                        fallback={
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={
+                              <T>Nothing happens unless you tap Approve.</T>
+                            }
+                          >
+                            <T>
+                              Nothing has been posted. Editing discards this
+                              draft and moves the text to your composer for a
+                              new confirmation.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <Show
+                          when={isMemberTriggeredChatAppRead()}
+                          fallback={
+                            <T>
+                              Nothing is read unless you choose Allow once or
+                              Always approve.
+                            </T>
+                          }
+                        >
+                          <T>Nothing is read unless you choose Allow once.</T>
+                        </Show>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <T>
+                      Passkey required. Approve this purchase on{" "}
+                      <a
+                        href="https://assistant.heyditto.ai"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="underline underline-offset-2 hover:text-foreground"
+                      >
+                        heyditto.ai
+                      </a>{" "}
+                      or in Ditto Desktop.
+                    </T>
+                  </p>
+                </Show>
+              </Show>
+
+              <Show
+                when={state() === "pending" && !githubReviewDetailsComplete()}
+              >
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  <T>
+                    Couldn't load the full review details. This review can't be
+                    approved.
+                  </T>
+                </p>
+              </Show>
+
+              <Show when={isGitHubReview() && state() === "approving"}>
+                <p class="mt-2 text-xs text-muted-foreground" role="status">
+                  <T>
+                    If confirmation takes a while, check the pull request on
+                    GitHub before trying again.
+                  </T>
+                </p>
+              </Show>
+
+              <Show when={decisionError() && state() === "pending"}>
+                <p
+                  class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
+                  role="alert"
+                >
+                  {decisionError()}
+                </p>
+              </Show>
+
+              <Show when={state() === "failed" && !delivery()}>
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  <Show
+                    when={isGitHubReview()}
+                    fallback={
+                      <T>The approved action could not be completed.</T>
+                    }
                   >
                     <Show
-                      when={deciding() === "always"}
-                      fallback={<T>Always allow</T>}
+                      when={githubReviewNotSent()}
+                      fallback={
+                        <T>
+                          Couldn't confirm whether GitHub received this review.
+                          Check the pull request before trying again.
+                        </T>
+                      }
+                    >
+                      <T>
+                        This review was not sent. Check the pull request and
+                        connection, then request a new approval.
+                      </T>
+                    </Show>
+                  </Show>
+                </p>
+                <Show when={!githubReviewNotSent() && row()?.error}>
+                  {(detail) => (
+                    <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                      {detail()}
+                    </p>
+                  )}
+                </Show>
+              </Show>
+
+              <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+                <Show when={showButtons()}>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    class="min-h-11 sm:min-h-9"
+                    onClick={() => void decide("approve")}
+                    disabled={
+                      state() !== "pending" || !githubReviewDetailsComplete()
+                    }
+                  >
+                    <Show
+                      when={state() === "approving" && deciding() !== "always"}
+                      fallback={
+                        <Show
+                          when={chatAppRead()}
+                          fallback={
+                            <Show
+                              when={isSend()}
+                              fallback={
+                                <Show
+                                  when={
+                                    isGitHubReview() &&
+                                    githubReviewDetailsComplete()
+                                  }
+                                  fallback={
+                                    <Show
+                                      when={isGitHubReview()}
+                                      fallback={<T>Approve</T>}
+                                    >
+                                      <Show
+                                        when={row()}
+                                        fallback={<T>Loading review…</T>}
+                                      >
+                                        <T>Review unavailable</T>
+                                      </Show>
+                                    </Show>
+                                  }
+                                >
+                                  {reviewAction()}
+                                </Show>
+                              }
+                            >
+                              <T>Send</T>
+                            </Show>
+                          }
+                        >
+                          <T>Allow once</T>
+                        </Show>
+                      }
                     >
                       <Loader2
                         size={14}
                         class="animate-spin"
                         aria-hidden="true"
                       />{" "}
-                      <T>Running…</T>
-                    </Show>
-                  </Button>
-                </Show>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void decide("reject")}
-                  disabled={state() !== "pending"}
-                >
-                  <Show
-                    when={state() === "rejecting"}
-                    fallback={
-                      <>
-                        <X size={14} aria-hidden="true" /> <T>Reject</T>
-                      </>
-                    }
-                  >
-                    <Loader2
-                      size={14}
-                      class="animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span class="sr-only">
-                      <T>Rejecting…</T>
-                    </span>
-                  </Show>
-                </Button>
-              </Show>
-
-              <Show when={state() === "load-error"}>
-                <span class="text-sm text-muted-foreground">
-                  <T>Couldn't load this request.</T>
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void query.refetch()}
-                >
-                  <T>Try again</T>
-                </Button>
-              </Show>
-
-              <Show when={state() === "unavailable"}>
-                <span class="text-sm text-muted-foreground">
-                  <T>Only the account owner can approve this request.</T>
-                </span>
-              </Show>
-
-              <Show when={TERMINAL_STATES.has(state()) && delivery()}>
-                {(outcome) => (
-                  <div
-                    ref={(el: HTMLElement) => (statusRef = el)}
-                    tabindex="-1"
-                    data-delivery={outcome().status}
-                    class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Show when={outcome().status === "delivered"}>
-                      <span class="flex items-center gap-1 text-muted-foreground">
-                        <Check size={14} aria-hidden="true" />
-                        <T>GroupMe message delivered</T>
-                      </span>
-                    </Show>
-                    <Show when={outcome().status === "pending"}>
-                      <span class="flex items-start gap-1 text-muted-foreground">
-                        <ShieldAlert
-                          size={14}
-                          class="mt-0.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <T>
-                          Delivery not confirmed yet. Check the GroupMe
-                          conversation before sending again.
-                        </T>
-                      </span>
-                      <div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          class="min-h-11 sm:min-h-9"
-                          disabled={query.isFetching}
-                          onClick={() => void query.refetch()}
-                        >
+                      <Show
+                        when={isWhatsAppSend()}
+                        fallback={
                           <Show
-                            when={query.isFetching}
-                            fallback={<T>Check again</T>}
-                          >
-                            <Loader2
-                              size={14}
-                              class="animate-spin"
-                              aria-hidden="true"
-                            />{" "}
-                            <T>Checking…</T>
-                          </Show>
-                        </Button>
-                      </div>
-                    </Show>
-                    <Show when={outcome().status === "failed"}>
-                      <span
-                        class="flex items-start gap-1 text-destructive"
-                        role="alert"
-                      >
-                        <X
-                          size={14}
-                          class="mt-0.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <T>
-                          GroupMe didn't deliver this message. Nothing was sent.
-                        </T>
-                      </span>
-                      <Show when={deliveryRef()}>
-                        {(ref) => (
-                          <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                            <T>Reference</T>{" "}
-                            <code class="break-all font-mono">{ref()}</code>
-                            <button
-                              type="button"
-                              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
-                              aria-label={t(msg("Copy reference"))}
-                              onClick={() => void copyReference()}
-                            >
-                              <Copy size={12} aria-hidden="true" />
-                            </button>
-                          </span>
-                        )}
-                      </Show>
-                      <div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          class="min-h-11 sm:min-h-9"
-                          disabled={retrying()}
-                          onClick={() => void retryDelivery()}
-                        >
-                          <Show
-                            when={retrying()}
+                            when={isGroupMeSend()}
                             fallback={
-                              <>
-                                <RotateCcw size={14} aria-hidden="true" />{" "}
-                                <T>Try again</T>
-                              </>
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={<T>Running…</T>}
+                              >
+                                <T>Posting…</T>
+                              </Show>
                             }
                           >
-                            <Loader2
-                              size={14}
-                              class="animate-spin"
-                              aria-hidden="true"
-                            />{" "}
-                            <T>Asking Ditto…</T>
+                            <T>Sending GroupMe message…</T>
                           </Show>
+                        }
+                      >
+                        <T>Sending WhatsApp message…</T>
+                      </Show>
+                    </Show>
+                  </Button>
+                  <Show
+                    when={
+                      isGitHubReview() &&
+                      githubReviewDetailsComplete() &&
+                      compose &&
+                      activePersonalPRThreadId()
+                    }
+                  >
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={state() !== "pending" || !!compose?.message()}
+                      onClick={() => void editReview()}
+                    >
+                      <T>Edit draft</T>
+                    </Button>
+                  </Show>
+                  <Show when={offersAlwaysAllow()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 sm:min-h-9"
+                      onClick={() => setReviewAlways(true)}
+                      disabled={state() !== "pending"}
+                      data-tool-approval-always
+                    >
+                      <Show
+                        when={deciding() === "always"}
+                        fallback={<T>Always approve</T>}
+                      >
+                        <Loader2
+                          size={14}
+                          class="animate-spin"
+                          aria-hidden="true"
+                        />{" "}
+                        <T>Running…</T>
+                      </Show>
+                    </Button>
+                    <Show when={reviewAlways() && state() === "pending"}>
+                      <div class="w-full space-y-2 rounded-md border p-3 text-sm">
+                        <Show
+                          when={row()?.chatAppRead}
+                          fallback={
+                            <>
+                              <p>
+                                <T>
+                                  Run now and skip this prompt for future
+                                  matching calls in this space.
+                                </T>
+                              </p>
+                              <p class="[overflow-wrap:anywhere]">
+                                {row()?.standingApproval?.scopeSummary ||
+                                  row()?.standingApproval?.actionLabel ||
+                                  row()?.toolName}{" "}
+                                {row()?.standingApproval?.targetLabel}
+                              </p>
+                              <p>
+                                <T>
+                                  Review or revoke in Settings → Standing
+                                  approvals.
+                                </T>
+                              </p>
+                            </>
+                          }
+                        >
+                          {(read) => (
+                            <p>
+                              <T>
+                                Allow future reads without asking for this app
+                                in this space.
+                              </T>{" "}
+                              {read().appName} · {read().spaceName}
+                            </p>
+                          )}
+                        </Show>
+                        <Button size="sm" onClick={() => void decide("always")}>
+                          <T>Confirm always approve</T>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReviewAlways(false)}
+                        >
+                          <T>Cancel</T>
                         </Button>
                       </div>
                     </Show>
-                  </div>
-                )}
-              </Show>
-
-              <Show when={TERMINAL_STATES.has(state()) && !delivery()}>
-                <span
-                  ref={(el: HTMLElement) => (statusRef = el)}
-                  tabindex="-1"
-                  class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Show
-                    when={state() === "applied"}
-                    fallback={
-                      <>
-                        <X size={14} aria-hidden="true" />
-                        {state() === "rejected" ? (
-                          <T>Rejected. Nothing was sent or changed.</T>
-                        ) : state() === "expired" ? (
-                          <T>Expired — nothing was sent or changed</T>
-                        ) : (
-                          <T>The action failed and was not retried</T>
-                        )}
-                      </>
-                    }
+                  </Show>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="min-h-11 sm:min-h-9"
+                    onClick={() => void decide("reject")}
+                    disabled={state() !== "pending"}
                   >
                     <Show
-                      when={!isWhatsAppSend() || whatsAppSendConfirmed()}
-                      fallback={<ShieldAlert size={14} aria-hidden="true" />}
-                    >
-                      <Check size={14} aria-hidden="true" />
-                    </Show>
-                    <Show
-                      when={isWhatsAppSend()}
+                      when={state() === "rejecting"}
                       fallback={
-                        <Show
-                          when={alwaysAllowed()}
-                          fallback={
-                            <T>Approved. Ditto is picking it up from here.</T>
-                          }
-                        >
+                        <>
+                          <X size={14} aria-hidden="true" />{" "}
+                          <Show
+                            when={isGitHubReview()}
+                            fallback={<T>Reject</T>}
+                          >
+                            <T>Discard draft</T>
+                          </Show>
+                        </>
+                      }
+                    >
+                      <Loader2
+                        size={14}
+                        class="animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span class="sr-only">
+                        <T>Rejecting…</T>
+                      </span>
+                    </Show>
+                  </Button>
+                  <Show when={localComputerId()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 gap-1.5 sm:min-h-9"
+                      data-testid="tool-approval-watch-live"
+                      onClick={openLocalComputerLiveView}
+                    >
+                      <Monitor size={14} aria-hidden="true" />
+                      <T>Watch live</T>
+                    </Button>
+                  </Show>
+                </Show>
+                <OpenInChatAppButton target={chatOpenTarget} />
+
+                <Show when={state() === "load-error"}>
+                  <span class="text-sm text-muted-foreground">
+                    <T>Couldn't load this request.</T>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="min-h-11 sm:min-h-9"
+                    onClick={() => void query.refetch()}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                </Show>
+
+                <Show
+                  when={
+                    state() === "unavailable" && !isNonOwnerChatAppReadViewer()
+                  }
+                >
+                  <span class="text-sm text-muted-foreground">
+                    <T>Only the account owner can approve this request.</T>
+                  </span>
+                </Show>
+
+                <Show when={TERMINAL_STATES.has(state()) && delivery()}>
+                  {(outcome) => (
+                    <div
+                      ref={(el: HTMLElement) => (statusRef = el)}
+                      tabindex="-1"
+                      data-delivery={outcome().status}
+                      class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Show when={outcome().status === "delivered"}>
+                        <span class="flex items-center gap-1 text-muted-foreground">
+                          <Check size={14} aria-hidden="true" />
+                          <T>GroupMe message delivered</T>
+                        </span>
+                      </Show>
+                      <Show when={outcome().status === "pending"}>
+                        <span class="flex items-start gap-1 text-muted-foreground">
+                          <ShieldAlert
+                            size={14}
+                            class="mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
                           <T>
-                            Always allowed. Ditto is picking it up from here.
+                            Delivery not confirmed yet. Check the GroupMe
+                            conversation before sending again.
                           </T>
+                        </span>
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="min-h-11 sm:min-h-9"
+                            disabled={query.isFetching}
+                            onClick={() => void query.refetch()}
+                          >
+                            <Show
+                              when={query.isFetching}
+                              fallback={<T>Check again</T>}
+                            >
+                              <Loader2
+                                size={14}
+                                class="animate-spin"
+                                aria-hidden="true"
+                              />{" "}
+                              <T>Checking…</T>
+                            </Show>
+                          </Button>
+                        </div>
+                      </Show>
+                      <Show when={outcome().status === "failed"}>
+                        <span
+                          class="flex items-start gap-1 text-destructive"
+                          role="alert"
+                        >
+                          <X
+                            size={14}
+                            class="mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <T>
+                            GroupMe didn't deliver this message. Nothing was
+                            sent.
+                          </T>
+                        </span>
+                        <Show when={deliveryRef()}>
+                          {(ref) => (
+                            <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                              <T>Reference</T>{" "}
+                              <code class="break-all font-mono">{ref()}</code>
+                              <button
+                                type="button"
+                                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
+                                aria-label={t(msg("Copy reference"))}
+                                onClick={() => void copyReference()}
+                              >
+                                <Copy size={12} aria-hidden="true" />
+                              </button>
+                            </span>
+                          )}
                         </Show>
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="min-h-11 sm:min-h-9"
+                            disabled={retrying()}
+                            onClick={() => void retryDelivery()}
+                          >
+                            <Show
+                              when={retrying()}
+                              fallback={
+                                <>
+                                  <RotateCcw size={14} aria-hidden="true" />{" "}
+                                  <T>Try again</T>
+                                </>
+                              }
+                            >
+                              <Loader2
+                                size={14}
+                                class="animate-spin"
+                                aria-hidden="true"
+                              />{" "}
+                              <T>Asking Ditto…</T>
+                            </Show>
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
+
+                <Show when={TERMINAL_STATES.has(state()) && !delivery()}>
+                  <span
+                    ref={(el: HTMLElement) => (statusRef = el)}
+                    tabindex="-1"
+                    class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Show
+                      when={state() === "applied"}
+                      fallback={
+                        <>
+                          <X size={14} aria-hidden="true" />
+                          {state() === "rejected" ? (
+                            <Show
+                              when={isGitHubReview()}
+                              fallback={
+                                <T>Rejected. Nothing was sent or changed.</T>
+                              }
+                            >
+                              <T>Draft discarded. Nothing was posted.</T>
+                            </Show>
+                          ) : state() === "expired" ? (
+                            <T>
+                              Expired, older approval. Nothing was sent or
+                              changed.
+                            </T>
+                          ) : githubReviewNotSent() ? (
+                            <T>Review not sent</T>
+                          ) : isGitHubReview() ? (
+                            <T>Review outcome unconfirmed — check GitHub</T>
+                          ) : (
+                            <T>The action failed and was not retried</T>
+                          )}
+                        </>
                       }
                     >
                       <Show
-                        when={whatsAppSendConfirmed()}
+                        when={!isWhatsAppSend() || whatsAppSendConfirmed()}
+                        fallback={<ShieldAlert size={14} aria-hidden="true" />}
+                      >
+                        <Check size={14} aria-hidden="true" />
+                      </Show>
+                      <Show
+                        when={isWhatsAppSend()}
                         fallback={
-                          <T>
-                            Delivery not confirmed. Check the conversation
-                            before sending again.
-                          </T>
+                          <Show
+                            when={alwaysAllowed()}
+                            fallback={
+                              <Show
+                                when={isGitHubReview()}
+                                fallback={
+                                  <T>
+                                    Approved. Ditto is picking it up from here.
+                                  </T>
+                                }
+                              >
+                                {postedLabel()}
+                              </Show>
+                            }
+                          >
+                            <T>
+                              Always allowed. Ditto is picking it up from here.
+                            </T>
+                          </Show>
                         }
                       >
-                        <T>WhatsApp message sent</T>
+                        <Show
+                          when={whatsAppSendConfirmed()}
+                          fallback={
+                            <T>
+                              Delivery not confirmed. Check the conversation
+                              before sending again.
+                            </T>
+                          }
+                        >
+                          <T>WhatsApp message sent</T>
+                        </Show>
                       </Show>
                     </Show>
-                  </Show>
-                </span>
-              </Show>
+                  </span>
+                </Show>
+              </div>
             </div>
           </div>
+          {standingBar()}
         </div>
-      </div>
+      </Show>
     )
   }
 }

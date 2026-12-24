@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { WalletUnlockModeSchema, type WalletUnlockProof } from "@/api/secrets"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import { DittoHTTPError } from "@/types/errors"
@@ -99,6 +100,10 @@ export const GraphEncryptionSchema = z.object({
   unifiedEncryptionAvailable: z.boolean().optional(),
   canEnableEncryption: z.boolean().optional(),
   enableBlockedReason: z.string().optional(),
+  /** Present when the caller's vault uses a Bittensor coldkey. */
+  walletUnlockMode: WalletUnlockModeSchema.optional(),
+  walletAddress: z.string().optional(),
+  walletCryptoType: z.enum(["sr25519", "ed25519"]).optional(),
   /** "" when `canEnrol`; otherwise one of ENROL_BLOCKED_REASONS. */
   enrolBlockedReason: z.string(),
   /** Whether the caller may change this graph's settings (owner, enrolled). */
@@ -134,31 +139,45 @@ export function encryptionPollInterval(
 const encryptionPath = (kgID: string) =>
   `/api/v5/graphs/${encodeURIComponent(kgID)}/encryption`
 
-/** Enrol a graph. The passphrase is not merely authorization: the graph's key is
- * wrapped under a key derived from the owner's DEK, and only the passphrase path
- * produces a DEK that is provably theirs. No `tier` is sent: anything but the
- * default is refused. */
+export type GraphEncryptionAuth =
+  | string
+  | { passphrase: string; walletProof?: never }
+  | { walletProof: WalletUnlockProof; passphrase?: never }
+
+function graphEncryptionAuthBody(
+  auth: GraphEncryptionAuth
+): { passphrase: string } | { walletProof: WalletUnlockProof } {
+  if (typeof auth === "string") return { passphrase: auth }
+  if ("walletProof" in auth && auth.walletProof) {
+    return { walletProof: auth.walletProof }
+  }
+  return { passphrase: auth.passphrase ?? "" }
+}
+
+/** Enrol a graph. The passphrase or wallet proof is not merely authorization:
+ * the graph's key is wrapped under a key derived from the owner's DEK. No
+ * `tier` is sent: anything but the default is refused. */
 export function enrolGraphEncryption(
   kgID: string,
-  passphrase: string
+  auth: GraphEncryptionAuth
 ): Promise<Result<GraphEncryption>> {
   return fetchDittoAPI(encryptionPath(kgID), GraphEncryptionSchema, {
     method: "POST",
-    body: { passphrase },
+    body: graphEncryptionAuthBody(auth),
   })
 }
 
 /** One atomic content + search policy. Never falls back to sequential writes. */
 export function enableGraphEncryption(
   kgID: string,
-  passphrase: string
+  auth: GraphEncryptionAuth
 ): Promise<Result<GraphEncryption>> {
   return fetchDittoAPI(
     `${encryptionPath(kgID)}/enable`,
     GraphEncryptionSchema,
     {
       method: "POST",
-      body: { passphrase },
+      body: graphEncryptionAuthBody(auth),
     }
   )
 }

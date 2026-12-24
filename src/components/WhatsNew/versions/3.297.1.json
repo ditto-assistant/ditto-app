@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Android connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start Play data sync when needed",
+          "description": "Android now waits to start the Play data sync service until the connection flow needs it, helping the mobile egress tunnel start more reliably."
+        }
+      ]
+    }
+  ]
+}

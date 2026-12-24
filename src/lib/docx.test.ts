@@ -393,3 +393,141 @@ it("rejects XML nesting beyond the safe parser depth with a domain error", () =>
   expect(() => parseDocx(bytes)).toThrow(DocxValidationError)
   expect(() => parseDocx(bytes)).toThrow(/nested XML/)
 })
+
+describe("real-world OOXML compatibility and hardening", () => {
+  it("accepts ZIP directory entries while rejecting traversal directory entries", () => {
+    const withDir = fixture({ "word/": new Uint8Array(0) })
+    expect(parseDocx(withDir).plainText).toContain("Quarterly Report")
+
+    const badDir = fixture({ "../word/": new Uint8Array(0) })
+    expect(() => parseDocx(badDir)).toThrow(/Unsafe DOCX package path/)
+  })
+
+  it("allows clean chart workbooks under word/embeddings/ but rejects macro workbooks and OLE binaries", () => {
+    const cleanWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>'
+      ),
+      "xl/workbook.xml": strToU8("<workbook/>"),
+    })
+    const withChartWorkbook = fixture({
+      "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": cleanWorkbook,
+    })
+    expect(parseDocx(withChartWorkbook).plainText).toContain("Quarterly Report")
+
+    const macroWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/></Types>'
+      ),
+      "xl/vbaProject.bin": new Uint8Array([1, 2, 3]),
+    })
+    expect(() =>
+      parseDocx(
+        fixture({
+          "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": macroWorkbook,
+        })
+      )
+    ).toThrow(/Macro-enabled/)
+
+    const withOleBin = fixture({
+      "word/embeddings/oleObject1.bin": new Uint8Array([1, 2, 3, 4]),
+    })
+    expect(() => parseDocx(withOleBin)).toThrow(/Macro-enabled and embedded/)
+
+    const withLegacyXls = fixture({
+      "word/embeddings/legacy.xls": new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]),
+    })
+    expect(() => parseDocx(withLegacyXls)).toThrow(/Macro-enabled and embedded/)
+
+    const withZipDisguisedAsCsv = fixture({
+      "word/embeddings/fake.csv": macroWorkbook,
+    })
+    expect(() => parseDocx(withZipDisguisedAsCsv)).toThrow(
+      /Macro-enabled and embedded/
+    )
+  })
+
+  it("skips embedded SVG images safely instead of rejecting the entire document", () => {
+    const svgRels = relationships.replace("media/image1.png", "media/icon.svg")
+    const withSvg = fixture({
+      "word/_rels/document.xml.rels": strToU8(svgRels),
+      "word/media/icon.svg": strToU8(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>'
+      ),
+    })
+    const model = parseDocx(withSvg)
+    expect(model.plainText).toContain("Quarterly Report")
+    const imageBlock = model.blocks.at(-1)
+    expect(
+      imageBlock?.type === "paragraph" ? imageBlock.paragraph.image : undefined
+    ).toBeUndefined()
+  })
+
+  it("resolves valid relative relationship targets and rejects root escape", () => {
+    const rels = relationships.replace(
+      "media/image1.png",
+      "../word/media/image1.png"
+    )
+    const model = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(rels) })
+    )
+    const imageBlock = model.blocks.at(-1)
+    expect(
+      imageBlock?.type === "paragraph" && imageBlock.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const wordRootedRels = relationships.replace(
+      "media/image1.png",
+      "word/media/image1.png"
+    )
+    const wordRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(wordRootedRels) })
+    )
+    const wordRootedImage = wordRootedModel.blocks.at(-1)
+    expect(
+      wordRootedImage?.type === "paragraph" &&
+        wordRootedImage.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const legacyRootedRels = relationships.replace(
+      "media/image1.png",
+      "/media/image1.png"
+    )
+    const legacyRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(legacyRootedRels) })
+    )
+    const legacyRootedImage = legacyRootedModel.blocks.at(-1)
+    expect(
+      legacyRootedImage?.type === "paragraph" &&
+        legacyRootedImage.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const badRootedRels = relationships.replace(
+      "media/image1.png",
+      "/../etc/passwd"
+    )
+    expect(() =>
+      parseDocx(
+        fixture({ "word/_rels/document.xml.rels": strToU8(badRootedRels) })
+      )
+    ).toThrow(/Unsafe DOCX package path/)
+
+    const badRels = relationships.replace(
+      "media/image1.png",
+      "../../../etc/passwd"
+    )
+    expect(() =>
+      parseDocx(fixture({ "word/_rels/document.xml.rels": strToU8(badRels) }))
+    ).toThrow(/Unsafe DOCX package path/)
+  })
+
+  it("validates DOCX MIME files even when the filename lacks a .docx suffix", async () => {
+    await expect(
+      validateDocxFileAsync(
+        new File([new Uint8Array([1, 2, 3])], "renamed-upload", {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        })
+      )
+    ).rejects.toThrow(/OOXML ZIP package/)
+  })
+})

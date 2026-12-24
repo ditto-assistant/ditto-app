@@ -2,6 +2,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import {
   createEffect,
@@ -16,6 +17,11 @@ import {
   settingsReturnFromState,
   settingsReturnState,
 } from "@/lib/settingsHistory"
+import {
+  mobileNavDisabledForDesktop,
+  mobileNavRoleFromState,
+  withMobileNavState,
+} from "@/lib/mobileHomeHistory"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -49,6 +55,41 @@ export function consumeCanonicalGraphNavigation(destination: string): boolean {
   if (canonicalDestination !== destination) return false
   canonicalDestination = undefined
   return true
+}
+
+// Where the last Space switch that changed nothing but `?graph=` sent the
+// router. Such a switch keeps the current view, so re-applying the URL's view
+// when it lands can only undo a view change made in the same gesture:
+// Memories opens a graph card by switching Space and opening the map at once,
+// and the arriving `/files/memories?graph=…` put the pane back on the list
+// (DITTO-4176). The view's own URL sync writes its path afterwards.
+let switchDestination: string | undefined
+
+/** True when a switch keeps the path and every query param but `?graph=`.
+ * A switch that also drops a thread, file or owner must re-apply the URL. */
+function onlyGraphChanges(
+  pathname: string,
+  search: string,
+  destination: string
+): boolean {
+  const url = new URL(destination, "http://ditto.local")
+  if (url.pathname !== pathname) return false
+  const before = new URLSearchParams(search)
+  const after = url.searchParams
+  before.delete("graph")
+  after.delete("graph")
+  before.sort()
+  after.sort()
+  return before.toString() === after.toString()
+}
+
+// Every applied navigation clears the marker, so a switch that never landed
+// can't swallow a later navigation to the same URL.
+export function consumeGraphSwitchNavigation(destination: string): boolean {
+  if (switchDestination === undefined) return false
+  const matches = switchDestination === destination
+  switchDestination = undefined
+  return matches
 }
 
 let projectLocation: ((search: string) => void) | undefined
@@ -124,6 +165,8 @@ export function buildGraphSwitchLocation(args: {
   }
   params.delete("artifact")
   params.delete("owner")
+  // A to-do board follows the Space just picked.
+  for (const param of TODO_ROUTE_PARAMS) params.delete(param)
   const search = params.toString()
   return `${graphSwitchPathname(args.pathname)}${search ? `?${search}` : ""}${args.hash}`
 }
@@ -171,22 +214,34 @@ export function GraphParamProvider(props: {
     canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
     // On Settings, keep the entry's return path (DITTO-2472): a replace
     // without state would drop it and leave Back one step short of the chat.
+    // On phones, also preserve the active mobile nav role (`home`/`drill`/`stage`)
+    // so Back still returns to mobile Home instead of losing the history stack.
     const returnState = isSettingsPath(location.pathname)
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const nextState = mobileRole
+      ? withMobileNavState(returnState, mobileRole)
+      : returnState
     applyApprovedSurfaceNavigation(() => {
       writtenAlias = projectedAlias
       setAliasSignal(projectedAlias!)
       navigate(
         `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
-        returnState ? { replace: true, state: returnState } : { replace: true }
+        nextState ? { replace: true, state: nextState } : { replace: true }
       )
     })
   }
+  let disposed = false
+  let mobileWriteToken = 0
   onCleanup(() => {
+    disposed = true
     if (projectLocation === project) {
       projectLocation = undefined
       canonicalDestination = undefined
+      switchDestination = undefined
       writtenAlias = undefined
       writeParam = () => {}
       canonicalizeParam = () => {}
@@ -208,17 +263,70 @@ export function GraphParamProvider(props: {
     // A visit to Settings is one history entry that Back leaves in one step
     // (DITTO-2472), so a space switch there rewrites that entry and keeps
     // where it returns to instead of stacking another Settings entry.
+    // On mobile viewports, keep the active mobile nav stack (`home`/`drill`/`stage`)
+    // intact by replacing in place with the same `dittoMobileNav` role so
+    // switching or creating a Space never pushes untagged entries that break Back.
     const inSettings = isSettingsPath(location.pathname)
     const returnState = inSettings
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const dest = buildGraphSwitchLocation({
+      pathname: location.pathname,
+      search: location.search,
+      hash: location.hash,
+      alias,
+    })
+    switchDestination = onlyGraphChanges(
+      location.pathname,
+      location.search,
+      dest
+    )
+      ? dest.slice(
+          0,
+          location.hash ? dest.length - location.hash.length : dest.length
+        )
+      : undefined
+    if (mobileRole !== undefined) {
+      const nextState = withMobileNavState(returnState, mobileRole)
+      // Update the current mobile entry synchronously so a caller that closes
+      // Mobile Home on the very next line (e.g. CreateSpaceDialog -> onCreated)
+      // pushes its `stage` entry with the NEW space URL, and let the deferred
+      // router sync keep the post-push mobile role (`stage` or `home`) instead
+      // of overwriting `stage` back to `home`.
+      try {
+        const depth = (window.history.state as { _depth?: number } | null)
+          ?._depth
+        window.history.replaceState(
+          depth !== undefined ? { ...nextState, _depth: depth } : nextState,
+          "",
+          dest
+        )
+      } catch {
+        // Ignore sandboxed/rate-limited history errors; router sync still runs.
+      }
+      const token = ++mobileWriteToken
+      queueMicrotask(() => {
+        if (disposed || token !== mobileWriteToken) return
+        const settledRole = !untrack(mobileNavDisabledForDesktop)
+          ? (mobileNavRoleFromState(window.history.state) ?? mobileRole)
+          : undefined
+        const settledState = settledRole
+          ? withMobileNavState(returnState, settledRole)
+          : returnState
+        navigate(
+          dest,
+          settledState
+            ? { replace: true, state: settledState }
+            : { replace: true }
+        )
+      })
+      return
+    }
     navigate(
-      buildGraphSwitchLocation({
-        pathname: location.pathname,
-        search: location.search,
-        hash: location.hash,
-        alias,
-      }),
+      dest,
       returnState
         ? { replace: true, state: returnState }
         : { replace: inSettings }

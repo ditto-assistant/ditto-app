@@ -19,17 +19,6 @@
   color: var(--app-ink);
   background: transparent;
 }
-.studio-shell .studio-settings-heading {
-  flex: none;
-  margin: 0 0 28px;
-}
-.studio-shell .studio-settings-heading h1 {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-}
 .studio-shell .studio-settings-body {
   display: grid;
   grid-template-columns: 184px minmax(0, 1fr);
@@ -439,7 +428,7 @@ body.platform-native
   background: var(--app-accent-soft, var(--app-raised));
   color: var(--app-accent-ink, var(--app-ink));
 }
-.studio-shell .studio-settings-content .profile-card h1 {
+.studio-shell .studio-settings-content .profile-card h2 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
@@ -578,11 +567,6 @@ body.platform-native
   }
   .studio-shell
     .studio-settings-layout[data-space="settings"]
-    > .studio-settings-heading {
-    display: none;
-  }
-  .studio-shell
-    .studio-settings-layout[data-space="settings"]
     [data-account-detail="overview"]
     .settings-depth-header {
     padding-block-end: 12px;
@@ -613,9 +597,6 @@ body.platform-native
 @media (max-width: 1023px) {
   .studio-shell .studio-settings-layout[data-space="settings"] {
     padding: 16px 0 0;
-  }
-  .studio-shell .studio-settings-heading {
-    display: none;
   }
   .studio-shell .studio-settings-body {
     display: flex;
@@ -648,9 +629,6 @@ body.platform-native
 @media (max-width: 559px) {
   .studio-shell .studio-settings-layout[data-space="settings"] {
     padding-inline: 0;
-  }
-  .studio-shell .studio-settings-heading h1 {
-    font-size: 26px;
   }
   .studio-shell .studio-settings-layout[data-space="settings"] .settings-row {
     gap: 16px;
@@ -1450,7 +1428,7 @@ html
   &
     :is(
       .settings-depth-title,
-      .profile-card h1,
+      .profile-card h2,
       .settings-intro-copy h1,
       .settings-intro-copy h2,
       .settings-mobile-section.is-page-title .settings-section-trigger > span
@@ -1773,7 +1751,7 @@ html
     &
       :is(
         .settings-depth-title,
-        .profile-card h1,
+        .profile-card h2,
         .settings-intro-copy h1,
         .settings-intro-copy h2,
         .settings-mobile-section.is-page-title .settings-section-trigger > span

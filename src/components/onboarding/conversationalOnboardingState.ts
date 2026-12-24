@@ -1,7 +1,15 @@
-import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import {
+  type Accessor,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
+import { onboardingBrowserKey } from "@/lib/onboardingLocalState"
 import { useAuth } from "@/hooks/useAuth"
 import { setSettingsHeld } from "@/lib/settingsHold"
+import { hasConsentedAccountHint } from "@/lib/tosConsentSnapshot"
 import {
   chromeRevealed,
   chromeShows,
@@ -72,6 +80,18 @@ export function useSetupSteps(): Accessor<SetupSteps> {
   return () => {
     const current = setupSteps()
     return current && current.uid === user()?.uid ? current.steps : NO_STEPS
+  }
+}
+
+/**
+ * Reactive: true once ConversationalOnboardingController has published the
+ * setup steps record for the currently signed-in account.
+ */
+export function useSetupStepsReady(): Accessor<boolean> {
+  const { user } = useAuth()
+  return () => {
+    const current = setupSteps()
+    return Boolean(current && current.uid === user()?.uid)
   }
 }
 
@@ -185,26 +205,6 @@ export function chatHeldForConsent(uid?: string): boolean {
   )
 }
 
-/**
- * What Home shows. While consent is owed it is always Ditto's chat, where
- * the consent card is: the dashboard has its own composer and every way
- * into the app (DITTO-2776). While the Terms are not known yet, Home's own
- * loading state, so an account whose Terms are current never sees the chat
- * flash in place of its dashboard. When the read failed, the dashboard: Home
- * stays usable (its sends stay held, with a Retry) instead of loading forever.
- */
-export function homeSurfaceView(input: {
-  pendingThread: boolean
-  phase: ConversationalOnboardingPhase | null
-  terms: TermsSendState
-}): "dashboard" | "chat" | "loading" {
-  if (input.pendingThread || awaitingConsent(input.phase)) return "chat"
-  if (input.terms === "owed") return "chat"
-  if (input.terms === "unknown") return "loading"
-  // "accepted", or "error": never stuck on the skeleton.
-  return "dashboard"
-}
-
 // The chrome the last stage change revealed, for a moment: the shell animates
 // only what appears during onboarding, never every later mount.
 const [revealed, setRevealed] = createSignal<ReadonlySet<ShellChrome>>(
@@ -217,7 +217,8 @@ const REVEAL_MS = 700
 // the Terms and the setup record), the stage this browser last saw stands
 // in, so a reload mid-setup does not show every piece of chrome and then
 // take it away. A per-browser hint only: the gate's answer replaces it.
-const hintKey = (uid: string) => `ditto:onboarding-stage:${uid}`
+const hintKey = (uid: string) =>
+  onboardingBrowserKey(`ditto:onboarding-stage:${uid}`)
 function readHint(uid: string): Stage | null {
   try {
     const value = globalThis.localStorage?.getItem(hintKey(uid))
@@ -251,14 +252,200 @@ export function noteOnboardingGateSettled(uid: string, inFlow: boolean): void {
 }
 
 /**
+ * Whether HomeScreen may render the main app shell for the signed-in account,
+ * or must hold it while first-run consent/onboarding is still unresolved.
+ *
+ * - `"open"`: render `<Shell>` (either a returning consented account, or a
+ *   conversational onboarding account whose stage is already published).
+ * - `"wait"`: consent/onboarding state is still resolving for an unconfirmed
+ *   account — show a neutral loader, never the sidebar, chips, or paywall.
+ * - `"modal"`: legacy `WelcomeGateModal` is collecting required Terms consent —
+ *   keep a neutral backdrop behind the dialog instead of the main shell.
+ * - `"redirecting"`: `OnboardingGate` is navigating to `/onboarding` — keep
+ *   holding the shell until the route changes.
+ */
+export type ShellOnboardingGate = "open" | "wait" | "modal" | "redirecting"
+export type ShellGateOutcome = Exclude<ShellOnboardingGate, "wait">
+
+/**
+ * Static marker attached to the real OnboardingGate component so HomeScreen
+ * knows synchronously on frame 0 (before any sibling component or HMR wrapper
+ * runs, and without mutating a reactive signal during render) that the gate is
+ * present. Isolated unit tests that mock OnboardingGate to `() => null` lack
+ * this marker and open the shell immediately.
+ */
+export const SHELL_ONBOARDING_GATE = Symbol.for("ditto.shellOnboardingGate")
+
+export function isShellOnboardingGate(component: unknown): boolean {
+  return (
+    typeof component === "function" &&
+    Boolean(
+      (component as unknown as Record<PropertyKey, unknown>)[
+        SHELL_ONBOARDING_GATE
+      ]
+    )
+  )
+}
+
+// OnboardingGate mount ownership for the shell's initial consent hold.
+let activeOnboardingGateMounts = 0
+let onboardingGateOwner = 0
+// Scoped to the active uid so switching away from an unconsented account and
+// back never reuses an earlier "open" outcome before the controller re-mounts.
+const [shellGateOutcome, setShellGateOutcome] = createSignal<{
+  uid: string
+  outcome: ShellGateOutcome
+} | null>(null)
+
+/** OnboardingGate only, once per mount. */
+export function claimOnboardingGate(): number {
+  onboardingGateOwner += 1
+  const owner = onboardingGateOwner
+  activeOnboardingGateMounts += 1
+  onCleanup(() => {
+    activeOnboardingGateMounts = Math.max(0, activeOnboardingGateMounts - 1)
+    if (owner === onboardingGateOwner) {
+      setShellGateOutcome(null)
+    }
+  })
+  return owner
+}
+
+/** OnboardingGate only: record the settled shell outcome for `uid`. */
+export function publishShellGateOutcome(
+  owner: number,
+  uid: string,
+  outcome: ShellGateOutcome
+): void {
+  if (!uid || owner !== onboardingGateOwner) return
+  setShellGateOutcome((prev) =>
+    prev?.uid === uid && prev.outcome === outcome ? prev : { uid, outcome }
+  )
+}
+
+/** Pure decision for HomeScreen's shell onboarding hold. */
+export function resolveShellOnboardingGate(input: {
+  /** Whether OnboardingGate is mounted (false in isolated unit tests). */
+  gateMounted: boolean
+  /** Signed-in account uid, or undefined while signed out / auth hydrating. */
+  uid: string | undefined
+  /** Outcome published by OnboardingGate for this uid, if settled. */
+  gateOutcome: ShellGateOutcome | undefined
+  /** Raw Terms state published by TermsSendHoldSync for this uid. */
+  terms: TermsSendState
+  /** Synchronous cache check that current Terms are accepted for this uid. */
+  termsAcceptedSync?: boolean
+  /** True when the Terms lookup failed with nothing cached. */
+  termsError?: boolean
+  /** Synchronous frame-0 hint that this browser has confirmed consent for uid. */
+  consentedHint: boolean
+  /** Whether the shell already opened for this same uid during this mount. */
+  latchedOpen: boolean
+  /** Local dev `?skipTos=1` escape hatch. */
+  skipTos?: boolean
+}): ShellOnboardingGate {
+  if (!input.gateMounted || input.skipTos) return "open"
+  if (!input.uid) return "wait"
+  if (input.gateOutcome) return input.gateOutcome
+  if (input.latchedOpen) return "open"
+  if (
+    input.terms === "accepted" ||
+    input.termsAcceptedSync ||
+    input.terms === "error" ||
+    input.termsError ||
+    (input.terms === "unknown" && input.consentedHint)
+  ) {
+    return "open"
+  }
+  return "wait"
+}
+
+const skipTOSForLocalTesting = () =>
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("skipTos") === "1"
+
+/**
+ * Reactive gate for HomeScreen: holds the full app shell until consent /
+ * onboarding state is known for an unconfirmed account, while returning
+ * consented accounts open straight into the shell on frame 0 and stay latched
+ * across background refetches for the same uid.
+ */
+export function useShellOnboardingGate(options?: {
+  gateActive?: boolean
+  termsAccepted?: Accessor<boolean>
+  termsError?: Accessor<boolean>
+  tosVersion?: Accessor<string | undefined>
+}): Accessor<ShellOnboardingGate> {
+  const { user } = useAuth()
+  const prev = { uid: undefined as string | undefined, open: false }
+  return createMemo<ShellOnboardingGate>(() => {
+    const uid = user()?.uid
+    const gateMounted = options?.gateActive ?? activeOnboardingGateMounts > 0
+    const hold = termsHold()
+    const terms: TermsSendState =
+      uid && hold && hold.uid === uid ? hold.terms : "unknown"
+    const currentOutcome = shellGateOutcome()
+    const gateOutcome =
+      uid && currentOutcome?.uid === uid ? currentOutcome.outcome : undefined
+    const latchedOpen = !!uid && prev.uid === uid && prev.open
+    const next = resolveShellOnboardingGate({
+      gateMounted,
+      uid,
+      gateOutcome,
+      terms,
+      termsAcceptedSync: options?.termsAccepted?.() ?? false,
+      termsError: options?.termsError?.() ?? false,
+      consentedHint: uid
+        ? hasConsentedAccountHint(uid, options?.tosVersion?.())
+        : false,
+      latchedOpen,
+      skipTos: skipTOSForLocalTesting(),
+    })
+    if (gateMounted) {
+      prev.uid = uid
+      prev.open = next === "open"
+    } else {
+      prev.uid = undefined
+      prev.open = false
+    }
+    return next
+  })
+}
+
+// Accounts that left setup from the shell's own Skip setup in this session
+// (DITTO-2985). It holds whatever the setup record says, or fails to say: the
+// record's write can fail, its read can fail or never settle, and none of that
+// may hide the navigation again once the person asked for it.
+const [leftSetup, setLeftSetup] = createSignal<ReadonlySet<string>>(new Set())
+
+/**
+ * The shell's Skip setup: the account's chrome shows at once, with its reveal,
+ * whatever the setup record says. The caller records the dismissal (which
+ * this browser's mirror keeps when the write fails).
+ */
+export function leaveSetupHere(uid: string): void {
+  if (!uid) return
+  setLeftSetup((prev) => new Set(prev).add(uid))
+  const current = untrack(state)
+  if (current?.uid === uid && current.stage) setConversationalOnboarding(null)
+  // The hint must not hide it again before the gate has decided.
+  writeHint(uid, null)
+}
+
+/**
  * ConversationalOnboardingController only. `teardown` is the controller
  * unmounting (sign-out, account switch) rather than setup ending: nothing is
  * revealed and the hint is kept for the account's next visit.
  */
 export function setConversationalOnboarding(
-  next: State | null,
+  requested: State | null,
   options: { teardown?: boolean } = {}
 ): void {
+  // An account that left setup from the shell is not in it any more, whatever
+  // a later read of its record says.
+  const next =
+    requested?.stage && untrack(leftSetup).has(requested.uid) ? null : requested
   const current = untrack(state)
   if (
     current?.uid === next?.uid &&
@@ -282,8 +469,11 @@ export function setConversationalOnboarding(
   else if (current?.stage && !options.teardown) writeHint(current.uid, null)
   setState(next)
   // Setup keeps Settings shut (DITTO-2778). A re-acceptance is not setup: it
-  // keeps all of its chrome, Settings included.
-  setSettingsHeld(next !== null && !next.reconsent)
+  // keeps all of its chrome, Settings included. Before consent is accepted,
+  // even billing recovery stays held so Terms always come first.
+  setSettingsHeld(next !== null && !next.reconsent, {
+    awaitingConsent: next?.stage === "consent",
+  })
 }
 
 /** The signed-in account's stage; `complete` when it is not in the flow. */
@@ -292,11 +482,27 @@ function useOnboardingStage(): Accessor<OnboardingStage> {
   return () => {
     const uid = user()?.uid
     const current = state()
+    if (uid && leftSetup().has(uid)) return "complete"
     if (uid && current?.uid === uid)
       return current.reconsent ? "complete" : current.stage
     if (uid && settledUid() !== uid) return readHint(uid) ?? "complete"
     return "complete"
   }
+}
+
+/**
+ * Whether the shell offers its own Skip setup (DITTO-2985): setup is holding
+ * back some of the chrome, and it is past consent. Consent is the way in, not
+ * a trap, and skipping setup must never skip it, so neither the consent card
+ * nor a `consent` stage hint (a reload before the gate has decided) offers
+ * it. Any later hint does: a setup record that never loads must not leave
+ * anyone without a way out.
+ */
+export function useSetupEscape(): Accessor<boolean> {
+  const stage = useOnboardingStage()
+  const phase = useConversationalOnboarding()
+  return () =>
+    stage() !== "complete" && stage() !== "consent" && !awaitingConsent(phase())
 }
 
 /** The signed-in account's phase, or null when it is not in the flow. */

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More context in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "See tools you turned off for a turn",
+          "description": "When you revoke tools for a turn, chat lists the tools Ditto left out. Turns without revoked tools look the same."
+        },
+        {
+          "type": "improved",
+          "title": "Understand memory timelines",
+          "description": "Memory results and Deep Search now identify when a match comes from an entity timeline, so you can see why Ditto recalled that detail."
+        }
+      ]
+    }
+  ]
+}

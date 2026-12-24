@@ -110,3 +110,44 @@ export function usePromptAutocomplete() {
   const preference = usePromptAutocompletePreference()
   return createMemo(() => feature() && preference.enabled())
 }
+
+// Inline suggestions follow the account-wide setting by default. Keep a
+// separate opt-out for this account on this device, shared across composers.
+const inlineKey = "ditto-inline-completion:"
+const [inlineRevision, refreshInline] = createSignal(0)
+export function useInlineCompletion() {
+  const { user } = useAuth()
+  const refresh = () => refreshInline((n) => n + 1)
+  const sync = (event: StorageEvent) => {
+    if (!event.key || event.key.startsWith(inlineKey)) refresh()
+  }
+  window.addEventListener("storage", sync)
+  onCleanup(() => window.removeEventListener("storage", sync))
+  const enabled = createMemo(() => {
+    void inlineRevision()
+    const uid = user()?.uid
+    try {
+      if (!uid) return false
+      const choice = localStorage.getItem(inlineKey + uid)
+      return choice === null || choice === "on"
+    } catch {
+      return false
+    }
+  })
+  const t = useT()
+  return {
+    enabled,
+    setEnabled(value: boolean) {
+      const uid = user()?.uid
+      if (!uid) return
+      try {
+        localStorage.setItem(inlineKey + uid, value ? "on" : "off")
+        refresh()
+      } catch {
+        toast.error(
+          t(msg("Couldn't save prompt autocomplete setting. Try again."))
+        )
+      }
+    },
+  }
+}

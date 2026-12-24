@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Answer workflow questions where you work",
+      "features": [
+        {
+          "type": "new",
+          "title": "Respond to workflow requests in chat or Needs you",
+          "description": "Answer a workflow's questions directly from its chat card or from Needs you. Follow the run's status and revisit its conversation to see recorded decisions and responses."
+        }
+      ]
+    }
+  ]
+}

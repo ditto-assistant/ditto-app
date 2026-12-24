@@ -1,0 +1,420 @@
+/* Agent group chat surface & sidebar section (Track 3).
+   Uses canonical Ditto V2 design tokens so it inherits all themes. */
+
+.group-chats-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0 4px;
+}
+
+.group-chats-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 2px;
+}
+
+.group-chats-section__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-ink-muted);
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    color var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.group-chats-section__add:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.group-chat-row__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--app-action) 14%, var(--app-raised));
+  color: var(--app-ink);
+  flex: none;
+}
+
+.group-chat-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--app-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Main Group Chat Surface */
+.group-chat-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  background: var(--app-canvas);
+  color: var(--app-ink);
+}
+
+.group-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--app-line);
+  background: var(--app-canvas);
+  flex: none;
+}
+
+.group-chat-header__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.group-chat-header__title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.group-chat-header__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-chat-header__subtitle {
+  font-size: 12px;
+  color: var(--app-ink-muted);
+}
+
+.group-chat-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.group-chat-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.group-chat-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.group-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.group-chat-empty {
+  margin: auto;
+  max-width: 420px;
+  text-align: center;
+  color: var(--app-ink-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.group-chat-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 780px;
+}
+
+.group-chat-msg--self {
+  margin-left: auto;
+  flex-direction: row-reverse;
+}
+
+.group-chat-msg__avatar {
+  flex: none;
+  margin-top: 2px;
+}
+
+.group-chat-human-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: oklch(0.98 0.01 var(--sender-hue, 220));
+  background: oklch(0.48 0.12 var(--sender-hue, 220));
+  flex: none;
+}
+
+.group-chat-msg__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.group-chat-msg--self .group-chat-msg__body {
+  align-items: flex-end;
+}
+
+.group-chat-msg__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.group-chat-msg__author {
+  font-weight: 600;
+  color: var(--app-ink);
+}
+
+.group-chat-msg__handle {
+  color: var(--app-ink-muted);
+}
+
+.group-chat-msg__badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--app-action) 16%, transparent);
+  color: var(--app-ink);
+}
+
+.group-chat-msg__time {
+  font-size: 11px;
+  color: var(--app-ink-muted);
+}
+
+.group-chat-msg__bubble {
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.group-chat-msg--self .group-chat-msg__bubble {
+  background: color-mix(in oklch, var(--app-action) 15%, var(--app-raised));
+  border-color: color-mix(in oklch, var(--app-action) 35%, var(--app-line));
+}
+
+.group-chat-msg--streaming .group-chat-msg__bubble {
+  border-style: dashed;
+}
+
+/* Composer */
+.group-chat-composer {
+  flex: none;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--app-line);
+  background: var(--app-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-chat-composer__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.group-chat-composer__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--app-line);
+  background: transparent;
+  color: var(--app-ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.group-chat-composer__chip[aria-pressed="true"] {
+  border-color: var(--app-action);
+  background: color-mix(in oklch, var(--app-action) 14%, transparent);
+  color: var(--app-ink);
+  font-weight: 500;
+}
+
+.group-chat-composer__form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.group-chat-composer__input {
+  flex: 1;
+  min-height: 42px;
+  max-height: 140px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.group-chat-composer__input:focus {
+  outline: 2px solid color-mix(in oklch, var(--app-action) 45%, transparent);
+  outline-offset: -1px;
+}
+
+/* Participants side panel */
+.group-chat-panel {
+  width: 280px;
+  flex: none;
+  border-left: 1px solid var(--app-line);
+  background: var(--app-raised);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 14px;
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .group-chat-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(300px, 86vw);
+    box-shadow: -8px 0 24px oklch(0 0 0 / 0.25);
+  }
+
+  .group-chat-header {
+    position: relative;
+    z-index: 21;
+  }
+}
+
+.group-chat-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-chat-panel__heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--app-ink-muted);
+}
+
+.group-chat-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group-chat-panel__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--app-canvas);
+  border: 1px solid var(--app-line);
+}
+
+.group-chat-panel__identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-chat-panel__name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-chat-panel__sub {
+  font-size: 11px;
+  color: var(--app-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-chat-panel__form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group-chat-panel__select,
+.group-chat-panel__input {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--app-line);
+  background: var(--app-canvas);
+  color: var(--app-ink);
+  font-size: 13px;
+}
+
+.group-chat-panel__policy {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-line);
+  font-size: 11px;
+  color: var(--app-ink-muted);
+  line-height: 1.45;
+}

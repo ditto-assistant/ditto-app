@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   runsState: "success" as "success" | "pending" | "error",
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string) => text,
@@ -53,7 +57,9 @@ vi.mock("@/hooks/useRecipes", () => ({
     },
   }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
+  useWorkflowStatus: () => ({ isSuccess: false, data: undefined }),
   useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useSetRecipeArchived: () => ({ isPending: false, mutate: vi.fn() }),
   usePreauthorizeRecipeStep: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/workflows/startGuide", () => ({
@@ -96,15 +102,20 @@ const run = (id: string, status: string, startedAt: string) => ({
 })
 
 const show = (onSelectRun = vi.fn()) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   render(() => (
-    <ConfirmationDialogProvider>
-      <RecipeDetail
-        recipe={recipe}
-        onBack={() => {}}
-        onSelectRun={onSelectRun}
-        onDeleted={() => {}}
-      />
-    </ConfirmationDialogProvider>
+    <QueryClientProvider client={client}>
+      <ConfirmationDialogProvider>
+        <RecipeDetail
+          recipe={recipe}
+          onBack={() => {}}
+          onSelectRun={onSelectRun}
+          onDeleted={() => {}}
+        />
+      </ConfirmationDialogProvider>
+    </QueryClientProvider>
   ))
   return onSelectRun
 }
@@ -176,5 +187,56 @@ describe("a workflow's run history", () => {
     show()
     expect(screen.queryByTestId("run-history-sort")).toBeNull()
     expect(rowIds()).toEqual(["only"])
+  })
+})
+
+// A run whose decision step is why it has nothing to show says what the
+// decision did, not "found nothing" (DITTO-3804).
+describe("a run history row for a decision", () => {
+  beforeEach(() => {
+    mocks.detail = undefined
+    mocks.detailFailed = false
+    mocks.runsState = "success"
+  })
+
+  it("tells no usable decision from a decision that nothing needed doing", () => {
+    mocks.runs = [
+      {
+        ...run("unusable", "completed", "2026-10-02T10:00:00Z"),
+        outcome: "empty",
+        outcomeReason: "decision_unusable",
+      },
+      {
+        ...run("no-action", "completed", "2026-10-03T10:00:00Z"),
+        outcome: "empty",
+        outcomeReason: "decision_no_action",
+      },
+      {
+        ...run("empty", "completed", "2026-10-01T10:00:00Z"),
+        outcome: "empty",
+      },
+    ]
+    show()
+    const row = (id: string) =>
+      screen
+        .getByTestId("run-history-list")
+        .querySelector(`[data-run-id="${id}"]`)!
+    expect(
+      row("unusable").querySelector('[data-run-decision="unusable"]')
+        ?.textContent
+    ).toBe("No usable decision")
+    expect(
+      row("no-action").querySelector('[data-run-decision="no_action"]')
+        ?.textContent
+    ).toBe("Nothing needed doing")
+    // Neither reads as found nothing, and neither shows a bare "Completed".
+    for (const id of ["unusable", "no-action"]) {
+      expect(row(id).querySelector('[data-run-outcome="empty"]')).toBeNull()
+      expect(row(id).textContent).not.toMatch(/Completed|Found nothing/)
+    }
+    // A run with no decision reason keeps today's wording.
+    expect(
+      row("empty").querySelector('[data-run-outcome="empty"]')
+    ).not.toBeNull()
   })
 })

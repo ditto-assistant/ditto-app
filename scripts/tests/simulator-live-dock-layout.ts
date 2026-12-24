@@ -517,18 +517,16 @@ async function chatEntryChecks(
   const b = await boxes(page, {
     live: COMPOSER_LIVE,
     send: '[aria-label="Send message"]',
-    temporary: HEADER_TEMPORARY,
   })
-  for (const key of ["live", "send", "temporary"] as const) {
+  for (const key of ["live", "send"] as const) {
     if (!b[key]) fail(caseId, phase, "missing-structure", key)
     else if (!b[key].visible) fail(caseId, phase, "not-rendered", key)
   }
-  if (!b.live || !b.send || !b.temporary) return
+  if (!b.live || !b.send) return
   measured++
-  for (const key of ["live", "send", "temporary"] as const) {
+  for (const key of ["live", "send"] as const) {
     within(caseId, phase, key, b[key]!, vw, vh)
-    const min = key === "temporary" ? headerTargetMin(vw) : 44
-    if (b[key]!.width < min || b[key]!.height < min)
+    if (b[key]!.width < 44 || b[key]!.height < 44)
       fail(caseId, phase, "small-target", `${key} ${JSON.stringify(b[key])}`)
   }
   if (intersects(b.live, b.send)) fail(caseId, phase, "live-covers-send")
@@ -538,17 +536,15 @@ async function chatEntryChecks(
   const midSend = (b.send.top + b.send.bottom) / 2
   if (Math.abs(midLive - midSend) > 4)
     fail(caseId, phase, "live-off-send-row", `${midLive} vs ${midSend}`)
-  for (const sel of [COMPOSER_LIVE, HEADER_TEMPORARY]) {
-    const hit = await hitTest(page, sel)
-    if (hit !== "ok") fail(caseId, phase, "not-reachable", `${sel} ${hit}`)
-  }
+  const hit = await hitTest(page, COMPOSER_LIVE)
+  if (hit !== "ok")
+    fail(caseId, phase, "not-reachable", `${COMPOSER_LIVE} ${hit}`)
   const label = await page.locator(COMPOSER_LIVE).getAttribute("aria-label")
   if (label !== "Start live mode") fail(caseId, phase, "label", String(label))
-  const temporaryLabel = await page
-    .locator(HEADER_TEMPORARY)
-    .getAttribute("aria-label")
-  if (temporaryLabel !== "Temporary chat")
-    fail(caseId, phase, "label", String(temporaryLabel))
+  // The top bar keeps only the notification bell; Temporary chat lives in
+  // the Launcher and sidebar.
+  if (await page.locator(HEADER_TEMPORARY).count())
+    fail(caseId, phase, "temporary-in-header")
   // One way in per screen, and no floating pill over the composer.
   if (await page.locator(HEADER_LIVE).count())
     fail(caseId, phase, "duplicate-entry", "header live button on a chat")

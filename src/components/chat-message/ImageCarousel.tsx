@@ -1,8 +1,18 @@
 import { ChevronLeft, ChevronRight } from "@/components/shell/AppIcons"
-import { Component, createSignal, For, onCleanup, onSettled } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
+import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { ChatImageSlot } from "./ChatImageSlot"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_IMAGE_OBJECT_CLASS,
@@ -11,6 +21,8 @@ import {
 interface ImageCarouselProps {
   images: ContentV2[]
   keyPrefix: string
+  kgID?: string
+  agentId?: string
   /** Receives the part, not just its URL: an image backed by an artifact
    * opens the file previewer, a plain one opens the zoom lightbox. */
   onImageClick: (image: ContentV2) => void
@@ -18,9 +30,21 @@ interface ImageCarouselProps {
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
   const t = useT()
+  const androidRenderingStability = useAndroidRenderingStability()
   const [currentIndex, setCurrentIndex] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
+
+  createEffect(
+    () => [props.images.length, androidRenderingStability()] as const,
+    ([length, stability]) => {
+      if (!stability) return
+      setCurrentIndex((prev) => {
+        if (length <= 0) return 0
+        return prev >= length ? length - 1 : prev
+      })
+    }
+  )
 
   // Update current index based on scroll position
   const handleScroll = () => {
@@ -28,6 +52,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
 
     const scrollLeft = containerRef.scrollLeft
     const itemWidth = containerRef.offsetWidth
+    if (androidRenderingStability() && itemWidth <= 0) return
     const newIndex = Math.round(scrollLeft / itemWidth)
 
     if (
@@ -104,23 +129,42 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 count: props.images.length,
               })}
             >
-              <img
-                src={image.content}
-                alt={
-                  image.alt ||
-                  t(msg("{{prefix}} image {{index}}"), {
-                    prefix: props.keyPrefix,
-                    index: index() + 1,
-                  })
+              <Show
+                when={androidRenderingStability()}
+                fallback={
+                  <img
+                    src={image.content}
+                    alt={
+                      image.alt ||
+                      t(msg("{{prefix}} image {{index}}"), {
+                        prefix: props.keyPrefix,
+                        index: index() + 1,
+                      })
+                    }
+                    loading="lazy"
+                    draggable={false}
+                    class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      props.onImageClick(image)
+                    }}
+                  />
                 }
-                loading="lazy"
-                draggable={false}
-                class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  props.onImageClick(image)
-                }}
-              />
+              >
+                <ChatImageSlot
+                  image={image}
+                  alt={
+                    image.alt ||
+                    t(msg("{{prefix}} image {{index}}"), {
+                      prefix: props.keyPrefix,
+                      index: index() + 1,
+                    })
+                  }
+                  kgID={props.kgID}
+                  agentId={props.agentId}
+                  onImageClick={props.onImageClick}
+                />
+              </Show>
             </div>
           )}
         </For>

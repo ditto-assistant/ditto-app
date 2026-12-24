@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep long text within its field",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wrap long text in settings and approvals",
+          "description": "Long text in the Account description and message approval fields now wraps instead of stretching the page sideways. The character limit also has a clearer visual and accessible error state."
+        }
+      ]
+    }
+  ]
+}
