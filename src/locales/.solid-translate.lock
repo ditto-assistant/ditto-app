@@ -83809,6 +83809,34 @@
     "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed.": {
       "hash": "2bb014606dbf3c7e",
       "source": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
+    },
+    "Comment deleted": {
+      "hash": "7199a134a33912a5",
+      "source": "Comment deleted"
+    },
+    "Couldn't delete the comment": {
+      "hash": "a40a1e24361b458e",
+      "source": "Couldn't delete the comment"
+    },
+    "Couldn't save the comment": {
+      "hash": "f426abf9bb520c47",
+      "source": "Couldn't save the comment"
+    },
+    "Delete comment": {
+      "hash": "e43811a170283c8e",
+      "source": "Delete comment"
+    },
+    "Delete this comment?": {
+      "hash": "4d92d7c51643f6cb",
+      "source": "Delete this comment?"
+    },
+    "Edit comment": {
+      "hash": "4f346f7772f15602",
+      "source": "Edit comment"
+    },
+    "It will be permanently deleted for everyone who can see this to-do. This can't be undone.": {
+      "hash": "10a183768569bfde",
+      "source": "It will be permanently deleted for everyone who can see this to-do. This can't be undone."
     }
   }
 }

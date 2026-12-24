@@ -202,6 +202,9 @@ const TodoEventSchema = z.object({
   field: z.string(),
   from: z.string().optional(),
   to: z.string().optional(),
+  // Comments only. An older backend sends no ID, so its comments can't change.
+  commentId: z.string().optional(),
+  editedAt: z.string().optional(),
 })
 export type TodoEvent = z.infer<typeof TodoEventSchema>
 export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
@@ -211,6 +214,34 @@ export function commentTodo(id: string, body: string, expectedUserID?: string) {
     TodoEventSchema,
     { method: "POST", body: { body }, expectedUserID }
   )
+}
+
+const commentPath = (id: string, commentId: string) =>
+  `/api/v5/todos/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`
+
+/** Replaces your own comment. The backend refuses anyone else's. */
+export function editTodoComment(
+  id: string,
+  commentId: string,
+  body: string,
+  expectedUserID?: string
+) {
+  return fetchDittoAPIOrThrow(commentPath(id, commentId), TodoEventSchema, {
+    method: "PATCH",
+    body: { body },
+    expectedUserID,
+  })
+}
+
+export function deleteTodoComment(
+  id: string,
+  commentId: string,
+  expectedUserID?: string
+) {
+  return fetchDittoAPIOrThrow(commentPath(id, commentId), z.unknown(), {
+    method: "DELETE",
+    expectedUserID,
+  })
 }
 
 const AuditPageSchema = z.object({

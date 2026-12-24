@@ -1,4 +1,8 @@
-/** The To-dos board (`/todos`, DITTO-2398): a few read-only cards per Space. */
+/**
+ * The To-dos board (`/todos`, DITTO-2398): a few read-only cards per Space.
+ * Comments can be posted, edited and deleted.
+ */
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const todo = (number: number, title: string, status: string, priority = 3) => ({
@@ -23,7 +27,17 @@ const PERSONAL = [
 ]
 
 // Activity from the signed-in person, a member, an agent and Ditto itself.
-const HISTORY = [
+type Entry = {
+  at: string
+  field: string
+  actorUid?: string
+  actorName?: string
+  from?: string
+  to?: string
+  commentId?: string
+  editedAt?: string
+}
+const HISTORY: Entry[] = [
   { at: "2026-11-13T15:00:00.000Z", field: "created", to: "extracted" },
   {
     at: "2026-11-13T15:20:00.000Z",
@@ -51,11 +65,68 @@ const HISTORY = [
     actorName: "Sam Lee",
     field: "comment",
     to: "The morning flight has two seats left.",
+    commentId: "sim-comment-sam",
+  },
+  {
+    at: "2026-11-14T17:10:00.000Z",
+    actorUid: SIMULATOR_USER_ID,
+    field: "comment",
+    to: "I'll book it tonight.",
+    commentId: "sim-comment-own",
   },
 ]
+const histories = new Map<string, Entry[]>()
+const historyOf = (id: string) => {
+  const found = histories.get(id) ?? HISTORY
+  histories.set(id, found)
+  return found
+}
+let posted = 0
+const ownComment = (id: string, commentId: string) =>
+  historyOf(id).find(
+    (entry) =>
+      entry.commentId === commentId && entry.actorUid === SIMULATOR_USER_ID
+  )
 
 export const todoRoutes: SimulatorRoute[] = [
-  route("GET", "/api/v5/todos/:id/history", () => ({ events: HISTORY })),
+  route("GET", "/api/v5/todos/:id/history", ({ params }) => ({
+    events: historyOf(params.id),
+  })),
+  route("POST", "/api/v5/todos/:id/comments", ({ params, body }) => {
+    const entry: Entry = {
+      at: new Date().toISOString(),
+      actorUid: SIMULATOR_USER_ID,
+      field: "comment",
+      to: String(body.body),
+      commentId: `sim-comment-${++posted}`,
+    }
+    histories.set(params.id, [...historyOf(params.id), entry])
+    return entry
+  }),
+  route("PATCH", "/api/v5/todos/:id/comments/:commentId", (request) => {
+    const { id, commentId } = request.params
+    const entry = ownComment(id, commentId)
+    if (!entry) return failure(404, "That comment no longer exists.")
+    const edited = {
+      ...entry,
+      to: String(request.body.body),
+      editedAt: new Date().toISOString(),
+    }
+    histories.set(
+      id,
+      historyOf(id).map((other) => (other === entry ? edited : other))
+    )
+    return edited
+  }),
+  route("DELETE", "/api/v5/todos/:id/comments/:commentId", ({ params }) => {
+    const entry = ownComment(params.id, params.commentId)
+    if (!entry) return failure(404, "That comment no longer exists.")
+    histories.set(
+      params.id,
+      historyOf(params.id).filter((other) => other !== entry)
+    )
+    return { ok: true }
+  }),
   route("GET", "/api/v5/todos", ({ query }) => ({
     items: query.get("graph")?.startsWith("app_") ? [] : PERSONAL,
     extractionEnabled: false,

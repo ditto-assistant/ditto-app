@@ -1,21 +1,9 @@
-import {
-  CodeHandoff,
-  ImportedEvent,
-  SourceBadge,
-  SourceBody,
-} from "./TodoSource"
-import {
-  parseScreenshot,
-  ScreenshotPreview,
-  ScreenshotUpload,
-} from "./TodoScreenshot"
+import { CodeHandoff, SourceBadge, SourceBody } from "./TodoSource"
+import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
-import {
-  PRIORITY_LABELS,
-  todoEventActor,
-  todoEventText,
-  todoEventTime,
-} from "./todoEvent"
+import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
+import { pressedControl, useFocusHold } from "./todoFocus"
+import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
 import { TodoAction, TodoGlyph } from "./TodoGlyph"
@@ -47,6 +35,7 @@ import {
   useCommentTodo,
   useCreateTodo,
   useDeleteTodo,
+  useDeleteTodoComment,
   useRemoveTodoLink,
   useTodoHistory,
   useTodoIssue,
@@ -63,7 +52,6 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -108,30 +96,6 @@ function dueLabel(dueAt: string | undefined): string {
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
-
-/**
- * Adding, moving, saving or deleting disables or removes the control that was
- * pressed, which drops focus to the page. This puts it on `target` instead,
- * unless the person has already moved on (DITTO-4311).
- */
-function useFocusHold() {
-  let cancel: (() => void) | undefined
-  let disposed = false
-  onCleanup(() => {
-    disposed = true
-    cancel?.()
-  })
-  return (
-    target: () => HTMLElement | null | undefined,
-    options: { preventScroll?: boolean } = { preventScroll: true }
-  ) => {
-    cancel?.()
-    if (!disposed) cancel = holdFocusWhileDropped(target, options)
-  }
-}
-
-const pressedControl = () =>
-  document.activeElement instanceof HTMLElement ? document.activeElement : null
 
 const cardId = (id: string) => `todo-card-${id}`
 const cardCheckbox = (id: string) =>
@@ -1228,8 +1192,42 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
+  const remove = useDeleteTodoComment()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const holdFocus = useFocusHold()
   let commentField: HTMLTextAreaElement | undefined
+  let list: HTMLOListElement | undefined
   const t = useT()
+  // Newest first. A comment keeps its row across refetches, so an edit being
+  // typed isn't lost to one.
+  const entries = createMemo(() =>
+    (queryData(history)?.events ?? [])
+      .map((event, index) => ({ key: event.commentId ?? `${index}`, event }))
+      .reverse()
+  )
+  const confirmDelete = (commentId: string) =>
+    showConfirmationDialog({
+      title: t(msg("Delete this comment?")),
+      content: t(
+        msg(
+          "It will be permanently deleted for everyone who can see this to-do. This can't be undone."
+        )
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: async () => {
+        if (!expectedUserID || user()?.uid !== expectedUserID) return
+        try {
+          await remove.mutate({ id: props.id, commentId, expectedUserID })
+        } catch {
+          // The mutation reports the error; the comment is kept.
+          return
+        }
+        toast.success(t(msg("Comment deleted")))
+        // Applies once the dialog has closed.
+        holdFocus(() => list)
+      },
+    })
   const post = async (e: SubmitEvent) => {
     e.preventDefault()
     if (
@@ -1265,64 +1263,23 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         <T>Loading…</T>
       </Show>
       <Show when={history.isSuccess}>
-        <ol class="max-h-96 space-y-3 overflow-y-auto">
-          <For each={[...(queryData(history)?.events ?? [])].reverse()}>
-            {(event) => (
-              <li class="wrap-anywhere">
-                <Show
-                  when={event.source}
-                  fallback={
-                    <>
-                      <div class="text-muted-foreground">
-                        <Show when={todoEventActor(event, user()?.uid, t)}>
-                          {(actor) => (
-                            <>
-                              <span class="font-medium text-foreground">
-                                {actor()}
-                              </span>{" "}
-                              ·{" "}
-                            </>
-                          )}
-                        </Show>
-                        <time datetime={event.at}>
-                          {todoEventTime(event.at)}
-                        </time>
-                      </div>
-                      <Show
-                        keyed
-                        when={
-                          event.field === "comment" &&
-                          props.graph.startsWith("app_") &&
-                          parseScreenshot(event.to)
-                        }
-                        fallback={
-                          <p class="whitespace-pre-wrap">
-                            {event.field === "comment"
-                              ? event.to
-                              : todoEventText(event, t)}
-                          </p>
-                        }
-                      >
-                        {(artifactId) => (
-                          <ScreenshotPreview
-                            graph={props.graph}
-                            artifactId={artifactId}
-                          />
-                        )}
-                      </Show>
-                    </>
-                  }
-                >
-                  {(source) => (
-                    <ImportedEvent
-                      graph={props.graph}
-                      source={source()}
-                      body={event.to ?? ""}
-                      at={event.at}
-                    />
-                  )}
-                </Show>
-              </li>
+        <ol
+          ref={(el) => {
+            list = el
+          }}
+          tabindex="-1"
+          aria-label={t(msg("Activity"))}
+          class="-mx-1 max-h-96 space-y-3 overflow-y-auto p-1 focus:outline-hidden"
+        >
+          <For each={entries()} keyed={(entry) => entry.key}>
+            {(entry) => (
+              <TodoActivityEntry
+                graph={props.graph}
+                todoId={props.id}
+                event={entry().event}
+                writable={props.writable}
+                onDelete={confirmDelete}
+              />
             )}
           </For>
         </ol>
@@ -1340,6 +1297,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
               aria-label={t(msg("Comment"))}
               value={draft()}
               onInput={(e) => setDraft(e.currentTarget.value)}
+              onKeyDown={submitOnModEnter}
               readonly={comment.isPending}
             />
             <Button

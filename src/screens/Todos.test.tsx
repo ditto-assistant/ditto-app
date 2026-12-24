@@ -128,6 +128,8 @@ vi.mock("@/hooks/useTodos", () => ({
     },
   }),
   useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
+  useEditTodoComment: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteTodoComment: () => ({ mutate: vi.fn(), isPending: false }),
   useTodos: () => mocks.query,
   useTodoIssue: (_graph: string, issue: string) => {
     mocks.lookup(issue)
