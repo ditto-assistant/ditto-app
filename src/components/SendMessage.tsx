@@ -497,6 +497,7 @@ import {
   routeAttachmentFiles,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
+import { clipboardFiles, textBesideFiles } from "@/lib/clipboardFiles"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
@@ -9851,16 +9852,47 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  /** Attach pasted files, keeping any text copied with them at the caret. */
+  const attachPastedFiles = (
+    files: File[],
+    data: DataTransfer | null,
+    target: ComposerTextElement | null
+  ) => {
+    const text = textBesideFiles(data, files)
+    if (text) {
+      const before = composerText()
+      const start = target?.selectionStart ?? before.length
+      const end = target?.selectionEnd ?? start
+      setComposerText(before.slice(0, start) + text + before.slice(end))
+      scheduleMentionTextareaFocus({
+        force: true,
+        caretPosition: start + text.length,
+      })
+    }
+    void routePickedFiles(files, "picker")
+  }
+
   const handlePaste = (event: ClipboardEvent) => {
+    const files = clipboardFiles(event.clipboardData)
     if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      if (
-        Array.from(event.clipboardData?.items ?? []).some((item) =>
-          item.type.startsWith("image/")
-        )
-      ) {
+      if (files.length > 0) {
         event.preventDefault()
         toast.error(t(msg("Wait for account switching to finish")))
       }
+      return
+    }
+    const pasteComposerTarget = isComposerTextElement(event.target)
+      ? event.target
+      : event.target instanceof Element
+        ? event.target.closest<ComposerTextElement>(
+            '[data-composer-rich-text="true"]'
+          )
+        : null
+    // The rich editor leaves every file paste to this handler, so anything not
+    // taken here disappears without a word. Pictures alone keep their own path.
+    if (files.some((file) => !file.type.includes("image"))) {
+      event.preventDefault()
+      attachPastedFiles(files, event.clipboardData, pasteComposerTarget)
       return
     }
     const items = event.clipboardData?.items
@@ -9897,14 +9929,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return
     }
-
-    const pasteComposerTarget = isComposerTextElement(event.target)
-      ? event.target
-      : event.target instanceof Element
-        ? event.target.closest<ComposerTextElement>(
-            '[data-composer-rich-text="true"]'
-          )
-        : null
 
     if (memoryReferencesEnabled() && pasteComposerTarget) {
       const pasted = event.clipboardData?.getData("text/plain") ?? ""
@@ -11263,19 +11287,7 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (files.length) {
-          // The rich editor delegates file pastes. Keep accompanying plain
-          // text at the selection, without putting an export in the draft.
-          if (text) {
-            const before = composerText()
-            const start = textarea.selectionStart ?? before.length
-            const end = textarea.selectionEnd ?? start
-            setComposerText(before.slice(0, start) + text + before.slice(end))
-            scheduleMentionTextareaFocus({
-              force: true,
-              caretPosition: start + text.length,
-            })
-          }
-          void routePickedFiles(files, "picker")
+          attachPastedFiles(files, data, textarea)
           return
         }
         if (consentHold() || !historyScope()) {
