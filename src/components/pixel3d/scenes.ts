@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import { faceFor } from "./faces"
-import { type Frame, hold, reach, wave } from "./frames"
+import { type Frame, hold, wave } from "./frames"
 import { PixelModel } from "./model"
 import {
   airborne,
@@ -419,7 +419,7 @@ export const thought: SceneMaker = (m) => {
   group.add(airborne(cloud), airborne(bubble))
   return {
     group,
-    view: { turn: 0, tilt: 5, focus: [25, 69, 0], units: STEADY },
+    view: { turn: 0, tilt: 5, focus: [20, 69, 0], units: STEADY },
     at(t) {
       dots.forEach((d, i) => {
         d.position.y = 4 * Math.max(0, wave(t, 1.5, -i * 0.2)) ** 2
@@ -428,24 +428,22 @@ export const thought: SceneMaker = (m) => {
       const x = Math.max(50, m.beside(1, 118, 26, 17, 7))
       put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), 8)
       cloud.rotation.y = 0.1 * Math.sin(t * 0.8)
-      const tap =
-        hold(t % 4.5, 2.6, 2.75, 2.8, 3) + hold(t % 4.5, 3, 3.15, 3.2, 3.4)
+      // Scratches its head now and then: three small strokes, then a rest.
+      const u = t % 4.5
+      const rub = hold(u, 2.2, 2.5, 3.3, 3.6) * Math.sin((u - 2.2) * 15)
       const near = Math.max(x - 4, m.beside(1, 88, 5, 5, 10))
       put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), 8)
       return {
         body: {
-          la: -60 + 5 * Math.sin(t * 0.9 - 0.6),
+          // The paw rests on the side of the head, away from the cloud. The arm
+          // stays out at the side, so it always reads as joined to the body.
+          la: 26 + 5 * rub,
+          lf: 0.05,
+          lb: 85 + 6 * rub,
+          ra: -60 + 5 * Math.sin(t * 0.9 - 0.6),
           turn: 10 + 2 * Math.sin(t * 0.9),
           lean: 2,
           nod: -3,
-          // The arm comes round from the side, so all of it shows, and the paw
-          // taps the cheek now and then.
-          rh: {
-            ...reach(23 - 2.5 * tap, 33 + tap, 11, [1, 0.6, -0.1]),
-            from: 22,
-            root: 96,
-            bow: 24,
-          },
         },
       }
     },
