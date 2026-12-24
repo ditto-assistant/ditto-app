@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage attachments accessibly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer attachment controls",
+          "description": "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain."
+        }
+      ]
+    }
+  ]
+}
