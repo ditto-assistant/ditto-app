@@ -241,8 +241,12 @@ export function NewThreadModal() {
     const set = new Set(a)
     return b.every((value) => set.has(value))
   }
+  // A new agent needs a name too, but the empty form is not an error until the
+  // person tries to create it.
+  const [createWithoutName, setCreateWithoutName] = createSignal(false)
   const nameMissing = () =>
-    isEditing() && savedFields().title !== "" && title().trim() === ""
+    title().trim() === "" &&
+    (isEditing() ? savedFields().title !== "" : createWithoutName())
   const hasUnsavedEdits = () => {
     if (!isEditing()) return true
     const saved = savedFields()
@@ -485,6 +489,7 @@ export function NewThreadModal() {
 
   const handleClose = () => {
     setAvatarCustomized(false)
+    setCreateWithoutName(false)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -559,6 +564,12 @@ export function NewThreadModal() {
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
+    // Creating one anyway left a junk "New Thread" agent in the sidebar.
+    if (!isEditing() && title().trim() === "") {
+      setCreateWithoutName(true)
+      document.getElementById("thread-editor-name")?.focus()
+      return
+    }
     if (nameMissing() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
