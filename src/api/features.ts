@@ -35,6 +35,10 @@ export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // apps instead, and the suggested agents come last. Needs conversational
 // onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
 export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
+// The inbox-first setup holdout's gate (DITTO-2989): a fresh account reaching
+// setup is randomized once between inbox-first setup and the existing setup
+// (src/components/onboarding/setupVariant.tsx). Off unless Backroom turns it on.
+export const FLAG_INBOX_FIRST_SETUP_HOLDOUT = "inbox_first_setup_holdout"
 // Gates the referral programme for the inviter: Settings → Referrals and the
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
