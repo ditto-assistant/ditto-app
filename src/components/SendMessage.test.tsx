@@ -6133,6 +6133,26 @@ describe("SendMessage", () => {
         }
       })
 
+      it("keeps focus when the tap's late mousedown lands below the lifted composer", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("mobile-command-region")
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        textarea.dispatchEvent(pointerDown())
+        const lateMouseDown = () => {
+          const event = new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+          })
+          document.body.dispatchEvent(event)
+          return event
+        }
+        expect(lateMouseDown().defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(textarea)
+        // A real tap elsewhere still dismisses the keyboard.
+        document.body.dispatchEvent(pointerDown())
+        expect(lateMouseDown().defaultPrevented).toBe(false)
+      })
+
       it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
         "leaves %s focus behavior unchanged",
         (blockedBy) => {
