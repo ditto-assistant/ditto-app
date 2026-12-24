@@ -6,6 +6,7 @@ import type { LLMModel } from "@/api/schemas/model"
 import { msg, type TranslateFn } from "@/i18n"
 import {
   normalizeModelDisplayName,
+  readableModelName,
   stripProviderNamePrefix,
 } from "@/lib/model-display-names"
 
@@ -95,56 +96,6 @@ export function sameAutoDecision(
   if (a === b) return true
   if (!a || !b) return false
   return a.model === b.model && (a.effort ?? "") === (b.effort ?? "")
-}
-
-/** Words of a model id that are written in capitals. */
-const CAPITAL_WORDS = new Set(["gpt", "oss"])
-
-/** A model id without its vendor prefix: "openai/gpt-6-luna" → "gpt-6-luna". */
-export function shortModelName(model: string): string {
-  return model.slice(model.lastIndexOf("/") + 1)
-}
-
-/**
- * A readable name for a model id no cached catalog row names, in the
- * catalog's style: "openai/gpt-6.1-sol" → "GPT-6.1 Sol",
- * "anthropic/claude-sonnet-5" → "Claude Sonnet 5",
- * "claude-haiku-5-5" → "Claude Haiku 5.5",
- * "openai/gpt-oss-120b" → "GPT OSS 120B".
- */
-export function readableModelName(model: string): string {
-  const parts = shortModelName(model).split(/[-_]/).filter(Boolean)
-  const words: string[] = []
-  for (const [i, word] of parts.entries()) {
-    // A dashed version is one number: "claude-haiku-5-5" → "Claude Haiku 5.5".
-    // Only short parts join, so a date such as "20250929" stays apart, and a
-    // day after a year and month ("2024-04-09") is a date, not a version.
-    const prev = words.at(-1)
-    const afterYear = /^\d{4}$/.test(parts[i - 2] ?? "")
-    if (
-      prev &&
-      !afterYear &&
-      /^\d{1,2}$/.test(word) &&
-      /(^|\.)\d{1,2}$/.test(prev)
-    ) {
-      words[words.length - 1] = `${prev}.${word}`
-    } else {
-      words.push(word)
-    }
-  }
-  if (words.length === 0) return model
-  const head = words[0]!.toLowerCase()
-  if (/^(gpt|o\d)$/.test(head) && words.length > 1 && /^\d/.test(words[1]!)) {
-    words.splice(0, 2, `${head.toUpperCase()}-${words[1]}`)
-  }
-  return words
-    .map((word) => {
-      if (CAPITAL_WORDS.has(word) || /^\d+b$/.test(word)) {
-        return word.toUpperCase()
-      }
-      return /^[a-z]/.test(word) ? word[0]!.toUpperCase() + word.slice(1) : word
-    })
-    .join(" ")
 }
 
 /**

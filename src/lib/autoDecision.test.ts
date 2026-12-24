@@ -7,10 +7,9 @@ import {
   autoEffortName,
   cachedModelDisplayName,
   parseAutoDecision,
-  readableModelName,
   savedAutoDecision,
-  shortModelName,
 } from "./autoDecision"
+import { readableModelName, shortModelName } from "./model-display-names"
 
 const t: TranslateFn = (key) => key
 
