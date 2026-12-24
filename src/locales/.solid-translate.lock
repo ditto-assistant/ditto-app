@@ -83486,6 +83486,18 @@
       "hash": "6322de4209bee499",
       "source": "Changed the parent to-do"
     },
+    "Edited the title": {
+      "hash": "3557ed67015cbd41",
+      "source": "Edited the title"
+    },
+    "Edited the description": {
+      "hash": "58be4da2ed51ace2",
+      "source": "Edited the description"
+    },
+    "Edited the title and description": {
+      "hash": "5a6e753b41e0e5a1",
+      "source": "Edited the title and description"
+    },
     "Updated this to-do": {
       "hash": "72c7c94474c2eae7",
       "source": "Updated this to-do"
