@@ -1271,7 +1271,7 @@ describe("NewThreadModal", () => {
     expect(
       screen.queryByRole("button", { name: /Disable Get File Contents/i })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
+    expect(screen.getByRole("switch", { name: "GitHub" })).toBeChecked()
 
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
     flush()
@@ -1353,9 +1353,7 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     flush()
-    expect(
-      screen.getByRole("switch", { name: "Connected apps tools" })
-    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Connected apps" })).toBeChecked()
     expect(screen.queryByText("Notion")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))

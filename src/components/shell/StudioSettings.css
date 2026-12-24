@@ -1228,7 +1228,10 @@ html[data-interface-input="keyboard"]
      The child rules below ask "is there a switch anywhere in this action?"
      from the child (itself, inside it, a sibling after or before it), not
      with `.settings-row-action:not(:has(…)) > button`: a bare tag after a
-     :has() makes every DOM insertion restyle the page (hasInvalidation.test). */
+     :has() makes every DOM insertion restyle the page (hasInvalidation.test).
+     The sibling before is matched by the switch's class alone: with
+     `[role="switch"] ~ *` or `:has(…) ~ *`, adding any element that has a role
+     restyles every element after it. */
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
@@ -1250,14 +1253,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     width: 100%;
     max-width: 100%;
   }
@@ -1273,14 +1269,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1297,14 +1286,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     justify-content: center;
   }
   .studio-shell
