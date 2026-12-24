@@ -1,3 +1,4 @@
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 
 /** Position of a name among the attachments that share it, from 1. */
@@ -17,29 +18,6 @@ export function countRepeatedNames(names: readonly string[]): RepeatedName[] {
 
 const TRAY = "[data-attachment-tray]"
 const REMOVE_BUTTON = "[data-attachment-remove]"
-
-/**
- * Focus moves to another remove button, then to the composer, so a key that is
- * still held down would remove the rest and then send the message.
- */
-function ignoreHeldKey(): void {
-  const stop = () => {
-    window.removeEventListener("keydown", onKeyDown, true)
-    window.removeEventListener("keyup", stop, true)
-    window.removeEventListener("blur", stop)
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (!event.repeat) {
-      stop()
-      return
-    }
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-  window.addEventListener("keydown", onKeyDown, true)
-  window.addEventListener("keyup", stop, true)
-  window.addEventListener("blur", stop)
-}
 
 /**
  * Call from a remove button's click, before the attachment is removed. Once the
@@ -62,6 +40,8 @@ export function moveFocusAfterAttachmentRemoval(
     ...buttons.slice(index + 1),
     ...buttons.slice(0, Math.max(index, 0)).reverse(),
   ]
+  // The next stop is another remove button, then the composer, where a held key
+  // would send the message.
   ignoreHeldKey()
   holdFocusWhileDropped(
     () => neighbours.find((button) => button.isConnected) ?? composer(),
