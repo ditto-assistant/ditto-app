@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep more text in PDF exports",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve accented characters in PDFs",
+          "description": "PDF exports now retain accented letters and common punctuation, including characters such as é, smart quotes, and dashes. Ditto replaces characters the export format cannot display with a readable approximation instead of dropping them."
+        }
+      ]
+    }
+  ]
+}

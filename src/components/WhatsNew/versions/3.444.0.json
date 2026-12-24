@@ -1,0 +1,59 @@
+{
+  "sections": [
+    {
+      "title": "Work with files and media more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send subtitle files in chat",
+          "description": "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type."
+        },
+        {
+          "type": "fixed",
+          "title": "Open Ditto links in your current window",
+          "description": "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep file previews focused after a reply",
+          "description": "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file."
+        },
+        {
+          "type": "improved",
+          "title": "Save files from the mobile app",
+          "description": "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name."
+        },
+        {
+          "type": "improved",
+          "title": "Play chat videos and audio when you’re ready",
+          "description": "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback."
+        }
+      ]
+    },
+    {
+      "title": "A more responsive chat experience",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the iPhone keyboard open while composing",
+          "description": "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep keyboard search selection steady",
+          "description": "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys."
+        },
+        {
+          "type": "improved",
+          "title": "See agent task updates with less waiting",
+          "description": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient."
+        },
+        {
+          "type": "new",
+          "title": "Get guided billing setup after your first useful reply",
+          "description": "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up."
+        }
+      ]
+    }
+  ]
+}
