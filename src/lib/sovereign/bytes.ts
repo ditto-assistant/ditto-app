@@ -142,9 +142,24 @@ const B64_PATTERN =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
 
 export function fromB64(value: string): Bytes {
+  if (nativeDecode) {
+    let out: Bytes
+    try {
+      out = nativeDecode.call(Uint8Array, value, { alphabet: "base64" })
+    } catch {
+      throw new Base64Error()
+    }
+    // It also skips whitespace and allows missing padding, so check that the
+    // text has the length and ending these bytes are written with. The pattern
+    // below says the same, but took a third of the time of a large pull.
+    if (
+      value.length !== Math.ceil(out.length / 3) * 4 ||
+      value.endsWith("=") !== out.length % 3 > 0
+    )
+      throw new Base64Error()
+    return out
+  }
   if (!B64_PATTERN.test(value)) throw new Base64Error()
-  if (nativeDecode)
-    return nativeDecode.call(Uint8Array, value, { alphabet: "base64" })
   let binary: string
   try {
     binary = atob(value)

@@ -104,7 +104,8 @@ async function run(options: {
   copying = false
   server.latency = options.latency
   server.answerMs = options.answerMs
-  // A returning visit: nothing is held in memory from the copy.
+  // Nothing is held in memory from the copy, and this device's own pushes
+  // come back to be read once.
   const session = await measure("unlock", () =>
     openFactSession(
       { ...ctx, store: createBrowserDeviceStore({ keepMemories: true }) },
@@ -130,9 +131,11 @@ async function run(options: {
   await measure("open another chat", () => recall.history("other"))
   // Unlock again: this vault has a conversation, so the search gets ready
   // while the owner types.
-  const again = await openFactSession(
-    { ...ctx, store: createBrowserDeviceStore({ keepMemories: true }) },
-    request
+  const again = await measure("unlock again", () =>
+    openFactSession(
+      { ...ctx, store: createBrowserDeviceStore({ keepMemories: true }) },
+      request
+    )
   )
   await measure("open chat again", () => again.recall.history())
   recall = again.recall
