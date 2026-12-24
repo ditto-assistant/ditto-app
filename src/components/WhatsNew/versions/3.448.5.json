@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard focus as you work",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay on focused controls while they load",
+          "description": "Buttons that are busy now keep keyboard focus, so you can continue from the same place when an action finishes."
+        },
+        {
+          "type": "fixed",
+          "title": "Return focus after editing a workflow",
+          "description": "When you save or cancel edits on a workflow page, focus returns to Edit. Opening the schedule form moves focus to its title."
+        }
+      ]
+    },
+    {
+      "title": "Confirm before deleting a to-do",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review a to-do deletion first",
+          "description": "Ditto now asks you to confirm before deleting a to-do and its related comments, links, and nested to-dos. Deleting from a to-do’s page returns you to the board."
+        }
+      ]
+    }
+  ]
+}
