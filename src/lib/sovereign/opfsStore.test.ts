@@ -300,3 +300,65 @@ describe("browser device store without OPFS", () => {
     expect((await store.storageTier()).backend).toBe("indexeddb")
   })
 })
+
+describe("browser device store that keeps memories open", () => {
+  const memory = (id: string) => ({
+    id,
+    namespaceId: "n".repeat(64),
+    value: { text: id },
+    deleted: false,
+    updatedAt: 1,
+    deviceId: `dev_${"a".repeat(32)}`,
+  })
+  const ids = async (store: ReturnType<typeof createBrowserDeviceStore>) =>
+    (await store.readMemories(uid)).map((m) => m.id)
+  let opened: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    vi.stubGlobal("navigator", { storage: {} })
+    opened = vi.spyOn(crypto.subtle, "decrypt")
+  })
+  afterEach(() => opened.mockRestore())
+
+  it("decrypts once, and never again after its own write", async () => {
+    await createBrowserDeviceStore().writeMemories(uid, [memory("a")])
+    const store = createBrowserDeviceStore({ keepMemories: true })
+    expect(await ids(store)).toEqual(["a"])
+    expect(await ids(store)).toEqual(["a"])
+    expect(opened).toHaveBeenCalledTimes(1)
+    await store.writeMemories(uid, [memory("a"), memory("b")])
+    expect(await ids(store)).toEqual(["a", "b"])
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(await ids(createBrowserDeviceStore())).toEqual(["a", "b"])
+  })
+
+  it("sees what another tab wrote or wiped", async () => {
+    const store = createBrowserDeviceStore({ keepMemories: true })
+    await store.writeMemories(uid, [memory("a")])
+    const tab = createBrowserDeviceStore()
+    await tab.writeMemories(uid, [memory("b")])
+    expect(await ids(store)).toEqual(["b"])
+    await tab.wipe(uid)
+    expect(await ids(store)).toEqual([])
+  })
+
+  it("keeps nothing unless asked, and never mixes accounts", async () => {
+    const plain = createBrowserDeviceStore()
+    await plain.writeMemories(uid, [memory("a")])
+    await ids(plain)
+    await ids(plain)
+    expect(opened).toHaveBeenCalledTimes(2)
+    const store = createBrowserDeviceStore({ keepMemories: true })
+    await store.writeMemories(uid, [memory("a")])
+    expect(await store.readMemories(uid + "-other")).toEqual([])
+    expect(await ids(store)).toEqual(["a"])
+  })
+
+  it("is not changed by what a caller does to the list", async () => {
+    const store = createBrowserDeviceStore({ keepMemories: true })
+    const written = [memory("a")]
+    await store.writeMemories(uid, written)
+    written.push(memory("b"))
+    ;(await store.readMemories(uid)).push(memory("c"))
+    expect(await ids(store)).toEqual(["a"])
+  })
+})

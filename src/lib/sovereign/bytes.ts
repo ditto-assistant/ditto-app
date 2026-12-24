@@ -91,8 +91,32 @@ export function fromHex(hex: string): Bytes {
   return out
 }
 
-export const toB64u = (bytes: Uint8Array): string => encodeBase64URL(bytes)
-export const fromB64u = (value: string): Bytes => decodeBase64URL(value)
+// The whole vault goes through these on every read and write, so they use the
+// browser's own codec (Chrome 140, Safari 18.2, Firefox 133) when it has one.
+// The loops below take about 100 times as long.
+type Codec = { alphabet: "base64" | "base64url"; omitPadding?: boolean }
+const nativeEncode = (
+  Uint8Array.prototype as { toBase64?: (options: Codec) => string }
+).toBase64
+const nativeDecode = (
+  Uint8Array as unknown as {
+    fromBase64?: (value: string, options: Codec) => Bytes
+  }
+).fromBase64
+
+export const toB64u = (bytes: Uint8Array): string =>
+  nativeEncode
+    ? nativeEncode.call(bytes, { alphabet: "base64url", omitPadding: true })
+    : encodeBase64URL(bytes)
+export function fromB64u(value: string): Bytes {
+  if (nativeDecode)
+    try {
+      return nativeDecode.call(Uint8Array, value, { alphabet: "base64url" })
+    } catch {
+      // The decoder below also takes standard base64, or reports the error.
+    }
+  return decodeBase64URL(value)
+}
 
 /** Thrown for any malformed base64 input, so callers can map one error. */
 export class Base64Error extends Error {
@@ -107,6 +131,7 @@ export class Base64Error extends Error {
  * writes and reads `[]byte`, so every binary field on the relay wire uses it.
  */
 export function toB64(bytes: Uint8Array): string {
+  if (nativeEncode) return nativeEncode.call(bytes, { alphabet: "base64" })
   let binary = ""
   for (let i = 0; i < bytes.length; i++)
     binary += String.fromCharCode(bytes[i]!)
@@ -118,6 +143,8 @@ const B64_PATTERN =
 
 export function fromB64(value: string): Bytes {
   if (!B64_PATTERN.test(value)) throw new Base64Error()
+  if (nativeDecode)
+    return nativeDecode.call(Uint8Array, value, { alphabet: "base64" })
   let binary: string
   try {
     binary = atob(value)

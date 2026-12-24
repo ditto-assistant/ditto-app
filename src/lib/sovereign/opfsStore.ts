@@ -318,7 +318,20 @@ let lastWrite = 0
 /** Strictly increasing per tab, so two writes in one millisecond still order. */
 const nextWriteStamp = () => (lastWrite = Math.max(Date.now(), lastWrite + 1))
 
-export function createBrowserDeviceStore(): SovereignDeviceStore {
+/**
+ * `keepMemories` holds the decrypted memories for as long as the store lives,
+ * so each step of an unlocked view does not decrypt the whole vault again. Use
+ * it only for a store that is dropped when that view locks.
+ */
+export function createBrowserDeviceStore({
+  keepMemories = false,
+} = {}): SovereignDeviceStore {
+  // Every write, from any tab or build, replaces the IndexedDB copy under a
+  // new random nonce. The same nonce there means these are still its contents.
+  let kept: { uid: string; nonce: string; memories: LocalMemory[] } | undefined
+  const keep = (uid: string, nonce: string, memories: LocalMemory[]) => {
+    if (keepMemories) kept = { uid, nonce, memories: [...memories] }
+  }
   return {
     async loadDevice(uid) {
       const raw = await idb<{
@@ -392,6 +405,9 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       const fromIdb = await idb<Sealed>(BLOBS, "readonly", (store) =>
         store.get(uid)
       )
+      if (kept && kept.uid === uid && kept.nonce === fromIdb?.nonce)
+        return [...kept.memories]
+      kept = undefined
       if (fromIdb) copies.push(fromIdb)
       const root = await opfsRoot()
       if (root) {
@@ -409,7 +425,9 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       let failure: unknown = null
       for (const copy of copies) {
         try {
-          return await openLocal<LocalMemory[]>(uid, "memories", copy)
+          const memories = await openLocal<LocalMemory[]>(uid, "memories", copy)
+          if (copy === fromIdb) keep(uid, copy.nonce, memories)
+          return memories
         } catch (error) {
           failure ??= error
         }
@@ -418,12 +436,14 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       return []
     },
     async writeMemories(uid, memories) {
+      kept = undefined
       const sealed: Sealed = {
         ...(await sealLocal(uid, "memories", memories)),
         writtenAt: nextWriteStamp(),
       }
       // IndexedDB always holds a copy; OPFS holds one too when available.
       await idb(BLOBS, "readwrite", (store) => store.put(sealed, uid))
+      keep(uid, sealed.nonce, memories)
       const root = await opfsRoot()
       if (root) {
         const handle = await opfsFile(root, uid, true)
@@ -447,6 +467,7 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       }
     },
     async wipe(uid) {
+      kept = undefined
       // Sealed memories go first: deleting the local key while their file
       // survived would leave ciphertext no key can ever open again.
       const root = await opfsRoot()

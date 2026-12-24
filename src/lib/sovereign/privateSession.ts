@@ -89,6 +89,39 @@ const model = "openai/gpt-4.1-mini"
 const CANDIDATES = 20
 const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
 
+/** What recall may search in one record, or null for any other record. */
+function recallSource(m: LocalMemory): RecallSource | null {
+  const { id } = m
+  const version = m.updatedAt + ":" + m.deviceId
+  if (id.startsWith("about-you:v1:")) {
+    const f = MemoryFactSchema.parse(m.value)
+    return { id, version, text: [f.topic, f.entity, f.value].join(" ") }
+  }
+  if (id.startsWith(prefix)) {
+    const v = row.parse(m.value)
+    if (id !== prefix + v.id) throw new Error("Inconsistent record")
+    return {
+      id,
+      version,
+      text: [v.title, v.description, v.prompt, v.response]
+        .filter(Boolean)
+        .join("\n"),
+    }
+  }
+  if (id.startsWith(turnPrefix)) {
+    const turn = exchange.safeParse(m.value)
+    if (turn.success)
+      return {
+        id,
+        version,
+        text: turn.data.question + "\n" + turn.data.answer,
+      }
+  }
+  return null
+}
+/** Records are replaced, never edited, so each one is checked only once. */
+const checked = new WeakMap<LocalMemory, RecallSource | null>()
+
 /**
  * Everything recall may search: saved facts, copied memories and earlier chat
  * turns, from every conversation. The turns already sent as history are left
@@ -102,33 +135,12 @@ export function recallSources(
   const sources: RecallSource[] = []
   for (const m of records) {
     if (m.namespaceId !== ns || m.deleted || skip.has(m.id)) continue
-    const version = m.updatedAt + ":" + m.deviceId
-    if (m.id.startsWith("about-you:v1:")) {
-      const f = MemoryFactSchema.parse(m.value)
-      sources.push({
-        id: m.id,
-        version,
-        text: [f.topic, f.entity, f.value].join(" "),
-      })
-    } else if (m.id.startsWith(prefix)) {
-      const v = row.parse(m.value)
-      if (m.id !== prefix + v.id) throw new Error("Inconsistent record")
-      sources.push({
-        id: m.id,
-        version,
-        text: [v.title, v.description, v.prompt, v.response]
-          .filter(Boolean)
-          .join("\n"),
-      })
-    } else if (m.id.startsWith(turnPrefix)) {
-      const turn = exchange.safeParse(m.value)
-      if (turn.success)
-        sources.push({
-          id: m.id,
-          version,
-          text: turn.data.question + "\n" + turn.data.answer,
-        })
+    let source = checked.get(m)
+    if (source === undefined) {
+      source = recallSource(m)
+      checked.set(m, source)
     }
+    if (source) sources.push(source)
   }
   return sources
 }

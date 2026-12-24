@@ -567,8 +567,7 @@ export function mergeMemories(
   current: readonly LocalMemory[],
   incoming: readonly LocalMemory[]
 ): LocalMemory[] {
-  const key = (memory: LocalMemory) =>
-    JSON.stringify([memory.namespaceId, memory.id])
+  const key = (memory: LocalMemory) => memory.namespaceId + "\0" + memory.id
   const byId = new Map(current.map((memory) => [key(memory), memory]))
   for (const memory of incoming) {
     const existing = byId.get(key(memory))
@@ -949,8 +948,14 @@ export async function pullAndMerge(input: {
       }
       // Checkpoint each namespace: a later namespace failing must not send
       // this one back to its old cursor (and re-decrypt its history).
-      const local = await input.store.readMemories(input.uid)
-      await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
+      // Usually nothing is new, or only this device's own last push came back.
+      // Writing seals the whole vault again, so do it only for a change.
+      if (incoming.length) {
+        const local = await input.store.readMemories(input.uid)
+        const next = mergeMemories(local, incoming)
+        if (next.some((memory, index) => memory !== local[index]))
+          await input.store.writeMemories(input.uid, next)
+      }
       state.cursors[ns] = after
       state.receivers = Object.fromEntries(receivers)
       await input.store.saveState(input.uid, state)

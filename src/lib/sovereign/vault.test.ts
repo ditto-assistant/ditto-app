@@ -782,6 +782,35 @@ describe("sync robustness", () => {
     ).toBeTruthy()
   })
 
+  it("rewrites the local vault only when a pull changes it", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phone } = await addPhone(relay, code)
+    const sync = { uid, transport: relay.transport, store: laptop }
+    let writes = 0
+    const write = laptop.writeMemories
+    laptop.writeMemories = async (...args) => {
+      writes++
+      return write(...args)
+    }
+    await push(relay, laptop, "own", "first")
+    expect(writes).toBe(1)
+    // Its own push comes back once, then nothing does.
+    expect((await pullAndMerge(sync)).merged).toBe(1)
+    expect((await pullAndMerge(sync)).merged).toBe(0)
+    expect(writes).toBe(1)
+    await push(relay, phone, "other", "from the phone")
+    await pullAndMerge(sync)
+    expect(writes).toBe(2)
+    await push(relay, phone, "own", "edited on the phone", Date.now() + 1000)
+    await pullAndMerge(sync)
+    expect(writes).toBe(3)
+    const rows = await laptop.readMemories(uid)
+    expect(rows.map((m) => m.id).toSorted()).toEqual(["other", "own"])
+    expect(rows.find((m) => m.id === "own")?.value).toEqual({
+      text: "edited on the phone",
+    })
+  })
+
   it("drops a stale watermark when the roster has the device active again", async () => {
     const { relay, laptop, code } = await enrolled()
     const { phone, phoneId } = await addPhone(relay, code)

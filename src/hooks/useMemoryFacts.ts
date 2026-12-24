@@ -195,7 +195,7 @@ export function useMemoryFacts(): MemoryFactsController {
         {
           uid: uid(),
           transport: sovereignHttpTransport,
-          store: createBrowserDeviceStore(),
+          store: createBrowserDeviceStore({ keepMemories: true }),
           platform: sovereignPlatform(),
           current,
           onRevoked: lock,
