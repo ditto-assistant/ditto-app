@@ -15517,6 +15517,58 @@ describe("SendMessage", () => {
       expect(container).toBeInTheDocument()
     })
 
+    describe("files", () => {
+      const pasteFiles = (files: File[], text = "") => {
+        const event = new Event("paste", { bubbles: true, cancelable: true })
+        Object.defineProperty(event, "clipboardData", {
+          value: { files: createMockFileList(files), getData: () => text },
+        })
+        fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+        return event
+      }
+
+      it.each([
+        ["report.pdf", "application/pdf"],
+        ["table.csv", "text/csv"],
+      ])("attaches a pasted %s", async (name, type) => {
+        renderSendMessage()
+        const file = createTestFile(name, type)
+        expect(pasteFiles([file], name).defaultPrevented).toBe(true)
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([file]))
+        // The name Finder copies with the file stays out of the draft.
+        expect(mockMessage[0]()).toBe("")
+      })
+
+      it("attaches every file when a picture and a PDF are pasted together", async () => {
+        renderSendMessage()
+        const image = createTestFile("photo.png", "image/png")
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([image, pdf])
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([pdf]))
+        expect(mockImages[0]()).toEqual([image])
+      })
+
+      it("keeps text copied with a file", async () => {
+        renderSendMessage()
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([pdf], "Summarize this")
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([pdf]))
+        expect(mockMessage[0]()).toBe("Summarize this")
+      })
+
+      it("says why an unsupported file was not attached", async () => {
+        renderSendMessage()
+        pasteFiles([createTestFile("setup.exe", "application/x-msdownload")])
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            expect.stringContaining("not supported"),
+            { retention: "transient" }
+          )
+        )
+        expect(mockDocuments[0]()).toEqual([])
+      })
+    })
+
     it("turns long pasted text into a Markdown attachment", async () => {
       renderSendMessage()
 
