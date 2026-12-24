@@ -78,9 +78,20 @@ export function VaultSecrets(props: {
                   <Show
                     when={status.data?.enrolled}
                     fallback={
-                      <Button onClick={props.onSecurity}>
-                        <T>Set up your vault in Memory privacy</T>
-                      </Button>
+                      <section class="space-y-4">
+                        <VaultIntro>
+                          <p>
+                            <T>
+                              Keep passwords, API keys, addresses and secure
+                              notes in your vault. To create it, set up
+                              Sovereign Memory first.
+                            </T>
+                          </p>
+                        </VaultIntro>
+                        <Button onClick={props.onSecurity}>
+                          <T>Set up your vault in Memory privacy</T>
+                        </Button>
+                      </section>
                     }
                   >
                     <VaultItems uid={uid} onSecurity={props.onSecurity} />
@@ -94,6 +105,27 @@ export function VaultSecrets(props: {
     </Show>
   )
 }
+
+/** What the vault is, in the same words before and after it is set up. */
+function VaultIntro(props: { children?: JSX.Element }) {
+  return (
+    <div class="space-y-4">
+      <h2 class="text-base font-semibold">
+        <T>Vault secrets</T>
+      </h2>
+      <div class="space-y-2 text-sm text-muted-foreground">
+        {props.children}
+        <p>
+          <T>
+            Your memories and secrets use one vault. Only your devices can open
+            these items. Cloud automations can’t use them.
+          </T>
+        </p>
+      </div>
+    </div>
+  )
+}
+
 class VerificationFailure extends Error {}
 type Session = Awaited<ReturnType<typeof openSecretSession>>
 function VaultItems(props: { uid: string; onSecurity: () => void }) {
@@ -211,15 +243,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   }
   return (
     <section class="space-y-4">
-      <h2 class="text-base font-semibold">
-        <T>Vault secrets</T>
-      </h2>
-      <p class="text-sm text-muted-foreground">
-        <T>
-          Your memories and secrets use one vault. Only your devices can open
-          these items. Cloud automations can’t use them.
-        </T>
-      </p>
+      <VaultIntro />
       <Show when={interrupted()}>
         <p role="alert">
           <T>
