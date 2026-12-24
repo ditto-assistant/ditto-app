@@ -185,6 +185,16 @@ it("moves to a neighbour when a card leaves the board as won't do", async () => 
   await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
 })
 
+it("follows a card moved back from won't do", async () => {
+  press("button", "Details for Bravo")
+  press("button", "Mark Bravo won't do")
+  await screen.findByRole("button", { name: "Won’t do (1)" })
+  press("button", "Won’t do (1)")
+  press("button", "Move Bravo back to To Do")
+  await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
+  expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
+})
+
 it("focuses the title to edit, and Edit details after saving or cancelling", async () => {
   press("button", "Details for Alpha")
   const edit = async () => {

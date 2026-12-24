@@ -20,6 +20,7 @@ const PERSONAL = [
   todo(2, "Send Sam the venue shortlist", "open"),
   todo(3, "Review the launch checklist", "doing", 1),
   todo(4, "Renew the domain", "done"),
+  todo(5, "Print the paper invites", "dropped"),
 ]
 
 // Activity from the signed-in person, a member, an agent and Ditto itself.
