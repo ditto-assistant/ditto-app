@@ -1941,7 +1941,7 @@ describe("QuickSearch keyboard navigation", () => {
       mockThreadSearchState.isPending = false
       threadSearchSignals.bump()
       flush()
-      const row = await screen.findByRole("button", {
+      const row = await screen.findByRole("option", {
         name: /Owned apps chat/,
       })
       // Layout alone can dispatch mouseenter at the unchanged pointer position.
