@@ -9346,7 +9346,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(
           msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
           ),
           { count: routing.unsupported.length }
         ),
@@ -9852,24 +9852,94 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
-  /** Attach pasted files, keeping any text copied with them at the caret. */
-  const attachPastedFiles = (
+  const attachPastedImages = (pasted: File[]) => {
+    if (rejectUnsupportedImageInput()) return
+    const validFiles: File[] = []
+    for (const blob of pasted) {
+      // Keep the pasted file's name when available so per-thumbnail status
+      // labels stay distinct; fall back to a default name for anonymous clips.
+      const name = blob.name?.trim() || "pasted-image.png"
+      const file = new File([blob], name, {
+        type: blob.type || "image/png",
+      })
+      if (validateFileSizeCallback(file)) {
+        validFiles.push(file)
+      }
+    }
+    if (validFiles.length > 0) {
+      setImages((prev) => [...prev, ...validFiles])
+    }
+  }
+
+  /**
+   * Takes pasted text that should not go into the draft as typed: memory links
+   * become references and very long text becomes a Markdown attachment.
+   */
+  const takePastedText = (
+    pastedText: string,
+    target: ComposerTextElement | null,
+    eventTarget: EventTarget | null
+  ): boolean => {
+    if (memoryReferencesEnabled() && target) {
+      const links = findMemoryLinks(pastedText)
+      if (links.length > 0) {
+        void pasteMemoryReferences(target, pastedText, links)
+        return true
+      }
+    }
+
+    if (isUploading() || isWaitingForResponse()) return false
+    if (!pastedText.trim()) return false
+    const nextLength = nextTextareaValueLength(
+      composerText(),
+      pastedText,
+      target ?? eventTarget
+    )
+    if (
+      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
+      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+    ) {
+      return false
+    }
+
+    const file = new File([pastedText], formatMarkdownPasteFilename(), {
+      type: "text/markdown",
+      lastModified: Date.now(),
+    })
+    if (!validateFileSizeCallback(file)) return true
+
+    track("compose", { action: "attach", context: "markdown_paste" })
+    setDocuments((prev) => [...prev, file])
+    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
+    return true
+  }
+
+  /**
+   * Attach pasted files and paste any text copied with them. The rich editor
+   * leaves every file paste to this code, so whatever is not taken here
+   * disappears without a word.
+   */
+  const pasteFiles = (
     files: File[],
     data: DataTransfer | null,
     target: ComposerTextElement | null
   ) => {
+    // Read the text first: `data` is only readable during the paste event.
     const text = textBesideFiles(data, files)
-    if (text) {
-      const before = composerText()
-      const start = target?.selectionStart ?? before.length
-      const end = target?.selectionEnd ?? start
-      setComposerText(before.slice(0, start) + text + before.slice(end))
-      scheduleMentionTextareaFocus({
-        force: true,
-        caretPosition: start + text.length,
-      })
+    if (files.every((file) => file.type.includes("image"))) {
+      attachPastedImages(files)
+    } else {
+      void routePickedFiles(files, "picker")
     }
-    void routePickedFiles(files, "picker")
+    if (!text || takePastedText(text, target, target)) return
+    const before = composerText()
+    const start = target?.selectionStart ?? before.length
+    const end = target?.selectionEnd ?? start
+    setComposerText(before.slice(0, start) + text + before.slice(end))
+    scheduleMentionTextareaFocus({
+      force: true,
+      caretPosition: start + text.length,
+    })
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -9888,83 +9958,15 @@ export default function SendMessage(props: SendMessageProps) {
             '[data-composer-rich-text="true"]'
           )
         : null
-    // The rich editor leaves every file paste to this handler, so anything not
-    // taken here disappears without a word. Pictures alone keep their own path.
-    if (files.some((file) => !file.type.includes("image"))) {
+    if (files.length > 0) {
       event.preventDefault()
-      attachPastedFiles(files, event.clipboardData, pasteComposerTarget)
+      pasteFiles(files, event.clipboardData, pasteComposerTarget)
       return
     }
-    const items = event.clipboardData?.items
-    const pastedBlobs: File[] = []
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf("image") === -1) continue
-        const blob = items[i].getAsFile()
-        if (blob) pastedBlobs.push(blob)
-      }
-    }
-    if (pastedBlobs.length === 0 && event.clipboardData?.files?.length) {
-      for (const file of Array.from(event.clipboardData.files)) {
-        if (file.type.indexOf("image") !== -1) pastedBlobs.push(file)
-      }
-    }
-    if (pastedBlobs.length > 0) {
-      event.preventDefault()
-      if (rejectUnsupportedImageInput()) return
-      const validFiles: File[] = []
-      for (const blob of pastedBlobs) {
-        // Keep the pasted file's name when available so per-thumbnail status
-        // labels stay distinct; fall back to a default name for anonymous clips.
-        const name = blob.name?.trim() || "pasted-image.png"
-        const file = new File([blob], name, {
-          type: blob.type || "image/png",
-        })
-        if (validateFileSizeCallback(file)) {
-          validFiles.push(file)
-        }
-      }
-      if (validFiles.length > 0) {
-        setImages((prev) => [...prev, ...validFiles])
-      }
-      return
-    }
-
-    if (memoryReferencesEnabled() && pasteComposerTarget) {
-      const pasted = event.clipboardData?.getData("text/plain") ?? ""
-      const links = findMemoryLinks(pasted)
-      if (links.length > 0) {
-        event.preventDefault()
-        void pasteMemoryReferences(pasteComposerTarget, pasted, links)
-        return
-      }
-    }
-
-    if (isUploading() || isWaitingForResponse()) return
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
-    if (!pastedText.trim()) return
-    const nextLength = nextTextareaValueLength(
-      composerText(),
-      pastedText,
-      pasteComposerTarget ?? event.target
-    )
-    if (
-      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
-      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
-    ) {
-      return
+    if (takePastedText(pastedText, pasteComposerTarget, event.target)) {
+      event.preventDefault()
     }
-
-    event.preventDefault()
-    const file = new File([pastedText], formatMarkdownPasteFilename(), {
-      type: "text/markdown",
-      lastModified: Date.now(),
-    })
-    if (!validateFileSizeCallback(file)) return
-
-    track("compose", { action: "attach", context: "markdown_paste" })
-    setDocuments((prev) => [...prev, file])
-    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
   }
 
   const isFileDragEvent = (event: DragEvent) =>
@@ -11287,7 +11289,7 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (files.length) {
-          attachPastedFiles(files, data, textarea)
+          pasteFiles(files, data, textarea)
           return
         }
         if (consentHold() || !historyScope()) {

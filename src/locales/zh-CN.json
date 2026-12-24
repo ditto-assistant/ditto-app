@@ -172,7 +172,7 @@
   "{{count}} failed": "{{count}} 个失败",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio.": "不支持 {{count}} 个文件。支持的类型：图片、PDF、Markdown 和音频。",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.": "不支持 {{count}} 个文件。支持的类型：图片、PDF、Markdown、DOCX 和音频。",
-  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": "不支持 {{count}} 个文件。支持的类型：图片、PDF、Markdown 文件和音频文件。",
+  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": "不支持 {{count}} 个文件。支持的类型：图片、PDF、Markdown 文件、CSV 文件和音频文件。",
   "{{count}} files": "{{count}} 个文件",
   "{{count}} files attached": "已附加 {{count}} 个文件",
   "{{count}} files from your chats": "{{count}} 个来自聊天的文件",

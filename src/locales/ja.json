@@ -172,7 +172,7 @@
   "{{count}} failed": "{{count}} 件が失敗しました",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio.": "{{count}} ファイルはサポートされていません。サポートされているタイプ：画像、PDF、Markdown、オーディオ。",
   "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.": "{{count}} ファイルはサポートされていません。サポートされているタイプ：画像、PDF、Markdown、DOCX、オーディオ。",
-  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": "{{count}} ファイルはサポートされていません。サポートされているタイプ：画像、PDF、Markdownファイル、オーディオファイル。",
+  "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": "{{count}} ファイルはサポートされていません。サポートされているタイプ：画像、PDF、Markdownファイル、CSVファイル、オーディオファイル。",
   "{{count}} files": "{{count}}個のファイル",
   "{{count}} files attached": "{{count}}個のファイルを添付しました",
   "{{count}} files from your chats": "{{count}} 件のチャットからのファイル",

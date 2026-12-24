@@ -518,9 +518,9 @@
       "hash": "ac1de1eeec0b81f7",
       "source": "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
     },
-    "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": {
-      "hash": "e5e2dcb74345af13",
-      "source": "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+    "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": {
+      "hash": "70481ddd00dcd184",
+      "source": "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
     },
     "{{count}} orphaned subjects": {
       "hash": "2a00d4ced1e6a293",
