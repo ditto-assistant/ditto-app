@@ -61,6 +61,10 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
+  applyUpdatedChatAgentToCache,
+  CHAT_AGENTS_QUERY_KEY,
+} from "@/hooks/useChatAgents"
+import {
   clearAgentDirectoryUnread,
   markAgentDirectoryChatRead,
   refreshAgentDirectoryHeads,
@@ -1034,6 +1038,7 @@ export function ThreadProvider(props: {
       // Directory-only mode has no active global lane to refetch. Publish
       // successful edits to every loaded copy, including registered rows.
       patchSidebarSession(sessionId, patch)
+      patchAgentFromMainThread(kgID, uid, sessionId, params)
       if (patch.status !== undefined && patch.status !== "active") {
         pruneRegisteredSession(sessionId, kgID, uid)
       }
@@ -1146,6 +1151,55 @@ export function ThreadProvider(props: {
     session: Session
   ): ChatAgent | null {
     return cachedDirectoryStateFor(kgID, uid, session).agent
+  }
+
+  /**
+   * An agent takes its name and description from its main thread, so saving
+   * them on that thread renames the agent too. The sidebar draws the cached
+   * agent, not the thread, and re-reading a long directory page by page can be
+   * slow or fail: carry the saved values over now (DITTO-4104).
+   */
+  function patchAgentFromMainThread(
+    kgID: string,
+    uid: string,
+    sessionId: string,
+    params: UpdateSessionParams
+  ) {
+    // The server keeps the agent's name when the thread's title is blank.
+    const name = params.title?.trim() ? params.title : undefined
+    const description = params.metadata?.description
+    if (name === undefined && description === undefined) return
+    const cached = [
+      ...queryClient
+        .getQueriesData<InfiniteData<ChatSidebarList>>({
+          queryKey: ["sessions", kgID, uid, "agent-directory"],
+        })
+        .flatMap(
+          ([, data]) => data?.pages.flatMap((page) => page.agents) ?? []
+        ),
+      ...queryClient
+        .getQueriesData<{ agents: ChatAgent[] }>({
+          queryKey: [CHAT_AGENTS_QUERY_KEY],
+        })
+        .flatMap(([, data]) => data?.agents ?? []),
+    ]
+    const agent = cached.find(
+      (candidate) =>
+        candidate.mainThreadId === sessionId && (candidate.kgId || "") === kgID
+    )
+    if (!agent) return
+    applyUpdatedChatAgentToCache(
+      queryClient,
+      {
+        ...agent,
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined
+          ? { metadata: { ...agent.metadata, description } }
+          : {}),
+      },
+      uid
+    )
+    queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
   }
 
   function agentUnreadSignature(agent: ChatAgent): string {

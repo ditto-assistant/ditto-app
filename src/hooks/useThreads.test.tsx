@@ -1932,6 +1932,65 @@ describe("ThreadProvider", () => {
     expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
   })
 
+  it("shows an edited agent's new name and description without waiting for a refetch (DITTO-4104)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    const directoryKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const agent = (id: string) => ({
+      id,
+      mainThreadId: `${id}-main`,
+      name: "New Thread",
+      kind: "chat",
+      status: "active",
+      pinned: false,
+      metadata: { description: "Old", avatar: { color: "red", shape: "cat" } },
+    })
+    queryClient.setQueryData(directoryKey, {
+      pages: [
+        { ...sidebarListResponse(), agents: [agent("edited")] },
+        { ...sidebarListResponse(), agents: [agent("other")] },
+      ],
+      pageParams: ["", "next"],
+    })
+    const agents = () =>
+      queryClient
+        .getQueryData<{
+          pages: { agents: ReturnType<typeof agent>[] }[]
+        }>(directoryKey)
+        ?.pages.flatMap((page) => page.agents)
+    const threads = renderThreadProvider()
+
+    await threads().updateThread("edited-main", {
+      title: "Trip planner",
+      metadata: { description: "Plans trips" },
+    })
+
+    flush()
+    expect(agents()).toEqual([
+      {
+        ...agent("edited"),
+        name: "Trip planner",
+        metadata: {
+          description: "Plans trips",
+          avatar: { color: "red", shape: "cat" },
+        },
+      },
+      agent("other"),
+    ])
+
+    // A chat that is not an agent's main thread never renames the agent, and
+    // the server ignores a blank title.
+    await threads().updateThread("some-chat", { title: "Side chat" })
+    await threads().updateThread("other-main", { title: "  " })
+    flush()
+    expect(agents()?.map((row) => row.name)).toEqual([
+      "Trip planner",
+      "New Thread",
+    ])
+  })
+
   it("prunes a registered search row once it is deleted or archived", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,
