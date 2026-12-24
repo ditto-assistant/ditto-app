@@ -297,6 +297,20 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
+/* Where the main chat scrolls behind a clear header (StudioShell.css), the
+   covered strip. The scroll controller and the day control read it too. */
+.messages-scroll-view {
+  scroll-padding-top: var(--chat-header-underlap, 0px);
+}
+
+.messages-scroll-view > .chat-scroll-content {
+  padding-top: var(--chat-header-underlap, 0px);
+}
+
+.messages-container > [data-testid="chat-time-position"] {
+  margin-top: var(--chat-header-underlap, 0px);
+}
+
 .chat-scroll-content {
   flex: none;
   display: flex;
@@ -313,7 +327,7 @@
 .messages-container:has(> [data-testid="chat-time-position"])
   > .messages-scroll-view
   > .chat-scroll-content {
-  padding-top: 48px;
+  padding-top: calc(48px + var(--chat-header-underlap, 0px));
 }
 
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {
@@ -392,7 +406,7 @@ html
             --chat-feed-list-bottom-padding,
             var(--chat-feed-bottom-reserve, 0px)
           ) -
-          12px
+          var(--chat-header-underlap, 0px) - 12px
       )
     )
   );

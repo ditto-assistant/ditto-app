@@ -73,6 +73,8 @@ import {
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
 import { NotificationPreview } from "./NotificationPreview"
+import { PanelDivider } from "@/components/shell/PanelDivider"
+import { notificationsDock } from "@/lib/notificationsDock"
 import {
   dismissInboxNotification,
   inboxStatus,
@@ -1197,15 +1199,20 @@ function requestSurfaceFocus(): void {
 }
 
 /**
- * Notifications expand from the shell header, sharing its card and theme.
+ * On desktop, notifications open as the same docked column as Chat details.
+ * Elsewhere they expand from the shell header, sharing its card and theme.
  * "View all" opens the full-screen notification surface.
  */
 export const NotificationsPopover: Component<{
   /** Another top drawer (a dialog) owns the slot: stay closed under it. */
   suppressed?: boolean
 }> = (props) => {
+  const t = useT()
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
+  // The docked panel leaves a notch for the header's own actions, as wide as
+  // they are: the bell alone, or with Live beside it.
+  const [barActionsWidth, setBarActionsWidth] = createSignal<number>()
   const active = () => notificationsPopoverOpen() && !props.suppressed
   // The drawer frame is chrome; its body reads query-backed notification
   // state. Mounting the body in the bell's own flush entangled the click with
@@ -1228,6 +1235,18 @@ export const NotificationsPopover: Component<{
   // it, so keyboard users return to the control that opened the drawer.
   createEffect(active, (open) => {
     if (!open) return
+    // They can change while the panel stays open beside the chat.
+    const barActions = document.querySelector<HTMLElement>(
+      ".shell-header > .header-actions"
+    )
+    const measureBarActions = () =>
+      setBarActionsWidth(barActions?.offsetWidth || undefined)
+    measureBarActions()
+    const barActionsResize =
+      barActions && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measureBarActions)
+        : undefined
+    if (barActions) barActionsResize?.observe(barActions)
     const revision = focusRevision
     queueMicrotask(() => {
       if (revision === focusRevision && active())
@@ -1248,6 +1267,8 @@ export const NotificationsPopover: Component<{
       closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
+      // Beside the page it stays until closed, as Chat details does.
+      if (notificationsDock()?.besidePage) return
       const target = event.target as Node
       if (
         panelRef?.contains(target) ||
@@ -1268,6 +1289,7 @@ export const NotificationsPopover: Component<{
     document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
+      barActionsResize?.disconnect()
       document.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
@@ -1281,12 +1303,31 @@ export const NotificationsPopover: Component<{
       id="header-notifications-drawer"
       class="notifications-popover header-notifications-drawer top-drawer-history"
       data-active={active() ? "true" : "false"}
+      data-docked={notificationsDock() ? "true" : undefined}
+      data-resized={notificationsDock()?.width ? "true" : undefined}
+      style={{
+        "--details-size": notificationsDock()?.width
+          ? `${notificationsDock()?.width}px`
+          : undefined,
+        "--bar-actions-width": barActionsWidth()
+          ? `${barActionsWidth()}px`
+          : undefined,
+      }}
       inert={!active()}
       aria-hidden={active() ? undefined : "true"}
       role="dialog"
       tabindex={-1}
       aria-label="Notifications"
     >
+      <Show when={notificationsDock()}>
+        {(dock) => (
+          <PanelDivider
+            label={t(msg("Resize notifications"))}
+            available={dock().available}
+            resize={(width) => dock().resize(width)}
+          />
+        )}
+      </Show>
       <header class="notifications-header">
         <h2>Notifications</h2>
         <button

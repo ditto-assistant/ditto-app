@@ -2369,6 +2369,18 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
+  it("leaves focus alone at startup, when no details were open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    const trigger = screen.getByRole("button", { name: /, chat details$/ })
+    // The return of focus is queued as a microtask.
+    await Promise.resolve()
+    expect(trigger).not.toHaveFocus()
+    expect(document.body).toHaveFocus()
+  })
+
   it.each([true, false])(
     "dismisses header details with Escape and restores the trigger on desktop=%s",
     async (desktop) => {
@@ -3098,8 +3110,13 @@ describe("Shell desktop sidebar", () => {
       const trigger = within(header).getByRole("button", {
         name: /, chat details$/,
       })
-      // The title is the inspector's control; there is no separate info icon.
+      // The title is the inspector's control; its info icon is a hint inside
+      // it, not a button of its own.
       expect(header.querySelectorAll(".header-title-pill")).toHaveLength(1)
+      expect(trigger.querySelector(".header-title-info")).toHaveAttribute(
+        "aria-hidden",
+        "true"
+      )
       expect(header.querySelector(".studio-context-toggle")).toBeNull()
       expect(header.querySelector(".v2-studio-contact")).toBeNull()
       expect(trigger).toHaveAttribute("aria-expanded", "false")

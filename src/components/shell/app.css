@@ -21317,6 +21317,21 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   border-top: 1px solid var(--app-line);
   border-radius: 20px !important;
 }
+/* Nothing sits above it there, so it keeps its own content clear of a status
+   bar. A border also moves the close button, which is placed from the top. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog, .top-drawer-history) {
+  border-top: env(safe-area-inset-top, 0px) solid var(--app-surface) !important;
+}
+#v2-top-drawer-root[data-edge="window"] .top-drawer-history[data-docked] {
+  border-top: 0 !important;
+}
+/* From the window's edge the whole surface slides in, rather than fading in
+   place under the bar. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog) {
+  animation: drawer-from-edge 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
 .top-drawer-peek {
   --app-feedback-heading-height: 44px;
   --app-feedback-close-space: var(--app-feedback-text-inset);
@@ -21751,6 +21766,14 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 @keyframes feedback-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes drawer-from-edge {
+  from {
+    translate: 0 -100%;
+  }
+  to {
+    translate: 0 0;
   }
 }
 @keyframes feedback-enter {
