@@ -4,6 +4,8 @@ import {
   commentTodo,
   createTodo,
   deleteTodo,
+  deleteTodoComment,
+  editTodoComment,
   removeTodoLink,
   TodoHistorySchema,
   TodoListSchema,
@@ -112,6 +114,27 @@ export function useCommentTodo() {
     (vars: { id: string; body: string; expectedUserID?: string }) =>
       commentTodo(vars.id, vars.body, vars.expectedUserID),
     msg("Couldn't post the comment")
+  )
+}
+
+export function useEditTodoComment() {
+  return useTodoMutation(
+    (vars: {
+      id: string
+      commentId: string
+      body: string
+      expectedUserID?: string
+    }) =>
+      editTodoComment(vars.id, vars.commentId, vars.body, vars.expectedUserID),
+    msg("Couldn't save the comment")
+  )
+}
+
+export function useDeleteTodoComment() {
+  return useTodoMutation(
+    (vars: { id: string; commentId: string; expectedUserID?: string }) =>
+      deleteTodoComment(vars.id, vars.commentId, vars.expectedUserID),
+    msg("Couldn't delete the comment")
   )
 }
 
