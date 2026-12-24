@@ -159,11 +159,25 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
   }
 }
 
-/** `GET /api/v5/notifications` — the durable feed, newest first. */
-export function listNotifications(limit = 50) {
+/**
+ * `GET /api/v5/notifications` — the durable feed, newest first. `before` is
+ * the previous page's `nextBefore`; open decisions only come with page one.
+ */
+export function listNotifications(limit = 50, before = "") {
   return fetchDittoAPIOrThrow(
-    () => `/api/v5/notifications?limit=${limit}&includePending=true`,
+    () =>
+      before
+        ? `/api/v5/notifications?limit=${limit}&before=${encodeURIComponent(before)}`
+        : `/api/v5/notifications?limit=${limit}&includePending=true`,
     InboxListSchema
+  )
+}
+
+/** `GET /api/v5/notifications/unread-count` — every unread row, any page. */
+export function getUnreadNotificationCount() {
+  return fetchDittoAPIOrThrow(
+    () => "/api/v5/notifications/unread-count",
+    UnreadCountSchema
   )
 }
 

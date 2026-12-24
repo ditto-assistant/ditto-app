@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import {
@@ -10,8 +11,13 @@ import {
   getTemporalBadge,
   hasChronologicalTrailContext,
 } from "@/components/chat-message/memoryProvenance"
-import { conversationContext } from "./conversationContextData"
+import {
+  conversationContext,
+  type ConversationFile,
+} from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
+import { isImageArtifact } from "@/lib/artifactTypes"
+import { queryData } from "@/lib/queryData"
 import {
   fileGroup,
   groupCounts,
@@ -21,20 +27,31 @@ import {
 import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import "./ConversationContext.css"
 
-export default function ConversationContext(props: { threadId?: string } = {}) {
+/**
+ * One tab of the chat's library: the files or the links in this chat. Files
+ * joins the ones its messages mention with the ones stored under the chat, so
+ * each file is listed once.
+ */
+export default function ConversationContext(props: {
+  threadId: string
+  view: "files" | "links"
+}) {
   const history = useConversationHistory()
   const viewer = useArtifactViewer()
   const context = createMemo(() => conversationContext(history.messages()))
   const t = useT()
-  const [selection, setSelection] = createSignal<"files" | "links">()
   const [filter, setFilter] = createSignal("")
   const [limit, setLimit] = createSignal(4)
-  const links = () =>
-    (selection() ?? (context().files.length ? "files" : "links")) === "links"
-  createEffect(
+  const links = () => props.view === "links"
+  const stored = useAgentArtifactsInfinite(
     () => props.threadId,
+    () => ({ surface: "documents" }),
+    () => 30,
+    { enabled: () => !links() }
+  )
+  createEffect(
+    () => [props.threadId, props.view],
     () => {
-      setSelection(undefined)
       setFilter("")
       setLimit(4)
     }
@@ -47,15 +64,29 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
     media: () => t(msg("Audio and video")),
     other: () => t(msg("Other files")),
   }
+  const allFiles = createMemo((): ConversationFile[] => {
+    if (links()) return []
+    const mentioned = context().files
+    const seen = new Set(mentioned.map((file) => file.id))
+    const rest = (queryData(stored)?.pages ?? [])
+      .flatMap((page) => page.items)
+      .filter((item) => !isImageArtifact(item) && !seen.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        agentId: props.threadId,
+        title: item.title || item.path,
+        filename: item.path,
+        origin: "attached" as const,
+      }))
+    return [...mentioned, ...rest]
+  })
   const groups = createMemo(() =>
     links()
       ? groupCounts(context().sources.map(sourceGroup))
-      : groupCounts(context().files.map(fileGroup))
+      : groupCounts(allFiles().map(fileGroup))
   )
   const files = createMemo(() =>
-    links()
-      ? []
-      : context().files.filter((f) => !filter() || fileGroup(f) === filter())
+    allFiles().filter((f) => !filter() || fileGroup(f) === filter())
   )
   const sources = createMemo(() =>
     !links()
@@ -64,22 +95,20 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
           (s) => !filter() || sourceGroup(s) === filter()
         )
   )
-  const choose = (tab: "files" | "links", group = "") => {
-    setSelection(tab)
+  const choose = (group = "") => {
     setFilter(group)
     setLimit(4)
   }
+  const total = () => files().length + sources().length
+  const loading = () =>
+    history.isLoading() || (!links() && stored.isPending && !stored.isError)
+  const hasOlder = () => history.hasNextPage() || history.hasUnrevealedPages()
   const followDesktopLink = useDesktopAppLink()
-  const hasContent = () =>
-    context().files.length +
-      context().sources.length +
-      context().recalled.length >
-    0
   return (
     <div class="conversation-context">
-      <Show when={history.isLoading() && !hasContent()}>
+      <Show when={loading() && total() === 0}>
         <p class="context-note" role="status">
-          <T>Loading chat details…</T>
+          {links() ? <T>Loading links…</T> : <T>Loading files…</T>}
         </p>
       </Show>
       <Show when={history.isError()}>
@@ -90,46 +119,48 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
           </button>
         </p>
       </Show>
-      <Show when={!hasContent() && !history.isLoading() && !history.isError()}>
-        <p class="context-empty">
-          <Show
-            when={history.hasNextPage() || history.hasUnrevealedPages()}
-            fallback={
-              <T>No files, links, or memories used in this chat yet.</T>
-            }
-          >
-            <T>No files, links, or memories in the loaded messages.</T>
-          </Show>
+      <Show when={!links() && stored.isError}>
+        <p class="context-note" role="alert">
+          <T>Couldn’t load this chat’s files.</T>{" "}
+          <button type="button" onClick={() => void stored.refetch()}>
+            <T>Try again</T>
+          </button>
         </p>
       </Show>
-      <Show when={context().files.length + context().sources.length > 0}>
+      <Show
+        when={
+          total() === 0 &&
+          !loading() &&
+          !history.isError() &&
+          (links() || (!stored.isError && !stored.hasNextPage))
+        }
+      >
+        <p class="context-note">
+          {links() ? (
+            hasOlder() ? (
+              <T>No links in the loaded messages.</T>
+            ) : (
+              <T>Links sent in this chat will appear here.</T>
+            )
+          ) : hasOlder() ? (
+            <T>No files in the loaded messages.</T>
+          ) : (
+            <T>Files sent in this chat will appear here.</T>
+          )}
+        </p>
+      </Show>
+      <Show when={total() > 0}>
         <section
           class="chat-library"
-          aria-label={t(msg("Shared in this chat"))}
+          aria-label={links() ? t(msg("Links")) : t(msg("Files"))}
           onClick={followDesktopLink}
         >
-          <div class="library-switch">
-            <button
-              type="button"
-              aria-pressed={!links() ? "true" : "false"}
-              onClick={() => choose("files")}
-            >
-              <T>Files</T> <span>{context().files.length}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={links() ? "true" : "false"}
-              onClick={() => choose("links")}
-            >
-              <T>Links</T> <span>{context().sources.length}</span>
-            </button>
-          </div>
           <Show when={groups().length > 1}>
             <div class="library-groups">
               <button
                 type="button"
                 aria-pressed={!filter() ? "true" : "false"}
-                onClick={() => choose(links() ? "links" : "files")}
+                onClick={() => choose()}
               >
                 <T>Recent</T>
               </button>
@@ -138,9 +169,7 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
                   <button
                     type="button"
                     aria-pressed={filter() === entry()[0] ? "true" : "false"}
-                    onClick={() =>
-                      choose(links() ? "links" : "files", entry()[0])
-                    }
+                    onClick={() => choose(entry()[0])}
                   >
                     {links()
                       ? entry()[0]
@@ -150,15 +179,6 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
                 )}
               </For>
             </div>
-          </Show>
-          <Show when={!files().length && !sources().length}>
-            <p class="context-note">
-              {links() ? (
-                <T>No links in these messages.</T>
-              ) : (
-                <T>No files in these messages.</T>
-              )}
-            </p>
           </Show>
           <For each={files().slice(0, limit())}>
             {(file) => (
@@ -204,26 +224,32 @@ export default function ConversationContext(props: { threadId?: string } = {}) {
               </a>
             )}
           </For>
-          <Show when={files().length + sources().length > 4}>
+          <Show when={total() > 4}>
             <button
               class="context-load-more"
               type="button"
-              onClick={() =>
-                setLimit(
-                  limit() < files().length + sources().length ? limit() + 12 : 4
-                )
-              }
+              onClick={() => setLimit(limit() < total() ? limit() + 12 : 4)}
             >
-              {limit() < files().length + sources().length ? (
-                <T>Show more</T>
-              ) : (
-                <T>Show less</T>
-              )}
+              {limit() < total() ? <T>Show more</T> : <T>Show less</T>}
             </button>
           </Show>
         </section>
       </Show>
-      <Show when={history.hasNextPage() || history.hasUnrevealedPages()}>
+      <Show when={!links() && stored.hasNextPage}>
+        <button
+          class="context-load-more"
+          type="button"
+          disabled={stored.isFetchingNextPage}
+          onClick={() => void stored.fetchNextPage()}
+        >
+          {stored.isFetchingNextPage ? (
+            <T>Loading more…</T>
+          ) : (
+            <T>Load more files</T>
+          )}
+        </button>
+      </Show>
+      <Show when={hasOlder()}>
         <button
           class="context-load-more"
           type="button"
@@ -254,6 +280,7 @@ export function ConversationMemories() {
       <Show when={context().recalled.length > 0}>
         <details class="contact-resource-disclosure">
           <summary>
+            <Brain size={18} aria-hidden="true" />
             <span class="context-memories-label">
               <T>Memories used</T> <span>{context().recalled.length}</span>
             </span>
