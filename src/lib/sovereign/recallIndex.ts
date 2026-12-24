@@ -19,7 +19,13 @@ export type RecallSource = { id: string; version: string; text: string }
 /** Where vectors are kept, encrypted, between unlocks. */
 export type VectorStore = {
   load: () => Promise<Bytes | null>
-  save: (bytes: Bytes) => Promise<void>
+  /**
+   * `pack` leaves out memories that are no longer current, so check them when
+   * nothing can change until the write is done.
+   */
+  save: (
+    pack: (isCurrent: (id: string, version: string) => boolean) => Bytes
+  ) => Promise<void>
 }
 type Entry = {
   version: string
@@ -107,20 +113,25 @@ export function createRecallIndex(store?: VectorStore) {
    */
   async function save() {
     if (!store) return
+    const before = { onDisk, unsaved }
     unsaved = 0
     onDisk = new Map([...entries].map(([id, { version }]) => [id, version]))
+    const vectors = new Map(
+      [...entries].map(([id, { version, length, passages }]) => [
+        id,
+        { version, length, vectors: passages.map((p) => p.vector) },
+      ])
+    )
     try {
-      await store.save(
-        packVectors(
-          new Map(
-            [...entries].map(([id, { version, length, passages }]) => [
-              id,
-              { version, length, vectors: passages.map((p) => p.vector) },
-            ])
-          )
-        )
-      )
+      await store.save((isCurrent) => {
+        for (const [id, { version }] of vectors)
+          if (!isCurrent(id, version)) vectors.delete(id)
+        return packVectors(vectors)
+      })
     } catch {
+      // Tried again with the next question or conversation.
+      onDisk = before.onDisk
+      unsaved += before.unsaved
       console.warn("Sovereign Memory: search not saved")
     }
   }

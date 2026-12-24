@@ -578,3 +578,52 @@ it("does not return a conversation once the view has locked", async () => {
   expect(outcomes).toContain("refused")
   expect(outcomes).not.toContain("leaked")
 })
+it("does not save the vector of a memory removed while it was prepared", async () => {
+  const uid = "synthetic-forget",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const inner = createMemoryDeviceStore()
+  const loading = Promise.withResolvers<void>()
+  const forgotten = Promise.withResolvers<void>()
+  const saved = Promise.withResolvers<Bytes>()
+  const ctx = {
+    uid,
+    store: {
+      ...inner,
+      // Preparing has its list of memories by now, and waits here.
+      readVectors: async () => {
+        loading.resolve()
+        await forgotten.promise
+        return null
+      },
+      writeVectors: async (_: string, bytes: Bytes | null) => {
+        if (bytes) saved.resolve(bytes)
+      },
+    },
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const records = Array.from({ length: 100 }, (_, i) => ({
+    id: "r" + i,
+    prompt: "q",
+    response: "a",
+    title: "",
+    description: "",
+  }))
+  api.mockImplementation(async (url: string) =>
+    url.includes("private-memory-page")
+      ? { next: "", asOf: "t", records }
+      : { enabled: true }
+  )
+  await recall.migrate(() => {})
+  await loading.promise
+  await recall.forget(["personal-import:v1:r7"])
+  forgotten.resolve()
+  const vectors = unpackVectors(await saved.promise)
+  expect(vectors.size).toBe(99)
+  expect(vectors.has("personal-import:v1:r7")).toBe(false)
+})

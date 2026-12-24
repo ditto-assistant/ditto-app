@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest"
 import { type Bytes, utf8 } from "./bytes"
-import { createRecallIndex, type RecallSource } from "./recallIndex"
+import {
+  createRecallIndex,
+  type RecallSource,
+  type VectorStore,
+} from "./recallIndex"
 import { packVectors, unpackVectors } from "./recallVectors"
 
 const guard = () => {}
@@ -21,8 +25,8 @@ function store(initial: Bytes | null = null) {
   return {
     disk,
     load: async () => disk.bytes,
-    save: async (bytes: Bytes) => {
-      disk.bytes = bytes
+    save: async (pack: Parameters<VectorStore["save"]>[0]) => {
+      disk.bytes = pack(() => true)
       disk.saves++
     },
   }
@@ -73,6 +77,21 @@ it("removes the vectors of a deleted or replaced memory", async () => {
   expect(unpackVectors(kept.disk.bytes!).has("m99")).toBe(false)
   await createRecallIndex(kept).prepare(rows(99), embedder(), guard)
   expect(kept.disk.saves).toBe(2)
+})
+
+it("saves again after a failed save", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  const kept = store()
+  const save = vi
+    .fn(kept.save)
+    .mockImplementationOnce(() => Promise.reject(new Error("full")))
+  const { prepare } = createRecallIndex({ ...kept, save })
+  await prepare(rows(100), embedder(), guard)
+  expect(kept.disk.bytes).toBeNull()
+  await prepare(rows(100), embedder(), guard)
+  expect(unpackVectors(kept.disk.bytes!).size).toBe(100)
+  await prepare(rows(100), embedder(), guard)
+  expect(save).toHaveBeenCalledTimes(2)
 })
 
 it("still searches when the store fails, and never waits for it to save", async () => {

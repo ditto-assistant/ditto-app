@@ -97,9 +97,10 @@ const CANDIDATES = 20
 const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
 
 /** What recall may search in one record, or null for any other record. */
+const versionOf = (m: LocalMemory) => m.updatedAt + ":" + m.deviceId
 function recallSource(m: LocalMemory): RecallSource | null {
   const { id } = m
-  const version = m.updatedAt + ":" + m.deviceId
+  const version = versionOf(m)
   if (id.startsWith("about-you:v1:")) {
     const f = MemoryFactSchema.parse(m.value)
     return { id, version, text: [f.topic, f.entity, f.value].join(" ") }
@@ -411,11 +412,20 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   }
   const { search, prepare } = createRecallIndex({
     load: async () => (await ctx.store.readVectors?.(ctx.uid)) ?? null,
-    // The lock keeps this from landing after another tab wipes the vault.
-    save: (vectors) =>
+    // A memory may have been removed, here or in another tab, while its vector
+    // was worked out. Under the lock nothing changes between check and write.
+    save: (pack) =>
       withDeviceLock(ctx.uid, async () => {
+        if (!ctx.store.writeVectors) return
+        const current = new Map<string, string>()
+        for (const m of await ctx.store.readMemories(ctx.uid))
+          if (m.namespaceId === ns && !m.deleted)
+            current.set(m.id, versionOf(m))
         check()
-        await ctx.store.writeVectors?.(ctx.uid, vectors)
+        await ctx.store.writeVectors(
+          ctx.uid,
+          pack((id, version) => current.get(id) === version)
+        )
       }),
   })
   /** Whether this device may send excerpts to the server to be ordered. */
