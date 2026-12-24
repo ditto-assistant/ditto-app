@@ -1098,6 +1098,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         <Button
           variant="outline"
           size="sm"
+          class="h-auto min-h-8 max-w-full whitespace-normal py-1"
           onClick={() => void history.refetch()}
         >
           <T>Retry activity</T>
@@ -1271,10 +1272,11 @@ function IssueEditor(props: { item: Todo }) {
             <T>This issue changed. Copy your edits before reopening it.</T>
           </p>
         </Show>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             size="sm"
             type="submit"
+            class="h-auto min-h-8 max-w-full whitespace-normal py-1"
             disabled={
               conflict() || !changed() || !title().trim() || update.isPending
             }
