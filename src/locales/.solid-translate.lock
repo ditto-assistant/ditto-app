@@ -83841,6 +83841,278 @@
     "Ditto couldn’t finish this export. Try again in a few minutes.": {
       "hash": "746b5e00222605e7",
       "source": "Ditto couldn’t finish this export. Try again in a few minutes."
+    },
+    "Add links to to-dos more easily": {
+      "source": "Add links to to-dos more easily",
+      "hash": "8e453aded93b7513"
+    },
+    "Cancel a cell edit without closing the workbook": {
+      "source": "Cancel a cell edit without closing the workbook",
+      "hash": "e60a7455a09e5a5c"
+    },
+    "Choose memories with confidence": {
+      "source": "Choose memories with confidence",
+      "hash": "15da3e726e82d260"
+    },
+    "Clearer to-do activity": {
+      "source": "Clearer to-do activity",
+      "hash": "8fc76c8c6ca4a2e8"
+    },
+    "Clearer upload confirmations": {
+      "source": "Clearer upload confirmations",
+      "hash": "88e97f41f4debbd5"
+    },
+    "Comments with available actions can now be edited or deleted by their author from to-do activity. Use Cmd/Ctrl+Enter to post a comment or save an edit.": {
+      "source": "Comments with available actions can now be edited or deleted by their author from to-do activity. Use Cmd/Ctrl+Enter to post a comment or save an edit.",
+      "hash": "6f6fc178c4f54cb7"
+    },
+    "Confirm uploads by file name": {
+      "source": "Confirm uploads by file name",
+      "hash": "8d9e6caed0e20a11"
+    },
+    "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.": {
+      "source": "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.",
+      "hash": "7809f973a4fa3b23"
+    },
+    "Documents and spreadsheets created from the Library now open with the cursor in the page or first cell. The rename field shows the file title, making it easier to give your file a name.": {
+      "source": "Documents and spreadsheets created from the Library now open with the cursor in the page or first cell. The rename field shows the file title, making it easier to give your file a name.",
+      "hash": "ed07f6734e12595a"
+    },
+    "Edit or delete your comments": {
+      "source": "Edit or delete your comments",
+      "hash": "86a38e517b67b346"
+    },
+    "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.": {
+      "source": "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.",
+      "hash": "e76975fde488cc3a"
+    },
+    "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.": {
+      "source": "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.",
+      "hash": "162ee776f99e99e4"
+    },
+    "Find referral details more easily": {
+      "source": "Find referral details more easily",
+      "hash": "b7ad3c8f48bce3e4"
+    },
+    "Find won't-do to-dos on the board": {
+      "source": "Find won't-do to-dos on the board",
+      "hash": "4b90a9330af4a785"
+    },
+    "Focus the link field with room to type": {
+      "source": "Focus the link field with room to type",
+      "hash": "644909713cece7f6"
+    },
+    "Get clearer plan details": {
+      "source": "Get clearer plan details",
+      "hash": "44f7f5b56601199a"
+    },
+    "Get to the referral rules without repetition": {
+      "source": "Get to the referral rules without repetition",
+      "hash": "3145c1b31821a3e6"
+    },
+    "Hear search and filter results": {
+      "source": "Hear search and filter results",
+      "hash": "7541c988aafde29f"
+    },
+    "Import memories with clearer feedback": {
+      "source": "Import memories with clearer feedback",
+      "hash": "855d02773ee6af9f"
+    },
+    "Keep focus when removing a favorite": {
+      "source": "Keep focus when removing a favorite",
+      "hash": "cf7488b013a106ec"
+    },
+    "Keep keyboard focus when a reply ends": {
+      "source": "Keep keyboard focus when a reply ends",
+      "hash": "92f1c76cff1d0ca7"
+    },
+    "Keep keyboard focus while editing instructions": {
+      "source": "Keep keyboard focus while editing instructions",
+      "hash": "fb598744992ca5ea"
+    },
+    "Keep track of won't-do to-dos": {
+      "source": "Keep track of won't-do to-dos",
+      "hash": "b4cf170552d4f64d"
+    },
+    "Keep your place in Favorites": {
+      "source": "Keep your place in Favorites",
+      "hash": "1212bd874f139a7d"
+    },
+    "Keep your place in Instructions": {
+      "source": "Keep your place in Instructions",
+      "hash": "36b4dae8d43e08b8"
+    },
+    "Keep your place in the composer": {
+      "source": "Keep your place in the composer",
+      "hash": "28a10fa437ac22c3"
+    },
+    "Keep your place while paging through receipts": {
+      "source": "Keep your place while paging through receipts",
+      "hash": "22ba877917dc01b5"
+    },
+    "Keep your place while selecting memories": {
+      "source": "Keep your place while selecting memories",
+      "hash": "d6530fbf5c371c28"
+    },
+    "Keep your workbook open while editing": {
+      "source": "Keep your workbook open while editing",
+      "hash": "691a02d6e0f46f84"
+    },
+    "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.": {
+      "source": "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.",
+      "hash": "2611dcf165e00a02"
+    },
+    "Know what Library search finds": {
+      "source": "Know what Library search finds",
+      "hash": "32f4d8b02038ed25"
+    },
+    "Library search and filters now announce the number of matches, or when nothing matches. Clearing a search or filter also keeps keyboard focus in the Library so you can continue browsing.": {
+      "source": "Library search and filters now announce the number of matches, or when nothing matches. Clearing a search or filter also keeps keyboard focus in the Library so you can continue browsing.",
+      "hash": "9d3a4acd86f440c7"
+    },
+    "Load tools when you need them": {
+      "source": "Load tools when you need them",
+      "hash": "062513a2d0a99eb9"
+    },
+    "Manage spreadsheets while they’re open": {
+      "source": "Manage spreadsheets while they’re open",
+      "hash": "2eaa27d0674dc7c7"
+    },
+    "Manage your to-do comments": {
+      "source": "Manage your to-do comments",
+      "hash": "5b2cace2f9faaa9c"
+    },
+    "Memories saved by a notification or agent now appear as messages from their source instead of looking like messages you wrote yourself.": {
+      "source": "Memories saved by a notification or agent now appear as messages from their source instead of looking like messages you wrote yourself.",
+      "hash": "e7e81aefea62cf48"
+    },
+    "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.": {
+      "source": "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.",
+      "hash": "e52f66fbe3a76c43"
+    },
+    "Plan choices now identify each option by name and describe the current plan, its price, and what’s included. The Current label also stays together on narrow cards, with long plan names wrapping instead.": {
+      "source": "Plan choices now identify each option by name and describe the current plan, its price, and what’s included. The Current label also stays together on narrow cards, with long plan names wrapping instead.",
+      "hash": "13c7e3f0a9380146"
+    },
+    "Pressing Escape in the formula bar now cancels the edit and returns you to the cell, without closing the spreadsheet.": {
+      "source": "Pressing Escape in the formula bar now cancels the edit and returns you to the cell, without closing the spreadsheet.",
+      "hash": "bf35ab9969204887"
+    },
+    "Read model names at a glance": {
+      "source": "Read model names at a glance",
+      "hash": "70ec5c2fbf716099"
+    },
+    "Receipt details now show readable model names instead of raw model identifiers, making it easier to see what each charge was for.": {
+      "source": "Receipt details now show readable model names instead of raw model identifiers, making it easier to see what each charge was for.",
+      "hash": "7a057d48212a2b46"
+    },
+    "Rename or delete from the spreadsheet": {
+      "source": "Rename or delete from the spreadsheet",
+      "hash": "ec277b6dfcbdbb3a"
+    },
+    "Review receipts more easily": {
+      "source": "Review receipts more easily",
+      "hash": "88f03261da2b315a"
+    },
+    "See a clear reason when an export fails": {
+      "source": "See a clear reason when an export fails",
+      "hash": "3ad194a998a8aea9"
+    },
+    "See what changed in a to-do": {
+      "source": "See what changed in a to-do",
+      "hash": "5d47dd866d5a81d1"
+    },
+    "See where saved memories came from": {
+      "source": "See where saved memories came from",
+      "hash": "55b10566c07bad44"
+    },
+    "See which fee is selected": {
+      "source": "See which fee is selected",
+      "hash": "c0263fb4006cec6f"
+    },
+    "Show the source of saved memories": {
+      "source": "Show the source of saved memories",
+      "hash": "c7f130e5e4a8b219"
+    },
+    "Start editing as a file opens": {
+      "source": "Start editing as a file opens",
+      "hash": "2be8f05c955167f5"
+    },
+    "Start editing new files right away": {
+      "source": "Start editing new files right away",
+      "hash": "1ab975728b9b2f45"
+    },
+    "The app flags malformed pasted JSON beside the text field before upload. If an import job fails, you’ll see a readable explanation and can try again without losing the source or your input.": {
+      "source": "The app flags malformed pasted JSON beside the text field before upload. If an import job fails, you’ll see a readable explanation and can try again without losing the source or your input.",
+      "hash": "bb03ec7d830a0340"
+    },
+    "The Export & backup page now explains export failures in plain language instead of showing internal error text. If an import loses its connection, the notification also avoids displaying raw request details.": {
+      "source": "The Export & backup page now explains export failures in plain language instead of showing internal error text. If an import loses its connection, the notification also avoids displaying raw request details.",
+      "hash": "b26000d9b32055d0"
+    },
+    "The receipt list now keeps keyboard focus on its paging controls as you move between pages, so you can continue browsing without losing your place.": {
+      "source": "The receipt list now keeps keyboard focus on its paging controls as you move between pages, so you can continue browsing without losing your place.",
+      "hash": "1b82e29eec489f7c"
+    },
+    "The Rewards section no longer repeats the referral introduction. Its steps explain what qualifies and when you receive credits.": {
+      "source": "The Rewards section no longer repeats the referral introduction. Its steps explain what qualifies and when you receive credits.",
+      "hash": "71fe3f92d1160dbd"
+    },
+    "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.": {
+      "source": "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.",
+      "hash": "b940b67166a0e894"
+    },
+    "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.": {
+      "source": "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.",
+      "hash": "321c011e8fa7b023"
+    },
+    "Understand and retry failed imports": {
+      "source": "Understand and retry failed imports",
+      "hash": "a053b01515373ec9"
+    },
+    "Understand memory export issues": {
+      "source": "Understand memory export issues",
+      "hash": "e782e9db5be1dcd9"
+    },
+    "Understand your plan options": {
+      "source": "Understand your plan options",
+      "hash": "10442ac88206a185"
+    },
+    "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.": {
+      "source": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.",
+      "hash": "1e88c117e9565e91"
+    },
+    "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.": {
+      "source": "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.",
+      "hash": "9cab11a62fce781a"
+    },
+    "Word document support, billing and usage details, and workflow forms now load when you use them instead of during initial startup. This reduces the code the app needs to load before you get started.": {
+      "source": "Word document support, billing and usage details, and workflow forms now load when you use them instead of during initial startup. This reduces the code the app needs to load before you get started.",
+      "hash": "0da57a2176c83839"
+    },
+    "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.": {
+      "source": "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.",
+      "hash": "556042250ee34276"
+    },
+    "Clearer Teleport settings": {
+      "hash": "82c5298b9e4f8d9e",
+      "source": "Clearer Teleport settings"
+    },
+    "Read mirror names at a glance": {
+      "hash": "5170763952c47290",
+      "source": "Read mirror names at a glance"
+    },
+    "See setup steps only when your plan allows Teleport": {
+      "hash": "045af00be4552518",
+      "source": "See setup steps only when your plan allows Teleport"
+    },
+    "Teleport mirrors now use straightforward labels, such as Ditto storage and Ditto backup, instead of technical provider names.": {
+      "hash": "357c7602cec29ef1",
+      "source": "Teleport mirrors now use straightforward labels, such as Ditto storage and Ditto backup, instead of technical provider names."
+    },
+    "Terminal setup steps are now hidden on plans that don't include Teleport, so the page shows instructions only when you can use them.": {
+      "hash": "fc204c5ef6816f5c",
+      "source": "Terminal setup steps are now hidden on plans that don't include Teleport, so the page shows instructions only when you can use them."
     }
   }
 }
