@@ -422,6 +422,25 @@ export default function WorkbookEditor(props: {
       ])
     )
   }
+  /**
+   * Escape in the formula bar drops the edit and goes back to the cell. The
+   * file viewer closes the workbook on an unclaimed Escape, so that takes a
+   * second press.
+   */
+  const cancelEdit = (event: KeyboardEvent) => {
+    const wasEditing = editing()
+    setEditing(false)
+    setInput(String(rawValue(selected().row, selected().column) ?? ""))
+    setRowStart(Math.floor((selected().row - 1) / 100) * 100 + 1)
+    // Leaving the formula bar commits, so the edit has to be gone first.
+    flush()
+    const cell = document.querySelector<HTMLElement>(
+      ".workbook-grid .is-selected"
+    )
+    cell?.focus()
+    if (wasEditing || (cell && document.activeElement === cell))
+      event.preventDefault()
+  }
   const select = (row: number, column: number, extend = false) => {
     commit()
     setRangeEnd({ row, column })
@@ -1874,7 +1893,11 @@ export default function WorkbookEditor(props: {
               event.preventDefault()
               jumpToRange(nameBox())
             }
-            if (event.key === "Escape") setNameBox("")
+            // Claiming Escape keeps the file viewer from closing the workbook.
+            if (event.key === "Escape" && !event.isComposing && nameBox()) {
+              event.preventDefault()
+              setNameBox("")
+            }
           }}
         />
         <span aria-hidden="true">ƒx</span>
@@ -1893,12 +1916,7 @@ export default function WorkbookEditor(props: {
               commit()
               select(Math.min(5000, selected().row + 1), selected().column)
             }
-            if (event.key === "Escape") {
-              setEditing(false)
-              setInput(
-                String(rawValue(selected().row, selected().column) ?? "")
-              )
-            }
+            if (event.key === "Escape" && !event.isComposing) cancelEdit(event)
           }}
         />
       </div>
