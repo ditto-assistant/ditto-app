@@ -8,6 +8,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { useMutation } from "@tanstack/solid-query"
 import {
   ArrowLeft,
@@ -139,6 +140,15 @@ export default function WorkbookEditor(props: {
   artifactAgentId?: string
   artifactRevision?: number
   canSave?: boolean
+  /**
+   * The file viewer's own title, file actions button and actions menu. The
+   * workbook covers the viewer's header, so it shows them in its own.
+   */
+  fileTitle?: () => JSX.Element
+  fileActions?: () => JSX.Element
+  fileMenu?: () => JSX.Element
+  /** The file's name is being edited, so its title shows even over a copy. */
+  renamingFile?: boolean
 }) {
   const { user } = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
@@ -166,6 +176,7 @@ export default function WorkbookEditor(props: {
   const [dirty, setDirty] = createSignal(false)
   const [saveConflict, setSaveConflict] = createSignal(false)
   let hydratedScope = ""
+  let baseContent: string | undefined
   const conflictMessage =
     "The Library version changed. Your edits are safe locally. Download a copy before reopening the latest version."
   const [name, setName] = createSignal("Untitled.xlsx")
@@ -1117,7 +1128,9 @@ export default function WorkbookEditor(props: {
       setHydrated(true)
       setLocalRecoveryNotice(legacyLocal)
       setBook(workbook)
-      setName(saved?.name ?? sourceFilename ?? "Untitled.xlsx")
+      // The Library name wins over the one stored on this device, which can
+      // predate a rename.
+      setName(sourceFilename ?? saved?.name ?? "Untitled.xlsx")
       setSheetName(
         workbook.worksheets.find((sheet) => sheet.state === "visible")?.name ??
           "Sheet1"
@@ -1155,6 +1168,16 @@ export default function WorkbookEditor(props: {
   onSettled(() => {
     void restore()
   })
+  // Remember what the open revision holds, to tell a rename from an edit.
+  createEffect(
+    () =>
+      props.artifactRevision === baseRevision()
+        ? props.initialContent
+        : undefined,
+    (content) => {
+      if (content !== undefined) baseContent = content
+    }
+  )
   createEffect(
     () =>
       JSON.stringify([
@@ -1175,6 +1198,24 @@ export default function WorkbookEditor(props: {
         (cloudSaving() || props.artifactRevision === baseRevision())
       )
         return
+      // A rename or move bumps the revision without touching the cells. Take
+      // the new name and keep the open workbook, its undo history and edits.
+      if (
+        hydrated() &&
+        graph().ready &&
+        scope() === hydratedScope &&
+        props.artifactId &&
+        !isCopy() &&
+        !saveConflict() &&
+        baseContent !== undefined &&
+        props.initialContent === baseContent
+      ) {
+        setBaseRevision(props.artifactRevision)
+        if (props.initialFilename) setName(props.initialFilename)
+        flush()
+        persist(true)
+        return
+      }
       if (hydrated() && scope() === hydratedScope && dirty()) {
         if (
           props.artifactId &&
@@ -1356,7 +1397,12 @@ export default function WorkbookEditor(props: {
           <ArrowLeft size={20} />
         </button>
         <div class="preview-identity">
-          <span class="preview-title">{name()}</span>
+          <Show
+            when={props.fileTitle && (!isCopy() || props.renamingFile)}
+            fallback={<span class="preview-title">{name()}</span>}
+          >
+            {props.fileTitle!()}
+          </Show>
         </div>
         <div class="preview-actions">
           <span class="preview-status">{status()}</span>
@@ -1429,8 +1475,10 @@ export default function WorkbookEditor(props: {
           >
             <PanelRight size={18} />
           </button>
+          {props.fileActions?.()}
         </div>
       </header>
+      {props.fileMenu?.()}
       <div
         class="doc-toolbar workbook-toolbar"
         role="toolbar"

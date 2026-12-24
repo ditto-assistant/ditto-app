@@ -8,6 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
@@ -108,12 +109,24 @@ vi.mock("../workbook/WorkbookEditor", async () => {
     mocks.releaseWorkbook = resolve
   })
   return {
-    default: (props: { sourceId?: string; artifactId?: string }) => (
+    default: (props: {
+      sourceId?: string
+      artifactId?: string
+      initialFilename?: string
+      fileTitle?: () => JSX.Element
+      fileActions?: () => JSX.Element
+      fileMenu?: () => JSX.Element
+    }) => (
       <div
         data-testid="workbook-ready"
         data-source-id={props.sourceId}
         data-artifact-id={props.artifactId}
-      />
+        data-filename={props.initialFilename}
+      >
+        {props.fileTitle?.()}
+        {props.fileActions?.()}
+        {props.fileMenu?.()}
+      </div>
     ),
   }
 })
@@ -845,6 +858,195 @@ describe("FilePreview", () => {
     )
     expect(editor).not.toHaveAttribute("data-artifact-id")
   })
+  describe("an open spreadsheet", () => {
+    const sheet = {
+      ...artifact,
+      title: "Untitled.xlsx",
+      path: "workbooks/1b2f.md",
+      metadata: { workbookFormat: "xlsx", workbookFilename: "Untitled.xlsx" },
+    }
+    const excelFile = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    const openSheet = async (file: AgentArtifact, onBack = vi.fn()) => {
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={onBack}
+        />
+      ))
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      mocks.releaseWorkbook?.()
+      const editor = within(await screen.findByTestId("workbook-ready"))
+      // The viewer's own header is covered, so nothing may stay behind in it.
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: `Rename ${file.title}` })
+        ).toHaveLength(1)
+      )
+      return { editor, onBack }
+    }
+
+    it.each([
+      ["Budget.xlsx", "Budget.xlsx"],
+      ["Budget", "Budget.xlsx"],
+      ["Budget v1.final", "Budget v1.final.xlsx"],
+    ])("renames to %s from the workbook's header", async (typed, title) => {
+      const { editor } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+      )
+      const input = editor.getByRole("textbox", {
+        name: "File name",
+      }) as HTMLInputElement
+      expect(document.activeElement).toBe(input)
+      expect(input).toHaveValue("Untitled.xlsx")
+      expect(input.selectionEnd).toBe("Untitled".length)
+      await fireEvent.input(input, { target: { value: typed } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title,
+          path: `workbooks/${title}.md`,
+          baseRevision: 3,
+        })
+      )
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+        )
+      )
+    })
+
+    it.each(["Untitled", "  ", ".xlsx"])(
+      "leaves the name alone when %j is entered",
+      async (typed) => {
+        const { editor } = await openSheet(sheet)
+        await fireEvent.click(
+          editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+        )
+        const input = editor.getByRole("textbox", { name: "File name" })
+        await fireEvent.input(input, { target: { value: typed } })
+        await fireEvent.keyDown(input, { key: "Enter" })
+        expect(mocks.rename).not.toHaveBeenCalled()
+      }
+    )
+
+    it("cancels only the rename on Escape", async () => {
+      const { editor, onBack } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+      )
+      await fireEvent.keyDown(
+        editor.getByRole("textbox", { name: "File name" }),
+        { key: "Escape" }
+      )
+      expect(editor.queryByRole("textbox", { name: "File name" })).toBeNull()
+      expect(mocks.rename).not.toHaveBeenCalled()
+      expect(onBack).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["a Library workbook", sheet],
+      ["an Excel file", excelFile],
+    ])("deletes %s from its actions menu", async (_, file) => {
+      const { editor, onBack } = await openSheet(file)
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: `More file actions for ${file.title}`,
+        })
+      )
+      const menu = await editor.findByRole("menu", { name: "File actions" })
+      // Actions on the text stored behind the cells have no place here.
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent)
+      ).toEqual(["Details", "Rename", "Copy path", "Delete"])
+      await fireEvent.click(
+        within(menu).getByRole("menuitem", { name: "Delete" })
+      )
+      await fireEvent.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "Delete",
+        })
+      )
+      expect(mocks.remove).toHaveBeenCalledWith(
+        expect.objectContaining({ artifactId: file.id })
+      )
+      await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    })
+
+    it("calls the file a spreadsheet in Details", async () => {
+      const { editor } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: "More file actions for Untitled.xlsx",
+        })
+      )
+      await fireEvent.click(
+        await editor.findByRole("menuitem", { name: "Details" })
+      )
+      const details = await screen.findByRole("dialog")
+      expect(within(details).getByText("Spreadsheet")).toBeInTheDocument()
+      expect(within(details).queryByText("Markdown")).toBeNull()
+    })
+
+    it("opens under its Library title after a rename", async () => {
+      const { editor } = await openSheet({ ...sheet, title: "Budget.xlsx" })
+      expect(
+        editor.getByRole("button", { name: "Rename Budget.xlsx" })
+      ).toBeInTheDocument()
+      expect(screen.getByTestId("workbook-ready")).toHaveAttribute(
+        "data-filename",
+        "Budget.xlsx"
+      )
+    })
+
+    it("offers neither rename nor delete on a read-only spreadsheet", async () => {
+      mocks.read.data = {
+        artifact: { ...sheet, editable: false },
+        content: "",
+        revision: 3,
+      }
+      const readOnly = { ...sheet, editable: false }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: readOnly.id,
+            agentId: readOnly.agentId,
+            artifact: readOnly,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      mocks.releaseWorkbook?.()
+      const editor = within(await screen.findByTestId("workbook-ready"))
+      expect(
+        editor.getByRole("button", { name: "File: Untitled.xlsx" })
+      ).toBeDisabled()
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: "More file actions for Untitled.xlsx",
+        })
+      )
+      await editor.findByRole("menu", { name: "File actions" })
+      expect(editor.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+      expect(editor.queryByRole("menuitem", { name: "Delete" })).toBeNull()
+    })
+  })
+
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".preview-bar")).toHaveLength(1)

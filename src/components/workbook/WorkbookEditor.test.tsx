@@ -87,7 +87,11 @@ function mount(canSave: boolean | (() => boolean) = true) {
 async function seedDraft(
   baseRevision?: number,
   dirty?: boolean,
-  overrides: { isCopy?: boolean; copyArtifactId?: string } = {},
+  overrides: {
+    isCopy?: boolean
+    copyArtifactId?: string
+    sourceIdentity?: string
+  } = {},
   artifactKey = "qa-workbook"
 ) {
   const book = newWorkbook()
@@ -1253,6 +1257,71 @@ describe("Workbook editor persistence and permissions", () => {
       expect(mocks.update).not.toHaveBeenCalled()
     }
   )
+  it("takes a rename without reloading, and saves edits onto it", async () => {
+    const [file, setFile] = createSignal({ revision: 3, name: "QA.xlsx" })
+    const content = "# QA.xlsx"
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={file().revision}
+        initialFilename={file().name}
+        initialContent={content}
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Keep me" } })
+    await fireEvent.blur(formula)
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+
+    setFile({ revision: 4, name: "Budget.xlsx" })
+    flush()
+    expect(previewBar().getByText("Budget.xlsx")).toBeVisible()
+    expect(screen.queryByText(/Library version changed/i)).toBeNull()
+    expect(
+      firstRow().getByRole("button", { name: "A1: Keep me" })
+    ).toBeVisible()
+    expect(
+      toolbar().getByRole("button", { name: "Undo workbook changes" })
+    ).toBeEnabled()
+
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ baseRevision: 4, title: "Budget.xlsx" })
+    )
+  })
+  it("shows the file's title and actions, but names an unsaved copy itself", async () => {
+    await seedDraft(3, true, {
+      isCopy: true,
+      sourceIdentity: JSON.stringify(["artifact", "main", "qa-workbook"]),
+    })
+    const [renaming, setRenaming] = createSignal(false)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={3}
+        initialFilename="Library.xlsx"
+        fileTitle={() => <button>Rename Library.xlsx</button>}
+        fileActions={() => <button>More</button>}
+        renamingFile={renaming()}
+      />
+    ))
+    expect(previewBar().getByRole("button", { name: "More" })).toBeVisible()
+    await waitFor(() => expect(previewBar().getByText("QA.xlsx")).toBeVisible())
+    expect(previewBar().queryByText("Rename Library.xlsx")).toBeNull()
+    // Renaming the original from the actions menu still needs its field.
+    setRenaming(true)
+    flush()
+    expect(previewBar().getByText("Rename Library.xlsx")).toBeVisible()
+  })
   it("holds a dirty open workbook when another revision arrives", async () => {
     const [remoteRevision, setRemoteRevision] = createSignal(3)
     render(() => (

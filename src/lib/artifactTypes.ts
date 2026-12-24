@@ -127,6 +127,11 @@ export const isDocxArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+/** An Excel file, or a workbook the Library stores as text with metadata. */
+export const isSpreadsheetArtifact = (artifact: AgentArtifact) =>
+  artifact.metadata?.workbookFormat === "xlsx" ||
+  artifactExtension(artifact) === "xlsx"
+
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
   const metadata = artifact.metadata as Record<string, unknown> | undefined
@@ -566,6 +571,7 @@ export const getArtifactKindLabel = (
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"
+  if (isSpreadsheetArtifact(artifact)) return "Spreadsheet"
   if (isVideoArtifact(artifact, attachment)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"
