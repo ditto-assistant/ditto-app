@@ -44,3 +44,20 @@ describe("docked chat details on desktop", () => {
     )
   })
 })
+
+describe("docked notifications on desktop", () => {
+  it("shares one width rule with chat details and fills the same height", () => {
+    expect(shell).toMatch(
+      /\.shell-stage,\s*\.header-notifications-drawer\[data-docked="true"\]\s*\{\s*--inspector-width:/
+    )
+    expect(shell).toMatch(
+      /\.shell-stage\[data-resized\],\s*\.header-notifications-drawer\[data-docked="true"\]\[data-resized\]\s*\{\s*--inspector-width:/
+    )
+    const panel = shell.match(
+      /#v2-top-drawer-root \.header-notifications-drawer\[data-docked="true"\]\s*\{([^}]*)\}/
+    )?.[1]
+    expect(panel).toContain("top: 0 !important;")
+    expect(panel).toContain("width: var(--inspector-width) !important;")
+    expect(panel).toContain("height: 100dvh;")
+  })
+})

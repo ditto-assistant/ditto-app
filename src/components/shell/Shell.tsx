@@ -1,5 +1,7 @@
 import { activePersonalPRThreadId } from "@/lib/codeThreads"
-import { ChevronLeft, MessageCircle, Minus } from "lucide-solid"
+import { ChevronLeft, Info, MessageCircle, Minus } from "lucide-solid"
+import { PanelDivider } from "@/components/shell/PanelDivider"
+import { setNotificationsDock } from "@/lib/notificationsDock"
 import {
   FLAG_ANDROID_RENDERING_STABILITY,
   FLAG_FOLD_THREADS,
@@ -532,6 +534,28 @@ export default function Shell(props: ShellProps) {
     enabled: () => floating() && !nativeChat() && !chatYielded(),
   })
   const docked = () => stageWidth() >= 720 && !floating()
+  // Notifications share the docked column on desktop, at the same width.
+  createEffect(
+    () =>
+      isDesktop() && docked()
+        ? {
+            available: stageWidth(),
+            width: panelWidth(),
+            resize: (width: number | undefined) => {
+              setPanelWidth(width)
+            },
+            besidePage: conversationSurface(),
+          }
+        : undefined,
+    (dock) => {
+      setNotificationsDock(dock)
+    }
+  )
+  onCleanup(() => setNotificationsDock(undefined))
+  const panelBesidePage = () =>
+    docked() &&
+    (rightSidebarOpen() ||
+      (isDesktop() && conversationSurface() && notificationsPopoverOpen()))
   createEffect(showDockedLocalBrowser, (open) => {
     if (!open) setBrowserFull(false)
   })
@@ -1411,7 +1435,7 @@ export default function Shell(props: ShellProps) {
           }}
           class="shell-stage"
           data-resized={panelWidth() ? "true" : undefined}
-          data-docked={docked() && rightSidebarOpen() ? "true" : undefined}
+          data-docked={panelBesidePage() ? "true" : undefined}
           data-floating={
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
@@ -2151,7 +2175,9 @@ function ShellHeader(props: {
     headerSearchOpen()
       ? "search"
       : notificationsPopoverOpen()
-        ? "notifications"
+        ? props.docked && props.isDesktop
+          ? "notifications-docked"
+          : "notifications"
         : contextDrawerOpen()
           ? "context"
           : "idle"
@@ -2160,7 +2186,7 @@ function ShellHeader(props: {
     if (searchOpen) toggleNotificationsPopover(false)
   })
   // The agent name in the middle of the bar is the details button (Grok
-  // Bot's pattern): one control instead of a title plus an info icon.
+  // Bot's pattern). The info icon inside it says that it opens something.
   const detailsFromTitle = () => isThread() && chrome.shows("chat-tools")
   const toggleDetails = (
     event: MouseEvent & { currentTarget: HTMLElement }
@@ -2470,6 +2496,7 @@ function ShellHeader(props: {
                 >
                   <span class="ditto-local-badge">Local</span>
                 </Show>
+                <Info class="header-title-info" size={15} aria-hidden="true" />
               </button>
             </Show>
           </div>
@@ -2511,6 +2538,7 @@ function ShellHeader(props: {
           >
             <Show when={props.docked}>
               <PanelDivider
+                label={t(msg("Resize chat details"))}
                 available={props.available}
                 resize={props.resizePanel}
               />
@@ -2616,59 +2644,5 @@ function MobileSidebar(props: {
         />
       </div>
     </div>
-  )
-}
-
-function PanelDivider(props: {
-  available: number
-  resize: (width: number | undefined) => void
-}) {
-  const t = useT()
-  const max = () => props.available - 380
-  const resize = (width: number) =>
-    props.resize(Math.round(Math.max(320, Math.min(max(), width))))
-  let start = 0
-  const [size, setSize] = createSignal(320)
-  let handle: HTMLDivElement | undefined
-  onSettled(() => {
-    if (!handle?.parentElement || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver((entries) => {
-      if (entries[0]) setSize(Math.round(entries[0].contentRect.width))
-    })
-    observer.observe(handle.parentElement)
-    return () => observer.disconnect()
-  })
-  return (
-    <div
-      ref={(el) => {
-        handle = el
-      }}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t(msg("Resize chat details"))}
-      aria-valuemin={320}
-      aria-valuemax={max()}
-      aria-valuenow={size()}
-      tabindex={0}
-      class="details-divider"
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        start = event.clientX + size()
-      }}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          resize(start - event.clientX)
-      }}
-      onDblClick={() => props.resize(undefined)}
-      onKeyDown={(event) => {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault()
-          resize(size() + (event.key === "ArrowLeft" ? 24 : -24))
-        }
-        if (event.key === "Home") resize(320)
-        if (event.key === "End") resize(max())
-      }}
-    />
   )
 }

@@ -2377,6 +2377,10 @@ html[data-interface-input="keyboard"]
 .studio-shell .shell-header .header-title-pill[aria-expanded="true"] {
   background: var(--app-studio-accent-soft, var(--app-raised));
 }
+.studio-shell .shell-header .header-title-info {
+  flex: none;
+  color: var(--app-muted);
+}
 .studio-shell .shell-header .header-title-pill:focus-visible {
   outline: 2px solid var(--app-studio-accent, var(--app-ink));
   outline-offset: 2px;
@@ -2456,7 +2460,8 @@ html:not(.dark) .studio-shell.product-shell {
     )
     > .shell-header:is(
       [data-header-drawer-layout="idle"],
-      [data-header-drawer-layout="context"]
+      [data-header-drawer-layout="context"],
+      [data-header-drawer-layout="notifications-docked"]
     ):not([data-studio-card-visible="true"]) {
     pointer-events: none;
   }
@@ -2472,7 +2477,8 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]:is(
       [data-header-drawer-layout="idle"],
-      [data-header-drawer-layout="context"]
+      [data-header-drawer-layout="context"],
+      [data-header-drawer-layout="notifications-docked"]
     ):not([data-studio-card-visible="true"]) {
     border-color: transparent;
     /* The page's own canvas, so bar and page read as one plane. Clear over
@@ -2486,7 +2492,8 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]:is(
       [data-header-drawer-layout="idle"],
-      [data-header-drawer-layout="context"]
+      [data-header-drawer-layout="context"],
+      [data-header-drawer-layout="notifications-docked"]
     ):not([data-studio-card-visible="true"])::after {
     display: none;
   }
@@ -2532,7 +2539,7 @@ html:not(.dark) .studio-shell.product-shell {
     gap: 8px;
     min-height: var(--app-bar-pill-height);
     height: var(--app-bar-pill-height);
-    padding: 0 15px 0 5px;
+    padding: 0 10px 0 5px;
     border-radius: 999px;
     color: var(--app-ink);
     font-size: 14px;
@@ -2826,7 +2833,7 @@ html:not(.dark) .studio-shell.product-shell {
     gap: 8px;
     height: var(--app-phone-bar-pill-height);
     min-height: var(--app-phone-bar-pill-height);
-    padding: 0 14px 0 5px;
+    padding: 0 10px 0 5px;
     border: 1px solid var(--app-bar-glass-edge);
     border-radius: 999px;
     background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill);
@@ -3170,16 +3177,27 @@ html:not(.dark) .studio-shell.product-shell {
 .studio-shell.product-shell .shell-stage[data-docked] {
   grid-template-columns: minmax(0, 1fr);
 }
-.studio-shell.product-shell .shell-stage {
+/* Notifications render outside the stage, so they measure it by the header
+   that spans it. Both panels read one width from here. */
+.header-notifications-drawer[data-docked="true"] {
+  --stage-width: var(--drawer-width);
+}
+.studio-shell.product-shell .shell-stage,
+.header-notifications-drawer[data-docked="true"] {
   --inspector-width: clamp(
     320px,
-    var(--details-size, 38%),
-    min(440px, 100% - 380px)
+    var(--details-size, calc(var(--stage-width, 100%) * 0.38)),
+    min(440px, var(--stage-width, 100%) - 380px)
   );
 }
 .studio-shell.product-shell .shell-stage:has([data-file-preview="true"]),
-.studio-shell.product-shell .shell-stage[data-resized] {
-  --inspector-width: clamp(320px, var(--details-size, 52%), 100% - 380px);
+.studio-shell.product-shell .shell-stage[data-resized],
+.header-notifications-drawer[data-docked="true"][data-resized] {
+  --inspector-width: clamp(
+    320px,
+    var(--details-size, calc(var(--stage-width, 100%) * 0.52)),
+    var(--stage-width, 100%) - 380px
+  );
 }
 .studio-shell.product-shell .shell-stage[data-docked] > main#main-content {
   margin-right: var(--inspector-width);
@@ -3199,6 +3217,35 @@ html:not(.dark) .studio-shell.product-shell {
   background: var(--app-surface);
   box-shadow: none;
   clip-path: none;
+}
+/* Notifications take that same column, in the layer above the shell. */
+#v2-top-drawer-root .header-notifications-drawer[data-docked="true"] {
+  top: 0 !important;
+  left: calc(
+    var(--drawer-left) + var(--drawer-width) - var(--inspector-width)
+  ) !important;
+  width: var(--inspector-width) !important;
+  max-width: none !important;
+  height: 100dvh;
+  max-height: none !important;
+  padding-top: env(safe-area-inset-top, 0px);
+  border: 0;
+  border-left: 1px solid var(--app-line);
+  border-radius: 0 !important;
+  box-shadow: none;
+}
+.header-notifications-drawer[data-docked="true"] .notifications-header {
+  flex: none;
+  padding: 6px 20px 10px;
+}
+.header-notifications-drawer[data-docked="true"] .top-drawer-icon-button {
+  justify-self: end;
+  margin-right: -10px;
+}
+.studio-shell.product-shell
+  .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"] {
+  --app-header-idle-surface: transparent;
+  pointer-events: none;
 }
 /* On desktop the docked panel is a full-height column. It covers the bar's
    right end, so the bar's own controls move into the space that is left: the
@@ -3254,17 +3301,26 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .shell-stage[data-docked]
     > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]
+    .studio-breadcrumbs,
+  .studio-shell
+    .shell-stage
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
     .studio-breadcrumbs {
     left: calc((100% - var(--inspector-width)) / 2);
     max-width: calc(100% - var(--inspector-width) - 2 * 64px);
   }
   /* A file opened straight from the chat has its own toolbar and no title
-     row, so the actions stay over the chat, beside the panel. */
+     row, and notifications lie above the bar. The actions stay over the page
+     for both, beside the panel. */
   .studio-shell
     .shell-stage[data-docked]
     > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
       :has(.context-pane__close)
     )
+    > .header-actions,
+  .studio-shell
+    .shell-stage
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
     > .header-actions {
     margin-right: calc(var(--inspector-width) + 16px);
   }
@@ -3273,6 +3329,10 @@ html:not(.dark) .studio-shell.product-shell {
     > .shell-header[data-device="desktop"][data-header-drawer-layout="context"]:not(
       :has(.context-pane__close)
     )
+    .studio-breadcrumbs,
+  .studio-shell
+    .shell-stage
+    > .shell-header[data-device="desktop"][data-header-drawer-layout="notifications-docked"]
     .studio-breadcrumbs {
     max-width: calc(100% - var(--inspector-width) - 2 * 104px);
   }

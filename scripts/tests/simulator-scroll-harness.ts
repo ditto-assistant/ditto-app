@@ -8906,78 +8906,35 @@ async function main() {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const beforeHeaderDrawer = await readScroll(page)
 
-          // Notifications is the drawer that still hangs from the bar: the bar
-          // turns back into the sheet while it is open.
+          // Notifications open as the same full-height column as Chat details,
+          // and the chat makes room beside it.
           await page.locator(".shell-header .card-indicator-toggle").click()
           await page
-            .locator('.shell-header[data-header-drawer-layout="notifications"]')
+            .locator(
+              '.shell-header[data-header-drawer-layout="notifications-docked"]'
+            )
             .waitFor({ state: "attached", timeout: 15_000 })
-          // Notifications render in the top-drawer layer, not inside the bar.
           await page
             .locator('.header-notifications-drawer[data-active="true"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
+            const main = document.querySelector("#main-content")
+            const panel = document.querySelector(".header-notifications-drawer")
+            if (!main || !panel) return false
+            const mainBox = main.getBoundingClientRect()
+            const panelBox = panel.getBoundingClientRect()
+            return (
+              Math.abs(mainBox.right - panelBox.left) <= 1 &&
+              Math.abs(panelBox.right - innerWidth) <= 1 &&
+              panelBox.top === 0 &&
+              Math.abs(panelBox.bottom - innerHeight) <= 1
             )
-            if (!header || !drawer) return false
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
           })
-
-          const headerMetrics = await page.evaluate(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
-            )
-            if (!header || !drawer) {
-              throw new Error("header notifications drawer is incomplete")
-            }
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const drawerStyle = getComputedStyle(drawer)
-            return {
-              headerWidth: headerBox.width,
-              drawerWidth: drawerBox.width,
-              seamOverlap: headerBox.bottom - drawerBox.top,
-              drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
-              sameBackground:
-                headerStyle.backgroundColor === drawerStyle.backgroundColor,
-              headerDrawerLayout: header.getAttribute(
-                "data-header-drawer-layout"
-              ),
-            }
-          })
-
-          if (
-            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 2
-          ) {
-            throw new Error(
-              `notifications drawer does not match the header width: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (
-            Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
-            headerMetrics.drawerTopBorder !== 0
-          ) {
-            throw new Error(
-              `notifications drawer is not attached to the header edge: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (!headerMetrics.sameBackground) {
-            throw new Error(
-              `notifications escaped the header sheet: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (headerMetrics.headerDrawerLayout !== "notifications") {
-            throw new Error("Notifications did not own the header")
-          }
 
           const duringHeaderDrawer = await readScroll(page)
-          assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
+          // Messages wrap again in the narrower chat, so the reader's place is
+          // the message they were on, not the scroll offset.
+          assertAnchorPreserved(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
             .locator('.shell-header[data-header-drawer-layout="idle"]')
@@ -9099,8 +9056,6 @@ async function main() {
           await textarea.fill("")
 
           return {
-            header: `${headerMetrics.headerWidth}×drawer ${headerMetrics.drawerWidth}`,
-            headerSeam: headerMetrics.seamOverlap,
             composer: `${composerMetrics.formWidth}×drawer ${composerMetrics.deckHeight}`,
             composerSeam: composerMetrics.seamOverlap,
             headerScrollDelta: Math.abs(

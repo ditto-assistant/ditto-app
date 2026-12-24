@@ -73,6 +73,8 @@ import {
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
 import { NotificationPreview } from "./NotificationPreview"
+import { PanelDivider } from "@/components/shell/PanelDivider"
+import { notificationsDock } from "@/lib/notificationsDock"
 import {
   dismissInboxNotification,
   inboxStatus,
@@ -1197,13 +1199,15 @@ function requestSurfaceFocus(): void {
 }
 
 /**
- * Notifications expand from the shell header, sharing its card and theme.
+ * On desktop, notifications open as the same docked column as Chat details.
+ * Elsewhere they expand from the shell header, sharing its card and theme.
  * "View all" opens the full-screen notification surface.
  */
 export const NotificationsPopover: Component<{
   /** Another top drawer (a dialog) owns the slot: stay closed under it. */
   suppressed?: boolean
 }> = (props) => {
+  const t = useT()
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
   const active = () => notificationsPopoverOpen() && !props.suppressed
@@ -1248,6 +1252,8 @@ export const NotificationsPopover: Component<{
       closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
+      // Beside the page it stays until closed, as Chat details does.
+      if (notificationsDock()?.besidePage) return
       const target = event.target as Node
       if (
         panelRef?.contains(target) ||
@@ -1281,12 +1287,28 @@ export const NotificationsPopover: Component<{
       id="header-notifications-drawer"
       class="notifications-popover header-notifications-drawer top-drawer-history"
       data-active={active() ? "true" : "false"}
+      data-docked={notificationsDock() ? "true" : undefined}
+      data-resized={notificationsDock()?.width ? "true" : undefined}
+      style={{
+        "--details-size": notificationsDock()?.width
+          ? `${notificationsDock()?.width}px`
+          : undefined,
+      }}
       inert={!active()}
       aria-hidden={active() ? undefined : "true"}
       role="dialog"
       tabindex={-1}
       aria-label="Notifications"
     >
+      <Show when={notificationsDock()}>
+        {(dock) => (
+          <PanelDivider
+            label={t(msg("Resize notifications"))}
+            available={dock().available}
+            resize={(width) => dock().resize(width)}
+          />
+        )}
+      </Show>
       <header class="notifications-header">
         <h2>Notifications</h2>
         <button

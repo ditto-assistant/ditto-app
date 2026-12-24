@@ -3047,8 +3047,13 @@ describe("Shell desktop sidebar", () => {
       const trigger = within(header).getByRole("button", {
         name: /, chat details$/,
       })
-      // The title is the inspector's control; there is no separate info icon.
+      // The title is the inspector's control; its info icon is a hint inside
+      // it, not a button of its own.
       expect(header.querySelectorAll(".header-title-pill")).toHaveLength(1)
+      expect(trigger.querySelector(".header-title-info")).toHaveAttribute(
+        "aria-hidden",
+        "true"
+      )
       expect(header.querySelector(".studio-context-toggle")).toBeNull()
       expect(header.querySelector(".v2-studio-contact")).toBeNull()
       expect(trigger).toHaveAttribute("aria-expanded", "false")
