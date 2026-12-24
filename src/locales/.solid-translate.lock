@@ -83689,6 +83689,18 @@
     "Show errors in the delete dialog": {
       "hash": "c00c9d87334eb7fb",
       "source": "Show errors in the delete dialog"
+    },
+    "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.": {
+      "hash": "721466522ee9bc09",
+      "source": "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain."
+    },
+    "Clearer attachment controls": {
+      "hash": "6edd0f08470b1a72",
+      "source": "Clearer attachment controls"
+    },
+    "Manage attachments accessibly": {
+      "hash": "95bd94c97d076f15",
+      "source": "Manage attachments accessibly"
     }
   }
 }
