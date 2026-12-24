@@ -495,14 +495,18 @@ export const GenUICard: Component<{
         Boolean(priorAnswer())) &&
       !props.value.actions.some((action) => action.kind === "invoke")
   )
-  // A card with nothing to fill in or pick is only telling the person something.
+  // "Respond" buttons ask something ("Shall I?"). A card with none of these is
+  // only telling the person something.
   useWaiting(
     () =>
-      !isResolved() &&
+      !["complete", "failed"].includes(props.value.state) &&
+      !priorAnswer() &&
       !sent() &&
       !props.value.settingControl &&
       !props.value.billingControl &&
-      (props.value.inputs.length > 0 || hasChoiceSection())
+      (props.value.inputs.length > 0 ||
+        hasChoiceSection() ||
+        props.value.actions.some((action) => action.kind === "respond"))
   )
   // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
   // a task, open a file, connect GitHub — rather than sending a chat message.
