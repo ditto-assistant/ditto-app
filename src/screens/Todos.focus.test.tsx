@@ -185,6 +185,16 @@ it("moves to a neighbour when a card leaves the board as won't do", async () => 
   await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
 })
 
+it("follows a card moved back from won't do", async () => {
+  press("button", "Details for Bravo")
+  press("button", "Mark Bravo won't do")
+  await screen.findByRole("button", { name: "Won’t do (1)" })
+  press("button", "Won’t do (1)")
+  press("button", "Move Bravo back to To Do")
+  await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
+  expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
+})
+
 it("focuses the title to edit, and Edit details after saving or cancelling", async () => {
   press("button", "Details for Alpha")
   const edit = async () => {
@@ -203,6 +213,31 @@ it("focuses the title to edit, and Edit details after saving or cancelling", asy
   fireEvent.submit(save.closest("form")!)
   await waitFor(() => expect(focusedName()).toBe("Edit details"))
   expect(screen.getByText("Alpha two")).toBeTruthy()
+})
+
+it("opens the link field focused, and Escape or the icon closes it", () => {
+  const icon = "Link Alpha to an issue"
+  press("button", "Details for Alpha")
+  press("button", icon)
+  const field = screen.getByLabelText("Link URL")
+  expect(document.activeElement === field).toBe(true)
+
+  // Escape that ends an input method's composition isn't for the form.
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeTruthy()
+
+  fireEvent.keyDown(field, { key: "Escape" })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
+
+  press("button", icon)
+  const reopened = screen.getByLabelText("Link URL")
+  expect(document.activeElement === reopened).toBe(true)
+  press("button", icon)
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
 })
 
 it("leaves focus alone when the person has moved on", async () => {

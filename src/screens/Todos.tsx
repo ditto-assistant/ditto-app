@@ -11,6 +11,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
@@ -67,6 +68,11 @@ const SECTIONS: { status: TodoStatus; label: string }[] = [
   { status: "doing", label: msg("In Progress") },
   { status: "done", label: msg("Done") },
 ]
+// Not a column: the board keeps these folded away underneath (DITTO-4341).
+const WONT_DO: (typeof SECTIONS)[number] = {
+  status: "dropped",
+  label: msg("Won’t do"),
+}
 
 /** Files each to-do under its column, highest priority first, newest next. */
 export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
@@ -328,9 +334,14 @@ function Board(props: {
   )
 
   const grouped = createMemo(() => groupTodos(visible()))
-  const total = createMemo(
+  const wontDo = () => grouped().dropped
+  const active = createMemo(
     () => grouped().open.length + grouped().doing.length + grouped().done.length
   )
+  const total = () => active() + wontDo().length
+  // Folded until opened, except that a search shows what it found there.
+  const [wontDoToggled, setWontDoToggled] = createSignal<boolean>()
+  const wontDoOpen = () => wontDoToggled() ?? !!filter().trim()
 
   // "+" is the new project form, which doesn't filter the board.
   const filtering = () =>
@@ -411,7 +422,7 @@ function Board(props: {
       return // notifyError in the hook shows the reason.
     }
     // The card is drawn again in its new column.
-    holdFocusOnCard(status === "dropped" ? near : [id, ...near])
+    holdFocusOnCard(status === "dropped" && !props.issue ? near : [id, ...near])
   }
 
   // Deleting is permanent and takes the to-dos under an epic with it. The
@@ -442,6 +453,32 @@ function Board(props: {
       },
     })
   }
+
+  const card = (item: () => Todo) => (
+    <TodoCard
+      graph={props.graph}
+      alias={props.alias}
+      detail={!!props.issue}
+      item={item()}
+      writable={editable()}
+      childrenCount={children().get(item().id) ?? 0}
+      parentKey={
+        item().parentId
+          ? items().find((p) => p.id === item().parentId)?.key
+          : undefined
+      }
+      openingSource={
+        !!item().sourcePairId &&
+        memoryViewer.isSourcePairLoading(item().sourcePairId ?? "")
+      }
+      onViewSource={() => {
+        const id = item().sourcePairId
+        if (id) void memoryViewer.viewMemoryBySourcePairID(id)
+      }}
+      onStatus={(s) => void setStatus(item(), s)}
+      onDelete={() => confirmDelete(item())}
+    />
+  )
 
   return (
     <div class="flex justify-center">
@@ -561,7 +598,11 @@ function Board(props: {
                 aria-label={t(msg("Search to-dos"))}
                 placeholder={t(msg("Search issues, people or sources"))}
                 value={filter()}
-                onInput={(e) => setFilter(e.currentTarget.value)}
+                onInput={(e) => {
+                  setFilter(e.currentTarget.value)
+                  // Folding it hides one search's matches, not the next one's.
+                  if (wontDoToggled() === false) setWontDoToggled(undefined)
+                }}
               />
             </div>
             {/* Stays mounted so a changed count is announced. */}
@@ -704,7 +745,15 @@ function Board(props: {
             </p>
           </Show>
 
-          <Show when={todos.isSuccess && !props.issue && total() === 0}>
+          <Show
+            when={
+              todos.isSuccess &&
+              !props.issue &&
+              active() === 0 &&
+              // "No matches" would be wrong above a match in Won't do.
+              (total() === 0 || !(filter() || project()))
+            }
+          >
             <p class="text-sm text-muted-foreground" data-testid="todos-empty">
               <Show
                 when={filter() || project()}
@@ -715,7 +764,7 @@ function Board(props: {
             </p>
           </Show>
 
-          <Show when={total() > 0}>
+          <Show when={props.issue ? total() > 0 : active() > 0}>
             <div
               class={
                 props.issue
@@ -726,7 +775,7 @@ function Board(props: {
               <For
                 each={
                   props.issue
-                    ? SECTIONS.filter(
+                    ? [...SECTIONS, WONT_DO].filter(
                         (section) => grouped()[section.status].length
                       )
                     : SECTIONS
@@ -760,41 +809,43 @@ function Board(props: {
                         each={grouped()[section.status]}
                         keyed={(item) => item.id}
                       >
-                        {(item) => (
-                          <TodoCard
-                            graph={props.graph}
-                            alias={props.alias}
-                            detail={!!props.issue}
-                            item={item()}
-                            writable={editable()}
-                            childrenCount={children().get(item().id) ?? 0}
-                            parentKey={
-                              item().parentId
-                                ? items().find((p) => p.id === item().parentId)
-                                    ?.key
-                                : undefined
-                            }
-                            openingSource={
-                              !!item().sourcePairId &&
-                              memoryViewer.isSourcePairLoading(
-                                item().sourcePairId ?? ""
-                              )
-                            }
-                            onViewSource={() => {
-                              const id = item().sourcePairId
-                              if (id)
-                                void memoryViewer.viewMemoryBySourcePairID(id)
-                            }}
-                            onStatus={(s) => void setStatus(item(), s)}
-                            onDelete={() => confirmDelete(item())}
-                          />
-                        )}
+                        {card}
                       </For>
                     </ul>
                   </section>
                 )}
               </For>
             </div>
+          </Show>
+
+          <Show when={!props.issue && wontDo().length > 0}>
+            <section
+              aria-labelledby="todos-dropped"
+              data-testid="todos-section-dropped"
+              class="rounded-2xl bg-muted/50 p-3"
+            >
+              <h2 id="todos-dropped" class="text-sm font-semibold">
+                <button
+                  type="button"
+                  aria-expanded={wontDoOpen() ? "true" : "false"}
+                  class="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                  onClick={() => setWontDoToggled(!wontDoOpen())}
+                >
+                  <TodoGlyph
+                    name={wontDoOpen() ? "collapse" : "expand"}
+                    class="size-4 text-muted-foreground"
+                  />
+                  {t(WONT_DO.label)} ({wontDo().length})
+                </button>
+              </h2>
+              <Show when={wontDoOpen()}>
+                <ul class="mt-2 grid items-start gap-2 md:grid-cols-3">
+                  <For each={wontDo()} keyed={(item) => item.id}>
+                    {card}
+                  </For>
+                </ul>
+              </Show>
+            </section>
           </Show>
         </CardContent>
       </Card>
@@ -860,6 +911,19 @@ function TodoCard(props: {
   let linkAction: HTMLElement | undefined
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
+  const dropped = () => todoColumn(props.item.status) === "dropped"
+  const openLinkForm = () => {
+    setLinkProblem(undefined)
+    setLinking(true)
+    // Mount the field now: iOS opens its keyboard only for a focus made
+    // during the tap itself.
+    flush()
+    linkField?.focus()
+  }
+  const closeLinkForm = () => {
+    linkAction?.focus({ preventScroll: true })
+    setLinking(false)
+  }
   const submitLink = async (event: SubmitEvent) => {
     event.preventDefault()
     const value = url().trim()
@@ -930,11 +994,26 @@ function TodoCard(props: {
             <p
               class={[
                 "flex-1 min-w-0 pt-0.5 text-sm font-medium wrap-anywhere",
-                { "text-muted-foreground line-through": done() },
+                {
+                  "text-muted-foreground line-through": done() || dropped(),
+                },
               ]}
             >
               {props.item.title}
             </p>
+            {/* On the card itself, so a mistaken press is quick to take back. */}
+            <Show when={dropped() && props.writable}>
+              <div class="-mt-1.5 -mr-1.5">
+                <TodoAction
+                  icon="back"
+                  label={t(msg("Move {{title}} back to To Do"), {
+                    title: props.item.title,
+                  })}
+                  hint={t(msg("Move back to To Do"))}
+                  onClick={() => props.onStatus("open")}
+                />
+              </div>
+            </Show>
             <Show when={!props.detail}>
               <div class="-mt-1.5 -mr-1.5">
                 <TodoAction
@@ -1075,8 +1154,36 @@ function TodoCard(props: {
                 </Show>
               </div>
             </Show>
-            <Show when={props.writable && linking()}>
-              <form class="mt-2 flex flex-wrap gap-1" onSubmit={submitLink}>
+          </Show>
+        </div>
+      </div>
+      <Show when={expanded()}>
+        <Show when={props.writable}>
+          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
+            <IssueEditor item={props.item} />
+            <TodoAction
+              ref={(el) => {
+                linkAction = el
+              }}
+              icon="link"
+              label={t(msg("Link {{title}} to an issue"), {
+                title: props.item.title,
+              })}
+              hint={t(msg("Add link"))}
+              expanded={linking()}
+              onClick={() => (linking() ? closeLinkForm() : openLinkForm())}
+            />
+            <Show when={linking()}>
+              <form
+                class="order-last mt-2 flex w-full flex-wrap gap-2"
+                onSubmit={submitLink}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.isComposing) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!addLink.isPending) closeLinkForm()
+                }}
+              >
                 <label class="sr-only" for={`todo-link-${props.item.id}`}>
                   <T>Link URL</T>
                 </label>
@@ -1085,7 +1192,8 @@ function TodoCard(props: {
                     linkField = el
                   }}
                   id={`todo-link-${props.item.id}`}
-                  class="h-8 w-0 flex-1 text-xs"
+                  // Below 12rem the button wraps, leaving the field a full row.
+                  class="h-8 min-w-0 flex-[1_1_12rem] text-xs"
                   type="url"
                   aria-invalid={linkProblem() ? "true" : undefined}
                   aria-describedby={`todo-link-problem-${props.item.id}`}
@@ -1113,29 +1221,7 @@ function TodoCard(props: {
                 </p>
               </form>
             </Show>
-          </Show>
-        </div>
-      </div>
-      <Show when={expanded()}>
-        <Show when={props.writable}>
-          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
-            <IssueEditor item={props.item} />
-            <TodoAction
-              ref={(el) => {
-                linkAction = el
-              }}
-              icon="link"
-              label={t(msg("Link {{title}} to an issue"), {
-                title: props.item.title,
-              })}
-              hint={t(msg("Add link"))}
-              expanded={linking()}
-              onClick={() => {
-                setLinkProblem(undefined)
-                setLinking(!linking())
-              }}
-            />
-            <Show when={!done()}>
+            <Show when={!done() && !dropped()}>
               <TodoAction
                 icon={doing() ? "back" : "start"}
                 label={

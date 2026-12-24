@@ -202,7 +202,7 @@ describe("Todos", () => {
   })
   afterEach(cleanup)
 
-  it("groups by status, hides dropped, and shows where an extracted to-do came from", () => {
+  it("groups by status, folds won't do away, and shows where an extracted to-do came from", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todos-section-open").textContent).toContain(
       "Send Dana the deck"
@@ -214,6 +214,9 @@ describe("Todos", () => {
       "Renew passport"
     )
     expect(screen.queryByText("Learn Rust")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Won’t do (1)" })
+    ).toHaveAttribute("aria-expanded", "false")
     expand("Send Dana the deck")
     expect(screen.getByText("Found by Ditto")).toBeTruthy()
     expect(screen.getByTestId("todo-source").textContent).toBe(
@@ -272,6 +275,83 @@ describe("Todos", () => {
     expect(mocks.update).toHaveBeenCalledWith({
       id: "x3",
       patch: { status: "open" },
+    })
+  })
+
+  describe("won't do", () => {
+    const toggle = () => screen.getByRole("button", { name: /^Won’t do/ })
+    const search = (value: string) => {
+      fireEvent.input(screen.getByLabelText("Search to-dos"), {
+        target: { value },
+      })
+      flush()
+    }
+    const onlyDropped = () => {
+      mocks.query.data.items = [
+        todo({ id: "x4", title: "Learn Rust", status: "dropped" }),
+      ]
+    }
+
+    it("opens to move a to-do back or delete it", () => {
+      mocks.confirm.mockClear()
+      render(() => <Todos />)
+      fireEvent.click(toggle())
+      flush()
+      expect(toggle()).toHaveAttribute("aria-expanded", "true")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+      )
+      expect(mocks.update).toHaveBeenCalledWith({
+        id: "x4",
+        patch: { status: "open" },
+      })
+      expand("Learn Rust")
+      expect(
+        screen.queryByRole("button", { name: "Mark Learn Rust won't do" })
+      ).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Delete Learn Rust" }))
+      expect(mocks.confirm).toHaveBeenCalled()
+    })
+
+    it("stays reachable when nothing else is left", () => {
+      onlyDropped()
+      render(() => <Todos />)
+      expect(screen.getByTestId("todos-empty").textContent).toContain(
+        "Nothing to do yet."
+      )
+      expect(toggle()).toBeTruthy()
+    })
+
+    it("shows and counts what a search finds there", () => {
+      render(() => <Todos />)
+      search("rust")
+      expect(screen.getByText("Learn Rust")).toBeTruthy()
+      expect(screen.getByTestId("todos-result-count").textContent).toBe(
+        "1 result"
+      )
+      expect(screen.queryByTestId("todos-empty")).toBeNull()
+      // Folded for this search only.
+      fireEvent.click(toggle())
+      flush()
+      expect(screen.queryByText("Learn Rust")).toBeNull()
+      search("learn")
+      expect(screen.getByText("Learn Rust")).toBeTruthy()
+      search("")
+      expect(screen.queryByText("Learn Rust")).toBeNull()
+    })
+
+    it("opens from a direct link", () => {
+      onlyDropped()
+      mocks.issue = "LIFE-1"
+      try {
+        render(() => <Todos />)
+        expect(screen.queryByTestId("todo-missing")).toBeNull()
+        expect(
+          screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+        ).toBeTruthy()
+      } finally {
+        mocks.issue = ""
+      }
     })
   })
 
