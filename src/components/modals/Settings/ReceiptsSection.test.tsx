@@ -22,31 +22,47 @@ vi.mock("@/hooks/useAuth", () => ({
 
 // The page on screen is always the first page's response: Next only changes
 // the requested anchor, which is what these tests read back.
-vi.mock("@/hooks/useReceiptsPage", () => ({
-  useReceiptsPage: (args: () => ReceiptsPageArgs) => {
-    mocks.args = args
-    const source = mocks.data
-    return {
-      data: source && {
-        page: 0,
-        shownBefore: 0,
-        receipts: source.receipts.slice(0, 25),
-        summary: source.summary,
-        hasNext: source.receipts.length > 25,
-        nextOffset: 25,
-        nextAnchor: {
-          offset: 25,
-          shownBefore: 25,
-          after: source.receipts[24] && {
-            timestamp: source.receipts[24].timestamp,
-            id: source.receipts[24].id,
-          },
+function pageData() {
+  const source = mocks.data
+  return (
+    source && {
+      page: 0,
+      shownBefore: 0,
+      receipts: source.receipts.slice(0, 25),
+      summary: source.summary,
+      hasNext: source.receipts.length > 25,
+      nextOffset: 25,
+      nextAnchor: {
+        offset: 25,
+        shownBefore: 25,
+        after: source.receipts[24] && {
+          timestamp: source.receipts[24].timestamp,
+          id: source.receipts[24].id,
         },
       },
+    }
+  )
+}
+
+// These copy/layout tests use a fixed displayed page. The paging suite uses
+// the real query/cache and holds network responses to cover focus retention.
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ getQueryData: pageData }),
+}))
+vi.mock("@/lib/untrackedQueryData", () => ({
+  useQueryCacheRevision: () => () => 0,
+}))
+vi.mock("@/hooks/useReceiptsPage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useReceiptsPage")>()),
+  useReceiptsPage: (args: () => ReceiptsPageArgs) => {
+    mocks.args = args
+    return {
+      data: pageData(),
       isSuccess: mocks.isSuccess,
       isPending: !mocks.isSuccess,
       isError: false,
       isPlaceholderData: mocks.isPlaceholderData,
+      isFetching: mocks.isPlaceholderData,
     }
   },
 }))
