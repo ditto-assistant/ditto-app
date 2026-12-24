@@ -3,6 +3,7 @@ import { App as CapacitorApp } from "@capacitor/app"
 import {
   FirebaseMessaging,
   Importance,
+  type Notification as PushNotification,
   Visibility,
 } from "@capacitor-firebase/messaging"
 import type { PluginListenerHandle } from "@capacitor/core"
@@ -21,10 +22,15 @@ import {
   allowToolApproval,
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
+import type { FileNotification } from "@/api/notifications"
 import { useAuth } from "@/hooks/useAuth"
-import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+import {
+  refreshInboxNotification,
+  refreshNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 import {
   dataString,
+  isRedactedPush,
   notificationData,
   parseNotification,
   useNotificationTapRouter,
@@ -193,6 +199,100 @@ export default function NativeNotificationsController() {
     handleNotificationTap,
   } = useNotificationTapRouter()
 
+  /**
+   * Present one foreground push. `parsed` is the notification as the inbox
+   * knows it, when there is one, and `copy` is the text the toast shows. It
+   * does not write the notification center; each caller does that its own way.
+   * `provisional` marks copy that stands in for content still to come, so the
+   * real alert for the same id replaces this toast instead of being dropped.
+   */
+  const presentPush = (
+    push: PushNotification,
+    parsed: FileNotification | undefined,
+    copy: { title?: string; body?: string },
+    { provisional = false } = {}
+  ): void => {
+    const data = notificationData(push.data)
+    if (
+      parsed &&
+      (parsed.type === "file_shared" || parsed.type === "friend_request")
+    ) {
+      handleIncomingNotification(parsed)
+      return
+    }
+    const jobTarget = jobTargetFromData(push.data)
+    const id =
+      dataString(data, "notificationId", "notification_id") ||
+      push.id ||
+      `${Date.now()}`
+    const title = copy.title || "Ditto update"
+    const body = copy.body || "Something changed."
+    const completion =
+      dataString(data, "kind", "type", "notificationType") ===
+      "workflow_run_finished"
+    const canOpen =
+      completion ||
+      Boolean(jobTarget) ||
+      Boolean(dataString(data, "href")) ||
+      dataString(data, "kind", "type", "notificationType") ===
+        "folder_merge_suggested" ||
+      (dataString(data, "kind", "type") === "turn_completed" &&
+        Boolean(dataString(data, "agentId", "agent_id")))
+    presentForegroundNotification({
+      id,
+      kind: dataString(data, "kind", "type") || "notification",
+      graphId: dataString(data, "kgId", "kg_id"),
+      sessionId: dataString(data, "agentId", "agent_id"),
+      eyebrow: dataString(data, "eyebrow") || "Ditto",
+      title,
+      body,
+      severity: parsed?.severity ?? "info",
+      actionLabel: canOpen ? (jobTarget ? "Open task" : "Open") : undefined,
+      onAction: canOpen
+        ? () =>
+            completion
+              ? handleNotificationTap({ id, title, body, data })
+              : openNotificationFromData(push.data, parsed)
+        : undefined,
+      provisional,
+    })
+  }
+
+  /**
+   * A redacted push carries identifiers only, and its title and body are
+   * generic copy. Seeding the stores from it would name a file's sender "A file
+   * was shared with you", and the store's id dedupe would then drop the real
+   * socket frame. So read the row from the refreshed inbox and present that;
+   * whichever of this and the socket frame lands second is deduplicated by id.
+   * Without the row, the generic toast is provisional, and the socket frame's
+   * alert replaces it.
+   *
+   * The refresh itself puts the authoritative row in the notification center,
+   * with the decision fields (`approvalId`, `actionable`) a socket projection
+   * lacks, so nothing is ingested here. The result is only presented if the
+   * account that received the push is still the active one.
+   */
+  const receiveRedactedPush = async (push: PushNotification): Promise<void> => {
+    const data = notificationData(push.data)
+    const id = dataString(data, "notificationId", "notification_id")
+    const uid = auth.user()?.uid ?? ""
+    if (!id || !uid) {
+      refreshNotificationInbox()
+      presentPush(push, undefined, push, { provisional: true })
+      return
+    }
+    const row = await refreshInboxNotification(id, uid)
+    if (disposed || auth.user()?.uid !== uid) return
+    // Without the row the generic copy is still true, just uninformative. The
+    // socket frame for the same id can still bring the sender and text, so the
+    // toast must not claim the id that alert is deduplicated by.
+    // An encrypted Space's push omits the link too, so take it from the row.
+    const target = row?.href
+      ? { ...push, data: { ...data, href: row.href } }
+      : push
+    presentPush(target, row, row ?? push, { provisional: !row })
+  }
+
   onSettled(() => {
     // Cleanup intentionally silences both native and WebSocket presentation.
     // On a remount, keep that conservative state until Capacitor reports the
@@ -240,13 +340,16 @@ export default function NativeNotificationsController() {
       )
       retainListener(
         await FirebaseMessaging.addListener("notificationReceived", (event) => {
+          if (isRedactedPush(event.notification.data)) {
+            void receiveRedactedPush(event.notification)
+            return
+          }
           const parsed = parseNotification(
             event.notification.id,
             event.notification.title,
             event.notification.body,
             event.notification.data
           )
-          const data = notificationData(event.notification.data)
           if (parsed.success) {
             ingestSocketNotification(
               {
@@ -257,56 +360,12 @@ export default function NativeNotificationsController() {
               { userId: auth.user()?.uid ?? "" }
             )
             refreshNotificationInbox()
-            if (
-              parsed.data.type === "file_shared" ||
-              parsed.data.type === "friend_request"
-            ) {
-              handleIncomingNotification(parsed.data)
-              return
-            }
           }
-          const jobTarget = jobTargetFromData(event.notification.data)
-          const id =
-            dataString(data, "notificationId", "notification_id") ||
-            event.notification.id ||
-            `${Date.now()}`
-          const title = event.notification.title || "Ditto update"
-          const body = event.notification.body || "Something changed."
-          const completion =
-            dataString(data, "kind", "type", "notificationType") ===
-            "workflow_run_finished"
-          const canOpen =
-            completion ||
-            Boolean(jobTarget) ||
-            Boolean(dataString(data, "href")) ||
-            dataString(data, "kind", "type", "notificationType") ===
-              "folder_merge_suggested" ||
-            (dataString(data, "kind", "type") === "turn_completed" &&
-              Boolean(dataString(data, "agentId", "agent_id")))
-          presentForegroundNotification({
-            id,
-            kind: dataString(data, "kind", "type") || "notification",
-            graphId: dataString(data, "kgId", "kg_id"),
-            sessionId: dataString(data, "agentId", "agent_id"),
-            eyebrow: dataString(data, "eyebrow") || "Ditto",
-            title,
-            body,
-            severity: parsed.success ? parsed.data.severity : "info",
-            actionLabel: canOpen
-              ? jobTarget
-                ? "Open task"
-                : "Open"
-              : undefined,
-            onAction: canOpen
-              ? () =>
-                  completion
-                    ? handleNotificationTap({ id, title, body, data })
-                    : openNotificationFromData(
-                        event.notification.data,
-                        parsed.success ? parsed.data : undefined
-                      )
-              : undefined,
-          })
+          presentPush(
+            event.notification,
+            parsed.success ? parsed.data : undefined,
+            event.notification
+          )
         })
       )
       retainListener(
