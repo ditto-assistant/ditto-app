@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more consistent setup experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the same setup path as you continue",
+          "description": "For accounts included in the setup rollout, Ditto now keeps the assigned setup experience consistent as you move through onboarding, even if the page reloads or you return later. The experience remains available only when enabled for your account."
+        }
+      ]
+    }
+  ]
+}
