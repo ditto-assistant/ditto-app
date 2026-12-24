@@ -76,6 +76,15 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("54.0 684.0 m 558.0 684.0 l S")
   })
 
+  it("keeps escaped markup as text and decodes entities once", async () => {
+    const blob = await markdownToPdfBlob(
+      "Use &lt;script&gt; tags, <b>bold</b> and &amp;lt; signs"
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("Use <script> tags, bold and &lt; signs")
+  })
+
   it("renders Markdown tables as PDF table cells", async () => {
     const blob = await markdownToPdfBlob(
       [
