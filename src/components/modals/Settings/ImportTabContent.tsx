@@ -371,9 +371,7 @@ export default function ImportTabContent() {
           if (consecutiveFailures === 3) {
             // Surface only once per streak so we don't spam.
             toast.error(
-              t(msg("Lost connection to passport job — still trying.")) +
-                " " +
-                result.err.message
+              t(msg("Lost connection to passport job — still trying."))
             )
           }
           return

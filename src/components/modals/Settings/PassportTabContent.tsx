@@ -42,6 +42,7 @@ import { track } from "@/lib/analytics"
 import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import FullAccountExportCard from "./FullAccountExportCard"
 import { formatBytes } from "./passport/formatters"
+import { exportJobErrorMessage } from "./passport/jobError"
 
 /**
  * The public "verify a passport" page lives on the marketing domain
@@ -256,7 +257,7 @@ export function ExportPassportCard() {
         // always the export worker not draining the passport queue, so give an
         // actionable message instead of a bare "Export failed."
         if (polled.ok.status === "error") {
-          return fail(polled.ok.error || t(msg("Export failed.")))
+          return fail(exportJobErrorMessage(polled.ok.error, t))
         }
         return fail(
           t(

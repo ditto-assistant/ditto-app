@@ -31,3 +31,24 @@ export function importJobErrorMessage(
   }
   return t(msg("Ditto couldn’t finish this import."))
 }
+
+/** Why a passport export job failed. The same rule: never show its `error`. */
+export function exportJobErrorMessage(reason: string, t: TranslateFn): string {
+  if (reason === "job timed out") {
+    return t(
+      msg(
+        "Export is taking longer than expected and may be temporarily unavailable. Please try again in a few minutes."
+      )
+    )
+  }
+  if (reason.includes("workspace access revoked")) {
+    return t(
+      msg(
+        "This workspace is unavailable or you no longer have access. Choose another workspace before exporting."
+      )
+    )
+  }
+  return t(
+    msg("Ditto couldn’t finish this export. Try again in a few minutes.")
+  )
+}

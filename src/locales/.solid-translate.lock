@@ -3626,10 +3626,6 @@
       "hash": "94091a802f914008",
       "source": "Export failed: {{message}}"
     },
-    "Export failed.": {
-      "hash": "307cfd717ce3d895",
-      "source": "Export failed."
-    },
     "Export is not available right now. Try again later.": {
       "hash": "8905c86665fdd56a",
       "source": "Export is not available right now. Try again later."
@@ -83841,6 +83837,10 @@
     "Ditto couldn’t find memories in this JSON. Check that it matches the format above.": {
       "hash": "8a04709fc7e69215",
       "source": "Ditto couldn’t find memories in this JSON. Check that it matches the format above."
+    },
+    "Ditto couldn’t finish this export. Try again in a few minutes.": {
+      "hash": "746b5e00222605e7",
+      "source": "Ditto couldn’t finish this export. Try again in a few minutes."
     }
   }
 }

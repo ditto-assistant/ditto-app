@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { importJobErrorMessage } from "./jobError"
+import { exportJobErrorMessage, importJobErrorMessage } from "./jobError"
 
 const t = (text: string) => text
 
@@ -27,5 +27,21 @@ describe("importJobErrorMessage", () => {
     const message = importJobErrorMessage(reason, vendor, t)
     expect(message).toMatch(expected)
     expect(message).not.toMatch(/passport:|normalize|s3/)
+  })
+})
+
+describe("exportJobErrorMessage", () => {
+  it.each([
+    ["job timed out", /longer than expected/],
+    [
+      "passport: workspace access revoked: job is no longer runnable",
+      /no longer have access/,
+    ],
+    ["upload export: s3 bucket-name 403", /couldn’t finish this export/],
+    ["", /couldn’t finish this export/],
+  ])("maps %j", (reason, expected) => {
+    const message = exportJobErrorMessage(reason, t)
+    expect(message).toMatch(expected)
+    expect(message).not.toMatch(/passport:|s3|revoked/)
   })
 })
