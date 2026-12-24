@@ -53,7 +53,10 @@ export type UserFacingError = {
   status?: number
   /** The backend `ref` (request id). Finds the log line and error_events row. */
   referenceId?: string
-  /** Raw detail for the report/copy payload. Never render this. */
+  /**
+   * Detail for the console and the report. Never render this. Holds no server
+   * response text (DITTO-2337).
+   */
   technical: string
 }
 
@@ -123,10 +126,16 @@ function backendRetryable(error: unknown): boolean | undefined {
   return typeof retryable === "boolean" ? retryable : undefined
 }
 
+/**
+ * An HTTP error's message and body are the server's response text, which can
+ * repeat what the person submitted (a secret, a key). Only its kind, status
+ * and code are kept; the reference finds the rest in the server's own record.
+ */
 function technicalOf(error: unknown): string {
   if (error instanceof DittoHTTPError) {
-    return [error.name, error.status, error.message, error.bodyText]
-      .filter((part) => part !== undefined && part !== "")
+    const code = payloadOf(error)?.code
+    return [error.name, error.status, typeof code === "string" ? code : ""]
+      .filter((part) => part !== "")
       .join(" · ")
   }
   if (error instanceof Error) return `${error.name}: ${error.message}`
