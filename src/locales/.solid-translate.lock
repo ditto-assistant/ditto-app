@@ -83841,6 +83841,10 @@
     "Ditto couldn’t finish this export. Try again in a few minutes.": {
       "hash": "746b5e00222605e7",
       "source": "Ditto couldn’t finish this export. Try again in a few minutes."
+    },
+    "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first.": {
+      "hash": "1353aea8d6c7454d",
+      "source": "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first."
     }
   }
 }

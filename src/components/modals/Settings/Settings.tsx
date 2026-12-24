@@ -362,7 +362,16 @@ function useSettingsContent(
         return <SecurityKeysTabContent />
       case "secrets":
         return (
-          <VaultSecrets onSecurity={() => onTabChange("security")}>
+          <VaultSecrets
+            onSecurity={() => {
+              // The pressed button leaves with this page, so hand focus to the
+              // tab of the page it opens, as choosing that tab would.
+              document
+                .getElementById("settings-page-tab-security")
+                ?.focus({ preventScroll: true })
+              onTabChange("security")
+            }}
+          >
             <SecretsTabContent />
           </VaultSecrets>
         )
