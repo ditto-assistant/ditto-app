@@ -528,6 +528,37 @@ describe("automatic credit top-up controls", () => {
         )
       )
     })
+    it("lets the payer accept an unaccepted charge without editing a limit", async () => {
+      mocks.get.mockResolvedValue(
+        withFee({
+          enabled: true,
+          status: "ready",
+          amountCents: 500,
+          processingFeeCents: 98,
+          monthlyBudgetCents: 10000,
+        })
+      )
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit auto-top-up" })
+      )
+      flush()
+      const save = screen.getByRole("button", { name: "Save changes" })
+      expect(save).toBeDisabled()
+      fireEvent.click(screen.getByRole("checkbox", { name: /\$5\.98/ }))
+      flush()
+      fireEvent.click(save)
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amountCents: 500,
+            acceptProcessingFee: true,
+          }),
+          undefined
+        )
+      )
+    })
     it("offers only $25 fee-free refills when the server does not report the fee", async () => {
       renderCard()
       await loaded()
