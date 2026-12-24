@@ -9236,15 +9236,15 @@ button.search-result {
   color: var(--app-muted);
 }
 
-.agent-option:hover:not(:disabled),
+.agent-option:hover,
 .agent-option:focus-visible {
   background: var(--app-raised);
 }
 
 /* Already-seeded options stay visible so the list does not reflow on click. */
-.agent-option:disabled {
-  opacity: 0.42;
-  cursor: default;
+.agent-option[aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-raised);
 }
 
 .agent-note {

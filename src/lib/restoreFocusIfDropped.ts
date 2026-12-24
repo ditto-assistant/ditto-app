@@ -72,3 +72,22 @@ export function holdFocusWhileDropped(
   frame = requestAnimationFrame(watch)
   return stop
 }
+
+/**
+ * For a button that its own press removes or disables: call this before the
+ * state change. Moves focus to `control`, or to the text `field` when there is
+ * no control. The field is only for keyboard presses, so that a tap doesn't
+ * open the on-screen keyboard.
+ */
+export function moveFocusFromPressed(
+  event: MouseEvent,
+  targets: {
+    control?: HTMLElement | null
+    field?: HTMLElement | null
+  }
+): void {
+  // Enter and Space fire a click with no pointer click count.
+  const isKeyboard = event.detail === 0
+  const target = targets.control ?? (isKeyboard ? targets.field : null)
+  target?.focus({ preventScroll: !isKeyboard })
+}

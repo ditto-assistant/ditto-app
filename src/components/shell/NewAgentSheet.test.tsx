@@ -296,19 +296,24 @@ describe("NewAgentSheet", () => {
     expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
   })
 
-  it("does not offer a subject that is already seeded", async () => {
+  it("marks a seeded subject as selected and keeps focus on it", () => {
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Launch planning" }))
+    const subject = screen.getByRole("button", { name: "Launch planning" })
+    subject.focus()
+    fireEvent.click(subject)
     flush()
+    expect(subject).toBeEnabled()
+    expect(subject).toHaveAttribute("aria-pressed", "true")
+    expect(document.activeElement).toBe(subject)
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Launch planning" })
-      ).toBeDisabled()
-    )
-    expect(
-      screen.getByRole("button", { name: "Remove subject Launch planning" })
-    ).toBeInTheDocument()
+    const remove = screen.getByRole("button", {
+      name: "Remove subject Launch planning",
+    })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    expect(subject).toHaveAttribute("aria-pressed", "false")
+    expect(document.activeElement).toBe(subject)
   })
 })

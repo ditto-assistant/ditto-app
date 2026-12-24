@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   holdFocusWhileDropped,
   isFocusDropped,
+  moveFocusFromPressed,
   restoreFocusIfDropped,
   scheduleRestoreFocusIfDropped,
 } from "./restoreFocusIfDropped"
@@ -128,5 +129,29 @@ describe("holdFocusWhileDropped", () => {
     target = mount()
     await frames()
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe("moveFocusFromPressed", () => {
+  const mount = (tag: string) => {
+    const element = document.createElement(tag)
+    document.body.append(element)
+    return element
+  }
+  const keyboard = new MouseEvent("click", { detail: 0 })
+  const tap = new MouseEvent("click", { detail: 1 })
+
+  it("prefers the control over the text field", () => {
+    const control = mount("button")
+    moveFocusFromPressed(keyboard, { control, field: mount("input") })
+    expect(document.activeElement).toBe(control)
+  })
+
+  it("focuses the text field for a keyboard press but not a tap", () => {
+    const field = mount("input")
+    moveFocusFromPressed(tap, { field })
+    expect(document.activeElement).toBe(document.body)
+    moveFocusFromPressed(keyboard, { field })
+    expect(document.activeElement).toBe(field)
   })
 })
