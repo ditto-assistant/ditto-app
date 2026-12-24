@@ -8,7 +8,9 @@ import { generateRecoveryCode } from "./crypto"
 import { openFactSession } from "./facts"
 import { enrollSovereignVault, restoreFromRecovery } from "./vault"
 import { recallSources } from "./privateSession"
+import type { Bytes } from "./bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
+import { unpackVectors } from "./recallVectors"
 
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: api }))
@@ -34,7 +36,7 @@ it("matches concepts locally and excludes secrets and other namespaces", async (
       "personal"
     )
   ).toEqual([])
-  const hits = await createRecallIndex()(
+  const hits = await createRecallIndex().search(
     "Where do I live?",
     [source("a", "My residence is Austin"), source("b", "A flight to Rome")],
     nowhere,
@@ -195,7 +197,7 @@ vi.mock("./modelLoader", () => ({
 it("matches a related passage with no matching keywords on this device", async () => {
   const { loadEmbedder } = await import("./modelLoader")
   const embed = await loadEmbedder()
-  const search = createRecallIndex()
+  const { search } = createRecallIndex()
   const taxi = source("a", "I take a taxi before flying")
   const breakfast = source("b", "morning coffee and cereal with fruit")
   const question = "How do I get to the airport?"
@@ -210,7 +212,7 @@ it("matches a related passage with no matching keywords on this device", async (
 })
 it("reads each memory once until it changes, and forgets removed ones", async () => {
   const embed = vi.fn(nowhere)
-  const search = createRecallIndex()
+  const { search } = createRecallIndex()
   const rows = [source("a", "Rome trip"), source("b", "Paris hotel")]
   await search("Rome", rows, embed, guard)
   embed.mockClear()
@@ -224,12 +226,32 @@ it("reads each memory once until it changes, and forgets removed ones", async ()
   ])
   expect(await search("Lisbon", [rows[1]!], embed, guard)).toEqual([])
 })
+it("lets a question reuse what was read ahead, even if that was cut short", async () => {
+  const embed = vi.fn(nowhere)
+  const rows = [source("a", "Rome trip"), source("b", "Paris hotel")]
+  const { search, prepare } = createRecallIndex()
+  const ahead = prepare(rows, embed, guard)
+  expect(await search("Rome", rows, embed, guard)).toEqual([
+    { id: "a", text: "Rome trip" },
+  ])
+  await ahead
+  // Each memory once, then the question.
+  expect(embed).toHaveBeenCalledTimes(3)
+  await expect(
+    prepare(rows, embed, () => {
+      throw new Error("Locked")
+    })
+  ).rejects.toThrow("Locked")
+  expect(await search("Paris", rows, embed, guard)).toEqual([
+    { id: "b", text: "Paris hotel" },
+  ])
+})
 it("leaves room for other memories when one is long", async () => {
   const long = Array.from(
     { length: 200 },
     (_, i) => "Rome itinerary day" + i
   ).join(" ")
-  const hits = await createRecallIndex()(
+  const hits = await createRecallIndex().search(
     "Rome itinerary",
     [source("long", long), source("short", "Rome budget for the itinerary")],
     nowhere,
@@ -302,10 +324,13 @@ it("copies memories saved to the cloud after the switch", async () => {
   // Opening a conversation asks only for what changed since the first copy. A
   // replaced fact is retired; a memory missing from a partial list is not.
   changed = [record("c", "Zanzibar ferry"), record("fact:2", "Green")]
+  // The conversation opens without waiting for that copy, but a question asked
+  // straight away does wait, and finds what it brought.
   await recall.history()
+  expect(await stored()).toEqual(["a", "b", "fact:1"])
+  await recall.ask("Zanzibar")
   expect(since.at(-1)).toBe("t1")
   expect(await stored()).toEqual(["a", "b", "c", "fact:2"])
-  await recall.ask("Zanzibar")
   expect(sent.passages[0]).toBe("note\nZanzibar ferry")
 
   // A scheduled search covers the same memories as chat.
@@ -446,4 +471,159 @@ it("sends excerpts to be ordered only after the owner allows it", async () => {
   await recall.ask("Which tomato garden plan?", "d")
   expect(given).toHaveLength(5)
   expect(offered).toHaveLength(2)
+})
+it("saves several pages of the first copy together and leaves none out", async () => {
+  const uid = "synthetic-pages",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const vectors = Promise.withResolvers<Bytes>()
+  const store = {
+    ...createMemoryDeviceStore(),
+    writeVectors: async (_: string, bytes: Bytes | null) => {
+      if (bytes) vectors.resolve(bytes)
+    },
+  }
+  const ctx = {
+    uid,
+    store,
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const pages = 9
+  let page = 0
+  let enabled = false
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) {
+        const n = page++ % pages
+        return {
+          next: n < pages - 1 ? "p" + (n + 1) : "",
+          asOf: "t",
+          records: Array.from({ length: 256 }, (_, i) => ({
+            id: `${n}-${i}`,
+            prompt: "q",
+            response: "a",
+            title: "",
+            description: "",
+          })),
+        }
+      }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      if (url.includes("hybrid/policy")) return {}
+      throw new Error("unexpected")
+    }
+  )
+  const push = vi.spyOn(relay.transport, "push")
+  await recall.migrate(() => {})
+  expect(enabled).toBe(true)
+  const saved = (await store.readMemories(uid)).filter(
+    (r) => !r.deleted && r.id.startsWith("personal-import:v1:")
+  )
+  expect(saved).toHaveLength(pages * 256)
+  // Two full batches and the rest, not one push per page.
+  expect(push).toHaveBeenCalledTimes(3)
+  // The search is ready, and kept, before the first question.
+  expect(unpackVectors(await vectors.promise).size).toBe(pages * 256)
+})
+it("does not return a conversation once the view has locked", async () => {
+  const uid = "synthetic-lock",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const inner = createMemoryDeviceStore()
+  let locked = false
+  let reads = 0
+  let lockAt = 0
+  const ctx = {
+    uid,
+    store: {
+      ...inner,
+      readMemories: async (id: string) => {
+        const records = await inner.readMemories(id)
+        if (++reads === lockAt) locked = true
+        return records
+      },
+    },
+    transport: relay.transport,
+    current: () => !locked,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  api.mockImplementation(async (url: string) =>
+    url.includes("private-memory-page")
+      ? { next: "", asOf: "t", records: [] }
+      : { enabled: true }
+  )
+  const outcomes: string[] = []
+  // Lock during each read in turn, until one comes after the conversation.
+  for (let at = 1; at < 9 && outcomes.at(-1) !== "returned"; at++) {
+    locked = false
+    reads = 0
+    lockAt = at
+    outcomes.push(
+      await recall.history().then(
+        () => (locked ? "leaked" : "returned"),
+        () => "refused"
+      )
+    )
+  }
+  expect(outcomes).toContain("refused")
+  expect(outcomes).not.toContain("leaked")
+})
+it("does not save the vector of a memory removed while it was prepared", async () => {
+  const uid = "synthetic-forget",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const inner = createMemoryDeviceStore()
+  const loading = Promise.withResolvers<void>()
+  const forgotten = Promise.withResolvers<void>()
+  const saved = Promise.withResolvers<Bytes>()
+  const ctx = {
+    uid,
+    store: {
+      ...inner,
+      // Preparing has its list of memories by now, and waits here.
+      readVectors: async () => {
+        loading.resolve()
+        await forgotten.promise
+        return null
+      },
+      writeVectors: async (_: string, bytes: Bytes | null) => {
+        if (bytes) saved.resolve(bytes)
+      },
+    },
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const records = Array.from({ length: 100 }, (_, i) => ({
+    id: "r" + i,
+    prompt: "q",
+    response: "a",
+    title: "",
+    description: "",
+  }))
+  api.mockImplementation(async (url: string) =>
+    url.includes("private-memory-page")
+      ? { next: "", asOf: "t", records }
+      : { enabled: true }
+  )
+  await recall.migrate(() => {})
+  await loading.promise
+  await recall.forget(["personal-import:v1:r7"])
+  forgotten.resolve()
+  const vectors = unpackVectors(await saved.promise)
+  expect(vectors.size).toBe(99)
+  expect(vectors.has("personal-import:v1:r7")).toBe(false)
 })

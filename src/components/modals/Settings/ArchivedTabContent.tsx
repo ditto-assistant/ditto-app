@@ -39,7 +39,7 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useThreads } from "@/hooks/useThreads"
+import { archivedSessionsBaseKey, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -63,7 +63,7 @@ const ArchivedTabContent: Component = () => {
     // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain
     // array would freeze the value at mount and the list (plus delete-forever)
     // would stay pinned to the main graph after switching.
-    queryKey: () => ["sessions", "archived", activeKgID()],
+    queryKey: () => archivedSessionsBaseKey(activeKgID()),
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=archived&limit=100` +
       (activeKgID() ? `&kg=${encodeURIComponent(activeKgID()!)}` : ""),

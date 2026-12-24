@@ -59,6 +59,24 @@ export function dataString(
   return ""
 }
 
+/**
+ * A redacted push carries identifiers only. Its visible title and body are
+ * generic copy ("A file was shared with you"), so nothing about the sender or
+ * the file can be read from it. The text comes from the inbox row with the same
+ * `notificationId`. The server redacts notifications from an encrypted Space:
+ * those keep `schemaVersion` 1, with `title` and `body` sent empty and "Ditto"
+ * as the actor. `schemaVersion` 2 or later is always redacted.
+ */
+export function isRedactedPush(dataValue: unknown): boolean {
+  const data = notificationData(dataValue)
+  const raw = data.schemaVersion ?? data.schema_version
+  // FCM data values are strings; accept a number from any other transport.
+  const version =
+    typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : 0
+  if (Number.isFinite(version) && version >= 2) return true
+  return data.title === "" && data.body === "" && data.actorName === "Ditto"
+}
+
 export function parseNotification(
   id: string | undefined,
   title: string | undefined,
@@ -66,13 +84,23 @@ export function parseNotification(
   dataValue: unknown
 ) {
   const data = notificationData(dataValue)
+  // The generic copy of a redacted push must not stand in for the sender or
+  // the file: a share dialog would name its sender "A file was shared with you".
+  const redacted = isRedactedPush(data)
+  const fallback = redacted
+    ? { title: "", body: "" }
+    : { title: title ?? "", body: body ?? "" }
   return NotificationSchema.safeParse({
     notificationId: dataString(data, "notificationId", "notification_id") || id,
     type: dataString(data, "type", "notificationType"),
     actorUid: dataString(data, "actorUid", "actor_uid"),
-    actorName: dataString(data, "actorName", "actor_name") || title,
-    title: dataString(data, "title", "artifactTitle", "artifact_title") || body,
-    body: dataString(data, "body") || body,
+    actorName: redacted
+      ? ""
+      : dataString(data, "actorName", "actor_name") || fallback.title,
+    title:
+      dataString(data, "title", "artifactTitle", "artifact_title") ||
+      fallback.body,
+    body: dataString(data, "body") || fallback.body,
     kind: dataString(data, "kind"),
     href: dataString(data, "href"),
     severity: dataString(data, "severity") || "info",

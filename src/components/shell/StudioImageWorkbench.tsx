@@ -26,7 +26,9 @@ import {
   readCreativeProjectDraft,
   writeCreativeProjectDraft,
 } from "@/lib/creativeProjectManifest"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { isNativePlatform } from "@/lib/platform"
 import {
   addImageVersion,
   imageProjectForArtifact,
@@ -414,15 +416,9 @@ export default function StudioImageWorkbench() {
       const blob = await response.blob()
       if (!blob.size || !sameScope(current))
         throw new Error("Image unavailable")
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = previewDownloadName(image.artifact)
-      document.body.append(anchor)
-      anchor.click()
-      anchor.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 0)
-      setNotice("Image downloaded from Library.")
+      downloadBlob(blob, previewDownloadName(image.artifact))
+      // The phone apps say themselves whether and where the file was saved.
+      if (!isNativePlatform()) setNotice("Image downloaded from Library.")
     } catch {
       if (sameScope(current))
         setNotice("The image could not be downloaded from Library.")

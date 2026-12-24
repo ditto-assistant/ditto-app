@@ -1,3 +1,9 @@
+import { msg, type TranslateFn } from "@/i18n"
+
+const DESKTOP_MICROPHONE_DENIED = msg(
+  "Microphone access is disabled for Ditto. Enable it in your system settings, then try again."
+)
+
 export type MicrophoneErrorReason =
   | "denied"
   | "not-found"
@@ -13,6 +19,8 @@ export interface MicrophoneErrorInfo {
 
 interface MicrophoneErrorContext {
   isNative?: boolean
+  isDesktop?: boolean
+  t?: TranslateFn
 }
 
 function errorName(error: unknown): string | undefined {
@@ -45,7 +53,10 @@ export function classifyMicrophoneError(
       title: "Microphone Permission Needed",
       message: isNative
         ? "Microphone access is disabled for Ditto. Open Settings to grant microphone permission."
-        : "Microphone access denied. Please grant microphone permission in your browser settings.",
+        : context.isDesktop
+          ? (context.t?.(DESKTOP_MICROPHONE_DENIED) ??
+            DESKTOP_MICROPHONE_DENIED)
+          : "Microphone access denied. Please grant microphone permission in your browser settings.",
       canOpenSettings: isNative,
     }
   }

@@ -241,8 +241,12 @@ export function NewThreadModal() {
     const set = new Set(a)
     return b.every((value) => set.has(value))
   }
+  // A new agent needs a name too, but the empty form is not an error until the
+  // person tries to create it.
+  const [createWithoutName, setCreateWithoutName] = createSignal(false)
   const nameMissing = () =>
-    isEditing() && savedFields().title !== "" && title().trim() === ""
+    title().trim() === "" &&
+    (isEditing() ? savedFields().title !== "" : createWithoutName())
   const hasUnsavedEdits = () => {
     if (!isEditing()) return true
     const saved = savedFields()
@@ -485,6 +489,7 @@ export function NewThreadModal() {
 
   const handleClose = () => {
     setAvatarCustomized(false)
+    setCreateWithoutName(false)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -492,10 +497,13 @@ export function NewThreadModal() {
     setEditingSession(null)
   }
 
-  const handleRequestClose = () => {
+  const handleRequestClose = () => requestClose()
+  /** Closes after any discard confirmation, then runs `afterClose`. */
+  const requestClose = (afterClose?: () => void) => {
     if (isSaving() || confirmingDiscard) return
     if (!hasUnsavedDraft()) {
       handleClose()
+      afterClose?.()
       return
     }
     const returnFocusTarget =
@@ -522,6 +530,7 @@ export function NewThreadModal() {
         if (disposed) return
         if (confirmed) {
           handleClose()
+          afterClose?.()
           return
         }
         if (returnFocusTarget?.isConnected) {
@@ -555,6 +564,12 @@ export function NewThreadModal() {
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
+    // Creating one anyway left a junk "New Thread" agent in the sidebar.
+    if (!isEditing() && title().trim() === "") {
+      setCreateWithoutName(true)
+      document.getElementById("thread-editor-name")?.focus()
+      return
+    }
     if (nameMissing() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
@@ -1207,7 +1222,10 @@ export function NewThreadModal() {
                     <AgentPublishSection agentId={sessionAgentId(session())} />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
-                    <AgentEmailSection agentId={sessionAgentId(session())} />
+                    <AgentEmailSection
+                      agentId={sessionAgentId(session())}
+                      onViewPlans={requestClose}
+                    />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
                       agentId={sessionAgentId(session())}

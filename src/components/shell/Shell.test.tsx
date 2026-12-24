@@ -1,4 +1,5 @@
 import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
+import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
 import { flush } from "solid-js"
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => true,
@@ -1335,6 +1336,68 @@ describe("Shell desktop sidebar", () => {
         expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
       )
     } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("builds the chat hidden behind the phone home only after home lists its agents", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      const main = document.getElementById("main-content")
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+
+      setMobileHomeListed(true)
+      flush()
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      const chat = await screen.findByText("Chat canvas")
+      expect(document.getElementById("main-content")).toBe(main)
+
+      // Leaving home shows the chat that is already there.
+      announceSurfaceNavigation()
+      flush()
+      expect(screen.getByText("Chat canvas")).toBe(chat)
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("builds the chat at once when the phone home is left before it lists agents", () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      announceSurfaceNavigation()
+      flush()
+      expect(screen.getByText("Chat canvas")).toBeInTheDocument()
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("builds the chat behind the phone home even if the agents never load", () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    vi.useFakeTimers()
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      vi.advanceTimersByTime(1500)
+      flush()
+      expect(screen.getByText("Chat canvas")).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
       window.history.replaceState({}, "", priorPath)
     }
   })

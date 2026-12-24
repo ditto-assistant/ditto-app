@@ -24,6 +24,7 @@ import {
   sourceGroup,
   sourceLabel,
 } from "./conversationLibrary"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import "./ConversationContext.css"
 
 /**
@@ -102,6 +103,7 @@ export default function ConversationContext(props: {
   const loading = () =>
     history.isLoading() || (!links() && stored.isPending && !stored.isError)
   const hasOlder = () => history.hasNextPage() || history.hasUnrevealedPages()
+  const followDesktopLink = useDesktopAppLink()
   return (
     <div class="conversation-context">
       <Show when={loading() && total() === 0}>
@@ -151,6 +153,7 @@ export default function ConversationContext(props: {
         <section
           class="chat-library"
           aria-label={links() ? t(msg("Links")) : t(msg("Files"))}
+          onClick={followDesktopLink}
         >
           <Show when={groups().length > 1}>
             <div class="library-groups">

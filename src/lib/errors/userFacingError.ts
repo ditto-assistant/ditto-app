@@ -53,7 +53,10 @@ export type UserFacingError = {
   status?: number
   /** The backend `ref` (request id). Finds the log line and error_events row. */
   referenceId?: string
-  /** Raw detail for the report/copy payload. Never render this. */
+  /**
+   * Detail for the console and the report. Never render this. Holds no server
+   * response text (DITTO-2337).
+   */
   technical: string
 }
 
@@ -123,10 +126,16 @@ function backendRetryable(error: unknown): boolean | undefined {
   return typeof retryable === "boolean" ? retryable : undefined
 }
 
+/**
+ * An HTTP error's message and body are the server's response text, which can
+ * repeat what the person submitted (a secret, a key). Only its kind, status
+ * and code are kept; the reference finds the rest in the server's own record.
+ */
 function technicalOf(error: unknown): string {
   if (error instanceof DittoHTTPError) {
-    return [error.name, error.status, error.message, error.bodyText]
-      .filter((part) => part !== undefined && part !== "")
+    const code = payloadOf(error)?.code
+    return [error.name, error.status, typeof code === "string" ? code : ""]
+      .filter((part) => part !== "")
       .join(" · ")
   }
   if (error instanceof Error) return `${error.name}: ${error.message}`
@@ -206,6 +215,30 @@ export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
  */
 export function isSpendLimitErrorCode(code: string | undefined): boolean {
   return code === "resource_spend_limit_reached"
+}
+
+/**
+ * The organization cannot fund this member (backend DQ006): no assigned
+ * license, or its owner's plan lapsed. An owner or admin fixes it, after which
+ * the saved turn can be retried.
+ */
+export function isOrgFundingErrorCode(code: string | undefined): boolean {
+  return (
+    code === "resource_access_denied" ||
+    code === "resource_subscription_required"
+  )
+}
+
+/**
+ * The person's own provider key cannot pay for the turn: its account is out of
+ * credits, or the key hit a spending limit set with the provider. Never the
+ * Ditto balance.
+ */
+export function isProviderKeyFundsErrorCode(code: string | undefined): boolean {
+  return (
+    code === "provider_insufficient_credits" ||
+    code === "provider_key_limit_reached"
+  )
 }
 
 /**
@@ -507,11 +540,11 @@ function classify(
       title: t(msg("Organization license required")),
       message: t(
         msg(
-          "Ask an organization admin to assign you a license in Usage settings, then try again."
+          "Ask an organization owner or admin to assign you a license, then try again."
         )
       ),
       action: "request_access",
-      retryable: false,
+      retryable: true,
       reportable: false,
     }
   }
@@ -524,7 +557,7 @@ function classify(
         )
       ),
       action: "upgrade",
-      retryable: false,
+      retryable: true,
       reportable: false,
     }
   }
@@ -548,11 +581,79 @@ function classify(
       reportable: false,
     }
   }
+  // The person's own provider key, not their Ditto balance. Before the 402
+  // fallback below.
+  if (code === "provider_insufficient_credits") {
+    return {
+      title: t(msg("Provider credits needed")),
+      message: t(
+        msg(
+          "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "provider_key_limit_reached") {
+    return {
+      title: t(msg("Your API key reached its spending limit")),
+      message: t(
+        msg(
+          "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "saved_workflow_limit_reached") {
+    return {
+      title: t(msg("You've reached your saved workflow limit")),
+      message: t(
+        msg(
+          "Delete a workflow you no longer need or upgrade your plan, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "active_workflow_limit_reached") {
+    return {
+      title: t(msg("You've reached your active workflow limit")),
+      message: t(
+        msg(
+          "Pause a workflow you no longer need or upgrade your plan, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // The plan is missing its workflow allowance: ours to repair, so the turn
+  // can be retried and reported.
+  if (code === "workflow_capacity_unavailable") {
+    return {
+      title: t(msg("Couldn't check your workflow allowance")),
+      message: t(
+        msg(
+          "Nothing was changed. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (
     status === 402 ||
     isOutOfCreditsErrorCode(code) ||
-    isUsageAccessError(error) ||
-    code === "provider_insufficient_credits"
+    isUsageAccessError(error)
   ) {
     return {
       title: t(msg("You're out of credits")),

@@ -13,6 +13,8 @@ Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paus
 
 To measure every screen, run `bun run perf:screens` (options are at the top of `scripts/tests/screen-perf-sweep.mjs`).
 
+To measure Sovereign Memory on the device, run `bun run perf:sovereign` (options are at the top of `scripts/tests/sovereign-perf/run.mjs`).
+
 For navigation, feed, composer or shell work, compare `bun run perf:navigation` before and after on the same machine. Install Chromium once with `bunx playwright install chromium --only-shell`. The command builds the simulator and checks 25 switches offline with a seeded cache. To repeat against that build, run `node scripts/tests/navigation-budget.mjs`. Compare visible text presentation, DOM readiness, request counts and simulated response bytes. Investigate actions at or above 100 ms and report outliers separately. Shared CI uses wider failure ceilings. See Daily navigation performance in Actions for the scheduled run and manual dispatch. For packaged startup and @ search, run `bun run perf:desktop`. It reports shell and option DOM readiness, visible mention label presentation, script count and file searches over three fresh browser contexts. The simulator cannot verify installed Mac presentation.
 
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
@@ -45,15 +47,16 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 - `src/api/` (Zod-validated clients), `src/components/` (`ui/` shadcn primitives, `ChatFeed.tsx`, `ComposeModal.tsx`, `SendMessage.jsx`, `ui/modals/Modal.tsx`), `src/control/` (`agent.js`, `templates/`), `src/hooks/` (Solid Query hooks, `useModal.tsx`, `useConversationHistory.tsx`), `src/screens/`, `src/styles/variables.css`, `src/types/`, `src/utils/`.
 
-## Adding a Settings tab (5 required places)
+## Adding a Settings tab (6 required places)
 
 Miss any one and the tab falls through to `general` or fails `capabilities:check`:
 
 1. `src/hooks/useHomeScreen.ts` — add id to `SettingsSurfaceTab` union **and** `normalizeSettingsSurfaceTab`.
 2. `src/components/modals/Settings/settingsNav.tsx` — add nav item.
-3. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
-4. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
-5. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
+3. `src/components/modals/Settings/settingsPages.ts` — add the page with `lazy()` and list it in `pages`. Never import a page statically in `Settings.tsx`: every other page would pay for it.
+4. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
+5. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
+6. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
 
 ## Solid 2 & Solid Query v6 Contracts (summary)
 

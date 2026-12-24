@@ -154,7 +154,8 @@ export function forgetAccountDrafts(uid: string): void {
     if (owner === uid) retainedDirtyDrafts.delete(key)
   }
   try {
-    if (typeof localStorage === "undefined") return
+    if (typeof window === "undefined" || typeof localStorage === "undefined")
+      return
     const doomed: string[] = []
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index)

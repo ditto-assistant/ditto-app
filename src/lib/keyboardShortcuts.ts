@@ -1,3 +1,9 @@
+import {
+  detectPlatform,
+  matchesKeyboardEvent,
+  parseHotkey,
+  type RawHotkeyChord,
+} from "@tanstack/hotkeys"
 import { createSignal } from "solid-js"
 import { getPlatformInfo } from "@/lib/platform"
 
@@ -21,15 +27,6 @@ export interface KeyboardShortcutDefinition {
   description: string
   group: KeyboardShortcutGroup
   defaultBinding: string
-}
-
-export interface RegisterableShortcut {
-  key: string
-  mod?: boolean
-  ctrl?: boolean
-  shift?: boolean
-  alt?: boolean
-  meta?: boolean
 }
 
 export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
@@ -152,6 +149,15 @@ const shortcutRegistrationKeys: Record<string, string> = {
   Space: " ",
 }
 
+// The recorder stores the physical key in brackets, such as [KeyY] or [Comma].
+const physicalKeyPattern = /^\[([A-Za-z][A-Za-z0-9]*)\]$/
+
+/** The name of a physical key token, or the part itself for a logical key. */
+function shortcutKeyName(part: string): string {
+  const code = physicalKeyPattern.exec(part)?.[1]
+  return code?.replace(/^(?:Key|Digit)(?=.$)/, "") ?? part
+}
+
 function normalizeBinding(binding: string): string {
   const parts = binding
     .split("+")
@@ -266,12 +272,17 @@ export function isKeyboardShortcutCustomized(
 
 export function findKeyboardShortcutConflict(
   action: KeyboardShortcutAction,
-  binding: string
+  event: KeyboardEvent
 ): KeyboardShortcutDefinition | undefined {
-  const normalized = normalizeBinding(binding)
+  const platform = detectPlatform()
   return KEYBOARD_SHORTCUT_DEFINITIONS.find(
-    (shortcut) =>
-      shortcut.id !== action && keyboardShortcut(shortcut.id) === normalized
+    ({ id }) =>
+      id !== action &&
+      matchesKeyboardEvent(
+        event,
+        parseHotkey(registerableKeyboardShortcut(id), platform),
+        platform
+      )
   )
 }
 
@@ -291,7 +302,8 @@ export function shortcutDisplayParts(
       if (part === "Alt") return isMac ? "⌥" : "Alt"
       if (part === "Shift") return isMac ? "⇧" : "Shift"
       if (part === "Meta") return isMac ? "⌘" : "Win"
-      return shortcutDisplayLabels[part] ?? part
+      const key = shortcutKeyName(part)
+      return shortcutDisplayLabels[key] ?? key
     })
 }
 
@@ -322,27 +334,31 @@ export function shortcutAriaKeyShortcuts(
     .split("+")
     .map((part) => {
       if (part === "Mod") return isMac ? "Meta" : "Control"
-      if (part === "Comma") return ","
-      if (part === "Period") return "."
-      if (part === "Slash") return "/"
-      if (part === "Backslash") return "\\"
-      return part
+      const key = shortcutKeyName(part)
+      if (key === "Comma") return ","
+      if (key === "Period") return "."
+      if (key === "Slash") return "/"
+      if (key === "Backslash") return "\\"
+      return key
     })
     .join("+")
 }
 
 export function registerableKeyboardShortcut(
   action: KeyboardShortcutAction
-): RegisterableShortcut {
+): RawHotkeyChord {
   const parts = keyboardShortcut(action).split("+")
   const key = parts.at(-1) ?? ""
+  const code = physicalKeyPattern.exec(key)?.[1]
   const modifiers = new Set(parts.slice(0, -1))
-  return {
-    key: shortcutRegistrationKeys[key] ?? key,
+  const flags = {
     mod: modifiers.has("Mod"),
     ctrl: modifiers.has("Control"),
     shift: modifiers.has("Shift"),
     alt: modifiers.has("Alt"),
     meta: modifiers.has("Meta"),
   }
+  return code
+    ? { ...flags, code }
+    : { ...flags, key: shortcutRegistrationKeys[key] ?? key }
 }

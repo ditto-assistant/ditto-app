@@ -123,6 +123,7 @@ const homePlacement = vi.hoisted(() => ({
   resolve: vi.fn(),
 }))
 const wordAttachments = vi.hoisted(() => ({ enabled: false }))
+const subtitleAttachments = vi.hoisted(() => ({ enabled: false }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
@@ -141,6 +142,7 @@ const resolveMockFeature = (key: string) =>
     : key === "code_task_followups"
       ? localCards.codeFollowups
       : (key === "docx_artifacts" && wordAttachments.enabled) ||
+        (key === "youtube_graceful_fallback" && subtitleAttachments.enabled) ||
         (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
@@ -2049,6 +2051,7 @@ beforeEach(() => {
   mockDocumentValidations[1](0)
   mockBeginDocumentValidation.mockClear()
   wordAttachments.enabled = false
+  subtitleAttachments.enabled = false
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -6133,6 +6136,26 @@ describe("SendMessage", () => {
         }
       })
 
+      it("keeps focus when the tap's late mousedown lands below the lifted composer", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("mobile-command-region")
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        textarea.dispatchEvent(pointerDown())
+        const lateMouseDown = () => {
+          const event = new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+          })
+          document.body.dispatchEvent(event)
+          return event
+        }
+        expect(lateMouseDown().defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(textarea)
+        // A real tap elsewhere still dismisses the keyboard.
+        document.body.dispatchEvent(pointerDown())
+        expect(lateMouseDown().defaultPrevented).toBe(false)
+      })
+
       it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
         "leaves %s focus behavior unchanged",
         (blockedBy) => {
@@ -7016,6 +7039,41 @@ describe("SendMessage", () => {
         vi.useRealTimers()
       }
     })
+
+    it.each(["pane", "iframe"])(
+      "keeps a focused read-only preview %s through delayed autofocus",
+      (targetKind) => {
+        vi.useFakeTimers()
+        const pane = document.createElement("section")
+        pane.id = "v2-context-right-pane"
+        pane.tabIndex = -1
+        const target =
+          targetKind === "iframe" ? document.createElement("iframe") : pane
+        if (target !== pane) pane.appendChild(target)
+        document.body.appendChild(pane)
+        try {
+          renderSendMessage()
+          flush()
+          vi.advanceTimersByTime(1000)
+          const callback =
+            mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+          expect(callback).toBeTypeOf("function")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          textarea.blur()
+          callback?.()
+          target.focus()
+          expect(document.activeElement).toBe(target)
+          flush()
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement).toBe(target)
+        } finally {
+          pane.remove()
+          vi.useRealTimers()
+        }
+      }
+    )
 
     it("does not steal focus from another editable element during delayed autofocus", () => {
       vi.useFakeTimers()
@@ -14699,35 +14757,44 @@ describe("SendMessage", () => {
   // Keyboard Shortcuts
   // --------------------------------------------------------------------------
   describe("keyboard shortcuts (desktop)", () => {
-    it("focuses the chat input with Alt+C from a non-editable control", () => {
-      renderSendMessage()
-      const otherButton = document.createElement("button")
-      document.body.appendChild(otherButton)
-
-      try {
-        otherButton.focus()
-        flush()
-        expect(document.activeElement).toBe(otherButton)
-
-        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
-          matchesMockHotkey(call, { key: "C", alt: true })
-        ) as [string, () => void, { ignoreInputs: boolean }] | undefined
-
-        expect(shortcutCall).toBeDefined()
-        expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
-        shortcutCall?.[1]()
-
-        expect(document.activeElement).toBe(
-          screen.getByTestId("chat-composer-textarea")
+    it.each(["button", "preview"])(
+      "focuses the chat input with Alt+C from a %s",
+      (kind) => {
+        renderSendMessage()
+        const otherButton = document.createElement(
+          kind === "preview" ? "section" : "button"
         )
-        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
-          "aria-keyshortcuts",
-          "Alt+C"
-        )
-      } finally {
-        otherButton.remove()
+        if (kind === "preview") {
+          otherButton.id = "v2-context-right-pane"
+          otherButton.tabIndex = -1
+        }
+        document.body.appendChild(otherButton)
+
+        try {
+          otherButton.focus()
+          flush()
+          expect(document.activeElement).toBe(otherButton)
+
+          const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+            matchesMockHotkey(call, { key: "C", alt: true })
+          ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+          expect(shortcutCall).toBeDefined()
+          expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
+          shortcutCall?.[1]()
+
+          expect(document.activeElement).toBe(
+            screen.getByTestId("chat-composer-textarea")
+          )
+          expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
+            "aria-keyshortcuts",
+            "Alt+C"
+          )
+        } finally {
+          otherButton.remove()
+        }
       }
-    })
+    )
 
     it("does not steal Alt+C focus from another editable field", () => {
       renderSendMessage()
@@ -15798,6 +15865,49 @@ describe("SendMessage", () => {
       })
     })
 
+    it.each(["Upload image", "Upload document", "Upload audio"])(
+      "attaches subtitles from %s as a document when enabled",
+      (label) => {
+        subtitleAttachments.enabled = true
+        const { container } = renderSendMessage()
+        const input = container.querySelector(
+          `input[aria-label="${label}"]`
+        ) as HTMLInputElement
+        const subtitles = createTestFile("talk.srt", "")
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([subtitles]),
+          writable: true,
+        })
+
+        fireEvent.input(input)
+
+        expect(mockTrack).toHaveBeenCalledWith("compose", {
+          action: "attach",
+          context: "document",
+        })
+        expect(mockDocuments[0]()).toEqual([subtitles])
+      }
+    )
+
+    it("offers and accepts subtitles only when the account has them", () => {
+      const { container } = renderSendMessage()
+      const input = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      expect(input.accept).not.toContain(".srt")
+      Object.defineProperty(input, "files", {
+        value: createMockFileList([createTestFile("talk.vtt", "text/vtt")]),
+        writable: true,
+      })
+
+      fireEvent.input(input)
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Subtitle uploads are disabled for this account."
+      )
+      expect(mockDocuments[0]()).toEqual([])
+    })
+
     it("handles audio upload via file input", () => {
       const { container } = renderSendMessage()
 
@@ -16316,6 +16426,33 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps the message in the box when Send is pressed offline, then sends it once (DITTO-4051)", async () => {
+      let online = false
+      const onLine = vi
+        .spyOn(window.navigator, "onLine", "get")
+        .mockImplementation(() => online)
+      try {
+        mockMessage[1]("Are you there?")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your message is still in the box; send it when you reconnect.",
+            { id: "composer-offline" }
+          )
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Are you there?")
+        expect(screen.queryByLabelText(/stop/i)).not.toBeInTheDocument()
+
+        online = true
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      } finally {
+        onLine.mockRestore()
+      }
+    })
+
     it("recovers an upload interrupted by going offline and sends it once", async () => {
       let online = false
       const onLine = vi
@@ -16355,7 +16492,8 @@ describe("SendMessage", () => {
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() =>
           expect(toast.error).toHaveBeenCalledWith(
-            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then.",
+            { id: "composer-offline" }
           )
         )
         expect(mockPrompt).not.toHaveBeenCalled()

@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => ({
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
   isNative: false,
+  isDesktop: false,
   openNativeAppSettings: vi.fn(async () => true),
 }))
 
@@ -145,6 +146,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isDesktopApp: () => mocks.isDesktop,
   isNativeIOSPlatform: () => false,
   isNativeAndroidPlatform: () => false,
   getPlatformString: () => "web",
@@ -180,7 +182,10 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED
   })
 
-  constructor(public readonly url: string) {
+  constructor(
+    public readonly url: string,
+    public readonly protocols: string[] = []
+  ) {
     webSockets.push(this)
   }
 }
@@ -289,6 +294,7 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
   mocks.isNative = false
+  mocks.isDesktop = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
@@ -1481,7 +1487,11 @@ describe("LiveModeProvider websocket setup", () => {
     const url = new URL(webSockets[0].url)
 
     flush()
-    expect(url.searchParams.get("token")).toBe("test-token")
+    expect(url.searchParams.has("token")).toBe(false)
+    expect(webSockets[0].protocols).toEqual([
+      "ditto-realtime.v1",
+      "firebase-token.test-token",
+    ])
 
     flush()
     expect(url.searchParams.get("session_id")).toBe("thread-42")
@@ -1533,6 +1543,22 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().isActive()).toBe(false)
+  })
+
+  it("gives Desktop app-level guidance when microphone access is denied", async () => {
+    mocks.isDesktop = true
+    mocks.audio.startCapture.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    )
+    const liveMode = renderLiveModeProvider()
+    await liveMode().startLiveMode()
+    flush()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith("Microphone Permission Needed", {
+      description:
+        "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+    })
   })
 
   it("offers native Settings recovery when microphone access is denied", async () => {
@@ -3474,9 +3500,7 @@ describe("LiveModeProvider websocket setup", () => {
       expect(webSockets).toHaveLength(2)
 
       flush()
-      expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
-        "fresh-token"
-      )
+      expect(webSockets[1].protocols).toContain("firebase-token.fresh-token")
 
       flush()
       expect(mocks.getToken).toHaveBeenCalledTimes(2)

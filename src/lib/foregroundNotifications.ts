@@ -30,6 +30,13 @@ export interface ForegroundNotificationPresentation {
   preferLiquid?: boolean
   graphId?: string
   sessionId?: string
+  /**
+   * Stand-in copy for a notification whose content has not arrived yet, such
+   * as a redacted push the inbox could not resolve. It does not claim the id:
+   * the real presentation for the same id still shows, and replaces this one
+   * in place instead of being dropped as its duplicate.
+   */
+  provisional?: boolean
 }
 
 /**
@@ -55,6 +62,9 @@ export function socketNotificationPresentsInForeground(type: string): boolean {
 
 const presentedIDs = new Set<string>()
 const presentedOrder: string[] = []
+/** Ids showing stand-in copy only; see `provisional`. */
+const provisionalIDs = new Set<string>()
+const provisionalOrder: string[] = []
 
 const remember = (id: string): boolean => {
   if (!id || presentedIDs.has(id)) return false
@@ -63,6 +73,17 @@ const remember = (id: string): boolean => {
   if (presentedOrder.length > 500) {
     const oldest = presentedOrder.shift()
     if (oldest) presentedIDs.delete(oldest)
+  }
+  return true
+}
+
+const rememberProvisional = (id: string): boolean => {
+  if (!id || presentedIDs.has(id) || provisionalIDs.has(id)) return false
+  provisionalIDs.add(id)
+  provisionalOrder.push(id)
+  if (provisionalOrder.length > 500) {
+    const oldest = provisionalOrder.shift()
+    if (oldest) provisionalIDs.delete(oldest)
   }
   return true
 }
@@ -87,7 +108,20 @@ export function presentForegroundNotification(
   notification: ForegroundNotificationPresentation
 ): boolean {
   if (!nativeNotificationAppIsActive()) return false
-  if (!remember(notification.id)) return false
+  if (notification.provisional) {
+    if (!rememberProvisional(notification.id)) return false
+  } else if (!remember(notification.id)) return false
+  // The real content for an id showing stand-in copy replaces that copy
+  // rather than deferring to it as an existing entry's text.
+  const upgrading =
+    !notification.provisional && provisionalIDs.delete(notification.id)
+  const id = `srv:${notification.id}`
+  const existing = getNotification(id)
+  const kept = upgrading ? undefined : existing
+  const body = notification.body
+    ? plainText(notification.body, TOAST_BODY_MAX) ||
+      notification.body.trim().slice(0, TOAST_BODY_MAX)
+    : ""
   // Consume witnessed deliveries too: an FCM/socket duplicate must not become
   // a new alert just because the user navigated away between deliveries.
   if (
@@ -96,15 +130,31 @@ export function presentForegroundNotification(
       notification.graphId ?? "",
       notification.sessionId ?? ""
     )
-  )
+  ) {
+    // This was the last delivery that could replace the stand-in copy, so
+    // correct the drawer entry. Its thread is on screen, so naming that thread
+    // makes the store record it as seen, with no new alert.
+    if (upgrading && existing) {
+      upsertNotification({
+        ...existing,
+        kind: kindFromServerKind(notification.kind),
+        serverKind: notification.kind,
+        threadKey: `${notification.graphId ?? ""}:${notification.sessionId}`,
+        // Where tapping the entry goes. Only a reply opens a conversation.
+        thread:
+          notification.kind === "turn_completed" && notification.sessionId
+            ? {
+                graphId: notification.graphId ?? "",
+                sessionId: notification.sessionId,
+              }
+            : existing.thread,
+        title: notification.title,
+        body,
+      })
+    }
     return false
+  }
 
-  const id = `srv:${notification.id}`
-  const existing = getNotification(id)
-  const body = notification.body
-    ? plainText(notification.body, TOAST_BODY_MAX) ||
-      notification.body.trim().slice(0, TOAST_BODY_MAX)
-    : ""
   const hasAction = !!notification.actionLabel && !!notification.onAction
   if (hasAction) {
     setNotificationRuntime(id, {
@@ -114,10 +164,10 @@ export function presentForegroundNotification(
   upsertNotification({
     ...existing,
     id,
-    kind: existing?.kind ?? kindFromServerKind(notification.kind),
+    kind: kept?.kind ?? kindFromServerKind(notification.kind),
     serverKind: notification.kind,
-    title: existing?.title ?? notification.title,
-    body: existing?.body ?? body,
+    title: kept?.title ?? notification.title,
+    body: kept?.body ?? body,
     timestamp: existing?.timestamp ?? Date.now(),
     severity: notification.severity ?? existing?.severity ?? "info",
     feedback: {
@@ -132,7 +182,7 @@ export function presentForegroundNotification(
       dismissible: true,
       actions: hasAction
         ? [{ id: "open", label: notification.actionLabel!, role: "primary" }]
-        : existing?.feedback?.actions,
+        : kept?.feedback?.actions,
     },
   })
   enqueueNotificationPeek(id)
@@ -143,6 +193,8 @@ export function presentForegroundNotification(
 export function resetForegroundNotificationsForTest(): void {
   presentedIDs.clear()
   presentedOrder.splice(0)
+  provisionalIDs.clear()
+  provisionalOrder.splice(0)
   setNotificationAppActive(true)
 }
 

@@ -601,28 +601,57 @@ describe("ConnectorChatSurface attachments", () => {
     expect(mocks.attachmentFetch).not.toHaveBeenCalled()
   })
 
-  it("plays an authenticated Telegram MP4 when the backend supplies its media URL", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:telegram-mp4")
+  it.each([
+    ["video", "demo.mp4", "VIDEO"],
+    ["audio", "note.ogg", "AUDIO"],
+  ] as const)(
+    "downloads an authenticated Telegram %s only when it is played",
+    async (type, name, tagName) => {
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:telegram-media")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      mocks.attachmentFetch.mockResolvedValue({ ok: new Blob([type]) })
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type, name, url: "/api/telegram-media" }}
+        />
+      ))
+      const play = screen.getByRole("button", { name: `Play ${type}: ${name}` })
+      expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+
+      play.focus()
+      const focus = vi.spyOn(HTMLElement.prototype, "focus")
+      fireEvent.click(play)
+      flush()
+      fireEvent.click(play)
+      const player = await screen.findByLabelText(name)
+      expect(player.tagName).toBe(tagName)
+      expect(player).toHaveAttribute("src", "blob:telegram-media")
+      expect(player).toHaveAttribute("autoplay")
+      expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+      // jsdom does not treat a media element with controls as focusable.
+      await waitFor(() => expect(focus.mock.instances).toContain(player))
+
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  )
+
+  it("offers a retry when a played video fails to download", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:telegram-media")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
-    mocks.attachmentFetch.mockResolvedValue({
-      ok: new Blob(["video"], { type: "video/mp4" }),
-    })
+    mocks.attachmentFetch
+      .mockResolvedValueOnce({ err: new Error("offline") })
+      .mockResolvedValueOnce({ ok: new Blob(["video"]) })
     const view = render(() => (
       <ConnectorAttachmentView
-        attachment={{
-          type: "video",
-          name: "demo.mp4",
-          url: "/api/telegram-mp4",
-        }}
+        attachment={{ type: "video", name: "demo.mp4", url: "/api/video" }}
       />
     ))
-    await waitFor(() =>
-      expect(screen.getByLabelText("demo.mp4")).toHaveAttribute(
-        "src",
-        "blob:telegram-mp4"
-      )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Play video: demo.mp4" })
     )
-    expect(screen.getByLabelText("demo.mp4").tagName).toBe("VIDEO")
+    fireEvent.click(await screen.findByRole("button", { name: /Try again/ }))
+    expect((await screen.findByLabelText("demo.mp4")).tagName).toBe("VIDEO")
     view.unmount()
     vi.restoreAllMocks()
   })
@@ -843,6 +872,11 @@ describe("ConnectorChatSurface attachments", () => {
           attachment={{ type, name, url: "/api/attachment" }}
         />
       ))
+      if (type !== "image") {
+        fireEvent.click(
+          screen.getByRole("button", { name: `Play ${type}: ${name}` })
+        )
+      }
       await waitFor(() =>
         expect(view.container.querySelector("img, video, audio")).toBeTruthy()
       )
@@ -1045,7 +1079,7 @@ describe("ConnectorChatSurface attachments", () => {
     revokeObjectURL.mockRestore()
   })
 
-  it("loads authenticated Telegram videos with IntersectionObserver and keeps them playing through transcript updates", async () => {
+  it("never downloads a Telegram video near the viewport until it is played, and keeps it playing through transcript updates", async () => {
     const observers: Array<{
       cb: IntersectionObserverCallback
       elements: Set<Element>
@@ -1104,8 +1138,7 @@ describe("ConnectorChatSurface attachments", () => {
     const currentSession = session()
     const view = render(() => <ConnectorChatSurface session={currentSession} />)
 
-    // A transcript refresh before intersection must not tear down the observer
-    // and leave the video stuck on "Loading attachment…" with zero fetches.
+    // A transcript refresh before playback must keep the play button working.
     setMessages([
       {
         ...platformMessage,
@@ -1125,18 +1158,23 @@ describe("ConnectorChatSurface attachments", () => {
     ])
     flush()
 
-    const active = observers.filter(
-      (o) => !o.disconnected && o.elements.size > 0
-    )
-    expect(active.length).toBeGreaterThan(0)
-    const target = [...active[active.length - 1].elements][0]
-    expect(target.classList.contains("is-video-loading")).toBe(true)
-
-    active[active.length - 1].cb(
-      [{ isIntersecting: true, target } as IntersectionObserverEntry],
-      {} as IntersectionObserver
-    )
+    for (const observer of observers) {
+      for (const target of [...observer.elements]) {
+        observer.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          {} as IntersectionObserver
+        )
+      }
+    }
     flush()
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+
+    const play = screen.getByRole("button", {
+      name: "Play video: nerds-demo.mp4",
+    })
+    const target = play.closest(".connector-attachment")!
+    expect(target.classList.contains("is-video-loading")).toBe(true)
+    fireEvent.click(play)
 
     await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
     const signal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal

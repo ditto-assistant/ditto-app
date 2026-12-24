@@ -33,7 +33,7 @@ export function createTopDrawerDialogSlot() {
   }
 }
 
-/** All feedback shares the header's edge, including routes without a shell. */
+/** All feedback shares one top edge, including routes without a shell. */
 export function getTopDrawerPortalRoot(): HTMLElement {
   let root = document.getElementById("v2-top-drawer-root")
   if (!root) {
@@ -92,7 +92,14 @@ export function observeTopDrawerGeometry(): () => void {
     const viewportBottom =
       viewportTop + (viewport?.height ?? window.innerHeight)
     const left = rect ? rect.left : 12
-    const top = rect ? rect.bottom - 1 : viewportTop + 12
+    // The desktop bar is clear, so a drawer hung from its lower edge would show
+    // the chat above it. There it comes down from the window's edge, over the bar.
+    const fromWindowEdge = header?.dataset.device === "desktop"
+    const top = !rect
+      ? viewportTop + 12
+      : fromWindowEdge
+        ? rect.top
+        : rect.bottom - 1
     const width = rect?.width ?? window.innerWidth - 24
     const composerRect = composer?.getBoundingClientRect()
     const composerBottomDocked =
@@ -120,6 +127,7 @@ export function observeTopDrawerGeometry(): () => void {
       `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
     )
     root.dataset.attached = rect ? "true" : "false"
+    root.dataset.edge = fromWindowEdge ? "window" : "header"
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(measure)

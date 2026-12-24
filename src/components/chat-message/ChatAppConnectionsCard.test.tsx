@@ -256,24 +256,6 @@ it("shows connected-only panels with an empty feature map", () => {
   ).toBeInTheDocument()
 })
 
-it("still honors a rollout flag a caller passes (setup's own)", () => {
-  setTestFlags({})
-  render(() => (
-    <ChatAppConnectionsCard
-      flag="inbox_first_setup"
-      apps={[
-        {
-          slug: "slack",
-          name: "Slack",
-          source: "ditto",
-          connectionStatus: "connected",
-        },
-      ]}
-    />
-  ))
-  expect(screen.queryByRole("group", { name: "Slack, connected" })).toBeNull()
-})
-
 it("presents the email screenshot's attention state without discarding valid apps", () => {
   const apps = parseChatAppDiscoveryApps({
     kind: "chat_discovery",

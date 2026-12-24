@@ -24,6 +24,8 @@ const MEDIA_TYPES = new Set([
   "text/markdown",
   "text/csv",
   "application/json",
+  "application/x-subrip",
+  "text/vtt",
   "audio/wav",
   "audio/mp3",
   "audio/webm",
