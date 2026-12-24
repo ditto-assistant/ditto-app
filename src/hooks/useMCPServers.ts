@@ -144,7 +144,11 @@ export function useStartMCPServerOAuth() {
       return result.ok
     },
     onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to start OAuth flow")) })
+      notifyError(error, t, {
+        operation: t(msg("Couldn't start the {{name}} connection."), {
+          name: t(msg("MCP server")),
+        }),
+      })
     },
   }))
 }
