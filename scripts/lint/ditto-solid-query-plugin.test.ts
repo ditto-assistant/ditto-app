@@ -935,6 +935,11 @@ tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
       code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
       errors: [{ messageId: "loadingDisabledButton" }],
     },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={status === "PENDING"}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
   ],
 })
 

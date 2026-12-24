@@ -1757,19 +1757,21 @@ function isLocalFocusRestoreName(name) {
 }
 
 const LOADING_DISABLED_EXPR =
-  /Loading|Pending|Busy|Fetching|Saving|Submitting|Uploading|Mutating|loading|pending|busy|fetching|saving|submitting|uploading|mutating/
+  /Loading|Pending|Busy|Fetching|Saving|Submitting|Uploading|Mutating/i
 
 const loadingDisabledButtonBaseline = loadLoadingDisabledButtonBaseline()
 
 function loadLoadingDisabledButtonBaseline() {
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "loading-disabled-button-baseline.json"
+  )
   try {
-    const path = join(
-      dirname(fileURLToPath(import.meta.url)),
-      "loading-disabled-button-baseline.json"
-    )
     return JSON.parse(readFileSync(path, "utf8"))
-  } catch {
-    return {}
+  } catch (error) {
+    throw new Error(
+      `Failed to load loading-disabled-button-baseline.json: ${String(error)}`
+    )
   }
 }
 
