@@ -1,4 +1,5 @@
 import { isNativePlatform } from "@/lib/platform"
+import { toast } from "@/lib/toast"
 
 const PAGE_WIDTH = 612
 const PAGE_HEIGHT = 792
@@ -91,9 +92,12 @@ export const filenameWithExtension = (
 export const downloadBlob = (blob: Blob, filename: string) => {
   if (typeof document === "undefined" || typeof URL === "undefined") return
   if (isNativePlatform()) {
-    void import("@/lib/nativeFileSave").then(({ saveBlobNatively }) =>
-      saveBlobNatively(blob, filename)
-    )
+    void import("@/lib/nativeFileSave")
+      .then(({ saveBlobNatively }) => saveBlobNatively(blob, filename))
+      .catch((error: unknown) => {
+        console.error("Failed to save file:", error)
+        toast.error("Couldn't save the file. Try again.")
+      })
     return
   }
 

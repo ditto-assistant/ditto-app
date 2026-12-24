@@ -1,4 +1,5 @@
 import { Directory, Filesystem } from "@capacitor/filesystem"
+import { normalizeFilename } from "@/lib/artifactDownloads"
 import { isNativeAndroidPlatform } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 
@@ -82,6 +83,15 @@ const saveToDocuments = async (blob: Blob, filename: string) => {
   }
 }
 
+// One save at a time: two saves of the same name must not both find it free,
+// or one would overwrite the other's file or clean it up.
+let lastSave: Promise<unknown> = Promise.resolve()
+const saveInTurn = (blob: Blob, filename: string): Promise<string> => {
+  const save = lastSave.then(() => saveToDocuments(blob, filename))
+  lastSave = save.catch(() => undefined)
+  return save
+}
+
 const cannotSave = () =>
   toast.error("Couldn't save the file", {
     description: "Open Ditto in a web browser to download it.",
@@ -120,14 +130,16 @@ export const saveBlobNatively = async (
   blob: Blob,
   filename: string
 ): Promise<void> => {
-  const file = new File([blob], filename, { type: blob.type })
+  // The name becomes a path on Android, so it may hold no separators.
+  const name = normalizeFilename(filename, "") || "file"
+  const file = new File([blob], name, { type: blob.type })
   if (navigator.canShare?.({ files: [file] })) return share(file)
   if (!isNativeAndroidPlatform()) {
     cannotSave()
     return
   }
   try {
-    const path = await saveToDocuments(blob, filename)
+    const path = await saveInTurn(blob, name)
     toast.success("Saved to Documents", { description: path })
   } catch (error) {
     console.error("Failed to save file:", error)

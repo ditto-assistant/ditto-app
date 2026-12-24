@@ -116,6 +116,22 @@ describe("saving a file from the phone apps", () => {
     expect(mocks.error).toHaveBeenCalledOnce()
   })
 
+  it("keeps the file inside Documents whatever its name says", async () => {
+    await saveBlobNatively(text("x"), "../../secret/target.txt")
+    const [name] = [...mocks.documents.keys()]
+    expect(name).not.toMatch(/[\\/]/)
+    expect(name).toMatch(/target\.txt$/)
+  })
+
+  it("two saves of one name at once keep both files", async () => {
+    await Promise.all([
+      saveBlobNatively(text("one"), "memo.docx"),
+      saveBlobNatively(text("two"), "memo.docx"),
+    ])
+    expect(mocks.documents.get("memo.docx")).toBe("one")
+    expect(mocks.documents.get("memo (1).docx")).toBe("two")
+  })
+
   it("opens the share sheet on iOS with the named file", async () => {
     mocks.android = false
     const share = vi.fn(async (_: ShareData) => undefined)
