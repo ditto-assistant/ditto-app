@@ -82845,6 +82845,598 @@
     "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app.": {
       "hash": "30eb5b7f0ebaac52",
       "source": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
+    },
+    "A clearer desktop chat layout": {
+      "source": "A clearer desktop chat layout",
+      "hash": "c588a6191ea8e99e"
+    },
+    "A more consistent setup experience": {
+      "source": "A more consistent setup experience",
+      "hash": "8d516db823374f5a"
+    },
+    "A more responsive chat experience": {
+      "source": "A more responsive chat experience",
+      "hash": "4a5c8146efe3ef13"
+    },
+    "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.": {
+      "source": "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.",
+      "hash": "aaabd1ba64329da7"
+    },
+    "Add a card": {
+      "source": "Add a card",
+      "hash": "be8f51d20dd8988c"
+    },
+    "Add a card for when your free credits run out?": {
+      "source": "Add a card for when your free credits run out?",
+      "hash": "a0d032f342fa0cd3"
+    },
+    "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.": {
+      "source": "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.",
+      "hash": "083795a7bdbec14d"
+    },
+    "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up.": {
+      "source": "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up.",
+      "hash": "742dbf3ed2fdd1ff"
+    },
+    "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type.": {
+      "source": "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type.",
+      "hash": "e771c3572fe45c12"
+    },
+    "Auto top-up is on. Change it anytime in Settings › Usage.": {
+      "source": "Auto top-up is on. Change it anytime in Settings › Usage.",
+      "hash": "8f7a748a89a6d9ec"
+    },
+    "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.": {
+      "source": "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.",
+      "hash": "ad6f763e86fdd619"
+    },
+    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.": {
+      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.",
+      "hash": "970139f42681e664"
+    },
+    "Card saved. Turn on auto top-up?": {
+      "source": "Card saved. Turn on auto top-up?",
+      "hash": "0ed9aeb2e5931e7d"
+    },
+    "Choose $5 top-ups": {
+      "source": "Choose $5 top-ups",
+      "hash": "31614ece3b4da7b7"
+    },
+    "Choose built-in tools with confidence": {
+      "source": "Choose built-in tools with confidence",
+      "hash": "583ece3ebbb4da86"
+    },
+    "Clear passphrases and recovery codes after use": {
+      "source": "Clear passphrases and recovery codes after use",
+      "hash": "153e30e7d71d5c0d"
+    },
+    "Clicking in the message box to start typing no longer inserts a follow-up suggestion into your draft.": {
+      "source": "Clicking in the message box to start typing no longer inserts a follow-up suggestion into your draft.",
+      "hash": "7297bd7b94d5ed50"
+    },
+    "Continue after stopping a reply": {
+      "source": "Continue after stopping a reply",
+      "hash": "42bf3e0b80792bce"
+    },
+    "Couldn't load older notifications.": {
+      "source": "Couldn't load older notifications.",
+      "hash": "4ad31aa8ee6fb77c"
+    },
+    "Couldn't open card setup": {
+      "source": "Couldn't open card setup",
+      "hash": "c3b1ac30e6698163"
+    },
+    "Couldn't turn on auto top-up": {
+      "source": "Couldn't turn on auto top-up",
+      "hash": "d4df0cb7053a2974"
+    },
+    "Deleted or restored agents now disappear from the Archive list right away.": {
+      "source": "Deleted or restored agents now disappear from the Archive list right away.",
+      "hash": "6fbec8b824f32c68"
+    },
+    "Ditto asks for a name before creating an agent, so an unnamed draft won’t appear in your sidebar.": {
+      "source": "Ditto asks for a name before creating an agent, so an unnamed draft won’t appear in your sidebar.",
+      "hash": "156e1f74066322e7"
+    },
+    "Ditto now forgets passphrases and recovery codes when the request that needed them is finished.": {
+      "source": "Ditto now forgets passphrases and recovery codes when the request that needed them is finished.",
+      "hash": "35403fa25edd41dd"
+    },
+    "Ditto validates private memory data more efficiently and copies it in larger batches, reducing how often the full vault needs to be saved again.": {
+      "source": "Ditto validates private memory data more efficiently and copies it in larger batches, reducing how often the full vault needs to be saved again.",
+      "hash": "de9e1e4c44482661"
+    },
+    "Download images from chat on desktop": {
+      "source": "Download images from chat on desktop",
+      "hash": "b5cce61bc61f1ccd"
+    },
+    "Each charge includes a {0} processing fee, which adds no credits.": {
+      "source": "Each charge includes a {0} processing fee, which adds no credits.",
+      "hash": "2ded484750d4f20a"
+    },
+    "Each refill: {0} of credits, {1} charged each time, plus tax.": {
+      "source": "Each refill: {0} of credits, {1} charged each time, plus tax.",
+      "hash": "dd7af7afd492b142"
+    },
+    "Find microphone settings on desktop": {
+      "source": "Find microphone settings on desktop",
+      "hash": "c44a86618fdc1606"
+    },
+    "For accounts included in the setup rollout, Ditto now keeps the assigned setup experience consistent as you move through onboarding, even if the page reloads or you return later. The experience remains available only when enabled for your account.": {
+      "source": "For accounts included in the setup rollout, Ditto now keeps the assigned setup experience consistent as you move through onboarding, even if the page reloads or you return later. The experience remains available only when enabled for your account.",
+      "hash": "5dcb749f81946440"
+    },
+    "Get back to your plan details": {
+      "source": "Get back to your plan details",
+      "hash": "b53ad42c242d1239"
+    },
+    "Get clearer help with device features": {
+      "source": "Get clearer help with device features",
+      "hash": "7660a6ced85e7c7a"
+    },
+    "Get guided billing setup after your first useful reply": {
+      "source": "Get guided billing setup after your first useful reply",
+      "hash": "24c773c2436720c1"
+    },
+    "Get started with partner Spaces": {
+      "source": "Get started with partner Spaces",
+      "hash": "cd8b8744595cd4ae"
+    },
+    "Get to Models and Connectors sooner": {
+      "source": "Get to Models and Connectors sooner",
+      "hash": "6375dc15589f63eb"
+    },
+    "I authorize Ditto to charge my saved payment method {0} plus tax for each {1} refill automatically, including while I am away, up to the monthly budget I set.": {
+      "source": "I authorize Ditto to charge my saved payment method {0} plus tax for each {1} refill automatically, including while I am away, up to the monthly budget I set.",
+      "hash": "c5d1cad6fe5bd222"
+    },
+    "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills (plus tax) when my balance drops below {2}, up to my monthly refill cap including fees and tax.": {
+      "source": "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills (plus tax) when my balance drops below {2}, up to my monthly refill cap including fees and tax.",
+      "hash": "1d3a7fc87dd1a10f"
+    },
+    "If Ditto can’t access your microphone, its recovery guidance now points you to your system settings, including during live dictation.": {
+      "source": "If Ditto can’t access your microphone, its recovery guidance now points you to your system settings, including during live dictation.",
+      "hash": "6972e1e9da85faaa"
+    },
+    "If you try to send a message without a connection, it stays in the composer instead of appearing as if a reply is underway.": {
+      "source": "If you try to send a message without a connection, it stays in the composer instead of appearing as if a reply is underway.",
+      "hash": "bca4dccf8fba54cf"
+    },
+    "Keep chat details and notifications beside your chat": {
+      "source": "Keep chat details and notifications beside your chat",
+      "hash": "5d0a13b8b50ca47e"
+    },
+    "Keep chats and agents on track": {
+      "source": "Keep chats and agents on track",
+      "hash": "696b17aa8ca7cc8a"
+    },
+    "Keep escaped text intact in PDF exports": {
+      "source": "Keep escaped text intact in PDF exports",
+      "hash": "e10dade4c5cfc71f"
+    },
+    "Keep file previews focused after a reply": {
+      "source": "Keep file previews focused after a reply",
+      "hash": "5ccaf8154fd4495f"
+    },
+    "Keep follow-up suggestions out of your draft": {
+      "source": "Keep follow-up suggestions out of your draft",
+      "hash": "02123cdd9ae0d1a2"
+    },
+    "Keep keyboard search selection steady": {
+      "source": "Keep keyboard search selection steady",
+      "hash": "0b0ce40570d8293c"
+    },
+    "Keep more of your text in PDF exports": {
+      "source": "Keep more of your text in PDF exports",
+      "hash": "52938c58d5df00a2"
+    },
+    "Keep the iPhone keyboard open while composing": {
+      "source": "Keep the iPhone keyboard open while composing",
+      "hash": "40e529a1a975986e"
+    },
+    "Keep the same setup path as you continue": {
+      "source": "Keep the same setup path as you continue",
+      "hash": "c16473b9876055d3"
+    },
+    "Keep your message draft focused": {
+      "source": "Keep your message draft focused",
+      "hash": "2b50c3fd0a096bfb"
+    },
+    "Keep your message when you’re offline": {
+      "source": "Keep your message when you’re offline",
+      "hash": "93e59bace77e8143"
+    },
+    "Keep your voice preview while searching settings": {
+      "source": "Keep your voice preview while searching settings",
+      "hash": "69ef2ce434531e96"
+    },
+    "Keyboard shortcuts you record now work in the web and desktop apps. A shortcut you assign to Settings also replaces the default desktop menu shortcut.": {
+      "source": "Keyboard shortcuts you record now work in the web and desktop apps. A shortcut you assign to Settings also replaces the default desktop menu shortcut.",
+      "hash": "89cfc54f6cdf5310"
+    },
+    "Make keyboard shortcuts your own": {
+      "source": "Make keyboard shortcuts your own",
+      "hash": "4db5efe592556550"
+    },
+    "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.": {
+      "source": "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+      "hash": "3de787ae0c7048be"
+    },
+    "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC). Change or turn off anytime below.": {
+      "source": "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC). Change or turn off anytime below.",
+      "hash": "01cc3a8b234eb64c"
+    },
+    "Monthly refill cap must cover one refill with its processing fee ({{amount}}).": {
+      "source": "Monthly refill cap must cover one refill with its processing fee ({{amount}}).",
+      "hash": "3cad67a89ff7c17c"
+    },
+    "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys.": {
+      "source": "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys.",
+      "hash": "0e77ed5154deb110"
+    },
+    "Name an agent before creating it": {
+      "source": "Name an agent before creating it",
+      "hash": "21032a499c0a7041"
+    },
+    "Navigate chat lists with your keyboard": {
+      "source": "Navigate chat lists with your keyboard",
+      "hash": "2dc81be3fe994ae2"
+    },
+    "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.": {
+      "source": "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.",
+      "hash": "69b3180cbbcdb078"
+    },
+    "On desktop, chat details and notifications open in docked panels beside the conversation, which makes room for the chat and keeps other pages in place. The clear header lets the conversation use more of the window, while phones and tablets keep their familiar drawer layout.": {
+      "source": "On desktop, chat details and notifications open in docked panels beside the conversation, which makes room for the chat and keeps other pages in place. The clear header lets the conversation use more of the window, while phones and tablets keep their familiar drawer layout.",
+      "hash": "da8f0c9e6e548d88"
+    },
+    "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window.": {
+      "source": "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window.",
+      "hash": "03a01638630420da"
+    },
+    "Open chat image previews with the keyboard": {
+      "source": "Open chat image previews with the keyboard",
+      "hash": "4b3ff5434e02894a"
+    },
+    "Open Ditto links in your current window": {
+      "source": "Open Ditto links in your current window",
+      "hash": "2439eb4fb65bfa60"
+    },
+    "Open image: {{name}}": {
+      "source": "Open image: {{name}}",
+      "hash": "6753500354464b80"
+    },
+    "Open plans from paid feature prompts": {
+      "source": "Open plans from paid feature prompts",
+      "hash": "7cdbc2ed9717dcf1"
+    },
+    "Open Settings lists more quickly": {
+      "source": "Open Settings lists more quickly",
+      "hash": "f19dd6cc215d6301"
+    },
+    "Open your Space after partner setup": {
+      "source": "Open your Space after partner setup",
+      "hash": "f73cc0ae69e6c795"
+    },
+    "PDF exports now preserve text such as “&lt;b&gt;” instead of removing it as markup, and avoid decoding escaped text more than once.": {
+      "source": "PDF exports now preserve text such as “&lt;b&gt;” instead of removing it as markup, and avoid decoding escaped text more than once.",
+      "hash": "2de3cbaec6f7e5e1"
+    },
+    "PDF exports now retain accented letters and common punctuation instead of dropping them. Characters a PDF can’t display now get a printable substitute rather than disappearing.": {
+      "source": "PDF exports now retain accented letters and common punctuation instead of dropping them. Characters a PDF can’t display now get a printable substitute rather than disappearing.",
+      "hash": "2178ab8d513f8de2"
+    },
+    "Play chat videos and audio when you’re ready": {
+      "source": "Play chat videos and audio when you’re ready",
+      "hash": "f01dae202f27146c"
+    },
+    "Play video: {{name}}": {
+      "source": "Play video: {{name}}",
+      "hash": "d2e1da39f3d14d09"
+    },
+    "Preserve accented characters in PDFs": {
+      "source": "Preserve accented characters in PDFs",
+      "hash": "b6a639e8080bc5b2"
+    },
+    "Protect sensitive information": {
+      "source": "Protect sensitive information",
+      "hash": "ab8d170e51263e6a"
+    },
+    "Refill amount must be a whole dollar from {{min}} to $1,000.": {
+      "source": "Refill amount must be a whole dollar from {{min}} to $1,000.",
+      "hash": "d7205bff0c648d49"
+    },
+    "Refresh the Archive when agents change": {
+      "source": "Refresh the Archive when agents change",
+      "hash": "d87c7adf0cf23b98"
+    },
+    "Remote browser changed. Try copying again.": {
+      "source": "Remote browser changed. Try copying again.",
+      "hash": "07f18e8e88aaf473"
+    },
+    "Remote browser changed. Try pasting again.": {
+      "source": "Remote browser changed. Try pasting again.",
+      "hash": "4e5a2c741cc03bd0"
+    },
+    "Resize notifications": {
+      "source": "Resize notifications",
+      "hash": "b9dfb86ab1affb1c"
+    },
+    "Review app access before connecting": {
+      "source": "Review app access before connecting",
+      "hash": "ca67a8b0658a75e2"
+    },
+    "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name.": {
+      "source": "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name.",
+      "hash": "7a63465446f3a30d"
+    },
+    "Save files from the mobile app": {
+      "source": "Save files from the mobile app",
+      "hash": "804aa3d29d19a938"
+    },
+    "Save workbook changes more reliably, and use keyboard commands to save a workbook or find text in a document.": {
+      "source": "Save workbook changes more reliably, and use keyboard commands to save a workbook or find text in a document.",
+      "hash": "1c626e63f82d1002"
+    },
+    "Save workbooks and find text with the keyboard": {
+      "source": "Save workbooks and find text with the keyboard",
+      "hash": "583a13b7f8256371"
+    },
+    "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.": {
+      "source": "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
+      "hash": "ea62ccf9ee370984"
+    },
+    "See agent task updates with less waiting": {
+      "source": "See agent task updates with less waiting",
+      "hash": "b0c2a954e1d06ce3"
+    },
+    "See clearer notifications for shared Spaces": {
+      "source": "See clearer notifications for shared Spaces",
+      "hash": "9454cf957be30f31"
+    },
+    "See each built-in app’s name": {
+      "source": "See each built-in app’s name",
+      "hash": "62610b4b103abdf8"
+    },
+    "Send subtitle files in chat": {
+      "source": "Send subtitle files in chat",
+      "hash": "0482610b7316a5ca"
+    },
+    "Set auto top-ups to $5": {
+      "source": "Set auto top-ups to $5",
+      "hash": "f293ac0b9b9e7369"
+    },
+    "Show the real sender and message": {
+      "source": "Show the real sender and message",
+      "hash": "9574446fb62c7a50"
+    },
+    "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback.": {
+      "source": "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback.",
+      "hash": "3b4add0cb6a217b0"
+    },
+    "Subtitle uploads are disabled for this account.": {
+      "source": "Subtitle uploads are disabled for this account.",
+      "hash": "9571513d77c694af"
+    },
+    "Sync and copy private memories with less waiting": {
+      "source": "Sync and copy private memories with less waiting",
+      "hash": "fc2366c27ec42db6"
+    },
+    "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears.": {
+      "source": "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears.",
+      "hash": "c63cf3453dcf1b04"
+    },
+    "The agent tool picker now labels each built-in app with its own name instead of showing “Ditto tools” for every group. Tool switches also identify the app they come from.": {
+      "source": "The agent tool picker now labels each built-in app with its own name instead of showing “Ditto tools” for every group. Tool switches also identify the app they come from.",
+      "hash": "e20e37f67c3e79f0"
+    },
+    "The charge includes a {0} processing fee, which adds no credits.": {
+      "source": "The charge includes a {0} processing fee, which adds no credits.",
+      "hash": "d95e8000eb04f302"
+    },
+    "The chat row menu now works with the keyboard, including actions to pin, unarchive, and make a workflow.": {
+      "source": "The chat row menu now works with the keyboard, including actions to pin, unarchive, and make a workflow.",
+      "hash": "dd182b34e417558f"
+    },
+    "The consent screen makes the app identity and requested permissions clearer when you connect an account.": {
+      "source": "The consent screen makes the app identity and requested permissions clearer when you connect an account.",
+      "hash": "0416470d22006cb2"
+    },
+    "The Ditto bot is unavailable for this account.": {
+      "source": "The Ditto bot is unavailable for this account.",
+      "hash": "9ac540a19cc733ac"
+    },
+    "The Models list now appears sooner and fills in the remaining options as you browse. Reopening Connectors is also smoother, so you can get back to managing your apps with less waiting.": {
+      "source": "The Models list now appears sooner and fills in the remaining options as you browse. Reopening Connectors is also smoother, so you can get back to managing your apps with less waiting.",
+      "hash": "50d462f2efce73f7"
+    },
+    "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": {
+      "source": "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.",
+      "hash": "d8c52ea799b2e18f"
+    },
+    "Top-ups must be whole dollars from {0} to $1,000. Your monthly limit must cover at least one top-up, up to $10,000.": {
+      "source": "Top-ups must be whole dollars from {0} to $1,000. Your monthly limit must cover at least one top-up, up to $10,000.",
+      "hash": "41ccafb07dfc5c68"
+    },
+    "Try again on a stopped reply": {
+      "source": "Try again on a stopped reply",
+      "hash": "21d164459d7d56d8"
+    },
+    "Turn on auto top-up": {
+      "source": "Turn on auto top-up",
+      "hash": "e3b1279213dea276"
+    },
+    "Use chat row actions without a mouse": {
+      "source": "Use chat row actions without a mouse",
+      "hash": "445d80888a7ba800"
+    },
+    "Use your recorded shortcuts": {
+      "source": "Use your recorded shortcuts",
+      "hash": "9e13d49cd313dbfc"
+    },
+    "View plans": {
+      "source": "View plans",
+      "hash": "a72e2bd3e148c05e"
+    },
+    "When a paid feature prompts you to review plans, you can now open the plan options directly. If you need to leave to complete sign-in, Ditto refreshes your plan access when you return so you can continue.": {
+      "source": "When a paid feature prompts you to review plans, you can now open the plan options directly. If you need to leave to complete sign-in, Ditto refreshes your plan access when you return so you can continue.",
+      "hash": "29d0ebeb9d4afdb3"
+    },
+    "When Ditto’s updated image viewer is available on Android, images follow the same keyboard tab order as the rest of the chat.": {
+      "source": "When Ditto’s updated image viewer is available on Android, images follow the same keyboard tab order as the rest of the chat.",
+      "hash": "5e56d9128cdb623e"
+    },
+    "When supported for your account, you can choose $5 automatic credit refills. Before you authorize a refill, Ditto shows the full charge, including the processing fee, and asks you to confirm if that charge changes.": {
+      "source": "When supported for your account, you can choose $5 automatic credit refills. Before you authorize a refill, Ditto shows the full charge, including the processing fee, and asks you to confirm if that charge changes.",
+      "hash": "994ca21dbdf5ee53"
+    },
+    "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file.": {
+      "source": "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file.",
+      "hash": "01bcfb84c9c0aef8"
+    },
+    "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).": {
+      "source": "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).",
+      "hash": "1232e7883adb5501"
+    },
+    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.": {
+      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.",
+      "hash": "ca16eea90420e36c"
+    },
+    "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.": {
+      "source": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.",
+      "hash": "076f48de5a086cd8"
+    },
+    "Work with files and media more smoothly": {
+      "source": "Work with files and media more smoothly",
+      "hash": "4b47f93c32e3bc18"
+    },
+    "Work with files more easily": {
+      "source": "Work with files more easily",
+      "hash": "fcaf850c3755c7d3"
+    },
+    "Work with private memories more efficiently": {
+      "source": "Work with private memories more efficiently",
+      "hash": "4d834d5839250e23"
+    },
+    "You can now download images shown inline in chat.": {
+      "source": "You can now download images shown inline in chat.",
+      "hash": "a0766e2c5fe553b6"
+    },
+    "You can retry the latest reply you stopped, just as you can retry a reply that failed. The partial answer stays in the conversation in case you want to keep it.": {
+      "source": "You can retry the latest reply you stopped, just as you can retry a reply that failed. The partial answer stays in the conversation in case you want to keep it.",
+      "hash": "92674fb5d49fc4f7"
+    },
+    "You're offline. Your message is still in the box; send it when you reconnect.": {
+      "source": "You're offline. Your message is still in the box; send it when you reconnect.",
+      "hash": "a068f6cb8df68f7c"
+    },
+    "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.": {
+      "source": "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.",
+      "hash": "3fc6ea92ca0ac3df"
+    },
+    "Your refills have no processing fee. Changing the top-up amount adds one.": {
+      "source": "Your refills have no processing fee. Changing the top-up amount adds one.",
+      "hash": "e5c83eae48b4d238"
+    },
+    "A more familiar chat details panel": {
+      "hash": "3bc974a14102986b",
+      "source": "A more familiar chat details panel"
+    },
+    "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": {
+      "hash": "764a6e935861843a",
+      "source": "An agent’s updated name and description now appear in the sidebar as soon as you save your changes."
+    },
+    "Chat details now match the look of the left sidebar and bring Files, Links, and Media into one set of tabs. Search results appear as you type, making it easier to find something shared in the conversation.": {
+      "hash": "85ee10c10ebfb766",
+      "source": "Chat details now match the look of the left sidebar and bring Files, Links, and Media into one set of tabs. Search results appear as you type, making it easier to find something shared in the conversation."
+    },
+    "Find and manage your notifications": {
+      "hash": "648e834ddabfa5ac",
+      "source": "Find and manage your notifications"
+    },
+    "Find files, links, and media together": {
+      "hash": "98e51248b170049c",
+      "source": "Find files, links, and media together"
+    },
+    "Hide camera controls when they aren’t available": {
+      "hash": "5fe258e4267763a4",
+      "source": "Hide camera controls when they aren’t available"
+    },
+    "If you stop reconnecting an app, Ditto keeps the account you already saved. If an account remains stuck connecting, you can start reconnecting it from chat.": {
+      "hash": "e2617f71a635ab98",
+      "source": "If you stop reconnecting an app, Ditto keeps the account you already saved. If an account remains stuck connecting, you can start reconnecting it from chat."
+    },
+    "Keep connected apps and agents up to date": {
+      "hash": "7b77d3687213b031",
+      "source": "Keep connected apps and agents up to date"
+    },
+    "Keep saved accounts when you stop reconnecting": {
+      "hash": "24e478a2d013ecef",
+      "source": "Keep saved accounts when you stop reconnecting"
+    },
+    "Keep typing to search this chat.": {
+      "hash": "1265b9753e5d0bc9",
+      "source": "Keep typing to search this chat."
+    },
+    "Keep your network and device controls clear": {
+      "hash": "e5e7c3c312aa6946",
+      "source": "Keep your network and device controls clear"
+    },
+    "Keep your own network outside the residential tunnel": {
+      "hash": "407aada37913aa4f",
+      "source": "Keep your own network outside the residential tunnel"
+    },
+    "Links sent in this chat will appear here.": {
+      "hash": "f2a65ced1e7704c7",
+      "source": "Links sent in this chat will appear here."
+    },
+    "Live Mode no longer shows camera actions when your desktop can’t use a camera.": {
+      "hash": "6307f2c47c5b42b2",
+      "source": "Live Mode no longer shows camera actions when your desktop can’t use a camera."
+    },
+    "Load more files": {
+      "hash": "5c455f6d7ca7799d",
+      "source": "Load more files"
+    },
+    "Loading links…": {
+      "hash": "8662575b9c7b7767",
+      "source": "Loading links…"
+    },
+    "No files in the loaded messages.": {
+      "hash": "c1827895f290140a",
+      "source": "No files in the loaded messages."
+    },
+    "No links in the loaded messages.": {
+      "hash": "62a75a2d97bf8c32",
+      "source": "No links in the loaded messages."
+    },
+    "On Android and desktop, the residential tunnel now avoids routing traffic to your own network through the tunnel.": {
+      "hash": "6802c075b4ec8e1b",
+      "source": "On Android and desktop, the residential tunnel now avoids routing traffic to your own network through the tunnel."
+    },
+    "Reach older notifications and mark them all read": {
+      "hash": "6fb6aed7a8a08e2e",
+      "source": "Reach older notifications and mark them all read"
+    },
+    "See agent edits in the sidebar right away": {
+      "hash": "18eaabfd76d2d50e",
+      "source": "See agent edits in the sidebar right away"
+    },
+    "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish.": {
+      "hash": "aec921af63d569a3",
+      "source": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+    },
+    "Delete this to-do?": {
+      "hash": "a858416bdc00206d",
+      "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
+      "hash": "b90bfe36b921df37",
+      "source": "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+    },
+    "To-do deleted": {
+      "hash": "93ed7217a2a8182c",
+      "source": "To-do deleted"
     }
   }
 }

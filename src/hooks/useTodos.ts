@@ -64,11 +64,15 @@ export function useUpdateTodo() {
   )
 }
 
-export function useDeleteTodo() {
-  return useTodoMutation(
-    (vars: { id: string }) => deleteTodo(vars.id),
-    msg("Couldn't delete the to-do")
-  )
+/**
+ * `onDeleted` runs before the to-dos are refetched, so a page showing only the
+ * deleted one can leave instead of looking it up again and finding nothing.
+ */
+export function useDeleteTodo(onDeleted?: () => void) {
+  return useTodoMutation(async (vars: { id: string }) => {
+    await deleteTodo(vars.id)
+    onDeleted?.()
+  }, msg("Couldn't delete the to-do"))
 }
 
 export function useAddTodoLink() {

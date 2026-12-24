@@ -53,9 +53,11 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { todoBoardRequests } from "@/hooks/useHomeScreen"
 import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
+import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
@@ -340,7 +342,15 @@ function Board(props: {
   const parentItem = () => parents().find((i) => i.id === parent())
   const create = useCreateTodo()
   const update = useUpdateTodo()
-  const remove = useDeleteTodo()
+  // Its own page has nothing left to show once it is deleted.
+  const remove = useDeleteTodo(() => {
+    if (!left && props.issue) props.onBack()
+  })
+  const { showConfirmationDialog } = useConfirmationDialog()
+  let left = false
+  onCleanup(() => {
+    left = true
+  })
   // The same memory sheet About you opens from "See the memory".
   const memoryViewer = useMemoryViewer()
   const holdFocus = useFocusHold()
@@ -440,14 +450,34 @@ function Board(props: {
     // The card is drawn again in its new column.
     holdFocusOnCard(status === "dropped" ? near : [id, ...near])
   }
-  const deleteCard = async (item: Todo) => {
-    const near = cardsNear(item)
-    try {
-      await remove.mutate({ id: item.id })
-    } catch {
-      return // notifyError in the hook shows the reason.
-    }
-    holdFocusOnCard(near)
+
+  // Deleting is permanent and takes the to-dos under an epic with it. The
+  // board only holds one page, so the copy can't count them.
+  const confirmDelete = (item: Todo) => {
+    const { id, title } = item
+    showConfirmationDialog({
+      title: t(msg("Delete this to-do?")),
+      content: t(
+        msg(
+          "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+        ),
+        { title }
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: async () => {
+        const near = cardsNear(item)
+        try {
+          await remove.mutate({ id })
+        } catch {
+          // notifyError in the hook shows the reason; the to-do is kept.
+          return
+        }
+        toast.success(t(msg("To-do deleted")))
+        // Applies once the dialog has closed.
+        holdFocusOnCard(near)
+      },
+    })
   }
 
   return (
@@ -793,7 +823,7 @@ function Board(props: {
                                 void memoryViewer.viewMemoryBySourcePairID(id)
                             }}
                             onStatus={(s) => void setStatus(item(), s)}
-                            onDelete={() => void deleteCard(item())}
+                            onDelete={() => confirmDelete(item())}
                           />
                         )}
                       </For>
@@ -1198,6 +1228,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         <Button
           variant="outline"
           size="sm"
+          class="h-auto min-h-8 max-w-full whitespace-normal py-1"
           onClick={() => void history.refetch()}
         >
           <T>Retry activity</T>
@@ -1392,10 +1423,11 @@ function IssueEditor(props: { item: Todo }) {
             <T>This issue changed. Copy your edits before reopening it.</T>
           </p>
         </Show>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             size="sm"
             type="submit"
+            class="h-auto min-h-8 max-w-full whitespace-normal py-1"
             disabled={
               conflict() || !changed() || !title().trim() || update.isPending
             }

@@ -9,6 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { notifyError } from "@/lib/errors"
 import Todos from "./Todos"
 
 // The real hooks run against this board, so cards are refetched and redrawn as
@@ -96,6 +98,14 @@ const press = (role: string, name: string) => {
   fireEvent.click(control)
   flush()
 }
+const deleteCard = async (title: string) => {
+  press("button", `Details for ${title}`)
+  press("button", `Delete ${title}`)
+  const confirm = await screen.findByRole("button", { name: "Delete" })
+  confirm.focus()
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.queryByText(title)).toBeNull())
+}
 const type = (field: HTMLElement, value: string) => {
   fireEvent.input(field, { target: { value } })
   flush()
@@ -114,7 +124,9 @@ beforeEach(async () => {
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <Todos />
+      <ConfirmationDialogProvider>
+        <Todos />
+      </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
   await screen.findByText("Alpha")
@@ -157,12 +169,10 @@ it("moves to the next card, then the previous one, then any, then the heading", 
     ["Alpha", "Mark Bravo as done"],
     ["Bravo", "Mark Charlie as not done"],
   ]) {
-    press("button", `Details for ${title}`)
-    press("button", `Delete ${title}`)
+    await deleteCard(title)
     await waitFor(() => expect(focusedName()).toBe(next))
   }
-  press("button", "Details for Charlie")
-  press("button", "Delete Charlie")
+  await deleteCard("Charlie")
   await waitFor(() =>
     expect(document.activeElement?.textContent).toBe("To-dos")
   )
@@ -195,18 +205,17 @@ it("focuses the title to edit, and Edit details after saving or cancelling", asy
   expect(screen.getByText("Alpha two")).toBeTruthy()
 })
 
-it("leaves focus alone when the person has moved on, or the change fails", async () => {
-  press("button", "Details for Alpha")
-  press("button", "Delete Alpha")
+it("leaves focus alone when the person has moved on", async () => {
+  press("checkbox", "Mark Alpha as done")
   const search = screen.getByLabelText("Search to-dos")
   search.focus()
-  await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull())
+  await screen.findByRole("checkbox", { name: "Mark Alpha as not done" })
   expect(document.activeElement === search).toBe(true)
+})
 
+it("stays on the pressed control when the change fails", async () => {
   server.fail = true
-  press("button", "Details for Bravo")
-  press("button", "Delete Bravo")
-  await Promise.resolve()
-  expect(focusedName()).toBe("Delete Bravo")
-  expect(screen.getByText("Bravo")).toBeTruthy()
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(notifyError).toHaveBeenCalled())
+  expect(focusedName()).toBe("Mark Alpha as done")
 })
