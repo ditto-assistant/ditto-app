@@ -1609,6 +1609,7 @@ function ShellHeader(props: {
   let contextTrigger: HTMLButtonElement | undefined
   let contextCloseTimer: ReturnType<typeof setTimeout> | undefined
   let contextReturnFocus: HTMLElement | null = null
+  let contextWasOpen = false
   const clearContextCloseTimer = () => {
     if (contextCloseTimer !== undefined) clearTimeout(contextCloseTimer)
     contextCloseTimer = undefined
@@ -1622,6 +1623,8 @@ function ShellHeader(props: {
   }
   createEffect(contextDrawerOpen, (open) => {
     clearContextCloseTimer()
+    const wasOpen = contextWasOpen
+    contextWasOpen = open
     if (open) {
       contextReturnFocus =
         document.activeElement instanceof HTMLElement
@@ -1641,11 +1644,14 @@ function ShellHeader(props: {
     } else {
       setRightSidebarFullscreen(false)
       setRightSidebarDirectPreview(false)
+      // Only a drawer that was open has focus to give back. This also runs once
+      // at startup, where it would put a focus ring on the title.
       const hadFocus =
-        contextPanel?.contains(document.activeElement) ||
-        !document.activeElement ||
-        document.activeElement === document.body ||
-        document.activeElement === document.documentElement
+        wasOpen &&
+        (contextPanel?.contains(document.activeElement) ||
+          !document.activeElement ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement)
       queueMicrotask(() => {
         if (
           !hadFocus ||

@@ -2306,6 +2306,18 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
+  it("leaves focus alone at startup, when no details were open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    const trigger = screen.getByRole("button", { name: /, chat details$/ })
+    // The return of focus is queued as a microtask.
+    await Promise.resolve()
+    expect(trigger).not.toHaveFocus()
+    expect(document.body).toHaveFocus()
+  })
+
   it.each([true, false])(
     "dismisses header details with Escape and restores the trigger on desktop=%s",
     async (desktop) => {
