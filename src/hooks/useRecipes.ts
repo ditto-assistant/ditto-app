@@ -214,7 +214,10 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
     refetchInterval: (q) => {
       const status = q.state.data?.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
-      return WAITING_ON_PERSON.has(status) ? 15_000 : 4_000
+      if (WAITING_ON_PERSON.has(status)) return 15_000
+      // Many runs take a few seconds: show those ending as they end.
+      const age = Date.now() - Date.parse(q.state.data?.createdAt ?? "")
+      return age < 30_000 ? 1_000 : 4_000
     },
   })
   // A run watched to its end changes what the workflows list says about its
