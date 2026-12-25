@@ -1363,6 +1363,7 @@
   "Add third-party MCP servers whose tools Ditto can use in your chats.": "Ajoutez des serveurs MCP tiers dont Ditto peut utiliser les outils dans vos discussions.",
   "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you.": "Ajoutez ceci et Ditto pourra terminer seul une connexion avec authentification à deux facteurs. Ne l’ajoutez pas et il s’arrêtera pour vous attendre.",
   "Add this device with a passkey": "Ajouter cet appareil avec une clé d’accès",
+  "Add this note or clear it before saving.": "Ajoutez cette note ou effacez son contenu avant d’enregistrer.",
   "add to {{app}}": "ajouter à {{app}}",
   "Add to {{field}}": "Ajouter à {{field}}",
   "Add to Discord": "Ajouter à Discord",
