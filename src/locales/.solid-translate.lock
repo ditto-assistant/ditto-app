@@ -58602,9 +58602,29 @@
       "hash": "aebca55641976f4b",
       "source": "You're all caught up."
     },
-    "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month.": {
-      "hash": "b280271e10fd5eb2",
-      "source": "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+    "Only the owner who funds the organization can change its limits.": {
+      "hash": "28354abeebe07e91",
+      "source": "Only the owner who funds the organization can change its limits."
+    },
+    "Open spending limits for {{organization}} in a new tab": {
+      "hash": "d138b135770d5765",
+      "source": "Open spending limits for {{organization}} in a new tab"
+    },
+    "Organization spending is separate from your own plan and is managed in the Admin console on the web.": {
+      "hash": "ac72cb7355684e32",
+      "source": "Organization spending is separate from your own plan and is managed in the Admin console on the web."
+    },
+    "Organization spending limits": {
+      "hash": "0d29840f7b67f441",
+      "source": "Organization spending limits"
+    },
+    "Set the monthly limits for the organization and its members if your plan funds it.": {
+      "hash": "73e7e3a07db1c597",
+      "source": "Set the monthly limits for the organization and its members if your plan funds it."
+    },
+    "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": {
+      "hash": "fa1a8c489581c063",
+      "source": "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period."
     },
     "you@example.com": {
       "hash": "53e6cdc30765aade",
