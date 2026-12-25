@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import {
+  appFolderDraft,
   appFolderFromName,
   type AppTemplate,
   type AppTemplateInstance,
@@ -78,12 +79,14 @@ export default function AppTemplateDialog(props: {
     // undefined is a Space still resolving; "" would be Personal Main, so the
     // app would land in the wrong graph.
     const kg = kgID()
-    if (kg === undefined || !validAppFolder(folder())) return
+    const projectDir = appFolderFromName(folder())
+    if (kg === undefined || !validAppFolder(projectDir)) return
+    setFolder(projectDir)
     setStep({ kind: "creating", template })
     try {
       const app = await createAppFromTemplate(template.id, {
         kg,
-        projectDir: folder(),
+        projectDir,
         access: access(),
       })
       void client.invalidateQueries({ queryKey: ["agent-artifacts"] })
@@ -206,9 +209,10 @@ export default function AppTemplateDialog(props: {
                   <input
                     value={folder()}
                     onInput={(event) => {
-                      setFolder(appFolderFromName(event.currentTarget.value))
+                      setFolder(appFolderDraft(event.currentTarget.value))
                       setFolderTaken(false)
                     }}
+                    onBlur={() => setFolder(appFolderFromName(folder()))}
                     aria-invalid={
                       !validAppFolder(folder()) || folderTaken()
                         ? "true"

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { AgentProjectsResponseSchema } from "@/api/agentArtifacts"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
 import { agentAppTemplateRoutes } from "./agentsAppTemplates"
+import { agentMiscRoutes } from "./agentsMisc"
 import { createRouter } from "./router"
 
 describe("simulator app templates", () => {
@@ -40,5 +41,22 @@ describe("simulator app templates", () => {
           .map((entry) => entry.serviceURL)
       ).toEqual([app.serviceUrl])
     }
+  })
+
+  it("refuses a folder in use and frees it when the project is deleted", () => {
+    const dispatch = createRouter([
+      ...agentAppTemplateRoutes,
+      ...agentMiscRoutes,
+    ])
+    const create = (projectDir: string) =>
+      dispatch("/api/v5/app-templates/ditto-crm/instances", "POST", {
+        projectDir,
+        access: "space",
+      })?.status
+    expect(create("sim-chat-agent")).toBe(409)
+    expect(create("sim-crm-gone")).not.toBe(409)
+    expect(create("sim-crm-gone")).toBe(409)
+    dispatch("/api/v5/agents/main/projects/sim-crm-gone", "DELETE", {})
+    expect(create("sim-crm-gone")).not.toBe(409)
   })
 })

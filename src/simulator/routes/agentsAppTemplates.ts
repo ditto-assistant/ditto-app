@@ -4,6 +4,7 @@
  * New → App from template can be exercised without a backend.
  */
 import { serviceSuffix } from "./deployedServiceName"
+import { simulatorArtifactsSnapshot } from "../mockFetchDittoAPI"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const CRM = {
@@ -45,7 +46,10 @@ export const agentAppTemplateRoutes: SimulatorRoute[] = [
           ? body.projectDir
           : CRM.projectDir
       if (!FOLDER_RE.test(dir)) return failure(400, "invalid app request")
-      if (simulatorTemplateProjects.has(dir)) {
+      const taken =
+        simulatorTemplateProjects.has(dir) ||
+        simulatorArtifactsSnapshot().some((a) => a.metadata?.projectDir === dir)
+      if (taken) {
         return failure(409, "a project with that name already exists")
       }
       const access = body.access === "public" ? "public" : "space"

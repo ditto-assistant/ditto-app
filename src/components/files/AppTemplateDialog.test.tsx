@@ -73,8 +73,12 @@ describe("AppTemplateDialog", () => {
     await fireEvent.click(await screen.findByText("Ditto CRM"))
     const folder = screen.getByLabelText(/Project folder/) as HTMLInputElement
     expect(folder.value).toBe("crm")
-    await fireEvent.input(folder, { target: { value: "Sales CRM" } })
-    expect(folder.value).toBe("sales-crm")
+    // Typed key by key: the space must survive until the next letter.
+    await fireEvent.input(folder, { target: { value: "" } })
+    for (const key of "Sales CRM ") {
+      await fireEvent.input(folder, { target: { value: folder.value + key } })
+    }
+    expect(folder.value).toBe("sales-crm-")
     await fireEvent.click(screen.getByText("Create app"))
     expect(await screen.findByText("Ditto CRM is ready")).toBeTruthy()
     expect(mocks.create).toHaveBeenCalledWith("ditto-crm", {
