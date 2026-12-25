@@ -24,6 +24,8 @@ export type PixelWish = {
   /** Head outline in the companion's 120-unit artwork space. */
   path: string
   color: string
+  /** What it wears, from outfits.ts. */
+  outfit?: string
   /** Size on the page, in CSS pixels. */
   width: number
   height: number
@@ -467,21 +469,23 @@ class Studio {
   /** Draws Pixel at ease, standing still or part-way through a movement. */
   rest(wish: PixelWish, ease: AtEase, open: number, canvas: HTMLCanvasElement) {
     const { model, stage } = this.extra()
-    model.setLook(wish.path, wish.color)
+    model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(faceFor(moodAtEase(wish, ease)), open)
     model.settle()
     stage.frame(undefined, ease.frame.x)
     stage.play(undefined, 0, 0, { base: ease.frame })
     stage.look(BOLD, this.dark)
-    this.aimSquare(CLOSE, MIDDLE, heightAtEase(ease.frame))
+    const { hat } = model
+    this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(ease.frame) + hat / 2)
     this.shoot(model, canvas)
   }
   /** Pixel holding still. Each picture is only ever drawn once. */
   still(wish: PixelWish, ease: Resting, px: number) {
     const { open } = ease
-    const { path, color } = wish
+    const { path, color, outfit } = wish
     const mood = moodAtEase(wish, ease)
-    const key = [path, color, mood, px, ease.key, open, this.dark].join("|")
+    const look = [path, color, outfit, mood]
+    const key = [...look, px, ease.key, open, this.dark].join("|")
     let picture = this.stills.get(key)
     if (picture) this.stills.delete(key)
     else {
@@ -707,7 +711,7 @@ class Player {
   ) {
     studio.add(this.model)
     // It comes from standing at ease.
-    this.model.setLook(wish.path, wish.color)
+    this.model.setLook(wish.path, wish.color, wish.outfit)
     this.stage.frame(undefined, last.x)
     this.stage.play(undefined, 0, 0, { base: last })
   }
@@ -750,7 +754,7 @@ class Player {
     const blink = still
       ? 0
       : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
-    model.setLook(wish.path, wish.color)
+    model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap))
 
     const base = activity?.at(t) ?? ease!.frame
@@ -767,9 +771,9 @@ class Player {
     // 0 up close, 1 with room for props.
     const back = (this.units - CLOSE) / (WIDE - CLOSE)
     studio.aimSquare(
-      this.units,
+      this.units + model.hat,
       lerp(MIDDLE, 0, back),
-      lerp(heightAtEase(this.last), 54, back)
+      lerp(heightAtEase(this.last), 54, back) + model.hat / 2
     )
     studio.shoot(model, canvas)
     if (still) return NEVER
@@ -870,7 +874,7 @@ class Body {
     held.yaw += (figure.yaw - held.yaw) * settle
     held.pitch += (figure.pitch - held.pitch) * settle
 
-    model.setLook(wish.path, wish.color)
+    model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(faceFor(wish.mood), 1 - blink)
     // Held still, the arms still need time to swing to where they belong.
     const input = { pose, bob: this.clock, habits: !figure.yaw, canLook: true }
