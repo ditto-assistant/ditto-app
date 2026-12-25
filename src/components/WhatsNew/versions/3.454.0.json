@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your live computer close by",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Dock the live view beside your chat",
+          "description": "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone."
+        }
+      ]
+    }
+  ]
+}

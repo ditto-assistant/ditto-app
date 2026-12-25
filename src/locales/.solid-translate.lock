@@ -84469,6 +84469,30 @@
     "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model.": {
       "hash": "81da5c71784d2cba",
       "source": "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model."
+    },
+    "Dock the live view beside your chat": {
+      "hash": "3915a32e6838ef5a",
+      "source": "Dock the live view beside your chat"
+    },
+    "Get clearer guidance for approval codes": {
+      "hash": "5f5ef1d95435fc28",
+      "source": "Get clearer guidance for approval codes"
+    },
+    "Keep your live computer close by": {
+      "hash": "8a38ff936c9f6962",
+      "source": "Keep your live computer close by"
+    },
+    "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": {
+      "hash": "44bd9792809c5578",
+      "source": "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone."
+    },
+    "Set up computer approval with confidence": {
+      "hash": "2e2146d80de7b8c9",
+      "source": "Set up computer approval with confidence"
+    },
+    "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted.": {
+      "hash": "d9eb6e6094aff03c",
+      "source": "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted."
     }
   }
 }
