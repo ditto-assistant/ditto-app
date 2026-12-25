@@ -874,7 +874,7 @@ function classify(
       title: t(msg("Ditto couldn't respond")),
       message: t(
         msg(
-          "Your message is saved. Try again, or send feedback if it keeps happening."
+          "This may be temporary. Your message is saved, so you can try again."
         )
       ),
       action: "retry",

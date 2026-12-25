@@ -1163,14 +1163,14 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
     .chat-message-meta {
     opacity: 1;
   }
-  /* Copy stays visible. Secondary controls keep their space and keyboard
+  /* Copy and the cost hint stay visible. Other controls keep their space and keyboard
      targets, and remain visible while a menu or the details panel is open. */
   html
     .product-shell.studio-shell
     .message-pair:not([data-streaming="true"])
     .chat-message-row.is-assistant:not(.is-agent-memory)
     :is(
-      .response-actions > [aria-haspopup],
+      .response-actions > [aria-haspopup]:not(.response-usage-hint),
       .chat-response-utility-row > [data-slot="collapsible-trigger"],
       .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
@@ -1186,7 +1186,7 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
       :has([aria-expanded="true"])
     )
     :is(
-      .response-actions > [aria-haspopup],
+      .response-actions > [aria-haspopup]:not(.response-usage-hint),
       .chat-response-utility-row > [data-slot="collapsible-trigger"],
       .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
