@@ -140,6 +140,24 @@ describe("LiveAppBar", () => {
     expect(screen.getByText("Space members only")).toBeTruthy()
   })
 
+  it("stays focusable and ignores clicks while a change is saving", async () => {
+    const saved = Promise.withResolvers<ReturnType<typeof row>>()
+    mocks.getAccess.mockResolvedValue(row("space"))
+    mocks.setAccess.mockReturnValue(saved.promise)
+    renderBar()
+    const button = await screen.findByText<HTMLButtonElement>("Make public")
+    button.focus()
+    fireEvent.click(button)
+    await vi.waitFor(() =>
+      expect(button.getAttribute("aria-disabled")).toBe("true")
+    )
+    fireEvent.click(button)
+    expect(mocks.setAccess).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(button)
+    saved.resolve(row("public"))
+    expect(await screen.findByText("Anyone with the link")).toBeTruthy()
+  })
+
   it.each([
     ["keeps the open preview when a change is refused", 403, 0],
     ["re-reads the address when a change may have been saved", 500, 1],
@@ -151,7 +169,7 @@ describe("LiveAppBar", () => {
     fireEvent.click(button)
     await vi.waitFor(() => {
       expect(mocks.notifyError).toHaveBeenCalledOnce()
-      expect(button.disabled).toBe(false)
+      expect(button.hasAttribute("aria-disabled")).toBe(false)
     })
     expect(mocks.forget).toHaveBeenCalledTimes(forgotten)
   })
@@ -171,7 +189,7 @@ describe("LiveAppBar", () => {
     fireEvent.click(button)
     await vi.waitFor(() => {
       expect(mocks.getAccess).toHaveBeenCalledTimes(2)
-      expect(button.disabled).toBe(false)
+      expect(button.hasAttribute("aria-disabled")).toBe(false)
     })
     fireEvent.click(button)
     expect(await screen.findByText("Space members only")).toBeTruthy()

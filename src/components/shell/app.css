@@ -21280,7 +21280,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   color: var(--app-surface);
 }
 
-.live-app-actions button:disabled {
+.live-app-actions button[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
 }
