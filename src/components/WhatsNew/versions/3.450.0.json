@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "More ways to work from the desktop menu",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use helpful actions from the right-click menu",
+          "description": "The desktop right-click menu now offers actions for links, images, video, spelling, and approved app links. You can also save media from Ditto itself."
+        },
+        {
+          "type": "improved",
+          "title": "Navigate back and forward",
+          "description": "Use Back and Forward in the View menu, or the keyboard shortcuts, to move through your navigation history."
+        },
+        {
+          "type": "fixed",
+          "title": "Protect unsaved work when closing",
+          "description": "Closing a window or quitting now asks before discarding unsaved work, so you can choose whether to continue."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep New Chat behind the unsaved-work prompt",
+          "description": "File > New Chat now waits for your response to the unsaved-work prompt before clearing the current chat."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep chat details open while copying",
+          "description": "Copying from chat details no longer closes the panel when the app uses its fallback copy action."
+        }
+      ]
+    }
+  ]
+}

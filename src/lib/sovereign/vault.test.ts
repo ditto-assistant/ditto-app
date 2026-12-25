@@ -13,6 +13,7 @@ import {
 } from "./crypto"
 import {
   buildRosterEntry,
+  decodeEnvelope,
   deviceIdFromBytes,
   receiverKey,
   verifyRoster,
@@ -752,6 +753,26 @@ describe("sync robustness", () => {
     expect(restored).toBe(5)
   })
 
+  it("fills envelopes without spilling into padding twice the size", async () => {
+    const { relay, laptop } = await enrolled()
+    await pushMemories({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      kgId: kg,
+      ops: Array.from({ length: 2000 }, (_, i) => ({
+        id: String(i),
+        value: { text: "x".repeat(100 + (i % 400)) },
+      })),
+    })
+    const sizes = relay.state.envelopes.map(
+      (row) => decodeEnvelope(fromB64(row.envelope)).ciphertext.length
+    )
+    expect(sizes.length).toBeGreaterThan(2)
+    // The padded payload and its 16-byte tag.
+    expect(Math.max(...sizes)).toBe(256 * 1024 + 16)
+  })
+
   it("checkpoints a finished namespace before a later one fails", async () => {
     const { relay, laptop } = await enrolled()
     await push(relay, laptop, "kept", "kept across the failure")
@@ -780,6 +801,35 @@ describe("sync robustness", () => {
     expect(
       (await laptop.readMemories(uid)).find((m) => m.id === "kept")
     ).toBeTruthy()
+  })
+
+  it("rewrites the local vault only when a pull changes it", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phone } = await addPhone(relay, code)
+    const sync = { uid, transport: relay.transport, store: laptop }
+    let writes = 0
+    const write = laptop.writeMemories
+    laptop.writeMemories = async (...args) => {
+      writes++
+      return write(...args)
+    }
+    await push(relay, laptop, "own", "first")
+    expect(writes).toBe(1)
+    // Its own push comes back once, then nothing does.
+    expect((await pullAndMerge(sync)).merged).toBe(1)
+    expect((await pullAndMerge(sync)).merged).toBe(0)
+    expect(writes).toBe(1)
+    await push(relay, phone, "other", "from the phone")
+    await pullAndMerge(sync)
+    expect(writes).toBe(2)
+    await push(relay, phone, "own", "edited on the phone", Date.now() + 1000)
+    await pullAndMerge(sync)
+    expect(writes).toBe(3)
+    const rows = await laptop.readMemories(uid)
+    expect(rows.map((m) => m.id).toSorted()).toEqual(["other", "own"])
+    expect(rows.find((m) => m.id === "own")?.value).toEqual({
+      text: "edited on the phone",
+    })
   })
 
   it("drops a stale watermark when the roster has the device active again", async () => {

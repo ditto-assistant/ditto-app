@@ -33,7 +33,7 @@ export function createTopDrawerDialogSlot() {
   }
 }
 
-/** All feedback shares the header's edge, including routes without a shell. */
+/** All feedback shares one top edge, including routes without a shell. */
 export function getTopDrawerPortalRoot(): HTMLElement {
   let root = document.getElementById("v2-top-drawer-root")
   if (!root) {
@@ -92,7 +92,14 @@ export function observeTopDrawerGeometry(): () => void {
     const viewportBottom =
       viewportTop + (viewport?.height ?? window.innerHeight)
     const left = rect ? rect.left : 12
-    const top = rect ? rect.bottom - 1 : viewportTop + 12
+    // The desktop bar is clear, so a drawer hung from its lower edge would show
+    // the chat above it. There it comes down from the window's edge, over the bar.
+    const fromWindowEdge = header?.dataset.device === "desktop"
+    const top = !rect
+      ? viewportTop + 12
+      : fromWindowEdge
+        ? rect.top
+        : rect.bottom - 1
     const width = rect?.width ?? window.innerWidth - 24
     const composerRect = composer?.getBoundingClientRect()
     const composerBottomDocked =
@@ -120,6 +127,7 @@ export function observeTopDrawerGeometry(): () => void {
       `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
     )
     root.dataset.attached = rect ? "true" : "false"
+    root.dataset.edge = fromWindowEdge ? "window" : "header"
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(measure)
@@ -128,7 +136,18 @@ export function observeTopDrawerGeometry(): () => void {
   // A transcript replacement can dirty layout for thousands of nodes.
   // Do not synchronously measure it for an empty drawer. Portal insertion
   // schedules a fresh measurement even if the shell changed while hidden.
+  const { dataset } = document.documentElement
+  // app.css squares the header's corners under an open drawer. A mark here
+  // spares it a `body:has()` rule, which every page change would re-run.
+  const markOpen = () => {
+    const open = root.querySelector(
+      ".top-drawer-peek, .top-drawer-dialog:not([hidden])"
+    )
+    if (!open) delete dataset.topDrawerOpen
+    else dataset.topDrawerOpen = "true"
+  }
   const observer = new MutationObserver(() => {
+    markOpen()
     if (
       root.querySelector(
         ':is(.top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]):not([inert], [hidden], [aria-hidden="true"])'
@@ -139,7 +158,7 @@ export function observeTopDrawerGeometry(): () => void {
   observer.observe(root, {
     childList: true,
     subtree: true,
-    attributeFilter: ["inert", "hidden", "aria-hidden"],
+    attributeFilter: ["inert", "hidden", "aria-hidden", "class"],
   })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
@@ -158,7 +177,9 @@ export function observeTopDrawerGeometry(): () => void {
   window.visualViewport?.addEventListener("resize", schedule)
   window.visualViewport?.addEventListener("scroll", schedule)
   measure()
+  markOpen()
   return () => {
+    delete dataset.topDrawerOpen
     if (frame) cancelAnimationFrame(frame)
     resize.disconnect()
     observer.disconnect()

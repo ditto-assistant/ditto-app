@@ -1,3 +1,5 @@
+import { plainWords } from "./plainWords"
+
 // Only plaintext from the unlocked personal namespace is ranked here.
 // Sparse second-order vectors use words that occur together in the user's
 // own passages. No remote embedding calls or persisted search history. This
@@ -29,10 +31,12 @@ const names = new Map(
 export const localTerms = (s: string) =>
   new Set(
     (
+      plainWords(s) ??
       s
         .toLowerCase()
         .normalize("NFKC")
-        .match(/[\p{L}\p{N}]+/gu) ?? []
+        .match(/[\p{L}\p{N}]+/gu) ??
+      []
     )
       .filter((t) => !stop.has(t))
       .map((t) => names.get(t) ?? t)

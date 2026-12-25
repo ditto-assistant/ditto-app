@@ -1,15 +1,20 @@
-import { Bot, ChevronRight } from "@/components/shell/AppIcons"
+import { Show } from "solid-js"
+
+import { ChevronRight } from "@/components/shell/AppIcons"
 import { msg, useT } from "@/i18n"
 import {
   type AgentActivityGroup,
   agentActivityGroupSummary,
 } from "@/lib/agentActivityGroups"
 
+import { AgentActivityMark } from "./AgentActivityNote"
+
 /**
  * One row standing in for a run of agent traffic (DITTO-2489):
  * "Claude, Gmail Desk +3 · 12 messages". The whole row toggles the run open in
  * place; the chevron turns to show which way. The members render below it, in
- * order, when it is open.
+ * order, when it is open. A run of only Discord events reads
+ * "4 Discord events · SN118 #118" under Discord's mark.
  */
 export function AgentActivityGroupRow(props: {
   group: AgentActivityGroup
@@ -18,17 +23,33 @@ export function AgentActivityGroupRow(props: {
 }) {
   const t = useT()
   const summary = () => agentActivityGroupSummary(props.group)
-  const who = () => {
+  const isDiscord = () => !!props.group.discordSources
+  const names = () => {
     const { names, more } = summary()
-    if (!names) return t(msg("Agents"))
-    return more > 0
+    return names && more > 0
       ? t(msg("{{names}} +{{count}}"), { names, count: more })
       : names
   }
-  const counts = () =>
-    props.group.messages === 1
-      ? t(msg("1 message"))
-      : t(msg("{{count}} messages"), { count: props.group.messages })
+  // The row's two halves: who and how many, or how many and from where.
+  const lead = () =>
+    isDiscord()
+      ? props.group.messages === 1
+        ? t(msg("1 Discord event"))
+        : t(msg("{{count}} Discord events"), { count: props.group.messages })
+      : names() || t(msg("Agents"))
+  const detail = () =>
+    isDiscord()
+      ? names()
+      : props.group.messages === 1
+        ? t(msg("1 message"))
+        : t(msg("{{count}} messages"), { count: props.group.messages })
+  const spoken = () => {
+    const parts = { who: lead(), counts: detail() }
+    if (!parts.counts) return parts.who
+    return props.expanded
+      ? t(msg("Hide agent activity: {{who}}, {{counts}}"), parts)
+      : t(msg("Show agent activity: {{who}}, {{counts}}"), parts)
+  }
   return (
     <div
       class="agent-activity-group"
@@ -40,27 +61,19 @@ export function AgentActivityGroupRow(props: {
         type="button"
         class="agent-activity-row agent-activity-group-trigger"
         aria-expanded={props.expanded ? "true" : "false"}
-        aria-label={
-          props.expanded
-            ? t(msg("Hide agent activity: {{who}}, {{counts}}"), {
-                who: who(),
-                counts: counts(),
-              })
-            : t(msg("Show agent activity: {{who}}, {{counts}}"), {
-                who: who(),
-                counts: counts(),
-              })
-        }
+        aria-label={spoken()}
         data-testid="agent-activity-group-trigger"
         onClick={() => props.onToggle()}
       >
-        <Bot size={14} aria-hidden="true" class="shrink-0" />
+        <AgentActivityMark discord={isDiscord()} />
         <span class="agent-activity-note-label" aria-hidden="true">
-          {who()}
+          {lead()}
         </span>
-        <span class="agent-activity-group-counts" aria-hidden="true">
-          {counts()}
-        </span>
+        <Show when={detail()}>
+          <span class="agent-activity-group-counts" aria-hidden="true">
+            {detail()}
+          </span>
+        </Show>
         <ChevronRight
           size={14}
           aria-hidden="true"

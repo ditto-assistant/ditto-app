@@ -800,13 +800,11 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
-  // Outfits are drawn to fit the first shapes. The newer ones wear their own
+  // Outfits are made to fit the first shapes. The newer ones wear their own
   // ears and horns instead.
   const outfits = () =>
     !compact() && !props.hideProp && !!SHAPE_PATHS[look().shape]
-  // Outfits only exist as drawings, so an avatar wearing one stays flat.
-  const dressed = () => outfits() && look().prop !== "none"
-  const flat = () => dressed() || pixelIsFlat()
+  const outfit = () => (outfits() ? look().prop : "none")
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
@@ -836,25 +834,22 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       }}
       aria-hidden="true"
     >
-      <Show when={!dressed()}>
-        <Pixel3D
-          class="pixel-avatar__3d"
-          wish={{
-            path: COMPANION_HEAD_SHAPES[look().shape].outer,
-            color: palette().compactTop,
-            width: props.size,
-            height: props.size,
-            mood: figureMood(props.mood),
-            activity: props.working
-              ? (props.activity ?? "thinking")
-              : undefined,
-            posed: props.pose !== undefined && !props.active,
-            seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
-          }}
-          visible={visible()}
-        />
-      </Show>
-      <Show when={flat()}>
+      <Pixel3D
+        class="pixel-avatar__3d"
+        wish={{
+          path: COMPANION_HEAD_SHAPES[look().shape].outer,
+          color: palette().compactTop,
+          outfit: outfit(),
+          width: props.size,
+          height: props.size,
+          mood: figureMood(props.mood),
+          activity: props.working ? (props.activity ?? "thinking") : undefined,
+          posed: props.pose !== undefined && !props.active,
+          seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
+        }}
+        visible={visible()}
+      />
+      <Show when={pixelIsFlat()}>
         <svg
           class="pixel-avatar__svg"
           viewBox={viewBox()}

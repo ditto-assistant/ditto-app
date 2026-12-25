@@ -164,6 +164,17 @@ export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
   "https://x.com",
 ] as const
 
+/**
+ * Slack and Discord sign in inside connection popups that share the app's
+ * session, so sign-out clears them too: the next Ditto account on this computer
+ * must not find the last person still signed in there. Kept apart from the list
+ * above, which also decides who may ask for a passkey.
+ */
+export const DESKTOP_CONNECTOR_SESSION_ORIGINS = [
+  "https://discord.com",
+  "https://slack.com",
+] as const
+
 const DESKTOP_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -632,6 +643,33 @@ export function isConnectionPopupNavigationURL(
   // A local MCP server signs in over plain HTTP on this machine; the web app's
   // safeAuthorizationURL allows exactly these hosts too.
   return url.protocol === "http:" && LOOPBACK_AUTH_HOSTS.has(url.hostname)
+}
+
+export type DesktopMediaKind = "image" | "audio" | "video"
+
+/** Media the right-click menu may save: https, the app's own origin, or inline
+ * data whose declared type matches what was clicked. */
+export function isAllowedDesktopMediaDownloadURL(
+  value: string,
+  desktopAppOrigin: string,
+  kind: DesktopMediaKind
+): boolean {
+  const dataKind = /^data:(image|audio|video)\/[a-z0-9.+-]+[;,]/i.exec(
+    value
+  )?.[1]
+  if (dataKind?.toLowerCase() === kind) return true
+
+  const url = parseURL(value)
+  if (!url || url.username || url.password) return false
+  // Never a server on this machine, as for external links. The app's own
+  // development origin is allowed below.
+  if (url.protocol === "https:" && !isThisMachineHost(url.hostname)) return true
+
+  // A blob URL carries its owner's address after the scheme. Read it from
+  // there: `origin` is "null" for the packaged app's own scheme.
+  const owner = url.protocol === "blob:" ? parseURL(url.pathname) : url
+  const origin = owner && getDesktopURLOrigin(owner)
+  return origin !== null && origin !== "null" && origin === desktopAppOrigin
 }
 
 export function classifyNavigationURL(

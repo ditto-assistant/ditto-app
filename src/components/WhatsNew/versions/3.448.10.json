@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand to-do link errors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand to-do link errors",
+          "description": "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again."
+        }
+      ]
+    }
+  ]
+}

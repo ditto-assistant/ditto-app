@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { PixelRenderVals } from "@/components/chat/pixelEngine"
 import { extrasFor, reachOf } from "./heads"
+import { type HeadFit, makeOutfit, type Outfit } from "./outfits"
 import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
 /**
@@ -25,6 +26,10 @@ const OUTLINE = 1.9
 const BEHIND_LIMBS = 16
 /** Just enough that an arm's line ends cleanly where it meets the body. */
 const BEHIND_BODY = 4
+/** Clothes are lined around the outside, and not where their parts meet. */
+const BEHIND_CLOTHES = 5
+/** The highest something can be and still fit in the usual picture. */
+const HEADROOM = 113
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -537,6 +542,7 @@ function bodyGeometry(rows: Row[], o: Outline, ground: number) {
 
 type BodyParts = {
   body: THREE.BufferGeometry
+  fit: HeadFit
   /** Where the tip of the left ear goes, for shapes that have ears. */
   ear?: [number, number]
 }
@@ -549,10 +555,55 @@ function bodyFor(headPath: string, o: Outline, ground: number) {
   let parts = bodies.get(headPath)
   if (!parts) {
     const { rows, ear } = profile(o)
-    parts = { body: bodyGeometry(rows, o, ground), ear }
+    parts = {
+      body: bodyGeometry(rows, o, ground),
+      fit: fitFor(rows, ground),
+      ear,
+    }
     bodies.set(headPath, parts)
   }
   return parts
+}
+
+/** The measured body as clothes see it, from the ground up. */
+function fitFor(rows: Row[], ground: number): HeadFit {
+  const last = rows.length - 1
+  return {
+    ground,
+    crown: ground - rows[0].y,
+    at(height) {
+      const y = ground - height
+      let i = 1
+      while (i < last && rows[i].y < y) i++
+      const a = rows[i - 1]
+      const b = rows[i]
+      const k = THREE.MathUtils.clamp((y - a.y) / (b.y - a.y), 0, 1)
+      return { x: a.x + (b.x - a.x) * k - 60, r: a.r + (b.r - a.r) * k }
+    },
+  }
+}
+
+type Clothes = Outfit & {
+  /** The same pieces with their corners joined, for the outline. */
+  shells: THREE.BufferGeometry[]
+}
+/** Clothes made to measure, kept for good. Every Pixel dressed alike shares them. */
+const wardrobe = new Map<string, Clothes | undefined>()
+function clothesFor(outfit: string, headPath: string, fit: HeadFit) {
+  const key = `${outfit}|${headPath}`
+  if (!wardrobe.has(key)) {
+    const made = makeOutfit(outfit, fit)
+    wardrobe.set(
+      key,
+      made && {
+        ...made,
+        shells: made.garments.map(({ geometry, outlined }) =>
+          outlined ? joinedShell(geometry) : geometry
+        ),
+      }
+    )
+  }
+  return wardrobe.get(key)
 }
 
 let earShape: THREE.BufferGeometry | undefined
@@ -573,6 +624,15 @@ function earGeometry() {
     40
   )
   return earShape
+}
+
+/** Gold glasses would vanish on a gold head, so there they are paler. */
+function clothColor(color: string | undefined, head: string) {
+  if (!color) return tone(head, -0.45)
+  const a = new THREE.Color(color)
+  const b = new THREE.Color(head)
+  const apart = Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b)
+  return apart < 0.3 ? tone(color, 0.62) : color
 }
 
 /** Colours worked out from the head colour, kept for good. */
@@ -847,6 +907,8 @@ export class PixelModel {
   private readonly bodyParts = new THREE.Group()
   /** Bodies already put together, as one model can play many Pixels in turn. */
   private readonly heads = new Map<string, THREE.Group>()
+  private readonly clothes = new Map<string, THREE.Group>()
+  private worn?: THREE.Group
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
   readonly limbs: Limbs
@@ -884,6 +946,9 @@ export class PixelModel {
   private ground = 108
   private headPath = ""
   private headColor = ""
+  private outfit = ""
+  /** How much taller the picture has to be for what Pixel has on its head. */
+  hat = 0
   private painted: { vals?: PixelRenderVals; open: number } = { open: -1 }
   private lastJump = 0
   private readonly propSkins = new Map<string, THREE.MeshToonMaterial>()
@@ -984,13 +1049,17 @@ export class PixelModel {
 
   /** A prop shaded, lit and outlined exactly like Pixel's own body. */
   softPart(geo: THREE.BufferGeometry, color: string) {
+    return this.part(geo, this.softSkin(color), joinedShell(geo))
+  }
+
+  private softSkin(color: string) {
     let skin = this.softSkins.get(color)
     if (!skin) {
       skin = this.toon(false, { value: new THREE.Color(tone(color, 0.55)) })
       skin.color.set(color)
       this.softSkins.set(color, skin)
     }
-    return this.part(geo, skin, joinedShell(geo))
+    return skin
   }
 
   /**
@@ -1065,7 +1134,43 @@ export class PixelModel {
     return m
   }
 
-  setLook(headPath: string, headColor: string) {
+  setLook(headPath: string, headColor: string, outfit = "none") {
+    const dressed = outfit === this.outfit
+    if (dressed && headPath === this.headPath && headColor === this.headColor)
+      return
+    this.setHead(headPath, headColor)
+    this.outfit = outfit
+    this.dress(headPath, headColor, outfit)
+  }
+
+  private dress(headPath: string, headColor: string, outfit: string) {
+    if (this.worn) this.figure.remove(this.worn)
+    this.worn = undefined
+    this.hat = 0
+    const { fit } = bodyFor(headPath, this.o, this.ground)
+    const made = clothesFor(outfit, headPath, fit)
+    if (!made) return
+    const key = `${outfit}|${headPath}|${headColor}`
+    let group = this.clothes.get(key)
+    if (!group) {
+      group = new THREE.Group()
+      for (const [
+        i,
+        { geometry, color, outlined },
+      ] of made.garments.entries()) {
+        const skin = this.softSkin(clothColor(color, headColor))
+        if (outlined) group.add(this.part(geometry, skin, made.shells[i]))
+        else group.add(new THREE.Mesh(geometry, skin))
+      }
+      this.joinParts(group, BEHIND_CLOTHES)
+      this.clothes.set(key, group)
+    }
+    this.hat = Math.max(0, made.top - HEADROOM)
+    this.worn = group
+    this.figure.add(group)
+  }
+
+  private setHead(headPath: string, headColor: string) {
     if (headColor !== this.headColor) {
       this.headColor = headColor
       const { skin, rim, ink, glow } = coloursFor(headColor)

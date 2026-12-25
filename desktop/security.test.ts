@@ -4,8 +4,10 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  DESKTOP_CONNECTOR_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
   isAllowedDesktopAppURL,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
@@ -23,6 +25,8 @@ import {
 } from "./security"
 
 const bundledOrigin = "ditto-desktop://app"
+
+const hostedOrigin = "https://assistant.heyditto.ai"
 
 describe("desktop security policy", () => {
   it("defaults packaged builds to the local bundled Ditto app", () => {
@@ -489,6 +493,101 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("https://127.example.com/")).toBe(true)
   })
 
+  it("allows loaded images from HTTPS, inline data and the app's own blobs", () => {
+    for (const value of [
+      "https://storage.example.com/diagram.png",
+      "data:image/png;base64,placeholder",
+      `blob:${hostedOrigin}/fixture`,
+    ]) {
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, hostedOrigin, "image")
+      ).toBe(true)
+    }
+    const localOrigin = "http://127.0.0.1:3000"
+    expect(
+      isAllowedDesktopMediaDownloadURL(
+        localOrigin + "/diagram.png",
+        localOrigin,
+        "image"
+      )
+    ).toBe(true)
+  })
+
+  it("allows media the packaged app serves or creates itself", () => {
+    const packagedOrigin = "ditto-desktop://app"
+    for (const value of [
+      `${packagedOrigin}/diagram.png`,
+      `blob:${packagedOrigin}/fixture`,
+    ]) {
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, packagedOrigin, "image")
+      ).toBe(true)
+    }
+    for (const value of ["file:///images/diagram.png", "blob:null/fixture"]) {
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, packagedOrigin, "image")
+      ).toBe(false)
+    }
+  })
+
+  it("keeps the native image save command limited to image source URLs", () => {
+    for (const value of [
+      "",
+      "file:///images/diagram.png",
+      "javascript:alert(1)",
+      "http://storage.example.com/diagram.png",
+      "https://user@storage.example.com/diagram.png",
+      "https://localhost:8443/diagram.png",
+      "https://127.0.0.1/diagram.png",
+      "https://[::1]/diagram.png",
+      "data:text/html,placeholder",
+      "blob:https://example.com/fixture",
+    ]) {
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, hostedOrigin, "image")
+      ).toBe(false)
+    }
+  })
+
+  it.each([
+    ["audio", "audio/wav", "voice.wav"],
+    ["video", "video/mp4", "clip.mp4"],
+  ] as const)(
+    "limits native %s saves to supported source URLs",
+    (type, mime, filename) => {
+      const localOrigin = "http://127.0.0.1:3000"
+      for (const source of [
+        `https://storage.example.com/${filename}?signature=fixture`,
+        `data:${mime};base64,placeholder`,
+        `blob:${hostedOrigin}/fixture`,
+      ]) {
+        expect(
+          isAllowedDesktopMediaDownloadURL(source, hostedOrigin, type)
+        ).toBe(true)
+      }
+      expect(
+        isAllowedDesktopMediaDownloadURL(
+          `${localOrigin}/${filename}`,
+          localOrigin,
+          type
+        )
+      ).toBe(true)
+      for (const source of [
+        "",
+        `file:///fixtures/${filename}`,
+        `http://storage.example.com/${filename}`,
+        `https://user:pass@storage.example.com/${filename}`,
+        "data:image/png;base64,placeholder",
+        "data:text/html,placeholder",
+        "blob:https://unrelated.example/fixture",
+      ]) {
+        expect(
+          isAllowedDesktopMediaDownloadURL(source, hostedOrigin, type)
+        ).toBe(false)
+      }
+    }
+  )
+
   it("classifies main-window navigation separately from external handoffs", () => {
     expect(
       classifyNavigationURL("ditto-desktop://app/chat", bundledOrigin)
@@ -878,6 +977,15 @@ describe("desktop security policy", () => {
       "https://x.com",
     ])
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(bundledOrigin)
+  })
+
+  it("clears connector sessions without letting those sites ask for a passkey", () => {
+    expect(DESKTOP_CONNECTOR_SESSION_ORIGINS).toEqual([
+      "https://discord.com",
+      "https://slack.com",
+    ])
+    for (const origin of DESKTOP_CONNECTOR_SESSION_ORIGINS)
+      expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(origin)
   })
 
   it("injects desktop CSP only for trusted desktop app documents", () => {

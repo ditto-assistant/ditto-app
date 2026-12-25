@@ -724,6 +724,60 @@ describe("NewThreadModal", () => {
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
   })
 
+  it("keeps keyboard focus in the dialog while adding and removing context (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const press = (name: string | RegExp) => {
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      fireEvent.click(button)
+      flush()
+    }
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "rea" } })
+    flush()
+
+    press("React")
+    const react = screen.getByRole("button", { name: "React" })
+    expect(react).toBeEnabled()
+    expect(react).toHaveAttribute("aria-pressed", "true")
+    expect(document.activeElement).toBe(react)
+
+    press("Remove subject React")
+    expect(react).toHaveAttribute("aria-pressed", "false")
+    expect(document.activeElement).toBe(react)
+
+    press("React")
+    press("React")
+    expect(screen.queryByLabelText("Remove subject React")).toBeNull()
+    expect(document.activeElement).toBe(react)
+
+    // The suggestion is no longer listed, so the search field takes focus.
+    press("React")
+    fireEvent.input(input, { target: { value: "r" } })
+    flush()
+    press("Remove subject React")
+    expect(document.activeElement).toBe(input)
+  })
+
+  it("moves keyboard focus to the note field after adding or removing a note (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const field = screen.getByLabelText("Add a note or instruction")
+    fireEvent.input(field, { target: { value: "Be brief" } })
+    flush()
+
+    const add = screen.getByRole("button", { name: "Add another note" })
+    add.focus()
+    fireEvent.click(add)
+    flush()
+    expect(document.activeElement).toBe(field)
+
+    const remove = screen.getByRole("button", { name: "Remove note Be brief" })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    expect(document.activeElement).toBe(field)
+  })
+
   const editableAgent = (metadata: Session["metadata"] = {}): Session => ({
     id: "research-main",
     agentId: "research-agent",
@@ -791,6 +845,32 @@ describe("NewThreadModal", () => {
         })
       )
     )
+  })
+
+  it("asks for a name instead of creating an unnamed agent (DITTO-3766)", async () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    const create = screen.getByRole("button", { name: "Create agent" })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(create).toBeEnabled()
+
+    fireEvent.input(name, { target: { value: "   " } })
+    flush()
+    fireEvent.click(create)
+    flush()
+    await Promise.resolve()
+    expect(mockCreateThread).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Give this agent a name."
+    )
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(name).toHaveFocus()
+
+    fireEvent.input(name, { target: { value: "Research" } })
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(create).toBeEnabled()
   })
 
   it("does not count picking an avatar and then the original back as an edit", () => {
@@ -1130,6 +1210,13 @@ describe("NewThreadModal", () => {
 
     render(() => <NewThreadModal />)
 
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     flush()
     await Promise.resolve()
@@ -1189,11 +1276,18 @@ describe("NewThreadModal", () => {
       screen.queryByRole("button", { name: "Add another note" })
     ).not.toBeInTheDocument()
 
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
     flush()
     await vi.waitFor(() =>
       expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
-        title: undefined,
+        title: "Research",
         thoughtTrainItems: [
           {
             type: "note",
@@ -1212,6 +1306,9 @@ describe("NewThreadModal", () => {
     mockOpeningContext = "agent"
     mockCreateThread.mockResolvedValue({ id: "research-agent" })
     render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Research" },
+    })
     fireEvent.click(screen.getByText("More options"))
     const input = screen.getByRole("textbox", {
       name: "Add a note or instruction",
@@ -1321,6 +1418,13 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByRole("button", { name: /Enable Get File Contents/i })
     ).toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ }),
+      {
+        target: { value: "Research" },
+      }
+    )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     flush()
     await Promise.resolve()
@@ -1360,7 +1464,7 @@ describe("NewThreadModal", () => {
     expect(
       screen.queryByRole("button", { name: /Disable Get File Contents/i })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
+    expect(screen.getByRole("switch", { name: "GitHub" })).toBeChecked()
 
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
     flush()
@@ -1442,9 +1546,7 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     flush()
-    expect(
-      screen.getByRole("switch", { name: "Connected apps tools" })
-    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Connected apps" })).toBeChecked()
     expect(screen.queryByText("Notion")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))

@@ -1,10 +1,8 @@
 /* Search and media for the open chat (DITTO-1996), at the top of Chat
-   details. Mirrors the contact panel's rows and image grid. */
+   details. One set of tabs, or the matches while something is typed. */
 .chat-search-media {
   display: grid;
   gap: 8px;
-  padding: 8px 8px 12px;
-  border-bottom: 1px solid var(--app-line, var(--border));
 }
 
 .chat-search-media__field {
@@ -13,9 +11,10 @@
   gap: 8px;
   min-height: 40px;
   padding: 0 10px;
+  margin-inline: 8px;
   border-radius: 10px;
   color: var(--app-muted);
-  background: var(--app-raised, var(--muted));
+  background: var(--context-fill);
 }
 
 .chat-search-media__field input {
@@ -28,27 +27,38 @@
   font-size: 14px;
 }
 
+/* The field draws the ring, so the input inside it does not add another. */
+html
+  .product-shell.studio-shell
+  .chat-search-media__field
+  input:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
 .chat-search-media__field:focus-within {
   box-shadow: 0 0 0 2px var(--ring);
 }
 
 .chat-search-media__tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--app-raised, var(--muted));
+  display: flex;
+  gap: 4px;
+  padding-inline: 8px;
 }
 
 .chat-search-media__tabs button {
   min-height: 32px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 999px;
   color: var(--app-muted);
   background: transparent;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.chat-search-media__tabs button:hover {
+  color: var(--app-ink, inherit);
 }
 
 @media (pointer: coarse) {
@@ -59,7 +69,7 @@
 
 .chat-search-media__tabs button.is-active {
   color: var(--app-ink, inherit);
-  background: var(--app-control-hover, var(--background));
+  background: color-mix(in oklab, var(--app-ink) 10%, transparent);
 }
 
 .chat-search-media__tabs button:focus-visible,
@@ -75,7 +85,8 @@
 }
 
 .chat-search-media__hint {
-  margin: 4px 6px;
+  margin: 0;
+  padding: 4px 8px;
   color: var(--app-muted);
   font-size: 12px;
 }
@@ -95,9 +106,9 @@
   gap: 2px;
   width: 100%;
   min-height: 44px;
-  padding: 6px 8px;
+  padding: 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--context-row-radius, 12px);
   color: inherit;
   background: transparent;
   text-align: left;
@@ -105,18 +116,18 @@
 
 .chat-search-media__hits button:hover,
 .chat-search-media__artifacts > button:hover {
-  background: var(--app-control-hover);
+  background: var(--context-row-hover);
 }
 
 .chat-search-media__hits small {
   color: var(--app-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .chat-search-media__hits span {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -128,66 +139,28 @@
   background: color-mix(in oklch, var(--primary) 30%, transparent);
 }
 
+/* Media: a three-up grid of square thumbnails, iMessage style. */
 .chat-search-media__artifacts {
   display: grid;
-  gap: 3px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding-inline: 8px;
 }
 
 .chat-search-media__artifacts > button {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 8px;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
   border: 0;
   border-radius: 9px;
   color: inherit;
-  background: transparent;
-  text-align: left;
+  background: var(--context-fill);
 }
 
-.chat-search-media__artifacts span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.chat-search-media__artifacts strong,
-.chat-search-media__artifacts small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-search-media__artifacts strong {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.chat-search-media__artifacts small {
-  color: var(--app-muted);
-  font-size: 10px;
-}
-
-/* Media: a three-up grid of square thumbnails, iMessage style. */
-.chat-search-media__artifacts.is-media {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.chat-search-media__artifacts.is-media > button {
-  display: flex;
-  justify-content: center;
-  aspect-ratio: 1;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  background: var(--app-raised, var(--muted));
-}
-
-.chat-search-media__artifacts.is-media img {
+.chat-search-media__artifacts img {
   width: 100%;
   height: 100%;
   object-fit: cover;

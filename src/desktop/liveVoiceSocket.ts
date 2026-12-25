@@ -1,3 +1,4 @@
+import { liveSocketTarget } from "@/lib/liveSocketTarget"
 import type {
   DesktopComputerLiveResult,
   DittoDesktopComputerLiveAPI,
@@ -15,13 +16,20 @@ export type LiveSocket = {
   onerror: (() => void) | null
 }
 
+function openWebSocket(url: string): LiveSocket {
+  const target = liveSocketTarget(url)
+  return new WebSocket(target.url, target.protocols) as LiveSocket
+}
+
 // Only offer-capable voice calls use the isolated preload transport. The
-// renderer cannot manufacture a native consent step from a JSON frame.
+// renderer cannot manufacture a native consent step from a JSON frame. The
+// preload receives the token in the URL because released Desktop versions read
+// it there; the current one moves it out before it connects.
 export function openLiveSocket(
   url: string,
   open?: DittoDesktopComputerLiveAPI["openVoiceSocket"]
 ): LiveSocket {
-  if (!open) return new WebSocket(url) as LiveSocket
+  if (!open) return openWebSocket(url)
   const channel = open(url, (kind, data, step) => {
     switch (kind) {
       case "open":
@@ -41,7 +49,7 @@ export function openLiveSocket(
   if (!channel) {
     const fallback = new URL(url)
     fallback.searchParams.set("client_caps", "delegated_task")
-    return new WebSocket(fallback.href) as LiveSocket
+    return openWebSocket(fallback.href)
   }
   const socket: LiveSocket = {
     onopen: null,

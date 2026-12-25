@@ -22,6 +22,11 @@ import { resetInstantStartAutoForTests } from "@/lib/desktopInstantStart"
 import { queryClient } from "@/lib/queryClient"
 import { toast } from "@/lib/toast"
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: (...args: unknown[]) =>
+    mocks.sendEmailVerification(...args),
+}))
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
   resolve(repoRoot, "src/components/shell/auth.css"),
@@ -977,6 +982,54 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
+  it.each(["auth/network-request-failed", "auth/too-many-requests"])(
+    "preserves the created account when verification mail fails (%s)",
+    async (code) => {
+      mocks.native = true
+      mocks.sendEmailVerification.mockRejectedValueOnce(
+        new FirebaseError(code, "Email unavailable", {
+          retryAfterSeconds: 7200,
+        })
+      )
+      render(() => <Login />)
+      fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("First Name", "New")
+      fillInput("Last Name", "User")
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+      expect(
+        await screen.findByRole("heading", { name: "Account created" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getAllByText(/Your account was created, but we couldn't send/)
+          .length
+      ).toBeGreaterThan(0)
+      expect(mocks.createUser).toHaveBeenCalledOnce()
+      expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledOnce()
+      if (code === "auth/too-many-requests") {
+        expect(
+          screen.getAllByText(/Try again once the resend option is available/)
+            .length
+        ).toBeGreaterThan(0)
+        expect(
+          screen.getByRole("button", { name: "Try again later" })
+        ).toBeDisabled()
+      } else {
+        expect(
+          screen.getByRole("button", { name: "Resend email" })
+        ).toBeEnabled()
+      }
+    }
+  )
+
   it("shows a verification screen after native password signup instead of opening terms", async () => {
     mocks.native = true
     render(() => <Login />)
@@ -1029,10 +1082,10 @@ describe("Login", () => {
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
-    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
-      url: "https://assistant.heyditto.ai/login",
-      handleCodeInApp: false,
-    })
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(
+      mocks.authUser,
+      undefined
+    )
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
       "new@example.com",
@@ -1328,11 +1381,9 @@ describe("Login", () => {
       await waitFor(() =>
         expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
       )
-      expect(
-        new URL(
-          mocks.sendEmailVerification.mock.calls[0][1].url
-        ).searchParams.get("redirect")
-      ).toBe("/onboarding?template=google-docs-notion&landing=home")
+      expect(mocks.sendEmailVerification.mock.calls[0][1]).toBe(
+        "/onboarding?template=google-docs-notion&landing=home"
+      )
       expect(readLanding("new-user-1")).toMatchObject({ utm_campaign: "paid" })
     })
 

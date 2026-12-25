@@ -26,7 +26,7 @@ const DEFAULT_FILTERS: FilterValues = {
 }
 
 const ALL_MODELS_PAGE_SIZE = 100
-const REFETCH_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
+const CATALOG_STALE_TIME_MS = 15 * 60 * 1000 // 15 minutes
 const SYNC_GC_TIME_MS = 60 * 60 * 1000 // 1 hour — keep catalog in memory for persist
 
 export const OPENROUTER_MODELS_SYNC_QUERY_KEY = [
@@ -90,7 +90,7 @@ async function fetchAllOpenRouterModels(
  *
  * Uses `useQuery` directly because the multi-page sync fetcher is not compatible
  * with `useDittoQuery`, which is designed for single-endpoint calls. All other
- * patterns (auth-gated query key, Zod validation, gcTime, staleTime, refetchInterval)
+ * patterns (auth-gated query key, Zod validation, gcTime, staleTime, focus refresh)
  * follow the same Ditto query conventions.
  */
 export function useModelsSync() {
@@ -108,9 +108,11 @@ export function useModelsSync() {
         return fetchAllOpenRouterModels(signal)
       },
       enabled: !!userId,
-      staleTime: REFETCH_INTERVAL_MS,
+      staleTime: CATALOG_STALE_TIME_MS,
       gcTime: SYNC_GC_TIME_MS,
-      refetchInterval: REFETCH_INTERVAL_MS,
+      // A model picker can remain open while someone edits a form. Keep its
+      // current rows and refresh a stale catalog when the app regains focus.
+      refetchOnWindowFocus: true,
     }
   })
 

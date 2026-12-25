@@ -2,7 +2,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
-import { DOCX_CONTENT_TYPE } from "@/lib/docx"
+import { DOCX_CONTENT_TYPE } from "@/lib/docxFile"
 
 export type ArtifactDisplayKind =
   | "html"
@@ -126,6 +126,11 @@ export const isDocxArtifact = (artifact: AgentArtifact) => {
     artifactExtension(artifact) === "docx"
   )
 }
+
+/** An Excel file, or a workbook the Library stores as text with metadata. */
+export const isSpreadsheetArtifact = (artifact: AgentArtifact) =>
+  artifact.metadata?.workbookFormat === "xlsx" ||
+  artifactExtension(artifact) === "xlsx"
 
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
@@ -566,6 +571,7 @@ export const getArtifactKindLabel = (
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"
+  if (isSpreadsheetArtifact(artifact)) return "Spreadsheet"
   if (isVideoArtifact(artifact, attachment)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"

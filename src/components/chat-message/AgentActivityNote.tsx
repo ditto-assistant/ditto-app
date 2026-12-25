@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Bot, ChevronRight } from "@/components/shell/AppIcons"
 import {
   Dialog,
@@ -15,6 +16,15 @@ import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { joinSpokenParts, spokenPreview } from "@/lib/spokenLabel"
 
 import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
+
+/** What a Discord gateway event adds to its note. */
+export interface DiscordNoteDetails {
+  /** The line under the dialog's title: "2 messages in #118". */
+  description: string
+  mentioned: boolean
+  /** The agent posted back to Discord. */
+  replied: boolean
+}
 
 /**
  * Machine-to-machine traffic resting in a human transcript (DITTO-2089): one
@@ -31,6 +41,8 @@ export function AgentActivityNote(props: {
   pairId: string
   /** The exchange is still streaming in. */
   live?: boolean
+  /** Set for a Discord gateway event, which carries its own mark and cues. */
+  discord?: DiscordNoteDetails
   /** Full content, mounted only while the modal is open. */
   children: () => JSX.Element
   /** Controlled open state, so the owner can keep an open audit stable. */
@@ -45,16 +57,20 @@ export function AgentActivityNote(props: {
     props.onOpenChange?.(next)
   }
   let trigger: HTMLButtonElement | undefined
+  let dialog: HTMLElement | undefined
   // Spoken only: the row itself is the control, so there is no visible link.
   const action = () =>
-    props.kind === "exchange"
-      ? t(msg("Open the exchange"))
-      : t(msg("Open the saved memory"))
+    props.discord
+      ? t(msg("Open the Discord event"))
+      : props.kind === "exchange"
+        ? t(msg("Open the exchange"))
+        : t(msg("Open the saved memory"))
   return (
     <div
       class="agent-activity-note"
       data-testid="agent-activity-note"
       data-kind={props.kind}
+      data-integration={props.discord ? "discord" : undefined}
       data-pair-id={props.pairId}
     >
       <button
@@ -68,7 +84,9 @@ export function AgentActivityNote(props: {
         aria-label={joinSpokenParts([
           props.label,
           props.live && t(msg("Ditto is replying")),
+          props.discord?.mentioned && t(msg("Mentioned your agent")),
           spokenPreview(props.preview),
+          props.discord?.replied && t(msg("Posted to Discord")),
           action(),
         ])}
         aria-busy={props.live ? "true" : undefined}
@@ -77,14 +95,36 @@ export function AgentActivityNote(props: {
           setOpen(true)
         }}
       >
-        <Bot size={14} aria-hidden="true" class="shrink-0" />
+        <AgentActivityMark discord={!!props.discord} />
         <span class="agent-activity-note-label">{props.label}</span>
         <Show when={props.live}>
           <AgentReplyingIndicator />
         </Show>
+        <Show when={props.discord?.mentioned}>
+          <span
+            class="agent-activity-note-chip"
+            data-tone="mention"
+            data-testid="agent-activity-note-mention"
+            aria-hidden="true"
+          >
+            <span class="agent-activity-note-chip-full">
+              <T>@mention</T>
+            </span>
+            <span class="agent-activity-note-chip-short">@</span>
+          </span>
+        </Show>
         <span class="agent-activity-note-preview" aria-hidden="true">
           {props.preview}
         </span>
+        <Show when={props.discord?.replied}>
+          <span
+            class="agent-activity-note-chip"
+            data-testid="agent-activity-note-replied"
+            aria-hidden="true"
+          >
+            <T>Replied</T>
+          </span>
+        </Show>
         <ChevronRight
           size={14}
           aria-hidden="true"
@@ -93,29 +133,54 @@ export function AgentActivityNote(props: {
       </button>
       <Dialog open={open()} onOpenChange={setOpen}>
         <DialogContent
-          class="agent-activity-dialog max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+          class="agent-activity-dialog max-h-[85vh] overflow-y-auto focus-visible:outline-none sm:max-w-2xl"
           data-testid="agent-activity-dialog"
+          ref={(element: HTMLElement) => {
+            dialog = element
+          }}
+          onOpenAutoFocus={(event) => {
+            // Start on the dialog, so its title is read first: the first
+            // control is a message's Copy button.
+            event.preventDefault()
+            dialog?.focus({ preventScroll: true })
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             restoreFocusAfterModalClose(trigger)
           }}
         >
           <DialogHeader class="text-left">
-            <DialogTitle>{props.label}</DialogTitle>
+            <DialogTitle
+              class={props.discord ? "flex items-center gap-2" : undefined}
+            >
+              <Show when={props.discord}>
+                <ConnectorLogo provider="discord" size={20} decorative />
+              </Show>
+              <span class="min-w-0 [overflow-wrap:anywhere]">
+                {props.label}
+              </span>
+            </DialogTitle>
             <DialogDescription>
               <Show
-                when={props.kind === "exchange"}
+                when={props.discord}
                 fallback={
-                  <T>
-                    An agent saved this to memory. It is kept out of the chat so
-                    the conversation stays yours.
-                  </T>
+                  <Show
+                    when={props.kind === "exchange"}
+                    fallback={
+                      <T>
+                        This was saved to memory from outside this conversation,
+                        so it is kept out of the chat.
+                      </T>
+                    }
+                  >
+                    <T>
+                      An agent asked Ditto this over MCP. It is kept out of the
+                      chat so the conversation stays yours.
+                    </T>
+                  </Show>
                 }
               >
-                <T>
-                  An agent asked Ditto this over MCP. It is kept out of the chat
-                  so the conversation stays yours.
-                </T>
+                {(discord) => discord().description}
               </Show>
             </DialogDescription>
           </DialogHeader>
@@ -130,5 +195,23 @@ export function AgentActivityNote(props: {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** The mark opening an activity row: Discord's own, or the generic agent. */
+export function AgentActivityMark(props: { discord: boolean }) {
+  return (
+    <Show
+      when={props.discord}
+      fallback={<Bot size={14} aria-hidden="true" class="shrink-0" />}
+    >
+      <span
+        class="inline-flex shrink-0"
+        data-testid="agent-activity-discord-mark"
+        aria-hidden="true"
+      >
+        <ConnectorLogo provider="discord" size={14} decorative />
+      </span>
+    </Show>
   )
 }

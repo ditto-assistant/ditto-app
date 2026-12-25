@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   holdFocusWhileDropped,
   isFocusDropped,
+  moveFocusFromPressed,
   restoreFocusIfDropped,
   scheduleRestoreFocusIfDropped,
 } from "./restoreFocusIfDropped"
@@ -121,6 +122,50 @@ describe("holdFocusWhileDropped", () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it("can wait through letters typed before the target mounts", async () => {
+    let target: HTMLElement | undefined
+    const press = (key: string) =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true })
+      )
+    const stop = holdFocusWhileDropped(() => target, {
+      waitThroughTyping: true,
+    })
+    press("Shift")
+    press("H")
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(target)
+    stop()
+
+    target.remove()
+    target = undefined
+    holdFocusWhileDropped(() => target, { waitThroughTyping: true })
+    press("Tab")
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("keeps waiting when a letter lands just before focus does", async () => {
+    let target: HTMLElement | undefined
+    const press = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "h", bubbles: true })
+      )
+    holdFocusWhileDropped(() => target, { waitThroughTyping: true })
+    target = mount()
+    press()
+    await frames()
+    expect(document.activeElement).toBe(target)
+
+    press()
+    target.remove()
+    target = mount()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it("ends when its window runs out", async () => {
     let target: HTMLElement | undefined
     holdFocusWhileDropped(() => target, { windowMs: 0 })
@@ -128,5 +173,29 @@ describe("holdFocusWhileDropped", () => {
     target = mount()
     await frames()
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe("moveFocusFromPressed", () => {
+  const mount = (tag: string) => {
+    const element = document.createElement(tag)
+    document.body.append(element)
+    return element
+  }
+  const keyboard = new MouseEvent("click", { detail: 0 })
+  const tap = new MouseEvent("click", { detail: 1 })
+
+  it("prefers the control over the text field", () => {
+    const control = mount("button")
+    moveFocusFromPressed(keyboard, { control, field: mount("input") })
+    expect(document.activeElement).toBe(control)
+  })
+
+  it("focuses the text field for a keyboard press but not a tap", () => {
+    const field = mount("input")
+    moveFocusFromPressed(tap, { field })
+    expect(document.activeElement).toBe(document.body)
+    moveFocusFromPressed(keyboard, { field })
+    expect(document.activeElement).toBe(field)
   })
 })

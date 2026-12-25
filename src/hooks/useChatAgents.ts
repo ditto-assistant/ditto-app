@@ -41,6 +41,7 @@ import {
   updateChatAgent,
   type UpdateChatAgentInput,
 } from "@/api/chatAgents"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { type Session } from "@/api/sessions"
 import {
   type OAuthGrant,
@@ -229,13 +230,17 @@ export function useArtifactOwnerAgents(
   })
 }
 
+/** An agent still being created has a local id the server answers with 404. */
+const isServerAgentId = (id: string) =>
+  id.length > 0 && !isOptimisticAgentId(id)
+
 export function useChatAgentThreads(agentId: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId()],
     url: () =>
       `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=active`,
     schema: ChatAgentThreadsResponseSchema,
-    enabled: () => agentId().length > 0,
+    enabled: () => isServerAgentId(agentId()),
     staleTime: 30 * 1000,
   })
 }
@@ -261,7 +266,7 @@ export function useChatAgentAllThreads(
     url: () =>
       `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal&limit=500${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
-    enabled: () => enabled() && agentId().length > 0,
+    enabled: () => enabled() && isServerAgentId(agentId()),
     staleTime: 60 * 1000,
     retry: false,
   })

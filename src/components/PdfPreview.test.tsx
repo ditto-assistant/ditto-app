@@ -229,6 +229,40 @@ describe("PdfPreview expiry recovery", () => {
     )
   })
 
+  it("keeps rendered pages, says how many are missing and offers the file", async () => {
+    stubRenderablePdf(2)
+    getDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: 2,
+        getPage: async (pageNumber: number) => {
+          if (pageNumber === 2) throw new Error("Page render failed")
+          return {
+            getViewport: () => ({ width: 100, height: 150 }),
+            render: () => ({ promise: Promise.resolve() }),
+            cleanup: vi.fn(),
+          }
+        },
+      }),
+      destroy: vi.fn(),
+    })
+    const onDownload = vi.fn()
+
+    renderPdfPreview({
+      loadFallback: async () => new Blob(["pdf"]),
+      onDownload,
+      preferDownloadRecovery: true,
+    })
+
+    expect(
+      await screen.findByText("Only 1 of 2 PDF pages could be displayed.")
+    ).toBeVisible()
+    expect(
+      screen.getByRole("img", { name: "Report.pdf, page 1" })
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }))
+    expect(onDownload).toHaveBeenCalledOnce()
+  })
+
   it("does not offer Open PDF or promise direct opening when there is no URL", async () => {
     const loadFallback = vi.fn(async () => {
       throw new Error("fallback failed")

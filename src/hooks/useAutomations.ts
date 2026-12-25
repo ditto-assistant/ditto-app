@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { type z } from "zod"
 import { toast } from "@/lib/toast"
 import {
   applyAutomationAction,
   type Automation,
   type AutomationEventTrigger,
   AutomationEventTriggersResponseSchema,
+  type AutomationListResponseSchema,
   type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
@@ -64,8 +66,17 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * invalidate the ["automations"] prefix, covering every workspace variant.
  * `enabled` holds the request back for a caller that only needs the list some
  * of the time (⌘K search, while a term is typed); the cache entry is the same.
+ * `poll` says whether the list as last fetched can still change what the caller
+ * shows; a caller that says no revalidates on mount, focus and mutation only.
  */
-export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
+export function useAutomationsList(
+  opts: {
+    enabled?: () => boolean
+    poll?: (
+      list: z.infer<typeof AutomationListResponseSchema> | undefined
+    ) => boolean
+  } = {}
+) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -84,8 +95,11 @@ export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
       refetchInterval: (q) =>
-        isTerminalPollError(q.state.error) ? false : 30_000,
-      refetchOnWindowFocus: false,
+        isTerminalPollError(q.state.error) ||
+        opts.poll?.(q.state.data) === false
+          ? false
+          : 30_000,
+      refetchOnWindowFocus: !!opts.poll,
     }
   })
 }

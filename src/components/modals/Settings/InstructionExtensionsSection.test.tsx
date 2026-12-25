@@ -952,3 +952,91 @@ it("does not imply scores when the server only sends a Big Five heading", async 
   ).toBeVisible()
   expect(screen.getByText("ISTJ")).toBeVisible()
 })
+
+// DITTO-4331: these buttons remove themselves or their row, so focus must move
+// to something that stays on the page.
+const activate = (element: HTMLElement) => {
+  element.focus()
+  fireEvent.click(element)
+  flush()
+}
+
+it("moves focus into a new instruction", async () => {
+  mount()
+  activate(await screen.findByRole("button", { name: "Add instruction" }))
+  expect(document.activeElement).toBe(
+    screen.getByRole("textbox", { name: "Custom instruction" })
+  )
+})
+
+it("keeps focus on the page when changes are discarded", async () => {
+  mount()
+  const add = await screen.findByRole("button", { name: "Add instruction" })
+  activate(add)
+  activate(screen.getByRole("button", { name: "Discard changes" }))
+  expect(screen.queryByRole("button", { name: "Discard changes" })).toBeNull()
+  expect(document.activeElement).toBe(add)
+})
+
+it("focuses the page heading on discard when Add instruction is at its cap", async () => {
+  const full = initial()
+  for (let i = 1; i < 15; i += 1)
+    full.settings.extensions.push({
+      ...full.settings.extensions[0],
+      key: `custom.${i}`,
+    })
+  const [data] = createStore(full)
+  mocks.data = data
+  mount()
+  const add = await screen.findByRole("button", { name: "Add instruction" })
+  activate(add)
+  expect(add).toBeDisabled()
+  activate(screen.getByRole("button", { name: "Discard changes" }))
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { name: "Instructions and style" })
+  )
+})
+
+it("moves focus to the neighbouring instruction, then to Add, on remove", async () => {
+  const several = initial()
+  several.settings.extensions = ["First", "Second", "Third"].map((title) => ({
+    ...several.settings.extensions[0],
+    key: `custom.${title}`,
+    title,
+  }))
+  const [data] = createStore(several)
+  mocks.data = data
+  mount()
+  const removeAt = async (index: number) =>
+    activate(
+      (await screen.findAllByRole("button", { name: "Remove instruction" }))[
+        index
+      ]
+    )
+  await removeAt(1)
+  expect(document.activeElement).toBe(
+    screen.getByRole("switch", { name: "Enable Third" })
+  )
+  await removeAt(1)
+  expect(document.activeElement).toBe(
+    screen.getByRole("switch", { name: "Enable First" })
+  )
+  await removeAt(0)
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Add instruction" })
+  )
+})
+
+it("returns focus to Ditto Code's field when its changes are discarded", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  openInstructionScope("scope:ditto-code")
+  mount()
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  fireEvent.input(editor, { target: { value: "Prefer bun." } })
+  flush()
+  activate(screen.getByRole("button", { name: "Discard changes" }))
+  expect(editor).toHaveValue("Prefer pnpm.")
+  expect(document.activeElement).toBe(editor)
+})

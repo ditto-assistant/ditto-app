@@ -522,7 +522,9 @@ const WorkflowsSurface: Component = () => {
       editorSeed()?.n,
     ],
     (_, previous) => {
-      if (previous !== undefined) scrollPageToTop(scrollRoot())
+      if (previous === undefined) return
+      scrollPageToTop(scrollRoot())
+      holdFocus(viewFocusTarget)
     }
   )
 
@@ -913,29 +915,62 @@ const WorkflowsSurface: Component = () => {
   const setNewWorkflowButton = (el: HTMLButtonElement) => {
     newWorkflowButton = el
   }
-  // Dismissing a notice, or leaving a run's page, removes the button that was
-  // pressed. Focus goes to what is on the page instead of falling to <body>.
+  // Moving between the list, a workflow's page, a run and the editor removes
+  // the button that was pressed, and so does deleting a row. Focus goes to
+  // what is on the page instead of falling to <body>.
   let releaseFocus: (() => void) | undefined
-  onCleanup(() => releaseFocus?.())
+  let left = false
+  onCleanup(() => {
+    left = true
+    releaseFocus?.()
+  })
   const holdFocus = (target: () => HTMLElement | null | undefined) => {
     releaseFocus?.()
+    // A save or delete can finish after the page is left.
+    if (left) return
     releaseFocus = holdFocusWhileDropped(target, { preventScroll: true })
   }
-  const dismissUnavailable = () => {
+  // A workflow's page and a run's page start with their own Back button. A
+  // link to a workflow that is gone shows the list under a notice, so focus
+  // goes to its Dismiss. The editor focuses its own title.
+  const viewFocusTarget = () => {
+    if (creatingNew()) return null
+    const root = scrollRoot()
+    if (selectedRunId()) return root?.querySelector<HTMLElement>("button")
+    if (selectedAutomationId() || selectedRecipeId())
+      return (
+        root?.querySelector<HTMLElement>("[data-run-unavailable] button") ??
+        root?.querySelector<HTMLElement>("button")
+      )
+    return newWorkflowButton
+  }
+  // Deleting or restoring a row removes the button that was pressed. Focus
+  // goes to the row now in its place, the last row, or New workflow.
+  const holdFocusOnRow = (index: number) =>
+    holdFocus(() => {
+      const open = scrollRoot()?.querySelectorAll<HTMLElement>(
+        ".workflow-directory-open"
+      )
+      return open?.[Math.min(index, open.length - 1)] ?? newWorkflowButton
+    })
+  // The confirmation dialog waits for this and says so when it fails.
+  const deleteRow = async (row: WorkflowRow, remove: () => unknown) => {
+    const index = rows().indexOf(row)
+    await remove()
+    holdFocusOnRow(index)
+  }
+  const restoreRow = async (row: WorkflowRow, recipeId: string) => {
+    const index = rows().indexOf(row)
+    try {
+      await setRecipeArchived.mutate({ id: recipeId, archived: false })
+    } catch {
+      return
+    }
+    holdFocusOnRow(index)
+  }
+  const dismissUnavailable = () =>
     setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
-    holdFocus(() => newWorkflowButton)
-  }
-  // The workflow's page starts with its own Back button. When the workflow is
-  // gone too, the list opens with the notice, so focus goes to its Dismiss.
-  const leaveRun = () => {
-    openRun(null)
-    holdFocus(
-      () =>
-        scrollRoot()?.querySelector<HTMLElement>(
-          "[data-run-unavailable] button"
-        ) ?? scrollRoot()?.querySelector<HTMLElement>("button")
-    )
-  }
+  const leaveRun = () => openRun(null)
   const openNew = () => {
     editorTrigger =
       document.activeElement instanceof HTMLElement
@@ -1016,6 +1051,7 @@ const WorkflowsSurface: Component = () => {
       // — by then the editor's scroll offset had come back. Start the new page
       // at its title once it has actually painted.
       requestAnimationFrame(() => scrollPageToTop(scrollRoot()))
+      holdFocus(viewFocusTarget)
     })
   }
   onCleanup(() => setOpeningCreated(false))
@@ -1533,13 +1569,13 @@ const WorkflowsSurface: Component = () => {
                                             onCollectInputs={openRecipe}
                                             onRun={startRecipeRun}
                                             writable={isWritable()}
-                                            onRestore={(id) => {
-                                              void setRecipeArchived
-                                                .mutate({ id, archived: false })
-                                                .catch(() => undefined)
-                                            }}
+                                            onRestore={(id) =>
+                                              void restoreRow(row, id)
+                                            }
                                             onDelete={(id) =>
-                                              delRecipe.mutate(id)
+                                              deleteRow(row, () =>
+                                                delRecipe.mutate(id)
+                                              )
                                             }
                                           />
                                         }
@@ -1596,16 +1632,13 @@ const WorkflowsSurface: Component = () => {
                                             setEnabled.mutate({ id, enabled })
                                           }
                                           writable={isWritable()}
-                                          onRestore={(recipeId) => {
-                                            void setRecipeArchived
-                                              .mutate({
-                                                id: recipeId,
-                                                archived: false,
-                                              })
-                                              .catch(() => undefined)
-                                          }}
+                                          onRestore={(recipeId) =>
+                                            void restoreRow(row, recipeId)
+                                          }
                                           onDelete={(id) =>
-                                            delAutomation.mutate(id)
+                                            deleteRow(row, () =>
+                                              delAutomation.mutate(id)
+                                            )
                                           }
                                         />
                                       </Show>
@@ -1847,7 +1880,7 @@ const AutomationRow: Component<{
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
   onRestore: (recipeId: string) => void
-  onDelete: (id: string) => void
+  onDelete: (id: string) => void | Promise<void>
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -2056,7 +2089,7 @@ const RecipeRow: Component<{
   onCollectInputs: (id: string) => void
   onRun: (id: string) => void
   onRestore: (id: string) => void
-  onDelete: (id: string) => void
+  onDelete: (id: string) => void | Promise<void>
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe

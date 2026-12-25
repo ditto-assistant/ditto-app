@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import type { User } from "firebase/auth"
 
 export const DiscordAuthorSchema = z.object({
@@ -122,8 +122,7 @@ export async function getDiscordAuthURL(
     `${getAPIBaseURL()}/api/v2/users/${userId}/discord/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   return res.json()
 }
@@ -143,8 +142,7 @@ export async function exchangeDiscordCode(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to exchange code: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return DiscordInstallSchema.parse(data)
@@ -159,8 +157,7 @@ export async function deleteDiscordInstall(
     { method: "DELETE" }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to remove Discord server: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
@@ -171,8 +168,7 @@ export async function getDiscordStatus(userId: string): Promise<DiscordStatus> {
     `${getAPIBaseURL()}/api/v2/users/${userId}/discord/status`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get Discord status: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return DiscordStatusSchema.parse(data)

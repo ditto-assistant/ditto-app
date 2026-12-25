@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -16,6 +16,7 @@ import type { WalletUnlockProof } from "@/api/secrets"
 import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useSecretMutation } from "@/lib/useSecretMutation"
 import type { Result } from "@/types/common"
 
 /**
@@ -63,7 +64,7 @@ function useEncryptionMutation<TVars extends { kgID: string }>(
 ) {
   const t = useT()
   const invalidate = useInvalidateGraphEncryption()
-  return useMutation(() => ({
+  return useSecretMutation(() => ({
     mutationFn: async (vars: TVars) => {
       const result = await run(vars)
       if (result.err) throw result.err

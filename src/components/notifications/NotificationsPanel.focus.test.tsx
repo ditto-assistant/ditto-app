@@ -7,6 +7,7 @@ import {
   resetNotificationsForTest,
   toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
+import { setNotificationsDock } from "@/lib/notificationsDock"
 import {
   cardSurfaceView,
   showCards,
@@ -180,6 +181,50 @@ describe("Notifications drawer Escape (DITTO-4089)", () => {
     fireEvent.keyDown(screen.getByLabelText("Composer"), { key: "Escape" })
     flush()
 
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+})
+
+describe("Notifications docked at the side of the desktop shell", () => {
+  afterEach(() => {
+    setNotificationsDock(undefined)
+    toggleNotificationsPopover(false)
+    flush()
+  })
+  const dock = (besidePage: boolean) => {
+    const resize = vi.fn()
+    setNotificationsDock({ available: 1120, width: 500, resize, besidePage })
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+    return {
+      drawer: document.getElementById("header-notifications-drawer")!,
+      resize,
+    }
+  }
+
+  it("takes the width Chat details was dragged to, and resizes it", () => {
+    const { drawer, resize } = dock(true)
+    expect(drawer).toHaveAttribute("data-docked", "true")
+    expect(drawer.style.getPropertyValue("--details-size")).toBe("500px")
+    const divider = screen.getByRole("separator", {
+      name: "Resize notifications",
+    })
+    fireEvent.keyDown(divider, { key: "End" })
+    expect(resize).toHaveBeenLastCalledWith(740)
+  })
+
+  it("stays open while the chat beside it is used", () => {
+    dock(true)
+    fireEvent.pointerDown(document.body)
+    flush()
+    expect(notificationsPopoverOpen()).toBe(true)
+  })
+
+  it("closes on a press outside when it covers the page", () => {
+    dock(false)
+    fireEvent.pointerDown(document.body)
+    flush()
     expect(notificationsPopoverOpen()).toBe(false)
   })
 })

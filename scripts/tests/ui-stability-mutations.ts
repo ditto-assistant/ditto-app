@@ -147,8 +147,12 @@ const mutations: Mutation[] = [
       "does not resurrect a cancelled preview from a late in-flight poll",
     edits: [
       [
-        "if (!cancelled && activePollId() === id) setJob(result.ok)",
-        "setJob(result.ok)",
+        "        if (cancelled) return\n        if (result.err)",
+        "        if (result.err)",
+      ],
+      [
+        "if (!cancelled && activePollId() === id) showJob(result.ok)",
+        "showJob(result.ok)",
       ],
     ],
   },

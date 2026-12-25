@@ -936,7 +936,12 @@ async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
     const pairRect = pair.getBoundingClientRect()
     const rowRect = row.getBoundingClientRect()
     return {
-      promptTop: rowRect.top - viewRect.top,
+      // From the top of the readable area: a clear header covers the strip
+      // the feed declares as its scroll padding.
+      promptTop:
+        rowRect.top -
+        viewRect.top -
+        (parseFloat(getComputedStyle(scrollView).scrollPaddingTop) || 0),
       turnTop: pairRect.top - viewRect.top,
       turnHeight: pairRect.height,
       turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
@@ -3492,9 +3497,6 @@ async function main() {
               const stage = header.closest(".shell-stage")!
               const stageBox = stage.getBoundingClientRect()
               const edge = getComputedStyle(stage, "::before")
-              const shell = stage.closest(".product-shell")!
-              const shellStyle = getComputedStyle(shell)
-              const outerCorner = getComputedStyle(shell, "::after")
               const composerLayer = field.closest(
                 ".primary-compose-shell, .chat-compose-boundary"
               )
@@ -3558,20 +3560,9 @@ async function main() {
                 opaqueCover:
                   headerStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
-                outerCorner: {
-                  radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--app-shell-corner-radius")
-                  ),
-                  sidebarRadius: Number.parseFloat(
-                    getComputedStyle(sidebar).borderBottomRightRadius
-                  ),
-                  width: Number.parseFloat(outerCorner.width),
-                  height: Number.parseFloat(outerCorner.height),
-                  gridColumnStart: outerCorner.gridColumnStart,
-                  gridColumnEnd: outerCorner.gridColumnEnd,
-                  right: Number.parseFloat(outerCorner.right),
-                  bottom: Number.parseFloat(outerCorner.bottom),
-                },
+                sidebarCornerRadius: Number.parseFloat(
+                  getComputedStyle(sidebar).borderBottomRightRadius
+                ),
                 edge: {
                   position: edge.position,
                   left: Number.parseFloat(edge.left),
@@ -3703,24 +3694,14 @@ async function main() {
                 original.toggle.y + original.toggle.height / 2
               )
             const edge = original.edge
-            const corner = original.outerCorner
-            const cornerExtent = corner.radius + 1
             if (
-              !Number.isFinite(corner.radius) ||
-              corner.radius <= 0 ||
-              corner.sidebarRadius !== corner.radius ||
-              corner.width !== cornerExtent ||
-              corner.height !== cornerExtent ||
-              corner.gridColumnStart !== "1" ||
-              corner.gridColumnEnd !== "2" ||
-              corner.right !== -1 ||
-              corner.bottom !== 0 ||
+              original.sidebarCornerRadius !== 0 ||
               edge.position !== "absolute" ||
               edge.left !== 0 ||
               edge.top !== 0 ||
-              edge.bottom !== cornerExtent ||
+              edge.bottom !== 0 ||
               edge.width !== 1 ||
-              Math.abs(edge.height + cornerExtent - edge.stageHeight) > 1 ||
+              Math.abs(edge.height - edge.stageHeight) > 1 ||
               edge.color === "rgba(0, 0, 0, 0)" ||
               !edge.matchesHeaderStroke ||
               edge.composerZIndex === null ||
@@ -3730,7 +3711,7 @@ async function main() {
               edge.pointerEvents !== "none"
             )
               throw new Error(
-                `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
+                `desktop stage edge does not run straight to the bottom: ${JSON.stringify({ edge, corner: original.sidebarCornerRadius })}`
               )
             await toggleAtSamePosition()
             await expand.waitFor({ state: "visible" })
@@ -8901,78 +8882,35 @@ async function main() {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const beforeHeaderDrawer = await readScroll(page)
 
-          // Notifications is the drawer that still hangs from the bar: the bar
-          // turns back into the sheet while it is open.
+          // Notifications open as the same full-height column as Chat details,
+          // and the chat makes room beside it.
           await page.locator(".shell-header .card-indicator-toggle").click()
           await page
-            .locator('.shell-header[data-header-drawer-layout="notifications"]')
+            .locator(
+              '.shell-header[data-header-drawer-layout="notifications-docked"]'
+            )
             .waitFor({ state: "attached", timeout: 15_000 })
-          // Notifications render in the top-drawer layer, not inside the bar.
           await page
             .locator('.header-notifications-drawer[data-active="true"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
+            const main = document.querySelector("#main-content")
+            const panel = document.querySelector(".header-notifications-drawer")
+            if (!main || !panel) return false
+            const mainBox = main.getBoundingClientRect()
+            const panelBox = panel.getBoundingClientRect()
+            return (
+              Math.abs(mainBox.right - panelBox.left) <= 1 &&
+              Math.abs(panelBox.right - innerWidth) <= 1 &&
+              panelBox.top === 0 &&
+              Math.abs(panelBox.bottom - innerHeight) <= 1
             )
-            if (!header || !drawer) return false
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
           })
-
-          const headerMetrics = await page.evaluate(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
-            )
-            if (!header || !drawer) {
-              throw new Error("header notifications drawer is incomplete")
-            }
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const drawerStyle = getComputedStyle(drawer)
-            return {
-              headerWidth: headerBox.width,
-              drawerWidth: drawerBox.width,
-              seamOverlap: headerBox.bottom - drawerBox.top,
-              drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
-              sameBackground:
-                headerStyle.backgroundColor === drawerStyle.backgroundColor,
-              headerDrawerLayout: header.getAttribute(
-                "data-header-drawer-layout"
-              ),
-            }
-          })
-
-          if (
-            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 2
-          ) {
-            throw new Error(
-              `notifications drawer does not match the header width: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (
-            Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
-            headerMetrics.drawerTopBorder !== 0
-          ) {
-            throw new Error(
-              `notifications drawer is not attached to the header edge: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (!headerMetrics.sameBackground) {
-            throw new Error(
-              `notifications escaped the header sheet: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (headerMetrics.headerDrawerLayout !== "notifications") {
-            throw new Error("Notifications did not own the header")
-          }
 
           const duringHeaderDrawer = await readScroll(page)
-          assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
+          // Messages wrap again in the narrower chat, so the reader's place is
+          // the message they were on, not the scroll offset.
+          assertAnchorPreserved(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
             .locator('.shell-header[data-header-drawer-layout="idle"]')
@@ -9094,8 +9032,6 @@ async function main() {
           await textarea.fill("")
 
           return {
-            header: `${headerMetrics.headerWidth}×drawer ${headerMetrics.drawerWidth}`,
-            headerSeam: headerMetrics.seamOverlap,
             composer: `${composerMetrics.formWidth}×drawer ${composerMetrics.deckHeight}`,
             composerSeam: composerMetrics.seamOverlap,
             headerScrollDelta: Math.abs(
@@ -10191,6 +10127,52 @@ async function main() {
             fractionFromTop: reading.fractionFromTop,
             wasAtBottom: reading.wasAtBottom,
           }
+        },
+      },
+      {
+        // The newest turn arrives before the older ones. It must open where
+        // it will stay, not at the top of a feed that is about to fill.
+        id: "long-chat-opens-in-place",
+        run: async () => {
+          // History has to take a round trip for the turns to arrive apart.
+          const url = new URL(
+            process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+          )
+          url.search = "?simWire=1&simLatency=70"
+          await page.goto(url.href)
+          await page.waitForFunction(() => !!window.__dittoSimulator)
+          await page.waitForTimeout(1500)
+          const bottoms = await page.evaluate(
+            () =>
+              new Promise<number[]>((resolve) => {
+                const seen: number[] = []
+                const started = performance.now()
+                const sample = () => {
+                  const newest = [
+                    ...document.querySelectorAll(".message-pair"),
+                  ].findLast((turn) =>
+                    turn.textContent?.includes("Follow-up 40")
+                  )
+                  if (newest) {
+                    seen.push(Math.round(newest.getBoundingClientRect().bottom))
+                  }
+                  if (performance.now() - started < 3000) {
+                    requestAnimationFrame(sample)
+                  } else resolve(seen)
+                }
+                window.__dittoSimulator!.openThread("sim-history-long")
+                sample()
+              })
+          )
+          const settled = bottoms.at(-1)
+          if (settled === undefined) throw new Error("newest turn never drawn")
+          const furthest = Math.max(
+            ...bottoms.map((bottom) => Math.abs(bottom - settled))
+          )
+          if (furthest > 8) {
+            throw new Error(`newest turn moved ${furthest}px while opening`)
+          }
+          return { frames: bottoms.length, furthest }
         },
       },
       {

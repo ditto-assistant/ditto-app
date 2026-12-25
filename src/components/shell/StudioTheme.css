@@ -1,7 +1,9 @@
 @import "./StudioChat.css";
 
-/* Studio layout roles inherit the selected brand palette and appearance preset. */
-html:has(.studio-shell) :is(.studio-shell, .portal-scope) {
+/* Studio layout roles inherit the selected brand palette and appearance preset.
+   Keep :has() off html, body and .product-shell: any inserted element, focus
+   change or :disabled flip in the page then restyles the whole sidebar. */
+html[data-studio-shell] :is(.studio-shell, .portal-scope) {
   --app-studio-sidebar: var(--ditto-raised, var(--app-raised));
   --app-studio-hover: var(--app-control-hover);
   --app-studio-accent: var(--app-action);
@@ -55,7 +57,7 @@ html:has(.studio-shell) :is(.studio-shell, .portal-scope) {
    defines --ditto-raised, so the rule above would keep the sidebar on the brand
    grey whatever the user picked. --app-raised is the custom Secondary colour,
    the same raised role the sidebar takes in every brand palette. */
-html[data-theme="custom"]:has(.studio-shell) :is(.studio-shell, .portal-scope) {
+html[data-theme="custom"][data-studio-shell] :is(.studio-shell, .portal-scope) {
   --app-studio-sidebar: var(--app-raised);
 }
 html

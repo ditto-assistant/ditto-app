@@ -51,6 +51,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
 import {
@@ -248,8 +249,12 @@ export function NewThreadModal() {
     const set = new Set(a)
     return b.every((value) => set.has(value))
   }
+  // A new agent needs a name too, but the empty form is not an error until the
+  // person tries to create it.
+  const [createWithoutName, setCreateWithoutName] = createSignal(false)
   const nameMissing = () =>
-    isEditing() && savedFields().title !== "" && title().trim() === ""
+    title().trim() === "" &&
+    (isEditing() ? savedFields().title !== "" : createWithoutName())
   const hasUnsavedEdits = () => {
     if (!isEditing()) return true
     const saved = savedFields()
@@ -494,6 +499,7 @@ export function NewThreadModal() {
 
   const handleClose = () => {
     setAvatarCustomized(false)
+    setCreateWithoutName(false)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -501,10 +507,13 @@ export function NewThreadModal() {
     setEditingSession(null)
   }
 
-  const handleRequestClose = () => {
+  const handleRequestClose = () => requestClose()
+  /** Closes after any discard confirmation, then runs `afterClose`. */
+  const requestClose = (afterClose?: () => void) => {
     if (isSaving() || confirmingDiscard) return
     if (!hasUnsavedDraft()) {
       handleClose()
+      afterClose?.()
       return
     }
     const returnFocusTarget =
@@ -531,6 +540,7 @@ export function NewThreadModal() {
         if (disposed) return
         if (confirmed) {
           handleClose()
+          afterClose?.()
           return
         }
         if (returnFocusTarget?.isConnected) {
@@ -564,6 +574,12 @@ export function NewThreadModal() {
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
+    // Creating one anyway left a junk "New Thread" agent in the sidebar.
+    if (!isEditing() && title().trim() === "") {
+      setCreateWithoutName(true)
+      document.getElementById("thread-editor-name")?.focus()
+      return
+    }
     if (nameMissing() || !hasUnsavedEdits()) return
     if (
       !isEditingChat() &&
@@ -945,12 +961,38 @@ export function NewThreadModal() {
     }
   }
 
-  const addSubjectFromResult = (s: Subject) => {
-    if (subjects().some((x) => x.referenceId === s.id)) return
-    setSubjects((prev) => [
-      ...prev,
-      { type: "subject", referenceId: s.id, label: s.subjectText },
-    ])
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let contextSectionRef: HTMLElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let contextSearchRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let noteRef: HTMLTextAreaElement | undefined
+
+  // A chip's Remove button leaves with its chip, so hand focus to the matching
+  // suggestion, or to the search field when it isn't listed.
+  const moveFocusFromRemovedChip = (event: MouseEvent, referenceId: string) => {
+    const suggestions = contextSectionRef?.querySelectorAll<HTMLElement>(
+      "[data-suggestion-id]"
+    )
+    moveFocusFromPressed(event, {
+      control: Array.from(suggestions ?? []).find(
+        (el) => el.dataset.suggestionId === referenceId
+      ),
+      field: contextSearchRef,
+    })
+  }
+
+  // Suggestions are toggles: pressing one again takes it back out, and the
+  // pressed button stays enabled so it keeps keyboard focus.
+  const toggleSubjectFromResult = (s: Subject) => {
+    setSubjects((prev) =>
+      prev.some((x) => x.referenceId === s.id)
+        ? prev.filter((x) => x.referenceId !== s.id)
+        : [
+            ...prev,
+            { type: "subject", referenceId: s.id, label: s.subjectText },
+          ]
+    )
   }
 
   const getMemoryLabel = (m: Memory) => {
@@ -967,13 +1009,13 @@ export function NewThreadModal() {
     return detail.timestampFormatted || null
   }
 
-  const addMemoryFromResult = (m: Memory) => {
-    if (memories().some((x) => x.referenceId === m.id)) return
+  const toggleMemoryFromResult = (m: Memory) => {
     const label = getMemoryLabel(m) || t(msg("Memory"))
-    setMemories((prev) => [
-      ...prev,
-      { type: "memory", referenceId: m.id, label },
-    ])
+    setMemories((prev) =>
+      prev.some((x) => x.referenceId === m.id)
+        ? prev.filter((x) => x.referenceId !== m.id)
+        : [...prev, { type: "memory", referenceId: m.id, label }]
+    )
   }
 
   const addNote = (): ThoughtTrainSeedItem | null => {
@@ -1258,7 +1300,10 @@ export function NewThreadModal() {
                     <AgentPublishSection agentId={sessionAgentId(session())} />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
-                    <AgentEmailSection agentId={sessionAgentId(session())} />
+                    <AgentEmailSection
+                      agentId={sessionAgentId(session())}
+                      onViewPlans={requestClose}
+                    />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
                       agentId={sessionAgentId(session())}
@@ -1333,6 +1378,7 @@ export function NewThreadModal() {
                           <T>Add a note or instruction</T>
                         </label>
                         <textarea
+                          ref={noteRef}
                           id="thread-editor-note"
                           rows={3}
                           placeholder={t(
@@ -1357,7 +1403,11 @@ export function NewThreadModal() {
                               variant="ghost"
                               size="sm"
                               class="min-h-11"
-                              onClick={() => addNote()}
+                              onClick={(event) => {
+                                // Adding clears the note, which removes this button.
+                                moveFocusFromPressed(event, { field: noteRef })
+                                addNote()
+                              }}
                             >
                               <T>Add another note</T>
                             </Button>
@@ -1375,11 +1425,14 @@ export function NewThreadModal() {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(event) => {
+                                    moveFocusFromPressed(event, {
+                                      field: noteRef,
+                                    })
                                     setNotes((prev) =>
                                       prev.filter((_, idx) => idx !== i())
                                     )
-                                  }
+                                  }}
                                   class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
                                   aria-label={t(msg("Remove note {{label}}"), {
                                     label: item.label,
@@ -1461,6 +1514,7 @@ export function NewThreadModal() {
                   >
                     <section
                       class="space-y-3"
+                      ref={contextSectionRef}
                       aria-labelledby="thread-editor-context-heading"
                     >
                       <h3
@@ -1491,11 +1545,15 @@ export function NewThreadModal() {
                                 {item.label}
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(event) => {
+                                    moveFocusFromRemovedChip(
+                                      event,
+                                      item.referenceId
+                                    )
                                     setSubjects((prev) =>
                                       prev.filter((_, idx) => idx !== i())
                                     )
-                                  }
+                                  }}
                                   class="ml-0.5 hover:text-destructive transition-colors"
                                   aria-label={t(
                                     msg("Remove subject {{label}}"),
@@ -1516,11 +1574,15 @@ export function NewThreadModal() {
                                 <span class="truncate">{item.label}</span>
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(event) => {
+                                    moveFocusFromRemovedChip(
+                                      event,
+                                      item.referenceId
+                                    )
                                     setMemories((prev) =>
                                       prev.filter((_, idx) => idx !== i())
                                     )
-                                  }
+                                  }}
                                   class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
                                   aria-label={t(
                                     msg("Remove memory {{label}}"),
@@ -1541,6 +1603,7 @@ export function NewThreadModal() {
                       <div class="relative">
                         <Search class="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
                         <input
+                          ref={contextSearchRef}
                           type="text"
                           placeholder={t(msg("Search subjects or memories..."))}
                           aria-label={t(msg("Search subjects or memories"))}
@@ -1599,7 +1662,7 @@ export function NewThreadModal() {
                                 </div>
                               }
                             >
-                              <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                              <div class="-mx-1 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto p-1">
                                 <For each={topSubjectsResult.topSubjects()}>
                                   {(s) => {
                                     const isAdded = () =>
@@ -1609,9 +1672,14 @@ export function NewThreadModal() {
                                     return (
                                       <button
                                         type="button"
-                                        onClick={() => addSubjectFromResult(s)}
-                                        disabled={isAdded()}
-                                        class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent disabled:opacity-40 disabled:cursor-default transition-colors border border-border"
+                                        onClick={() =>
+                                          toggleSubjectFromResult(s)
+                                        }
+                                        aria-pressed={
+                                          isAdded() ? "true" : "false"
+                                        }
+                                        data-suggestion-id={s.id}
+                                        class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
                                       >
                                         {s.subjectText}
                                       </button>
@@ -1694,10 +1762,13 @@ export function NewThreadModal() {
                                             <button
                                               type="button"
                                               onClick={() =>
-                                                addSubjectFromResult(s)
+                                                toggleSubjectFromResult(s)
                                               }
-                                              disabled={isAdded()}
-                                              class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent disabled:opacity-40 disabled:cursor-default transition-colors border border-border"
+                                              aria-pressed={
+                                                isAdded() ? "true" : "false"
+                                              }
+                                              data-suggestion-id={s.id}
+                                              class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
                                             >
                                               {s.subjectText}
                                             </button>
@@ -1730,7 +1801,7 @@ export function NewThreadModal() {
                                         ({search.memories.length})
                                       </span>
                                     </div>
-                                    <div class="space-y-1.5 max-h-44 overflow-y-auto">
+                                    <div class="-mx-1 max-h-46 space-y-1.5 overflow-y-auto p-1">
                                       <For each={search.memories}>
                                         {(m) => {
                                           const detail = () =>
@@ -1752,10 +1823,13 @@ export function NewThreadModal() {
                                             <button
                                               type="button"
                                               onClick={() =>
-                                                addMemoryFromResult(m)
+                                                toggleMemoryFromResult(m)
                                               }
-                                              disabled={isAdded()}
-                                              class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 disabled:opacity-40 disabled:cursor-default transition-colors group"
+                                              aria-pressed={
+                                                isAdded() ? "true" : "false"
+                                              }
+                                              data-suggestion-id={m.id}
+                                              class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 aria-pressed:border-foreground aria-pressed:bg-accent transition-colors group"
                                             >
                                               <Show
                                                 when={subjectTags().length > 0}

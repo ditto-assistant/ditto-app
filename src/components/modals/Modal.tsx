@@ -454,6 +454,7 @@ export default function Modal({
           active instanceof HTMLSelectElement)
           ? active
           : null
+      const openedFrom = modalState?.openedFrom
       const releaseFocusTrap = activateModalFocusTrap({
         initialFocusTarget:
           editableInModal ??
@@ -463,7 +464,9 @@ export default function Modal({
           null,
         modalElement: activeModalRef,
         onClose: closeModal,
-        returnFocusTo: returnFocusTo ?? capturedOpener,
+        returnFocusTo:
+          returnFocusTo ??
+          (openedFrom?.isConnected ? openedFrom : capturedOpener),
       })
 
       return releaseFocusTrap

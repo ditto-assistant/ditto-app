@@ -7,6 +7,7 @@ import { createFrontmostWatcher } from "./context.js";
 import { createFrameScheduler } from "./frames.js";
 import {
   audioMessage,
+  authProtocols,
   buildWsUrl,
   clientToolResultMessage,
   contextMessage,
@@ -267,10 +268,10 @@ export function createLiveSession({
       buildWsUrl({
         wsUrl: config.wsUrl,
         apiBase: config.apiBase,
-        token: config.token,
         sessionId: config.sessionId,
         resumeToken,
       }),
+      authProtocols(config.token),
     );
     ws = socket;
     runner = createRunner(socket);

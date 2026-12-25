@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import { requestTodoBoard } from "@/hooks/useHomeScreen"
 import Todos, { groupTodos } from "./Todos"
 
@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   setParams: vi.fn(),
   active: { status: "main", kgID: "", alias: "main" },
   update: vi.fn(() => Promise.resolve({})),
-  remove: vi.fn(() => Promise.resolve({})),
+  remove: vi.fn((_vars: { id: string }) => Promise.resolve({})),
   space: "",
   issue: "",
   single: undefined as object | undefined,
@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
   viewSource: vi.fn(() => Promise.resolve()),
+  confirm: vi.fn(),
+  toast: vi.fn(),
   query: {
     isPending: false,
     isSuccess: true,
@@ -75,6 +77,10 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.active,
 }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
+}))
+vi.mock("@/lib/toast", () => ({ toast: { success: mocks.toast } }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
     viewMemoryBySourcePairID: mocks.viewSource,
@@ -100,10 +106,30 @@ vi.mock("@/hooks/useTodos", () => ({
   useTodoHistory: () => ({
     isSuccess: true,
     data: {
-      events: [{ at: "2026-12-01", field: "comment", to: "First post" }],
+      events: [
+        { at: "2026-12-01", field: "created", to: "user", actorUid: "alice" },
+        {
+          at: "2026-12-02",
+          field: "status",
+          from: "open",
+          to: "doing",
+          actorUid: "uid-sam",
+          actorName: "Sam Lee",
+        },
+        {
+          at: "2026-12-03",
+          field: "priority",
+          from: "3",
+          to: "1",
+          actorUid: "uid-gone",
+        },
+        { at: "2026-12-04", field: "comment", to: "First post" },
+      ],
     },
   }),
   useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
+  useEditTodoComment: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteTodoComment: () => ({ mutate: vi.fn(), isPending: false }),
   useTodos: () => mocks.query,
   useTodoIssue: (_graph: string, issue: string) => {
     mocks.lookup(issue)
@@ -111,7 +137,13 @@ vi.mock("@/hooks/useTodos", () => ({
   },
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
-  useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
+  useDeleteTodo: (onDeleted?: () => void) => ({
+    mutate: async (vars: { id: string }) => {
+      await mocks.remove(vars)
+      onDeleted?.()
+    },
+    isPending: false,
+  }),
   useAddTodoLink: () => ({ mutate: mocks.addLink, isPending: false }),
   useRemoveTodoLink: () => ({ mutate: mocks.removeLink, isPending: false }),
 }))
@@ -170,7 +202,7 @@ describe("Todos", () => {
   })
   afterEach(cleanup)
 
-  it("groups by status, hides dropped, and shows where an extracted to-do came from", () => {
+  it("groups by status, folds won't do away, and shows where an extracted to-do came from", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todos-section-open").textContent).toContain(
       "Send Dana the deck"
@@ -182,6 +214,9 @@ describe("Todos", () => {
       "Renew passport"
     )
     expect(screen.queryByText("Learn Rust")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Won’t do (1)" })
+    ).toHaveAttribute("aria-expanded", "false")
     expand("Send Dana the deck")
     expect(screen.getByText("Found by Ditto")).toBeTruthy()
     expect(screen.getByTestId("todo-source").textContent).toBe(
@@ -243,7 +278,84 @@ describe("Todos", () => {
     })
   })
 
-  it("preserves long titles and deletes an issue", async () => {
+  describe("won't do", () => {
+    const toggle = () => screen.getByRole("button", { name: /^Won’t do/ })
+    const search = (value: string) => {
+      fireEvent.input(screen.getByLabelText("Search to-dos"), {
+        target: { value },
+      })
+      flush()
+    }
+    const onlyDropped = () => {
+      mocks.query.data.items = [
+        todo({ id: "x4", title: "Learn Rust", status: "dropped" }),
+      ]
+    }
+
+    it("opens to move a to-do back or delete it", () => {
+      mocks.confirm.mockClear()
+      render(() => <Todos />)
+      fireEvent.click(toggle())
+      flush()
+      expect(toggle()).toHaveAttribute("aria-expanded", "true")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+      )
+      expect(mocks.update).toHaveBeenCalledWith({
+        id: "x4",
+        patch: { status: "open" },
+      })
+      expand("Learn Rust")
+      expect(
+        screen.queryByRole("button", { name: "Mark Learn Rust won't do" })
+      ).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Delete Learn Rust" }))
+      expect(mocks.confirm).toHaveBeenCalled()
+    })
+
+    it("stays reachable when nothing else is left", () => {
+      onlyDropped()
+      render(() => <Todos />)
+      expect(screen.getByTestId("todos-empty").textContent).toContain(
+        "Nothing to do yet."
+      )
+      expect(toggle()).toBeTruthy()
+    })
+
+    it("shows and counts what a search finds there", () => {
+      render(() => <Todos />)
+      search("rust")
+      expect(screen.getByText("Learn Rust")).toBeTruthy()
+      expect(screen.getByTestId("todos-result-count").textContent).toBe(
+        "1 result"
+      )
+      expect(screen.queryByTestId("todos-empty")).toBeNull()
+      // Folded for this search only.
+      fireEvent.click(toggle())
+      flush()
+      expect(screen.queryByText("Learn Rust")).toBeNull()
+      search("learn")
+      expect(screen.getByText("Learn Rust")).toBeTruthy()
+      search("")
+      expect(screen.queryByText("Learn Rust")).toBeNull()
+    })
+
+    it("opens from a direct link", () => {
+      onlyDropped()
+      mocks.issue = "LIFE-1"
+      try {
+        render(() => <Todos />)
+        expect(screen.queryByTestId("todo-missing")).toBeNull()
+        expect(
+          screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+        ).toBeTruthy()
+      } finally {
+        mocks.issue = ""
+      }
+    })
+  })
+
+  it("preserves long titles", () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
     const title = "  " + "Call the dentist ".repeat(50) + "  "
@@ -252,11 +364,59 @@ describe("Todos", () => {
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
     expect(mocks.create).toHaveBeenCalledWith({ title })
-    expand("Book the venue")
-    fireEvent.click(
-      screen.getByRole("button", { name: "Delete Book the venue" })
-    )
-    expect(mocks.remove).toHaveBeenCalledWith({ id: "x2" })
+  })
+
+  describe("deleting", () => {
+    type Dialog = {
+      title: string
+      content: string
+      onConfirm: () => Promise<void>
+    }
+    const askToDelete = (title: string): Dialog => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete " + title }))
+      expect(mocks.confirm).toHaveBeenCalledOnce()
+      return mocks.confirm.mock.calls[0][0]
+    }
+    beforeEach(() => {
+      mocks.confirm.mockClear()
+      mocks.toast.mockClear()
+      mocks.setParams.mockClear()
+    })
+    afterEach(() => {
+      mocks.issue = ""
+    })
+
+    it("asks first, then deletes and says so", async () => {
+      render(() => <Todos />)
+      expand("Book the venue")
+      const dialog = askToDelete("Book the venue")
+      expect(dialog.title).toBe("Delete this to-do?")
+      expect(dialog.content).toContain("Book the venue")
+      expect(mocks.remove).not.toHaveBeenCalled()
+
+      await dialog.onConfirm()
+      expect(mocks.remove).toHaveBeenCalledExactlyOnceWith({ id: "x2" })
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith("To-do deleted")
+      expect(mocks.setParams).not.toHaveBeenCalled()
+    })
+
+    it("doesn't say it was deleted when the request fails", async () => {
+      mocks.remove.mockRejectedValueOnce(new Error("offline"))
+      mocks.issue = "LIFE-1"
+      render(() => <Todos />)
+      await askToDelete("Send Dana the deck").onConfirm()
+      expect(mocks.toast).not.toHaveBeenCalled()
+      expect(mocks.setParams).not.toHaveBeenCalled()
+    })
+
+    it("returns to the board after deleting the to-do a link opened", async () => {
+      mocks.issue = "LIFE-1"
+      render(() => <Todos />)
+      await askToDelete("Send Dana the deck").onConfirm()
+      expect(mocks.setParams).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ issue: undefined })
+      )
+    })
   })
 
   it("shows a due date on the user's own calendar day east of UTC", () => {
@@ -342,6 +502,52 @@ describe("Todos", () => {
       id: "k1",
       url: "https://github.com/o/r/issues/3",
     })
+  })
+
+  it("says on the field why a link was refused, until it is edited", async () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [todo({ id: "k1", key: "LIFE-1", title: "Fix login" })],
+    }
+    render(() => <Todos />)
+    expand("Fix login")
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Fix login to an issue" })
+    )
+    flush()
+    const field = screen.getByLabelText("Link URL") as HTMLInputElement
+    const submit = async () => {
+      fireEvent.submit(field.closest("form") as HTMLFormElement)
+      await new Promise((resolve) => setTimeout(resolve))
+      flush()
+    }
+    fireEvent.input(field, {
+      target: { value: "https://app.heyditto.ai/chat" },
+    })
+    flush()
+
+    // A failure that isn't about the link is reported by the hook instead.
+    mocks.addLink.mockRejectedValueOnce(new Error("offline"))
+    await submit()
+    expect(field).not.toHaveAttribute("aria-invalid")
+
+    mocks.addLink.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 400,
+        code: "todo_link_unsupported",
+        message: "internal detail",
+      })
+    )
+    await submit()
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(field).toHaveValue("https://app.heyditto.ai/chat")
+    expect(field).toHaveAccessibleDescription(/^This link can't be added\./)
+
+    fireEvent.input(field, { target: { value: "https://example.com" } })
+    flush()
+    expect(field).not.toHaveAttribute("aria-invalid")
+    expect(field).toHaveAccessibleDescription("")
   })
 
   it("never makes a non-http link navigable", () => {
@@ -675,6 +881,23 @@ describe("Space to-dos", () => {
       expectedUserID: "alice",
       patch: { notes: body },
     })
+  })
+  it("names who changed the to-do and never shows an account ID", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc" })],
+      extractionEnabled: false,
+    }
+    const { container } = render(() => <Todos />)
+    expand("Untitled")
+    flush()
+    const entries = [...container.querySelectorAll("ol li")].map(
+      (li) => li.textContent ?? ""
+    )
+    expect(entries).toHaveLength(4)
+    expect(entries[1]).toMatch(/^Someone · .*Changed priority from/)
+    expect(entries[2]).toMatch(/^Sam Lee · .*Changed status from/)
+    expect(entries[3]).toMatch(/^You · .*Created this to-do$/)
+    expect(container.textContent).not.toMatch(/uid-|alice|→/)
   })
   it("shows comments and posts to the selected issue", () => {
     mocks.query.data = {
