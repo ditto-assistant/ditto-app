@@ -23,6 +23,11 @@ import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
 import {
+  resolvePixelLookForThread,
+  threadOfAgent,
+} from "@/components/live/livePixelLook"
+import { TypingPixelLookContext } from "@/components/pixel3d/PixelTyping"
+import {
   type Component,
   createEffect,
   createMemo,
@@ -3195,6 +3200,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
+  const lookFor = (threadId: string | null | undefined) =>
+    resolvePixelLookForThread(
+      threadId,
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
+  const chatLook = createMemo(() => lookFor(activeThreadId()))
+  const typingLook = (agentId?: string) => {
+    if (!agentId) return chatLook()
+    const thread = threadOfAgent(agentId, sidebarAgents())
+    return thread ? lookFor(thread) : chatLook()
+  }
   // A Ditto Code task is a chat thread that reads as one document, so its
   // replies stay flat; every other chat frames Ditto's replies as bubbles
   // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:
@@ -3216,81 +3234,83 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <AssistantFrameContext value={assistantFrame}>
-        <Show
-          when={
-            !privacyPending() &&
-            (!personal() ||
-              (privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall !== true))
-          }
-          fallback={
-            <Show
-              when={
-                personal() &&
-                privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall === true
-              }
-              fallback={
-                <Show
-                  when={personal() && privateStatus.isError}
-                  fallback={
-                    <p role="status" class="p-4">
-                      <Show
-                        when={
-                          privacyPending() &&
-                          privacyGraph().status === "missing"
-                        }
-                        fallback={
+      <TypingPixelLookContext value={typingLook}>
+        <AssistantFrameContext value={assistantFrame}>
+          <Show
+            when={
+              !privacyPending() &&
+              (!personal() ||
+                (privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall !== true))
+            }
+            fallback={
+              <Show
+                when={
+                  personal() &&
+                  privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall === true
+                }
+                fallback={
+                  <Show
+                    when={personal() && privateStatus.isError}
+                    fallback={
+                      <p role="status" class="p-4">
+                        <Show
+                          when={
+                            privacyPending() &&
+                            privacyGraph().status === "missing"
+                          }
+                          fallback={
+                            <T>
+                              Checking memory privacy. Chat is paused until
+                              Ditto can verify your settings.
+                            </T>
+                          }
+                        >
                           <T>
-                            Checking memory privacy. Chat is paused until Ditto
-                            can verify your settings.
+                            This Space is unavailable. Select another Space in
+                            the sidebar to continue.
                           </T>
-                        }
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <div role="alert" class="p-4">
+                      <T>
+                        Chat is paused because Ditto could not verify memory
+                        privacy.
+                      </T>
+                      <RetryPrivacyButton
+                        onClick={() => void privateStatus.refetch()}
                       >
-                        <T>
-                          This Space is unavailable. Select another Space in the
-                          sidebar to continue.
-                        </T>
-                      </Show>
-                    </p>
-                  }
-                >
-                  <div role="alert" class="p-4">
-                    <T>
-                      Chat is paused because Ditto could not verify memory
-                      privacy.
-                    </T>
-                    <RetryPrivacyButton
-                      onClick={() => void privateStatus.refetch()}
-                    >
-                      <T>Try again</T>
-                    </RetryPrivacyButton>
-                  </div>
-                </Show>
-              }
-            >
-              <Loading>
-                <Show
-                  when={props.canSendSovereign}
-                  fallback={
-                    <p role="status">
-                      <T>Finish account setup before sending a message.</T>
-                    </p>
-                  }
-                >
-                  <PrivateChat
-                    thread={activeThreadId() || MAIN_SESSION_ID}
-                    uid={authUser()?.uid ?? ""}
-                  />
-                </Show>
-              </Loading>
-            </Show>
-          }
-        >
-          <ChatFeedSurface {...props} />
-        </Show>
-      </AssistantFrameContext>
+                        <T>Try again</T>
+                      </RetryPrivacyButton>
+                    </div>
+                  </Show>
+                }
+              >
+                <Loading>
+                  <Show
+                    when={props.canSendSovereign}
+                    fallback={
+                      <p role="status">
+                        <T>Finish account setup before sending a message.</T>
+                      </p>
+                    }
+                  >
+                    <PrivateChat
+                      thread={activeThreadId() || MAIN_SESSION_ID}
+                      uid={authUser()?.uid ?? ""}
+                    />
+                  </Show>
+                </Loading>
+              </Show>
+            }
+          >
+            <ChatFeedSurface {...props} />
+          </Show>
+        </AssistantFrameContext>
+      </TypingPixelLookContext>
     </ThinkingAgentNameContext>
   )
 }
@@ -4153,6 +4173,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       pendingModerationText={live()?.pendingModerationText}
       timestamp={props.message.timestamp}
       isUser={false}
+      isLatestReply={isPending() || props.message.id === props.latestMessageId}
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}

@@ -374,6 +374,7 @@ export default function TemporaryChatSurface() {
                         outputParts={message.output}
                         timestamp={message.timestamp}
                         isUser={false}
+                        isLatestReply={message.id === messages().at(-1)?.id}
                         isOptimistic={isStreaming()}
                         actorUID={user()?.uid}
                         hideActions={{ delete: true, feedback: true }}

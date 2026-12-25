@@ -89,7 +89,7 @@ function documentFor(p: Page, env: Env) {
       title={p.data.Title + " - Ditto"}
       description={"Shared " + label + " on Ditto"}
       url={p.data.ShareID ? p.data.BaseURL + "/s/" + p.data.ShareID : undefined}
-      image={p.kind === "ArtifactImage" ? p.data.ImageURL : undefined}
+      image={p.data.CardURL || undefined}
       appearance={p.data.Appearance}
       fullscreen={p.kind === "ArtifactHTML"}
     >

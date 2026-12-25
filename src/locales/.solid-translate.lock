@@ -550,6 +550,10 @@
       "hash": "4dd4bd26fda65221",
       "source": "{{a}} and {{b}} can run in parallel but both write \"{{key}}\" — give each a distinct output key."
     },
+    "{{count}} more": {
+      "hash": "e3d6d4345ad8bde8",
+      "source": "{{count}} more"
+    },
     "{{count}} (no cap)": {
       "hash": "2fcb4f8b1af524a4",
       "source": "{{count}} (no cap)"
@@ -1474,6 +1478,10 @@
       "hash": "aeb0cf64f750ce76",
       "source": "Are you sure you want to delete {0} and all its files? This cannot be undone."
     },
+    "As it is set now": {
+      "hash": "5ea089b1200dc3b8",
+      "source": "As it is set now"
+    },
     "Autosaving soon": {
       "hash": "998f1abc11854ef6",
       "source": "Autosaving soon"
@@ -1677,6 +1685,10 @@
     "Change language": {
       "hash": "009ed110badf6e7b",
       "source": "Change language"
+    },
+    "Changed since the last run": {
+      "hash": "a7ed31455c8d7aa4",
+      "source": "Changed since the last run"
     },
     "Close chat": {
       "hash": "3b14c5dc986f2a36",
@@ -3614,6 +3626,10 @@
       "hash": "98e4a4ccc8b3ca90",
       "source": "EULA"
     },
+    "Every run": {
+      "hash": "6393b04e8d0c7e53",
+      "source": "Every run"
+    },
     "Every step needs a goal or some code.": {
       "hash": "a069d83a063c93c0",
       "source": "Every step needs a goal or some code."
@@ -3994,6 +4010,10 @@
       "hash": "9053062981e6b038",
       "source": "Failed to verify device code"
     },
+    "Failed {{count}} times in a row": {
+      "hash": "e2f8abfd15409201",
+      "source": "Failed {{count}} times in a row"
+    },
     "Failure auto-pause": {
       "hash": "36870807c8d19020",
       "source": "Failure auto-pause"
@@ -4057,6 +4077,10 @@
     "File them": {
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
+    },
+    "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you.": {
+      "hash": "4a240f2399482c07",
+      "source": "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you."
     },
     "Full screen": {
       "hash": "674fe2acd0d5f47b",
@@ -4253,6 +4277,14 @@
     "Guidance for building richer personality insights through conversation.": {
       "hash": "f15bab82069191c8",
       "source": "Guidance for building richer personality insights through conversation."
+    },
+    "In short": {
+      "hash": "9e90b1ac82acf529",
+      "source": "In short"
+    },
+    "Interrupt me": {
+      "hash": "9dd729362d79e23e",
+      "source": "Interrupt me"
     },
     "Last name": {
       "hash": "7b4888049459f04a",
@@ -5094,6 +5126,10 @@
       "hash": "298a9207a732a11d",
       "source": "Next step"
     },
+    "Next step:": {
+      "hash": "707b05c5e5c78503",
+      "source": "Next step:"
+    },
     "Next update available in {0} hours": {
       "hash": "0aeeb92b43a5f65e",
       "source": "Next update available in {0} hours"
@@ -5269,6 +5305,10 @@
     "No steps have run yet.": {
       "hash": "35648922265dc14c",
       "source": "No steps have run yet."
+    },
+    "Only when it matters": {
+      "hash": "479eda0d5453a5ad",
+      "source": "Only when it matters"
     },
     "Open {{title}} in Files": {
       "hash": "7cb456bb4aadc080",
@@ -8686,6 +8726,14 @@
       "hash": "4b30ff01134477e0",
       "source": "What makes you different?"
     },
+    "What matters to you": {
+      "hash": "38010b1d3cc84d90",
+      "source": "What matters to you"
+    },
+    "What matters? For example: a flight under $400 (optional)": {
+      "hash": "e0ba6db1d75b5eb4",
+      "source": "What matters? For example: a flight under $400 (optional)"
+    },
     "What may be sent": {
       "hash": "8bee79ffc83305b0",
       "source": "What may be sent"
@@ -8741,6 +8789,10 @@
     "will stop working immediately for any integration using it. This can't be undone.": {
       "hash": "51d3023b6be10434",
       "source": "will stop working immediately for any integration using it. This can't be undone."
+    },
+    "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": {
+      "hash": "62c4572955ca9fe5",
+      "source": "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you."
     },
     "Word document did not open": {
       "hash": "ae087c3c5aa9318b",
@@ -84521,6 +84573,150 @@
     "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain.": {
       "hash": "f43340758896597d",
       "source": "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain."
+    },
+    "Keep Auto’s model visible on replies": {
+      "hash": "1653c4bcf895542c",
+      "source": "Keep Auto’s model visible on replies"
+    },
+    "See which model answered": {
+      "hash": "672d7012059bf181",
+      "source": "See which model answered"
+    },
+    "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu.": {
+      "hash": "5050a8b8a92bf7e9",
+      "source": "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu."
+    },
+    "Allow pop-ups for Ditto to open the app in a new tab.": {
+      "hash": "9a1eaa88a9757737",
+      "source": "Allow pop-ups for Ditto to open the app in a new tab."
+    },
+    "Anyone with the link can open the app now": {
+      "hash": "6fb404b95599efd5",
+      "source": "Anyone with the link can open the app now"
+    },
+    "App link copied. If the app is private to its Space, members open it from Ditto instead.": {
+      "hash": "e288da298c0da846",
+      "source": "App link copied. If the app is private to its Space, members open it from Ditto instead."
+    },
+    "Couldn't change who can open this app": {
+      "hash": "912fdf1c13b2b53e",
+      "source": "Couldn't change who can open this app"
+    },
+    "Couldn't copy the app link.": {
+      "hash": "05b4b768c7e7d5fd",
+      "source": "Couldn't copy the app link."
+    },
+    "Couldn't load who can open this app": {
+      "hash": "d1e61a0385b162e4",
+      "source": "Couldn't load who can open this app"
+    },
+    "Couldn't open the app": {
+      "hash": "b0ad318b97a42a73",
+      "source": "Couldn't open the app"
+    },
+    "Link copied, but it won't open this app: it is private to its Space. Members open it from Ditto with Open app.": {
+      "hash": "963c9dcff9a26130",
+      "source": "Link copied, but it won't open this app: it is private to its Space. Members open it from Ditto with Open app."
+    },
+    "Live app": {
+      "hash": "c2b77acf1c59d92b",
+      "source": "Live app"
+    },
+    "Make private to space": {
+      "hash": "663f01006d381a49",
+      "source": "Make private to space"
+    },
+    "Make public": {
+      "hash": "81f879eaea93c979",
+      "source": "Make public"
+    },
+    "Only members of this space can open the app now": {
+      "hash": "39c86b4a4748668c",
+      "source": "Only members of this space can open the app now"
+    },
+    "Open app": {
+      "hash": "e51c6b48fb9e73e3",
+      "source": "Open app"
+    },
+    "Open in new tab": {
+      "hash": "e0af5c0bc2457475",
+      "source": "Open in new tab"
+    },
+    "Opening the live app…": {
+      "hash": "26b8472f845bd3ff",
+      "source": "Opening the live app…"
+    },
+    "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": {
+      "hash": "df907b21df9b2cbc",
+      "source": "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again."
+    },
+    "Space members only": {
+      "hash": "fb22999f585318e1",
+      "source": "Space members only"
+    },
+    "This app is private to its Space.": {
+      "hash": "3e3ad80c7982ed9f",
+      "source": "This app is private to its Space."
+    },
+    "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": {
+      "hash": "17ea9ddb9acbdf06",
+      "source": "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards."
+    },
+    "Adding its files, creating its database and publishing it. This takes about a minute.": {
+      "hash": "2d1f8603de17ed06",
+      "source": "Adding its files, creating its database and publishing it. This takes about a minute."
+    },
+    "Anyone with the link can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "e3c46f09c1656975",
+      "source": "Anyone with the link can open it. Its files are in Projects as {{folder}}."
+    },
+    "App from template": {
+      "hash": "e4cf1f46ab7b9f2b",
+      "source": "App from template"
+    },
+    "Couldn't create the app": {
+      "hash": "779e5ce031bc1fa5",
+      "source": "Couldn't create the app"
+    },
+    "Couldn't load the templates. Try again in a moment.": {
+      "hash": "357159e34d92fcd9",
+      "source": "Couldn't load the templates. Try again in a moment."
+    },
+    "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": {
+      "hash": "0f2195e7520fc74c",
+      "source": "Ditto is still restricting the app's own address. It is already private when you open it from Ditto."
+    },
+    "Lowercase letters, numbers, - and _.": {
+      "hash": "1bd6e542e8244a20",
+      "source": "Lowercase letters, numbers, - and _."
+    },
+    "Members of this space": {
+      "hash": "6b7e9a741093effd",
+      "source": "Members of this space"
+    },
+    "No app templates are available right now.": {
+      "hash": "369f2fb6de7af6fa",
+      "source": "No app templates are available right now."
+    },
+    "Only members of this space can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "cba7bb8df2e69794",
+      "source": "Only members of this space can open it. Its files are in Projects as {{folder}}."
+    },
+    "Recommended for customer data.": {
+      "hash": "a125407469730f56",
+      "source": "Recommended for customer data."
+    },
+    "Setting up your app": {
+      "hash": "e1505585d2b7328b",
+      "source": "Setting up your app"
+    },
+    "Start an app from a template": {
+      "hash": "98d6d06a478fe70f",
+      "source": "Start an app from a template"
+    },
+    "This space already has a project with that name.": {
+      "hash": "1fdfaef082806dd7",
+      "source": "This space already has a project with that name."
     }
   }
 }

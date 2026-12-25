@@ -76,6 +76,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
     return { isPending: false, mutate: state.promote }

@@ -79,6 +79,44 @@ describe("V2 notification drawer: error entries", () => {
     vi.clearAllMocks()
   })
 
+  it("refreshes grouped workflow runs but keeps standalone runs at an exact time", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    try {
+      vi.setSystemTime(AT)
+      const run: Notification = {
+        id: "local:run",
+        kind: "agent_job",
+        serverKind: "workflow_run_finished",
+        title: "Digest",
+        body: "Run finished",
+        timestamp: AT,
+      }
+      upsertNotification(run)
+      const view = render(() => <NotificationList />)
+      flush()
+      const standalone = screen.getByRole("time").textContent
+      expect(standalone).not.toBe("now")
+      expect(vi.getTimerCount()).toBe(0)
+      upsertNotification({
+        ...run,
+        id: "local:group",
+        groupKey: "workflow:digest",
+      })
+      flush()
+      const times = () =>
+        screen.getAllByRole("time").map((el) => el.textContent)
+      expect(times()).toContain("now")
+      vi.advanceTimersByTime(61_000)
+      flush()
+      expect(times()).toContain("1m")
+      expect(times()).toContain(standalone)
+      view.unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("refreshes relative times while open and catches up when reopened", () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
     try {

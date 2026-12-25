@@ -59,6 +59,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  othersInGroup,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -278,6 +279,7 @@ const requestTime = new Intl.DateTimeFormat(undefined, {
 function closedWorkflowRequest(entry: Notification): boolean {
   return (
     entry.serverKind === "workflow_needs_you" &&
+    !entry.workflowFailed &&
     (entry.done === true || entry.actionable === false)
   )
 }
@@ -298,8 +300,9 @@ function historicalWorkflowName({ title, body }: Notification): string {
 }
 
 const usesRelativeTime = (entry: Notification) =>
-  entry.serverKind !== "workflow_needs_you" &&
-  entry.serverKind !== "workflow_run_finished"
+  !!entry.groupKey ||
+  (entry.serverKind !== "workflow_needs_you" &&
+    entry.serverKind !== "workflow_run_finished")
 
 const timeAgo = (timestamp: number, now: number): string => {
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
@@ -1119,8 +1122,21 @@ export const NotificationList: Component<{
                         {t(msg("Needs you"))}
                       </span>
                     </Show>
-                    <Show when={entry().done || entry().actionable === false}>
+                    <Show
+                      when={
+                        entry().done ||
+                        (entry().actionable === false &&
+                          !entry().workflowFailed)
+                      }
+                    >
                       <span>{t(msg("No action needed"))}</span>
+                    </Show>
+                    <Show when={othersInGroup(entry().id) > 0}>
+                      <span>
+                        {t(msg("{{count}} more"), {
+                          count: othersInGroup(entry().id),
+                        })}
+                      </span>
                     </Show>
                     <time
                       class="notification-time"
