@@ -28,7 +28,7 @@ describe("ThemedSelect disabled state", () => {
         onChange={change}
       />
     ))
-    const trigger = screen.getByRole("button", { name: "QA choice" })
+    const trigger = screen.getByRole("button", { name: "QA choice First" })
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     await screen.findByRole("menuitemradio", { name: "Second" })
@@ -49,5 +49,41 @@ describe("ThemedSelect disabled state", () => {
     await waitFor(() =>
       expect(change).toHaveBeenCalledExactlyOnceWith("second")
     )
+  })
+})
+
+describe("ThemedSelect name", () => {
+  const options = [
+    { value: "first", label: "First" },
+    { value: "second", label: "Second" },
+  ]
+  it("has the label and the current value, and follows the value", () => {
+    const [value, setValue] = createSignal("first")
+    render(() => (
+      <>
+        <span id="outside-label">Order</span>
+        <ThemedSelect
+          aria-labelledby="outside-label"
+          value={value()}
+          options={options}
+          onChange={setValue}
+        />
+        <ThemedSelect
+          id="own-id"
+          aria-label="Size"
+          value=""
+          placeholder="Choose one"
+          options={options}
+          onChange={() => {}}
+        />
+      </>
+    ))
+    expect(screen.getByRole("button", { name: "Order First" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Size Choose one" }).id).toBe(
+      "own-id"
+    )
+    setValue("second")
+    flush()
+    expect(screen.getByRole("button", { name: "Order Second" })).toBeVisible()
   })
 })

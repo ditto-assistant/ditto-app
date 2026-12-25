@@ -23,6 +23,7 @@ import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { sameInstructionSettings } from "@/lib/instructionDraft"
 import {
   lastRunText,
   nextCheckText,
@@ -89,6 +90,9 @@ export default function InstructionExtensionsSection() {
   let loadedScope = ""
   let editRevision = 0
   let activeAccount = ""
+  // The settings the server last confirmed for the loaded scope. A draft that
+  // is back to these has nothing to save (DITTO-4380).
+  let saved: InstructionView["settings"] | null = null
   createEffect(
     () => [
       auth.user()?.uid,
@@ -108,6 +112,7 @@ export default function InstructionExtensionsSection() {
         setDirty(false)
         setMessage("")
         loadedScope = ""
+        saved = null
         editRevision++
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -129,6 +134,7 @@ export default function InstructionExtensionsSection() {
           state.view = null
         })
         loadedScope = ""
+        saved = null
       }
       void query.dataUpdatedAt
       void query.status
@@ -165,8 +171,14 @@ export default function InstructionExtensionsSection() {
                 parsed.success &&
                 parsed.data.scope.userId === data.scope.userId &&
                 (parsed.data.scope.agentId ?? "") === scope
-              )
-                restored = parsed.data
+              ) {
+                // A draft that matches the server is no draft.
+                if (
+                  sameInstructionSettings(parsed.data.settings, data.settings)
+                )
+                  localStorage.removeItem(storageKey())
+                else restored = parsed.data
+              }
             }
           } catch {
             /* Invalid drafts are ignored. */
@@ -176,6 +188,7 @@ export default function InstructionExtensionsSection() {
           state.view = JSON.parse(JSON.stringify(restored ?? data))
         })
         loadedScope = key
+        saved = JSON.parse(JSON.stringify(data.settings))
         setDirty(restored !== null)
       }
     }
@@ -204,6 +217,7 @@ export default function InstructionExtensionsSection() {
       const { view, revision, key } = await save.mutate()
 
       if (key !== storageKey()) return
+      saved = JSON.parse(JSON.stringify(view.settings))
       if (revision === editRevision) {
         setDraft((state) => {
           state.view = view
@@ -233,11 +247,34 @@ export default function InstructionExtensionsSection() {
       )
     }
   }
+  // Whether the last edit put the form back to what the server has. Not while
+  // a save is on its way: the server is about to hold something else. Not when
+  // a newer revision arrived during the edits either: this draft is behind it.
+  const backToSaved = () => {
+    const view = draft.view
+    if (!view || !saved || untrack(() => save.isPending)) return false
+    const latest = untrack(() =>
+      query.isPending || query.isError ? undefined : query.data?.revision
+    )
+    return (
+      (latest === undefined || latest <= view.revision) &&
+      sameInstructionSettings(view.settings, saved)
+    )
+  }
   const changed = () => {
     flush()
     editRevision++
-    setDirty(true)
     setMessage("")
+    if (backToSaved()) {
+      setDirty(false)
+      try {
+        localStorage.removeItem(storageKey())
+      } catch {
+        /* Nothing to keep. */
+      }
+      return
+    }
+    setDirty(true)
     try {
       localStorage.setItem(storageKey(), JSON.stringify(draft.view))
     } catch {
