@@ -115,19 +115,17 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(left)) ===
   JSON.stringify(cleanProfileLinks(right))
 
-// A saved single name is complete. Only prefill from sign-in for a blank profile.
 const profileName = (user: User) =>
   [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
 
+// Match useProfileNameSync: only backfill when the first name is missing.
+// A saved first name with no last name is already a complete profile.
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  profileName(user)
-    ? (user.firstName ?? "")
-    : firstNameFromDisplayName(displayName)
+  user.firstName?.trim() || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  profileName(user)
-    ? (user.lastName ?? "")
-    : lastNameFromDisplayName(displayName)
+  user.lastName?.trim() ||
+  (user.firstName?.trim() ? "" : lastNameFromDisplayName(displayName))
 
 const userHandle = (user: User) => user.handle || user.username || ""
 

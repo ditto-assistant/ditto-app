@@ -1063,6 +1063,36 @@ describe("AccountTabContent", () => {
     expect(mocks.updateUserName).not.toHaveBeenCalled()
   })
 
+  it.each([undefined, "", "  "])(
+    "prefills a missing first name (%j) without replacing a saved last name",
+    async (firstName) => {
+      mocks.userQuery.data = makeUser({ firstName, lastName: "Rivera" })
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AccountProfileEditor embedded />
+        </QueryClientProvider>
+      ))
+      expect(screen.getByLabelText("First name")).toHaveValue("Test")
+      expect(screen.getByLabelText("Last name")).toHaveValue("Rivera")
+      expect(
+        screen.getByRole("button", { name: "Reset changes" })
+      ).toBeDisabled()
+      await fireEvent.input(screen.getByLabelText("Description"), {
+        target: { value: "Updated description." },
+      })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save Profile" })
+      )
+      await waitFor(() =>
+        expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
+      )
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Test",
+        lastName: "Rivera",
+      })
+    }
+  )
+
   it("persists an auth displayName when the backend profile name is still empty", async () => {
     mocks.authUser.displayName = "Peyton Spencer"
     mocks.userQuery.data = makeUser({ firstName: "", lastName: "" })
