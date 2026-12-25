@@ -170,6 +170,48 @@ function restylesLaterSiblings(selector: string): boolean {
   )
 }
 
+/** The boxes that hold every row of the open chat. */
+const FEED_ANCESTOR = /\.(?:shell-stage|chat-feed-container)(?![\w-])/
+/** Skips the rest of the compound while the chat is showing. */
+const CHAT_GUARD = /:where\(\s*:not\(\s*:has\(\s*>/
+
+/**
+ * Whether a selector has `X:has(.b)` where X holds the open chat. A `:has()`
+ * that finds nothing reads every element under X, and it is asked again after
+ * each insertion there: ~50 ms at 4x CPU with 300 turns loaded, for every
+ * such rule set. Child steps (`:has(> .a > .b)`) stop at a fixed depth. When
+ * the target has no fixed depth, put the chat guard in front of the `:has()`.
+ */
+function searchesTheChat(selector: string): boolean {
+  return compounds(selector).some((compound) => {
+    if (!FEED_ANCESTOR.test(compound)) return false
+    const guard = compound.search(CHAT_GUARD)
+    const open = compound.search(/:has\((?!\s*>)/)
+    if (open >= 0) return guard < 0 || guard > open
+    // `:has(> .a .b)` still reads everything under the child.
+    return hasArguments(compound).some((argument) =>
+      splitSelectorList(argument).some(
+        (part) => (part.match(/>/g)?.length ?? 0) < compounds(part).length
+      )
+    )
+  })
+}
+
+/** The argument of each `:has()` in a compound, nested ones included. */
+function hasArguments(compound: string): string[] {
+  return compound
+    .split(":has(")
+    .slice(1)
+    .flatMap((rest) => {
+      let depth = 1
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === "(") depth++
+        if (rest[i] === ")" && --depth === 0) return [rest.slice(0, i)]
+      }
+      return []
+    })
+}
+
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
@@ -251,5 +293,30 @@ describe(":has() invalidation cost", () => {
 
   it("no app stylesheet restyles every later sibling", () => {
     expect(rulesMatching(restylesLaterSiblings)).toEqual([])
+  })
+
+  it("recognises the shapes that search the whole chat", () => {
+    expect(searchesTheChat(".x .shell-stage:has(.b) > .c")).toBe(true)
+    expect(searchesTheChat(".shell-stage:not(:has(.b:active)) > .c")).toBe(true)
+    expect(searchesTheChat(":where(.chat-feed-container):has(.b) .c")).toBe(
+      true
+    )
+    expect(searchesTheChat(".shell-stage:has(> .a .b)")).toBe(true)
+    expect(searchesTheChat(".shell-stage:has(> .a > .b, .c)")).toBe(true)
+    expect(searchesTheChat(".shell-stage:has(> :where(.a) > .b:first-child)"))
+      // Fixed depth.
+      .toBe(false)
+    expect(
+      searchesTheChat(
+        ".chat-feed-container:where(:not(:has(> .a > .chat-card-stage))):has(.b)"
+      )
+    ).toBe(false)
+    expect(searchesTheChat(".shell-stage > .shell-header:not(:has(.b))")).toBe(
+      false
+    )
+  })
+
+  it("no app stylesheet searches the whole chat", () => {
+    expect(rulesMatching(searchesTheChat)).toEqual([])
   })
 })

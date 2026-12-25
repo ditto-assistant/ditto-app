@@ -240,11 +240,8 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   const scopeTrigger = screen.getByRole("button", {
-    name: "Apply to",
+    name: "Apply to Your account",
   })
-  expect(scopeTrigger.getAttribute("aria-labelledby")).toBe(
-    screen.getByText("Apply to", { selector: "label" }).id
-  )
   press(scopeTrigger)
   const mainAgent = await screen.findByRole("menuitemradio", {
     name: "Main Agent",
@@ -270,7 +267,7 @@ it("saves a named user-defined preference topic without rewriting its instructio
   })
   flush()
   const maintainTrigger = await screen.findByRole("button", {
-    name: "Maintain as (Recipe style)",
+    name: "Maintain as (Recipe style) Background context",
   })
   press(maintainTrigger)
   const preferenceOption = await screen.findByRole("menuitemradio", {
@@ -314,7 +311,7 @@ it("gives instructions with the same title unique control names", async () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: `Maintain as (Custom instruction ${n})`,
+        name: `Maintain as (Custom instruction ${n}) Background context`,
       })
     ).toBeInTheDocument()
   }
@@ -342,9 +339,9 @@ it("numbers instructions added with the default title", async () => {
 it("saves response style choices as explicit preferences for this scope", async () => {
   mount()
   expect(screen.getByRole("group", { name: "Response style" })).toBeVisible()
-  press(await screen.findByRole("button", { name: "Response length" }))
+  press(await screen.findByRole("button", { name: /^Response length/ }))
   press(await screen.findByRole("menuitemradio", { name: "Concise" }))
-  press(await screen.findByRole("button", { name: "Emoji" }))
+  press(await screen.findByRole("button", { name: /^Emoji/ }))
   press(await screen.findByRole("menuitemradio", { name: "No emoji" }))
   // Style entries are controls, not free-form instructions.
   expect(
@@ -390,7 +387,7 @@ it("resets a style choice to Default by removing it from the scope", async () =>
   const [data] = createStore(withTone)
   mocks.data = data
   mount()
-  const tone = await screen.findByRole("button", { name: "Tone" })
+  const tone = await screen.findByRole("button", { name: /^Tone/ })
   expect(tone).toHaveTextContent("Formal")
   press(tone)
   press(await screen.findByRole("menuitemradio", { name: "Default" }))
@@ -418,9 +415,9 @@ it("lets one agent override a style choice and saves it to that agent", async ()
   const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
   press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
-  const tone = await screen.findByRole("button", { name: "Tone" })
+  const tone = await screen.findByRole("button", { name: /^Tone/ })
   await waitFor(() => expect(tone).toHaveTextContent("Default (account)"))
   expect(
     screen.getByText(/Default uses your account's choice/)
@@ -486,9 +483,9 @@ it("shows custom text under a style key as an editable instruction", async () =>
   const [data] = createStore(withCustom)
   mocks.data = data
   mount()
-  expect(await screen.findByRole("button", { name: "Tone" })).toHaveTextContent(
-    "Custom text"
-  )
+  expect(
+    await screen.findByRole("button", { name: /^Tone/ })
+  ).toHaveTextContent("Custom text")
   expect(screen.getByDisplayValue("Talk like a pirate.")).toBeInTheDocument()
 })
 
@@ -512,15 +509,15 @@ it("lets a style already at the 16-entry cap change", async () => {
   const [data] = createStore(full)
   mocks.data = data
   mount()
-  expect(await screen.findByRole("button", { name: "Emoji" })).toBeEnabled()
-  expect(screen.getByRole("button", { name: "Tone" })).toBeDisabled()
+  expect(await screen.findByRole("button", { name: /^Emoji/ })).toBeEnabled()
+  expect(screen.getByRole("button", { name: /^Tone/ })).toBeDisabled()
 })
 // DITTO-2124: Ditto Code's instructions are a scope here, editing the same
 // saved preference the Ditto Code page used, so existing values still apply.
 it("edits Ditto Code's saved instructions as a scope", async () => {
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
   press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
@@ -559,14 +556,14 @@ it("opens on the scope another page asked for", async () => {
 it("holds the scope while Ditto Code's instructions have unsaved changes", async () => {
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
   press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
   })
   fireEvent.input(editor, { target: { value: "Prefer bun." } })
   flush()
-  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeDisabled()
   // Typing during the save is kept, and the scope stays held for it.
   let finish!: () => void
   mocks.saveDittoCode.mockImplementationOnce(
@@ -580,7 +577,7 @@ it("holds the scope while Ditto Code's instructions have unsaved changes", async
   await new Promise((resolve) => setTimeout(resolve, 0))
   flush()
   expect(editor).toHaveValue("Prefer bun. Test first.")
-  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeDisabled()
 })
 
 it("drops a Ditto Code draft when the signed-in account changes", async () => {
@@ -588,7 +585,7 @@ it("drops a Ditto Code draft when the signed-in account changes", async () => {
   mocks.uid = uid
   mocks.dittoCodeInstructions = "Prefer pnpm."
   mount()
-  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
   press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
   const editor = await screen.findByRole("textbox", {
     name: "Ditto Code instructions",
@@ -866,7 +863,7 @@ it("loads another scope even when its revision is lower than the current one", a
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   await screen.findByRole("textbox", { name: "Style" })
-  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("button", { name: /^Apply to/ }))
   press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
@@ -1039,4 +1036,143 @@ it("returns focus to Ditto Code's field when its changes are discarded", async (
   activate(screen.getByRole("button", { name: "Discard changes" }))
   expect(editor).toHaveValue("Prefer pnpm.")
   expect(document.activeElement).toBe(editor)
+})
+
+const expectAtRest = () => {
+  expect(
+    screen.getByRole("button", { name: "Save instructions" })
+  ).toBeDisabled()
+  expect(screen.queryByRole("button", { name: "Discard changes" })).toBeNull()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeEnabled()
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).toBeNull()
+}
+const expectUnsaved = () => {
+  expect(
+    screen.getByRole("button", { name: "Save instructions" })
+  ).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Discard changes" })).toBeVisible()
+  expect(screen.getByRole("button", { name: /^Apply to/ })).toBeDisabled()
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).not.toBeNull()
+}
+
+it("is back at rest after adding and removing an instruction (DITTO-4380)", async () => {
+  mount()
+  activate(await screen.findByRole("button", { name: "Add instruction" }))
+  expectUnsaved()
+  activate(screen.getAllByRole("button", { name: "Remove instruction" })[1])
+  expectAtRest()
+  // Focus still goes to the neighbour (DITTO-4331).
+  expect(screen.getByRole("switch", { name: "Enable Style" })).toHaveFocus()
+  // Removing a saved instruction is a change.
+  activate(screen.getByRole("button", { name: "Remove instruction" }))
+  expectUnsaved()
+})
+
+it("is back at rest when text and a style choice are put back", async () => {
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Something else" } })
+  flush()
+  expectUnsaved()
+  fireEvent.input(input, { target: { value: "Keep it clear" } })
+  flush()
+  expectAtRest()
+  press(screen.getByRole("button", { name: "Tone Default" }))
+  press(await screen.findByRole("menuitemradio", { name: "Warm" }))
+  expectUnsaved()
+  press(screen.getByRole("button", { name: "Tone Warm" }))
+  press(await screen.findByRole("menuitemradio", { name: "Default" }))
+  expectAtRest()
+})
+
+it("does not restore a stored draft that matches the server", async () => {
+  localStorage.setItem("ditto:instruction-draft:u:", JSON.stringify(initial()))
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  expectAtRest()
+})
+
+it("compares later edits with what was saved last", async () => {
+  const saved = initial()
+  saved.revision = 2
+  saved.settings.extensions[0].text = "Saved edit"
+  mocks.save.mockResolvedValue({ ok: saved })
+  mount()
+  const type = (value: string) => {
+    fireEvent.input(screen.getByRole("textbox", { name: "Style" }), {
+      target: { value },
+    })
+    flush()
+  }
+  await screen.findByRole("textbox", { name: "Style" })
+  type("Saved edit")
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await screen.findByText("Saved. Your next message uses these instructions.")
+  type("Keep it clear")
+  expectUnsaved()
+  type("Saved edit")
+  expectAtRest()
+})
+
+it("keeps an edit undone during a save, which the save is about to replace", async () => {
+  const saved = initial()
+  saved.revision = 2
+  saved.settings.extensions[0].text = "Sent"
+  let finish!: (value: unknown) => void
+  mocks.save.mockImplementation(
+    () => new Promise((resolve) => (finish = resolve))
+  )
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Sent" } })
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1))
+  fireEvent.input(input, { target: { value: "Keep it clear" } })
+  flush()
+  finish({ ok: saved })
+  await screen.findByText("Saved. You have newer unsaved changes.")
+  expectUnsaved()
+  expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+    "Keep it clear"
+  )
+})
+
+it("stays unsaved when a newer revision arrived during the edits", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Draft" } })
+  flush()
+  const worker = initial()
+  worker.revision = 2
+  worker.settings.extensions[0].text = "From the worker"
+  mocks.data = worker
+  setStamp(2)
+  flush()
+  fireEvent.input(input, { target: { value: "Keep it clear" } })
+  flush()
+  expectUnsaved()
+})
+
+it("says each closed dropdown's value in its name (DITTO-4381)", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  for (const name of [
+    "Apply to Your account",
+    "Tone Default",
+    "Response length Default",
+    "Headers and lists Default",
+    "Emoji Default",
+  ])
+    expect(screen.getByRole("button", { name })).toBeInTheDocument()
+  expect(
+    screen.getByRole("button", {
+      name: "Update frequency Weekly",
+      hidden: true,
+    })
+  ).toBeInTheDocument()
 })

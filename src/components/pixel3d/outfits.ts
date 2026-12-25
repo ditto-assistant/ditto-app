@@ -442,6 +442,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     // The hood stands around the face, open from the crown to the chin.
     tailor.add(wrap(fit, low - 4, fit.crown - 0.4, 6, 12))
     tailor.add(wrap(fit, 8, low, 2.6))
+    tailor.add(ruffle(fit, low - 1, 12))
     for (const side of [-1, 1]) {
       const top = skin(fit, 86, side * 15, 3.6)
       const end = skin(fit, 94, side * 17, 7)
@@ -504,15 +505,69 @@ function panel(
     ])
       if (!open.delete(`${q}|${p}`)) open.set(`${p}|${q}`, [p, q])
   }
-  for (const [p, q] of open.values())
-    index.push(p, p + count, q, q, p + count, q + count)
+  // The rim has points of its own, so the front stays smooth up to its edge.
+  const copy = (i: number) =>
+    points.push(...points.slice(i * 3, i * 3 + 3)) / 3 - 1
+  for (const [p, q] of open.values()) {
+    const [a, b, c, d] = [p, q, p + count, q + count].map(copy)
+    index.push(a, c, b, b, c, d)
+  }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
   geometry.setIndex(index)
-  const sharp = geometry.toNonIndexed()
-  geometry.dispose()
-  sharp.computeVertexNormals()
-  return sharp
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** Gathered cloth round the face, along the edge of a hood that ends at `front`. */
+function ruffle(fit: HeadFit, low: number, front: number) {
+  const side = (y: number) => {
+    const { x, r } = fit.at(Math.min(y, fit.crown - 0.4))
+    return { x, half: Math.sqrt(Math.max(0, (r + 3) ** 2 - front ** 2)) }
+  }
+  const path: THREE.Vector3[] = []
+  const HALF = 24
+  // Where the head is too narrow to reach the edge, the two sides meet.
+  let top = fit.crown - 0.4
+  while (fit.at(top).r + 3 < front && top > low) top -= 0.2
+  for (let i = -HALF; i <= HALF; i++) {
+    // Closer together toward the top, where the edge turns over.
+    const y = low + (top - low) * Math.cos(((i / HALF) * Math.PI) / 2)
+    const { x, half } = side(y)
+    path.push(v3(x + (i === 0 ? 0 : Math.sign(i) * half), y, front))
+  }
+  const curve = new THREE.CatmullRomCurve3(path, false, "centripetal")
+  const FOLDS = Math.round(curve.getLength() / 8.5)
+  const [ROWS, AROUND] = [FOLDS * 12, 16]
+  const points: number[] = []
+  const index: number[] = []
+  const forward = v3(0, 0, 1)
+  for (let i = 0; i <= ROWS; i++) {
+    const t = i / ROWS
+    const at = curve.getPointAt(t)
+    const out = curve.getTangentAt(t).cross(forward).normalize()
+    // Full, round gathers with a short pinch between them.
+    const fold = 1 - Math.abs(Math.cos(t * FOLDS * Math.PI)) ** 5
+    // Tapers off at both ends, under the chin.
+    const thick = (2.7 + 1.5 * fold) * Math.min(1, 0.2 + 8 * t, 8.2 - 8 * t)
+    for (let j = 0; j < AROUND; j++) {
+      const a = (j / AROUND) * 2 * Math.PI
+      points.push(
+        at.x + out.x * thick * Math.cos(a),
+        at.y + out.y * thick * Math.cos(a),
+        at.z - 0.6 + thick * Math.sin(a)
+      )
+      if (i === ROWS) continue
+      const k = (j + 1) % AROUND
+      const [p, q] = [i * AROUND + j, i * AROUND + k]
+      index.push(p, p + AROUND, q, q, p + AROUND, q + AROUND)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
+  geometry.setIndex(index)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 function* triples(list: number[]) {
@@ -542,7 +597,7 @@ function pencil(tailor: Tailor, fit: HeadFit) {
   ) => {
     geometry.translate(0, where, 0)
     geometry.applyQuaternion(turn)
-    tailor.add(geometry.translate(at.x, at.y, at.z), color)
+    tailor.detail(geometry.translate(at.x, at.y, at.z), color)
   }
   const R = 2.7
   add(new THREE.CylinderGeometry(R, R, 17, 6), 1, GOLD)
@@ -565,7 +620,9 @@ function hanging(fit: HeadFit, from: number): HeadFit {
 /** A cook's apron: a bib with round corners, tied round the back. */
 function apron(tailor: Tailor, fit: HeadFit) {
   const y = fit.ground - NECK
-  tailor.add(wrap(fit, y - 1, y + 3, 1.6), WHITE)
+  const cloth = hanging(fit, 84)
+  // The strap stops behind the bib, whose edge it would show through.
+  tailor.add(wrap(cloth, y - 0.5, y + 3, 1.2, cloth.at(y).r * 0.93), WHITE)
   const [wide, top, low, round] = [30, 82.5, 98, 6]
   const edge: [number, number][] = [
     [-wide + 6, top],
@@ -579,7 +636,6 @@ function apron(tailor: Tailor, fit: HeadFit) {
         low - round * (1 - Math.sin(a)),
       ])
     }
-  const cloth = hanging(fit, 84)
   tailor.add(panel(cloth, edge, 1, 1.8), WHITE)
   // A pocket in the middle.
   const pocket: [number, number][] = [
@@ -604,16 +660,18 @@ function apron(tailor: Tailor, fit: HeadFit) {
 /** A shirt collar, folded down into a point either side of the knot. */
 function collar(tailor: Tailor, fit: HeadFit) {
   const y = fit.ground - NECK
-  tailor.add(wrap(fit, y - 1, y + 3.5, 1.8), WHITE)
+  const cloth = hanging(fit, 83)
+  // Only round the back, as the two points make up the front.
+  tailor.add(wrap(cloth, y - 0.5, y + 3.5, 1.4, cloth.at(y).r * 0.4), WHITE)
   for (const side of [-1, 1])
     tailor.add(
       panel(
-        hanging(fit, 83),
+        cloth,
         (
           [
             [2, 82],
-            [52, 82.5],
-            [47, 86],
+            [66, 82.8],
+            [58, 86.5],
             [26, 93.5],
             [4, 87],
           ] as [number, number][]

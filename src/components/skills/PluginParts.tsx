@@ -87,12 +87,17 @@ export function CodeBlock(props: {
 /** A native disclosure: keyboard and screen-reader support come with it. */
 export function Disclosure(props: {
   summary: JSX.Element
+  /** Its accessible name, when the same summary repeats for several items. */
+  label?: string
   children: JSX.Element
   class?: string
 }) {
   return (
     <details class={cn("group min-w-0", props.class)}>
-      <summary class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-8 [&::-webkit-details-marker]:hidden">
+      <summary
+        aria-label={props.label}
+        class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-8 [&::-webkit-details-marker]:hidden"
+      >
         <ChevronRight
           class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
           aria-hidden="true"

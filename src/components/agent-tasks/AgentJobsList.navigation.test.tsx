@@ -266,7 +266,7 @@ describe("task detail dismissal across surface lifecycles", () => {
         )
         flush()
       } else {
-        const status = screen.getByRole("button", { name: "Task status" })
+        const status = screen.getByRole("button", { name: /^Task status/ })
         status.focus()
         fireEvent.keyDown(status, { key: "ArrowDown" })
         flush()
@@ -502,7 +502,7 @@ describe("task detail dismissal across surface lifecycles", () => {
       } as unknown as AgentWorkflow,
     ]
     render(() => <AgentJobsList />)
-    const status = screen.getByRole("button", { name: "Task status" })
+    const status = screen.getByRole("button", { name: /^Task status/ })
     status.focus()
     fireEvent.keyDown(status, { key: "ArrowDown" })
     flush()
@@ -512,7 +512,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Task status" })
+        screen.getByRole("button", { name: /^Task status/ })
       ).toHaveTextContent("Active")
     )
     flush()
@@ -525,7 +525,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
     flush()
     expect(
-      screen.getByRole("button", { name: "Task status" })
+      screen.getByRole("button", { name: /^Task status/ })
     ).toHaveTextContent("Active")
     flush()
     expect(
