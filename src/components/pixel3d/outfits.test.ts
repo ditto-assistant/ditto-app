@@ -55,4 +55,21 @@ describe("makeOutfit", () => {
         gap = Math.max(gap, Math.abs(at.getX(i)) - pointed.at(at.getY(i)).r)
     expect(gap).toBeLessThan(20)
   })
+
+  // Cloth that follows the round underside faces the floor, out of sight.
+  it("hangs the apron and the collar in front of the body", () => {
+    for (const prop of ["toque", "tie"])
+      for (const [name, fit] of heads) {
+        const { garments } = makeOutfit(prop, fit)!
+        const low = Math.max(
+          ...garments.flatMap(({ geometry }) => {
+            const at = geometry.getAttribute("position")
+            return Array.from({ length: at.count }, (_, i) =>
+              at.getY(i) < 16 ? at.getZ(i) : 0
+            )
+          })
+        )
+        expect(low, `${prop} ${name}`).toBeGreaterThan(fit.at(12).r)
+      }
+  })
 })

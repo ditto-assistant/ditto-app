@@ -41,6 +41,8 @@ type TubeSpec = {
   blend: number
 }
 const ARM = { len: 22, radius: 7.4, corner: 5, flare: 3.2, root: 9, blend: 8.5 }
+/** A sleeve over an arm: how thick the cloth is, and how much hand shows. */
+const SLEEVE = { cloth: 1.5, hand: 8, cuff: 3.4 }
 const LEG = { len: 14.4, radius: 8, corner: 5, flare: 1, root: 7, blend: 4.5 }
 
 // ── Geometry ─────────────────────────────────────────────────────────────
@@ -126,6 +128,8 @@ class LimbTube {
   readonly curve = new THREE.CubicBezierCurve3()
   /** How much of its soft shoulder it shows. A raised arm shows none. */
   soft = 1
+  /** Whether it wears a sleeve. */
+  sleeve = false
   private readonly lengths = new Float32Array(PIECES + 1)
 
   constructor(
@@ -169,16 +173,24 @@ class LimbTube {
       const joint = 1 - THREE.MathUtils.smoothstep(past, 0, 10)
       const inset = Math.max(0, corner - left)
       const to = i * PER_ROW
+      // How far up the sleeve this is, from its end. Below 0 is bare skin.
+      const up = this.sleeve ? left - SLEEVE.hand : -99
+      const cloth = THREE.MathUtils.smoothstep(up, -0.6, 0.6)
+      // The cuff is gathered, and the cloth above it a little fuller.
+      const full =
+        0.9 * THREE.MathUtils.smoothstep(up, SLEEVE.cuff, SLEEVE.cuff + 2)
       at.toArray(rings, to)
       rings[to + 3] =
         radius -
         corner +
         Math.sqrt(Math.max(0, corner * corner - inset * inset)) +
-        flare * this.soft * joint * joint
+        flare * this.soft * joint * joint +
+        cloth * (SLEEVE.cloth + full)
       across.toArray(rings, to + 4)
       // How much of its own shading it keeps, and not the body's.
       rings[to + 7] = THREE.MathUtils.smoothstep(past, blend * 0.2, blend)
       other.toArray(rings, to + 8)
+      rings[to + 11] = up
     }
   }
 
@@ -223,6 +235,7 @@ const LIMB_VARIABLES = `
   uniform highp sampler2D rings;
   uniform vec2 limbBody;
   uniform int firstLimb;
+  varying float upSleeve;
   struct Ring { vec4 middle; vec4 across; vec4 other; };
   Ring ringAt(int row, int limb) {
     ivec2 at = ivec2(row * 3, limb);
@@ -245,6 +258,7 @@ const LIMB_PLACE = `
   int rows = textureSize(rings, 0).x / 3;
   Ring ring = ringAt(clamp(row, 0, rows - 1), limb);
   bool closing = row < 0 || row == rows;
+  upSleeve = ring.other.w;
   vec3 limbAt = closing ? ring.middle.xyz : onRing(ring, turns.zw);
 `
 const LIMB_SHAPE = `
@@ -338,6 +352,9 @@ type LimbUniforms = {
   limbBody: { value: THREE.Vector2 }
   /** Where this Pixel's limbs start in the list. */
   firstLimb: { value: number }
+  /** The colour of the sleeves, and of the line where they end. */
+  sleeveColor: { value: THREE.Color }
+  sleeveInk: { value: THREE.Color }
 }
 
 /** A list of rings, one line for each limb. */
@@ -424,6 +441,8 @@ class Limbs {
       rings: { value: this.own },
       limbBody: { value: new THREE.Vector2() },
       firstLimb: { value: 0 },
+      sleeveColor: { value: new THREE.Color() },
+      sleeveInk: { value: new THREE.Color() },
     }
   }
 
@@ -1098,11 +1117,27 @@ export class PixelModel {
           uniform vec3 rimColor;
           uniform sampler2D faceMap;
           uniform vec4 faceBox;
+          ${
+            limbs
+              ? `varying float upSleeve;
+          uniform vec3 sleeveColor;
+          uniform vec3 sleeveInk;`
+              : ""
+          }
 `
         )
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
+          vec3 lined = rimColor;
+          ${
+            limbs
+              ? `if (upSleeve > 0.0) {
+            diffuseColor.rgb = sleeveColor;
+            lined = mix(sleeveColor, vec3(1.0), 0.3);
+          }`
+              : ""
+          }
           {
             // A gentle roll from light to dark under the flat tones, for volume.
             float turn = dot(normal, vec3(-0.42, 0.72, 0.55));
@@ -1112,7 +1147,17 @@ export class PixelModel {
             float edge = 1.0 - normal.z;
             float w = fwidth(edge) + 0.01;
             float lit = smoothstep(0.62 - w, 0.62 + w, edge * smoothstep(0.25, 1.0, side));
-            diffuseColor.rgb = mix(diffuseColor.rgb, rimColor, lit);
+            diffuseColor.rgb = mix(diffuseColor.rgb, lined, lit);
+          }
+          ${
+            limbs
+              ? `// The end of the sleeve, and the seam of its cuff.
+          float end = abs(upSleeve - 0.2);
+          float seam = abs(upSleeve - ${SLEEVE.cuff.toFixed(1)});
+          float soft = fwidth(upSleeve);
+          diffuseColor.rgb = mix(diffuseColor.rgb, sleeveInk, 1.0 - smoothstep(0.7, 0.7 + soft, end));
+          diffuseColor.rgb = mix(diffuseColor.rgb, sleeveInk, 0.55 * (1.0 - smoothstep(0.3, 0.3 + soft, seam)));`
+              : ""
           }
           ${
             withFace
@@ -1144,6 +1189,7 @@ export class PixelModel {
     this.worn = undefined
     this.hat = 0
     this.cups = false
+    for (const { tube } of this.arms) tube.sleeve = false
     const { fit } = bodyFor(headPath, this.o, this.ground)
     const made = clothesFor(outfit, headPath, fit)
     for (const part of this.heads.get(headPath)?.children ?? [])
@@ -1166,6 +1212,10 @@ export class PixelModel {
     }
     this.hat = Math.max(0, made.top - HEADROOM)
     this.cups = !!made.cups
+    for (const { tube } of this.arms) tube.sleeve = !!made.sleeves
+    const { sleeveColor, sleeveInk } = this.limbs.uniforms
+    sleeveColor.value.set(clothColor(undefined, headColor))
+    sleeveInk.value = this.ink
     this.worn = group
     this.figure.add(group)
   }
