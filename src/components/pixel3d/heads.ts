@@ -117,9 +117,9 @@ const HEADS: Head[] = [
             2.3
           ),
           color: "skin",
-          ear: true,
+          crown: true,
         },
-        { geo: ball([s * 30, 3], 5.6), color: "light", ear: true },
+        { geo: ball([s * 30, 3], 5.6), color: "light", crown: true },
       ]),
   },
   {
