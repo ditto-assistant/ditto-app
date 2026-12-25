@@ -1,7 +1,10 @@
 import { Component, createMemo, createUniqueId, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import {
   defaultWorkflowOutputRouting,
+  WORKFLOW_NOTIFY_ABOUT_MAX,
   type WorkflowDestKind,
+  type WorkflowNotifyPolicy,
   type WorkflowOutputRouting,
   type WorkflowOwner,
   type WorkflowWakeMode,
@@ -23,6 +26,14 @@ export interface WorkflowOwnershipFieldsProps {
   outputRouting?: WorkflowOutputRouting | null
   onChangeOwner: (owner: WorkflowOwner) => void
   onChangeRouting: (routing: WorkflowOutputRouting) => void
+  /**
+   * What applies while the routing carries no interrupt setting: a new workflow
+   * is saved as "matters", one from before the setting pushes "every" run, and
+   * a proposed update leaves whatever is saved ("keep").
+   */
+  notifyWhenUnset?: "matters" | "every" | "keep"
+  /** Drawn under the interrupt setting: what it would have done lately. */
+  notifyReplay?: JSX.Element
   compact?: boolean
   disabled?: boolean
 }
@@ -51,6 +62,8 @@ export function normalizeWorkflowRouting(
       ...(routing.wake?.when ? { when: routing.wake.when } : {}),
       allowStepOverride: routing.wake?.allowStepOverride ?? true,
     },
+    // Left out when unset: what that means depends on the workflow.
+    ...(routing.notify ? { notify: routing.notify } : {}),
   }
 }
 
@@ -103,6 +116,8 @@ export const WorkflowOwnershipFields: Component<
   const sessionInputId = createUniqueId()
   const wakeSelectId = createUniqueId()
   const overrideCheckId = createUniqueId()
+  const notifySelectId = createUniqueId()
+  const notifyAboutId = createUniqueId()
 
   // Never suspend: guard `.data` behind `isSuccess`.
   const agentsQuery = useChatAgents({ dittoAgentsOnly: true })
@@ -149,26 +164,26 @@ export const WorkflowOwnershipFields: Component<
   const updateDestinationKind = (kind: WorkflowDestKind) => {
     const cur = routing()
     props.onChangeRouting({
+      ...cur,
       destination:
         kind === "thread"
           ? { kind, sessionId: cur.destination.sessionId ?? "" }
           : { kind },
-      wake: cur.wake,
     })
   }
 
   const updateSessionId = (sessionId: string) => {
     const cur = routing()
     props.onChangeRouting({
+      ...cur,
       destination: { kind: "thread", sessionId: sessionId.trim() },
-      wake: cur.wake,
     })
   }
 
   const updateWakeMode = (mode: WorkflowWakeMode) => {
     const cur = routing()
     props.onChangeRouting({
-      destination: cur.destination,
+      ...cur,
       wake: {
         ...cur.wake,
         mode,
@@ -179,11 +194,23 @@ export const WorkflowOwnershipFields: Component<
   const updateAllowStepOverride = (allowStepOverride: boolean) => {
     const cur = routing()
     props.onChangeRouting({
-      destination: cur.destination,
+      ...cur,
       wake: {
         ...cur.wake,
         allowStepOverride,
       },
+    })
+  }
+
+  const notifyWhen = () =>
+    routing().notify?.when ?? props.notifyWhenUnset ?? "matters"
+  const updateNotify = (next: Partial<WorkflowNotifyPolicy>) => {
+    const cur = routing()
+    const when = next.when ?? cur.notify?.when ?? "matters"
+    const about = next.about ?? cur.notify?.about
+    props.onChangeRouting({
+      ...cur,
+      notify: { when, ...(about ? { about } : {}) },
     })
   }
 
@@ -322,6 +349,53 @@ export const WorkflowOwnershipFields: Component<
           </label>
         </Show>
       </Show>
+
+      <div class={fieldStack}>
+        <label for={notifySelectId} class={fieldLabel}>
+          <T>Interrupt me</T>
+        </label>
+        <select
+          id={notifySelectId}
+          data-testid="workflow-notify-select"
+          class={fieldControl}
+          value={notifyWhen()}
+          onChange={(e) => {
+            const when = e.currentTarget.value
+            if (when === "every" || when === "matters" || when === "never")
+              updateNotify({ when })
+          }}
+        >
+          <Show when={notifyWhen() === "keep"}>
+            <option value="keep">{t(msg("As it is set now"))}</option>
+          </Show>
+          <option value="matters">{t(msg("Only when it matters"))}</option>
+          <option value="every">{t(msg("Every run"))}</option>
+          <option value="never">{t(msg("Never"))}</option>
+        </select>
+        <Show when={notifyWhen() === "matters"}>
+          <label for={notifyAboutId} class="sr-only">
+            <T>What matters to you</T>
+          </label>
+          <Input
+            id={notifyAboutId}
+            data-testid="workflow-notify-about-input"
+            value={routing().notify?.about ?? ""}
+            maxlength={WORKFLOW_NOTIFY_ABOUT_MAX}
+            onInput={(e) => updateNotify({ about: e.currentTarget.value })}
+            placeholder={t(
+              msg("What matters? For example: a flight under $400 (optional)")
+            )}
+          />
+        </Show>
+        <p class={helperText}>
+          <T>
+            For runs that start on their own. Every run is still in your
+            notifications, and failures, questions and approvals always reach
+            you.
+          </T>
+        </p>
+        {props.notifyReplay}
+      </div>
 
       <p class={helperText}>
         <T>

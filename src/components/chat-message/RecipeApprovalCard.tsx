@@ -2079,6 +2079,7 @@ export const RecipeApprovalCard: Component<{
             >
               <WorkflowOwnershipFields
                 compact
+                notifyWhenUnset={isUpdate() ? "keep" : "matters"}
                 owner={displayedOwner()}
                 outputRouting={displayedRouting()}
                 onChangeOwner={setOwnerOverride}

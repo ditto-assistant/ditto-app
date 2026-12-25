@@ -33,6 +33,11 @@ export const NotificationSchema = z.object({
   kgId: z.string().optional().default(""),
   read: z.boolean().optional().default(false),
   createdAt: z.string().optional().default(""),
+  // Entries about one ongoing thing (a workflow's runs) share a key, and the
+  // newest speaks for the rest.
+  groupKey: z.string().optional(),
+  // List it without popping it up.
+  quiet: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional().default({}),
 })
 
@@ -110,6 +115,7 @@ export const InboxRowSchema = z.object({
   readAt: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
   read: z.boolean().optional().default(false),
+  groupKey: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional().default({}),
 })
 
@@ -154,6 +160,7 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
     agentId: row.agentId,
     kgId: row.kgId,
     read: row.read || row.readAt !== "",
+    groupKey: row.groupKey,
     createdAt: row.createdAt,
     metadata: meta,
   }

@@ -144,6 +144,7 @@ import {
   type WorkflowPlan,
   writeSpecOwner,
 } from "@/api/recipes"
+import { InterruptReplay } from "./InterruptReplay"
 import {
   isWorkflowRoutingValid,
   WorkflowOwnershipFields,
@@ -408,6 +409,8 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  const savedWorkflow = () => isEdit() && !props.existing?.draft
+  const savedNotifyAbout = untrack(outputRouting)?.notify?.about ?? ""
   // A draft opened again ("Continue editing"): it is kept already, but it was
   // never created, so the page still reads as a new workflow.
   const continuing = () => !!props.existing?.draft
@@ -3755,6 +3758,26 @@ export const WorkflowEditor: Component<{
             <WorkflowOwnershipFields
               owner={owner()}
               outputRouting={outputRouting()}
+              notifyWhenUnset={savedWorkflow() ? "every" : "matters"}
+              notifyReplay={
+                // The runs were judged by the saved note, so a new one has
+                // no history to show.
+                <Show
+                  when={
+                    savedWorkflow() &&
+                    (outputRouting()?.notify?.about ?? "") === savedNotifyAbout
+                      ? props.existing?.recipeId
+                      : undefined
+                  }
+                >
+                  {(recipeId) => (
+                    <InterruptReplay
+                      recipeId={recipeId()}
+                      when={outputRouting()?.notify?.when ?? "every"}
+                    />
+                  )}
+                </Show>
+              }
               onChangeOwner={(next) => {
                 setOwner(next)
                 if (isEdit()) setUnsaved(true)

@@ -550,6 +550,10 @@
       "hash": "4dd4bd26fda65221",
       "source": "{{a}} and {{b}} can run in parallel but both write \"{{key}}\" — give each a distinct output key."
     },
+    "{{count}} earlier": {
+      "hash": "a9df8f87788991b4",
+      "source": "{{count}} earlier"
+    },
     "{{count}} (no cap)": {
       "hash": "2fcb4f8b1af524a4",
       "source": "{{count}} (no cap)"
@@ -1474,6 +1478,10 @@
       "hash": "aeb0cf64f750ce76",
       "source": "Are you sure you want to delete {0} and all its files? This cannot be undone."
     },
+    "As it is set now": {
+      "hash": "5ea089b1200dc3b8",
+      "source": "As it is set now"
+    },
     "Autosaving soon": {
       "hash": "998f1abc11854ef6",
       "source": "Autosaving soon"
@@ -1677,6 +1685,10 @@
     "Change language": {
       "hash": "009ed110badf6e7b",
       "source": "Change language"
+    },
+    "Changed since the last run": {
+      "hash": "a7ed31455c8d7aa4",
+      "source": "Changed since the last run"
     },
     "Close chat": {
       "hash": "3b14c5dc986f2a36",
@@ -3614,6 +3626,10 @@
       "hash": "98e4a4ccc8b3ca90",
       "source": "EULA"
     },
+    "Every run": {
+      "hash": "6393b04e8d0c7e53",
+      "source": "Every run"
+    },
     "Every step needs a goal or some code.": {
       "hash": "a069d83a063c93c0",
       "source": "Every step needs a goal or some code."
@@ -3994,6 +4010,10 @@
       "hash": "9053062981e6b038",
       "source": "Failed to verify device code"
     },
+    "Failed {{count}} times in a row": {
+      "hash": "e2f8abfd15409201",
+      "source": "Failed {{count}} times in a row"
+    },
     "Failure auto-pause": {
       "hash": "36870807c8d19020",
       "source": "Failure auto-pause"
@@ -4057,6 +4077,10 @@
     "File them": {
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
+    },
+    "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you.": {
+      "hash": "4a240f2399482c07",
+      "source": "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you."
     },
     "Full screen": {
       "hash": "674fe2acd0d5f47b",
@@ -4253,6 +4277,14 @@
     "Guidance for building richer personality insights through conversation.": {
       "hash": "f15bab82069191c8",
       "source": "Guidance for building richer personality insights through conversation."
+    },
+    "In short": {
+      "hash": "9e90b1ac82acf529",
+      "source": "In short"
+    },
+    "Interrupt me": {
+      "hash": "9dd729362d79e23e",
+      "source": "Interrupt me"
     },
     "Last name": {
       "hash": "7b4888049459f04a",
@@ -5094,6 +5126,10 @@
       "hash": "298a9207a732a11d",
       "source": "Next step"
     },
+    "Next step:": {
+      "hash": "707b05c5e5c78503",
+      "source": "Next step:"
+    },
     "Next update available in {0} hours": {
       "hash": "0aeeb92b43a5f65e",
       "source": "Next update available in {0} hours"
@@ -5269,6 +5305,10 @@
     "No steps have run yet.": {
       "hash": "35648922265dc14c",
       "source": "No steps have run yet."
+    },
+    "Only when it matters": {
+      "hash": "479eda0d5453a5ad",
+      "source": "Only when it matters"
     },
     "Open {{title}} in Files": {
       "hash": "7cb456bb4aadc080",
@@ -8686,6 +8726,14 @@
       "hash": "4b30ff01134477e0",
       "source": "What makes you different?"
     },
+    "What matters to you": {
+      "hash": "38010b1d3cc84d90",
+      "source": "What matters to you"
+    },
+    "What matters? For example: a flight under $400 (optional)": {
+      "hash": "e0ba6db1d75b5eb4",
+      "source": "What matters? For example: a flight under $400 (optional)"
+    },
     "What may be sent": {
       "hash": "8bee79ffc83305b0",
       "source": "What may be sent"
@@ -8741,6 +8789,10 @@
     "will stop working immediately for any integration using it. This can't be undone.": {
       "hash": "51d3023b6be10434",
       "source": "will stop working immediately for any integration using it. This can't be undone."
+    },
+    "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": {
+      "hash": "62c4572955ca9fe5",
+      "source": "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you."
     },
     "Word document did not open": {
       "hash": "ae087c3c5aa9318b",

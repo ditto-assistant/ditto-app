@@ -37,6 +37,8 @@ import {
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   getNotification,
+  groupedNotifications,
+  isWorkflowFailure,
   kindFromServerKind,
   type Notification,
   removeNotification,
@@ -274,6 +276,8 @@ function toStoreEntry(
     // the CURRENT pending batch for this exact graph when the row is opened.
     fileSuggestionTarget: fileSuggestionTargetFromNotification(row),
     severity: row.severity,
+    groupKey: row.groupKey || undefined,
+    workflowFailed: isWorkflowFailure(row) || undefined,
     // An approval row is answerable in place, which is the whole reason it is
     // in the inbox: the person who can allow the call is usually not at the
     // machine that made it.
@@ -771,8 +775,15 @@ export function dismissInboxNotification(rendered: Notification): void {
   // dismissal unless a newer row now protects a live decision.
   const current = getNotification(id)
   if (current && !canDismissNotification(current)) return
-  removeNotification(id)
-  void dismissNotification(serverId)
+  // One row can stand for a workflow's earlier runs. Dismissing it dismisses
+  // them too, or the next one down would take its place.
+  const earlier = groupedNotifications(rendered)
+  for (const entry of [rendered, ...earlier]) removeNotification(entry.id)
+  void Promise.all(
+    [serverId, ...earlier.map((entry) => entry.serverId!)].map((dismissId) =>
+      dismissNotification(dismissId)
+    )
+  )
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next
       // fetch will bring it back, which is the honest outcome — better than

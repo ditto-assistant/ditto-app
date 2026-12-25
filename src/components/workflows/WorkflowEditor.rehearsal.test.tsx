@@ -103,6 +103,7 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
   synthesizeRecipeFromThread: vi.fn(),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
 }))

@@ -385,6 +385,19 @@ export const WorkflowWakePolicySchema = z.object({
 })
 export type WorkflowWakePolicy = z.infer<typeof WorkflowWakePolicySchema>
 
+export const WORKFLOW_NOTIFY_ABOUT_MAX = 300
+
+/**
+ * When a run that starts on its own may interrupt with a push. Workflows saved
+ * before the setting existed have none, which the backend reads as "every".
+ */
+export const WorkflowNotifyPolicySchema = z.object({
+  when: z.enum(["every", "matters", "never"]).catch("every"),
+  // What is worth an interruption, in the person's words.
+  about: z.string().optional(),
+})
+export type WorkflowNotifyPolicy = z.infer<typeof WorkflowNotifyPolicySchema>
+
 export const WorkflowOutputRoutingSchema = z.object({
   destination: WorkflowOutputDestinationSchema.default({
     kind: "owner_thread",
@@ -393,6 +406,7 @@ export const WorkflowOutputRoutingSchema = z.object({
     mode: "on_action_needed",
     allowStepOverride: true,
   }),
+  notify: WorkflowNotifyPolicySchema.nullish(),
 })
 export type WorkflowOutputRouting = z.infer<typeof WorkflowOutputRoutingSchema>
 
@@ -651,6 +665,18 @@ export const RecipeRunEventSchema = z.object({
 })
 export type RecipeRunEvent = z.infer<typeof RecipeRunEventSchema>
 
+/** What a finished run comes down to, and what changed since the last one. */
+export const RunBriefSchema = z.object({
+  headline: z.string(),
+  next: z.string().optional().default(""),
+  changes: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  needsYou: z.boolean().optional(),
+})
+export type RunBrief = z.infer<typeof RunBriefSchema>
+
 export const RecipeRunSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
@@ -687,6 +713,11 @@ export const RecipeRunSchema = z.object({
   outcomeReason: OutcomeReasonSchema,
   // On a chat workflow's first completed run only (see FirstRunCheckSchema).
   firstRunCheck: FirstRunCheckSchema,
+  // Whether a run that started on its own was worth interrupting the person.
+  // Absent on runs from before the backend decided that.
+  needsYou: z.boolean().nullish(),
+  // Only on the run-detail response, for runs that started on their own.
+  brief: RunBriefSchema.nullish().catch(undefined),
   // Delivery provenance stamped by the unified delivery pipeline (DITTO-3564).
   deliveredDestinationKind: z.string().nullish(),
   deliveredSessionId: z.string().nullish(),

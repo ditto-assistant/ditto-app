@@ -1,6 +1,8 @@
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  canDismissNotification,
+  earlierInGroup,
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
@@ -1114,5 +1116,71 @@ describe("notificationPreviewText (DITTO-1792)", () => {
   it("leaves local toast copy exactly as written", () => {
     const body = "Line one\nLine **two** with $$x$$"
     expect(notificationPreviewText({ body })).toBe(body)
+  })
+
+  it("shows a workflow's runs as one row and never hides a question", () => {
+    const runFrame = (id: string, minute: number, extra = {}) =>
+      ingestSocketNotification({
+        type: "notification",
+        createdAt: `2026-12-25T10:0${minute}:00Z`,
+        data: {
+          notificationId: id,
+          kind: "workflow_run_finished",
+          title: "PR digest",
+          body: `Run ${id}`,
+          groupKey: "workflow:r1",
+          ...extra,
+        },
+      })
+    runFrame("a", 1)
+    expect(notificationPeek()?.id).toBe("srv:a")
+    // Quiet: listed and unread, but it does not pop up, and it takes the
+    // place of the older entry that was on screen.
+    runFrame("b", 2, { quiet: true })
+    expect(notificationList().map((row) => row.id)).toEqual(["srv:b"])
+    expect(earlierInGroup("srv:b")).toBe(1)
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationPeekQueue()).toEqual([])
+
+    replaceServerNotifications([
+      {
+        id: "srv:q",
+        serverId: "q",
+        kind: "workflow",
+        serverKind: "workflow_needs_you",
+        title: "PR digest",
+        body: "Waiting for your answer",
+        timestamp: 1,
+        actionable: true,
+        groupKey: "workflow:r1",
+      },
+      {
+        id: "srv:c",
+        serverId: "c",
+        kind: "agent_job",
+        title: "PR digest",
+        body: "Run c",
+        timestamp: 2,
+        groupKey: "workflow:r1",
+      },
+    ])
+    expect(notificationList().map((row) => row.id)).toEqual(["srv:c", "srv:q"])
+  })
+
+  it("reads a workflow failure as news, not as a closed question", () => {
+    ingestSocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "f",
+        kind: "workflow_needs_you",
+        title: "PR digest has failed 3 times in a row",
+        body: "Gmail needs reconnecting",
+        groupKey: "workflow:r1",
+        metadata: { status: "failed" },
+      },
+    })
+    const row = notificationList()[0]
+    expect(row).toMatchObject({ workflowFailed: true, actionable: false })
+    expect(canDismissNotification(row)).toBe(true)
   })
 })
