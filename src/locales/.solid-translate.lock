@@ -84365,6 +84365,18 @@
     "Type and stream replies smoothly": {
       "hash": "321a4a4114e71b63",
       "source": "Type and stream replies smoothly"
+    },
+    "Clearer skill controls": {
+      "hash": "6a44fb92089137d7",
+      "source": "Clearer skill controls"
+    },
+    "Identify each skill's review options": {
+      "hash": "7cfeb5f10fa05814",
+      "source": "Identify each skill's review options"
+    },
+    "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels.": {
+      "hash": "7b068f9383b26640",
+      "source": "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels."
     }
   }
 }
