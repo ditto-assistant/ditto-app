@@ -18,6 +18,13 @@ import {
   resetChatAppsPrefsForTests,
   setChatAppOrder,
 } from "./chatAppsPrefs"
+import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
+import type { Session } from "@/api/sessions"
+
+vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
+  ensureStudentPrivateThread: vi.fn(),
+}))
 
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
@@ -104,7 +111,7 @@ vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
 const agent = (fields: Record<string, unknown>): ChatAgent =>
   ChatAgentSchema.parse(fields)
 
-const renderRail = () =>
+const renderRail = (student = false) =>
   render(() => (
     <ShellNavigationContext
       value={{
@@ -114,6 +121,8 @@ const renderRail = () =>
       }}
     >
       <StudioRail
+        student={student}
+        studentKgID={student ? "test-course" : undefined}
         account={<button type="button">Account menu</button>}
         settingsNav={() => (
           <nav role="tablist" aria-label="Settings sections" />
@@ -215,6 +224,21 @@ describe("StudioRail", () => {
         .getByRole("button", { name: "GroupMe" })
         .querySelector(".studio-rail__badge")
     ).toBeNull()
+  })
+
+  it("ignores a late private thread after a newer agent click", async () => {
+    const first = Promise.withResolvers<{ ok: Session }>()
+    vi.mocked(ensureStudentPrivateThread)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
+    renderRail(true)
+    fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
+    fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    first.resolve({ ok: { id: "private-a" } as Session })
+    await first.promise
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
   })
 
   it("marks the open agent and opens an agent where it left off", async () => {

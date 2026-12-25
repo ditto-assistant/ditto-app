@@ -31,6 +31,7 @@ import {
   resetPixelStage,
 } from "@/lib/pixelStage"
 import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -59,6 +60,11 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
     updatedAt: "2026-10-01T00:00:00Z",
     ...extra,
   }) as Session
+
+vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
+  ensureStudentPrivateThread: vi.fn(),
+}))
 
 const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
@@ -3049,6 +3055,36 @@ describe("BotSidebar", () => {
     )
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("ignores a late private thread after a newer agent click", async () => {
+    const first = Promise.withResolvers<{ ok: Session }>()
+    vi.mocked(ensureStudentPrivateThread)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    fireEvent.click(screen.getByRole("button", { name: "Second" }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    first.resolve({ ok: { id: "private-a" } as Session })
+    await first.promise
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
   })
 
   it("hides New agent and routes student agent clicks to their private thread", async () => {

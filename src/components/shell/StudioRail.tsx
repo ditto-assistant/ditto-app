@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   Loading,
+  onCleanup,
   Show,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -209,6 +210,11 @@ function RailAgents(props: {
     )
   })
 
+  // A private thread can finish loading after a newer selection or unmount.
+  let openGeneration = 0
+  onCleanup(() => {
+    openGeneration++
+  })
   const studentScopeKg = (agent: ChatAgent): string | undefined =>
     props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
@@ -241,6 +247,7 @@ function RailAgents(props: {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    const generation = ++openGeneration
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     if (isStudent()) {
       const kg = studentScopeKg(agent)
@@ -255,7 +262,17 @@ function RailAgents(props: {
         return
       }
       if (kg) {
+        const surface = mainSurface()
+        const thread = threads.activeThreadId()
         void ensureStudentPrivateThread(kg, agent.id).then((res) => {
+          if (
+            generation !== openGeneration ||
+            mainSurface() !== surface ||
+            threads.activeThreadId() !== thread ||
+            !isStudent() ||
+            studentScopeKg(agent) !== kg
+          )
+            return
           if (!res.ok) {
             notifyError(res.err, t, {
               operation: t(msg("Couldn't open this chat")),
@@ -582,6 +599,10 @@ function RailAgents(props: {
             badge={status(agent())}
             onClick={() => openBot(agent())}
             onContextMenu={(event) => {
+              if (isStudent()) {
+                event.preventDefault()
+                return
+              }
               if (isOptimisticAgentId(agent().id)) return
               contextMenus.openAgentContextMenu(event, agent(), {
                 onShowHistory: () => openAgentHistory(agent()),
@@ -599,17 +620,19 @@ function RailAgents(props: {
         )}
       </For>
       <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
-      <RailItem
-        class="studio-rail__new-agent"
-        label={t(msg("New agent"))}
-        onClick={() => {
-          // The pane's New agent: the same sheet.
-          threads.setEditingSession(null)
-          modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-        }}
-      >
-        <BrandIcon name="plus" />
-      </RailItem>
+      <Show when={!isStudent()}>
+        <RailItem
+          class="studio-rail__new-agent"
+          label={t(msg("New agent"))}
+          onClick={() => {
+            // The pane's New agent: the same sheet.
+            threads.setEditingSession(null)
+            modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+          }}
+        >
+          <BrandIcon name="plus" />
+        </RailItem>
+      </Show>
     </>
   )
 }

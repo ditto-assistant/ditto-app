@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
   sessions: [] as Session[],
   threadsPending: false,
+  openAgentContextMenu: vi.fn(),
   openFiles: vi.fn(),
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -182,6 +183,12 @@ vi.mock("@/components/shell/BotSidebar", () => ({
   ),
 }))
 
+vi.mock("./contextMenus/useSidebarContextMenus", () => ({
+  useSidebarContextMenus: () => ({
+    openAgentContextMenu: mocks.openAgentContextMenu,
+  }),
+}))
+
 vi.mock("./agentPane", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./agentPane")>()
   return {
@@ -239,6 +246,7 @@ describe("Student Space UI and private thread routing", () => {
     mocks.agents = [coachAgent]
     mocks.sessions = []
     mocks.threadsPending = false
+    mocks.openAgentContextMenu.mockReset()
     mocks.openFiles.mockReset()
     mocks.openPrimary.mockReset()
     mocks.openThread.mockReset()
@@ -297,6 +305,34 @@ describe("Student Space UI and private thread routing", () => {
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull()
   })
 
+  it.each([true, false])(
+    "matches the expanded agent menu on right-click in StudioRail (student=%s)",
+    (student) => {
+      mocks.isStudent = student
+      render(() => (
+        <ShellNavigationContext
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: mocks.openQuickSearch,
+          }}
+        >
+          <StudioRail
+            student={student}
+            account={<button type="button">Account</button>}
+            settingsNav={() => <nav />}
+          />
+        </ShellNavigationContext>
+      ))
+      flush()
+      const coach = screen.getByRole("button", { name: "Course Coach" })
+      fireEvent.contextMenu(coach, { button: 2 })
+      expect(mocks.openAgentContextMenu).toHaveBeenCalledTimes(student ? 0 : 1)
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.createChatAgentThread).not.toHaveBeenCalled()
+    }
+  )
+
   it("replaces Code with Lessons on StudioRail and opens the student private thread on agent click", async () => {
     mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
 
@@ -319,6 +355,7 @@ describe("Student Space UI and private thread routing", () => {
 
     expect(screen.queryByRole("button", { name: "Code" })).toBeNull()
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New agent" })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Lessons" }))
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })

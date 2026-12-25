@@ -692,7 +692,10 @@ export default function BotSidebar(props: {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
+  // A private thread can finish loading long after the scheduled open runs.
+  let openGeneration = 0
   const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
+    openGeneration++
     pendingOpen = open
     atClick = navigationState()
     // Queue navigation before the preview signals schedule Solid's flush.
@@ -732,6 +735,7 @@ export default function BotSidebar(props: {
   // Any other open from this pane supersedes a pending agent open;
   // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
+    openGeneration++
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
     pendingOpen = undefined
@@ -741,6 +745,7 @@ export default function BotSidebar(props: {
     clearPendingPixelStage(token)
   }
   onCleanup(() => {
+    openGeneration++
     cancelPendingOpen?.()
     if (pendingStageToken !== undefined) {
       clearPendingPixelStage(pendingStageToken)
@@ -815,7 +820,15 @@ export default function BotSidebar(props: {
           return
         }
         if (currentKg) {
+          const generation = openGeneration
           void ensureStudentPrivateThread(currentKg, agent.id).then((res) => {
+            if (
+              generation !== openGeneration ||
+              navigationState() !== atClick ||
+              !isStudent() ||
+              kgID() !== currentKg
+            )
+              return
             if (!res.ok) {
               notifyError(res.err, t, {
                 operation: t(msg("Couldn't open this chat")),
