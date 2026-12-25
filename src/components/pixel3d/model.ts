@@ -22,6 +22,10 @@ import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
 const DEG = Math.PI / 180
 const OUTLINE = 1.9
+/** The lenses of the sunglasses drawn on a cool face. */
+const SHADES = "#0B1026"
+/** Heart eyes, which reach higher than any others. */
+const HEARTS = "#FF6FAE"
 /** Far enough back that the body's outline never crosses the top of a leg. */
 const BEHIND_LIMBS = 16
 /** Arms are lined around the outside only, with no marks across the body. */
@@ -30,7 +34,7 @@ const BEHIND_BODY = 30
  * Clothes are lined around the outside only. Any less, and the line comes and
  * goes where cloth lies close to the body, which leaves ragged marks.
  */
-const BEHIND_CLOTHES = 16
+const BEHIND_CLOTHES = 40
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
 type TubeSpec = {
@@ -986,6 +990,7 @@ export class PixelModel {
   /** How much taller the picture has to be for what Pixel has on its head. */
   hat = 0
   /** Whether it has headphones on, which the arms have to stay clear of. */
+  private eyes = ""
   private cups = false
   private painted: { vals?: PixelRenderVals; open: number } = { open: -1 }
   private lastJump = 0
@@ -1224,11 +1229,14 @@ export class PixelModel {
       group = new THREE.Group()
       for (const [
         i,
-        { geometry, color, outlined },
+        { geometry, color, outlined, eyewear },
       ] of made.garments.entries()) {
         const skin = this.softSkin(clothColor(color, headColor))
-        if (outlined) group.add(this.part(geometry, skin, made.shells[i]))
-        else group.add(new THREE.Mesh(geometry, skin))
+        const piece = outlined
+          ? this.part(geometry, skin, made.shells[i])
+          : new THREE.Mesh(geometry, skin)
+        if (eyewear) piece.name = "eyewear"
+        group.add(piece)
       }
       this.joinParts(group, BEHIND_CLOTHES)
       this.clothes.set(key, group)
@@ -1240,6 +1248,7 @@ export class PixelModel {
     sleeveColor.value.set(clothColor(undefined, headColor))
     sleeveInk.value = this.ink
     this.worn = group
+    this.fitEyewear()
     this.figure.add(group)
   }
 
@@ -1335,7 +1344,21 @@ export class PixelModel {
     this.faceBox.value.y = this.ground - FACE_AT.y + y
   }
 
+  /** Takes glasses off for sunglasses, and lifts them to frame heart eyes. */
+  private fitEyewear() {
+    for (const piece of this.worn?.children ?? []) {
+      if (piece.name !== "eyewear") continue
+      piece.visible = this.eyes !== SHADES
+      piece.position.y = this.eyes === HEARTS ? 3 : 0
+    }
+  }
+
   setFace(vals: PixelRenderVals, open: number) {
+    const eyes = vals.fxFace[0]?.fill ?? ""
+    if (eyes !== this.eyes) {
+      this.eyes = eyes
+      this.fitEyewear()
+    }
     const o = Math.round(open * 6) / 6
     if (o === 1) {
       this.faceMap.value = openFace(vals, this.facePx)

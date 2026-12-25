@@ -459,28 +459,34 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
       </Match>
       <Match when={props.prop === "readers"}>
         <g class="pixel-avatar__prop">
-          <circle
-            cx="36"
-            cy="52"
-            r="11.5"
+          <rect
+            x="24.5"
+            y="41.5"
+            width="22"
+            height="20.5"
+            rx="4.5"
             fill="none"
-            stroke="#F5C451"
-            stroke-width="2.8"
+            stroke="#17171D"
+            stroke-width="3"
           />
-          <circle
-            cx="64"
-            cy="52"
-            r="11.5"
+          <rect
+            x="53.5"
+            y="41.5"
+            width="22"
+            height="20.5"
+            rx="4.5"
             fill="none"
-            stroke="#F5C451"
-            stroke-width="2.8"
+            stroke="#17171D"
+            stroke-width="3"
           />
-          <path
-            d="M 47.5 52 Q 50 49.5 52.5 52"
-            fill="none"
-            stroke="#F5C451"
-            stroke-width="2.6"
-            stroke-linecap="round"
+          <rect
+            x="46.6"
+            y="45"
+            width="6.8"
+            height="6.6"
+            rx="1.4"
+            fill="#F8FAFC"
+            transform="rotate(-6 50 48)"
           />
           <g transform="translate(81 12) rotate(34)">
             <rect
