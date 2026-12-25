@@ -382,8 +382,10 @@ function RailAgents(props: {
   )
   let requests = 0
   let lastLoaded = 0
+  let lastKgID: string | undefined
   createEffect(
     () => ({
+      kgID: props.studentKgID,
       near: near(),
       shown: shown().length,
       total: pane.others().length,
@@ -394,7 +396,8 @@ function RailAgents(props: {
     }),
     (state) => {
       // A new directory gets its own page-read bound.
-      if (state.loaded < lastLoaded) requests = 0
+      if (state.kgID !== lastKgID || state.loaded < lastLoaded) requests = 0
+      lastKgID = state.kgID
       lastLoaded = state.loaded
       if (!state.near) return
       if (state.shown < state.total) {
@@ -598,6 +601,14 @@ function RailAgents(props: {
           </RailItem>
         )}
       </For>
+      <Show when={directory.isError()}>
+        <RailItem
+          label={`${t(msg("Couldn’t load your agents."))} ${t(msg("Try again"))}`}
+          onClick={() => void directory.retry()}
+        >
+          <BrandIcon name="reset" />
+        </RailItem>
+      </Show>
       <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
       <RailItem
         class="studio-rail__new-agent"

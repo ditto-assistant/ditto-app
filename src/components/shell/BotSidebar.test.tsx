@@ -88,7 +88,7 @@ const mocks = vi.hoisted(() => ({
   sharedLoading: false,
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
-  refetch: vi.fn(),
+  retry: vi.fn(),
   updateAgent: vi.fn(async () => ({})),
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
@@ -196,7 +196,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     isFetching: () => mocks.fetching(),
     hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
-    refetch: mocks.refetch,
+    retry: mocks.retry,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -2272,6 +2272,18 @@ describe("BotSidebar", () => {
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
   })
 
+  it("offers retry for a failed directory page without hiding loaded agents", () => {
+    mocks.error = true
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeVisible()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.retry).toHaveBeenCalledOnce()
+  })
+
   it("keeps settled rows through a refresh and offers retry on failure", async () => {
     const [agents, setAgents] = createSignal(mocks.agents())
     mocks.agents = agents
@@ -2288,7 +2300,7 @@ describe("BotSidebar", () => {
     mocks.error = true
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(mocks.refetch).toHaveBeenCalled()
+    expect(mocks.retry).toHaveBeenCalled()
   })
 
   it("keeps the selected agent avatar visible for Main Ditto and custom agents", () => {
