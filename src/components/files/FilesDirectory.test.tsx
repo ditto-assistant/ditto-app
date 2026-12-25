@@ -9,6 +9,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { type LibraryItem, LibraryItemSchema } from "@/api/library"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   getNotification,
@@ -94,6 +95,7 @@ const mocks = vi.hoisted(() => ({
   projectsError: false,
   artifactsError: false,
   libraryError: false,
+  driveItems: [] as LibraryItem[],
   docxEnabled: true,
   appDomainsEnabled: true,
   encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
@@ -128,13 +130,13 @@ const mocks = vi.hoisted(() => ({
   chatAgents: [] as unknown[],
 }))
 
-// The Library's Drive items come from their own query; these tests cover
-// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+// Drive items come from their own query. By default, model a backend
+// without the Library API unless the test supplies Drive items.
 vi.mock("@/hooks/useLibraryItems", () => ({
   useLibraryItems: () => ({
-    items: () => [],
+    items: () => mocks.driveItems,
     sources: () => [],
-    available: () => false,
+    available: () => mocks.driveItems.length > 0,
     isError: () => {
       mocks.feed.revision()
       return mocks.libraryError
@@ -1297,6 +1299,42 @@ describe("FilesDirectory", () => {
       }
     })
 
+    it("does not count or page Ditto files in a Drive-only listing", () => {
+      mocks.driveItems = [
+        LibraryItemSchema.parse({
+          id: "drive-1",
+          provider: "google_drive",
+          externalId: "example",
+          name: "Drive report",
+          fileType: "document",
+          firstActivityAt: artifact.createdAt,
+          lastActivityAt: artifact.updatedAt,
+        }),
+      ]
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      const directory = setup()
+      const older = () =>
+        screen.queryByRole("button", { name: "Load older files" })
+      directory.selectSourceFilter("google-drive")
+      flush()
+      expect
+        .soft(screen.getByTestId("library-result-count"))
+        .toHaveTextContent(/^1 result$/)
+      expect.soft(older()).toBeNull()
+      directory.loadMoreFiles()
+      flush()
+      expect.soft(mocks.feed.fetches).toBe(0)
+
+      directory.selectSourceFilter("all")
+      flush()
+      expect(older()).toBeInTheDocument()
+      fireEvent.click(older()!)
+      flush()
+      expect(mocks.feed.fetches).toBe(1)
+      expect(older()).toBeNull()
+    })
+
     it("says the count is a minimum while more matches can load", () => {
       vi.useFakeTimers()
       try {
@@ -1606,6 +1644,7 @@ describe("FilesDirectory", () => {
   })
 
   beforeEach(() => {
+    mocks.driveItems = []
     mocks.createArtifact.mockReset()
     mocks.createArtifact.mockImplementation(async (input) => ({
       ...artifact,
@@ -1690,6 +1729,43 @@ describe("FilesDirectory", () => {
       flush()
       return { directory, unmount: rendered.unmount }
     }
+
+    it.each(["preview", "list", "newer create", "none"] as const)(
+      "respects subsequent navigation during document creation (%s)",
+      async (destination) => {
+        const pending = deferred()
+        mocks.createArtifact.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const creating = directory.createDocument()
+        flush()
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        if (destination === "list") directory.showList()
+        if (destination === "newer create") {
+          mocks.createArtifact.mockResolvedValueOnce(otherArtifact)
+          await directory.createDocument("spreadsheet")
+        }
+        flush()
+        const navigations = mocks.openFiles.mock.calls.length
+        pending.resolve(artifact)
+        await creating
+        flush()
+        if (destination === "none") {
+          expect(directory.previewTarget()).toMatchObject({
+            artifactId: artifact.id,
+            startTyping: true,
+          })
+          expect(mocks.openFiles).toHaveBeenCalledTimes(navigations + 1)
+          return
+        }
+        if (destination === "list") expect(directory.previewTarget()).toBeNull()
+        else
+          expect(directory.previewTarget()?.artifactId).toBe(
+            destination === "preview" ? "selected-file" : otherArtifact.id
+          )
+        expect(mocks.openFiles).toHaveBeenCalledTimes(navigations)
+      }
+    )
 
     it("publishes the selected app and opens domains for that exact project", async () => {
       const liveProject = { ...project, serviceURL: "https://pilot.run.app" }

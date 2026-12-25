@@ -1048,6 +1048,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     folderFilter() === null &&
     (sourceFilter() === "all" || sourceFilter() === "google-drive")
 
+  // Drive has its own listing. More Ditto pages cannot add Drive results.
+  const hasMoreFiles = () =>
+    !settling() &&
+    sourceFilter() !== "google-drive" &&
+    !!artifactsQuery.hasNextPage
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     !settling() &&
@@ -1400,6 +1406,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
+    // Project opens and document creation compete for the same preview.
+    // Let a later navigation win without cancelling the creation itself.
+    invalidateProjectOpen()
+    const revision = projectOpenRevision
+    const surface = mainSurface()
     const artifact = await createArtifact.mutate({
       agentId: "main",
       kg: kgID,
@@ -1421,7 +1432,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       contentType: "text/markdown",
       content: "",
     })
-    if (user()?.uid === uid && activeGraphKgID() === kgID)
+    if (
+      revision === projectOpenRevision &&
+      user()?.uid === uid &&
+      activeGraphKgID() === kgID &&
+      mainSurface() === surface
+    )
       openArtifact(artifact, undefined, true)
   }
 
@@ -1744,17 +1760,13 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         closeAppDomains,
         createDocument,
         openUploadPicker,
-        hasMoreFiles: () => !settling() && !!artifactsQuery.hasNextPage,
+        hasMoreFiles,
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
         // Explicit, not automatic. The old surface auto-paged to exhaustion,
         // which is how a 1000-row page per agent turned into the burst this
         // change exists to remove; the user asks for more rows instead.
         loadMoreFiles: () => {
-          if (
-            !settling() &&
-            artifactsQuery.hasNextPage &&
-            !artifactsQuery.isFetchingNextPage
-          ) {
+          if (hasMoreFiles() && !artifactsQuery.isFetchingNextPage) {
             void artifactsQuery.fetchNextPage()
           }
         },
