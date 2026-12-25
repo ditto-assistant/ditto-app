@@ -229,7 +229,11 @@ export function surfaceFailedMessageEvent(
   if (failedMessageToasts.has(dedupKey)) return
   failedMessageToasts.add(dedupKey)
   const failure = toUserFacingError(
-    { code: event.code ?? "generation_failed", ref: event.ref },
+    {
+      code: event.code ?? "generation_failed",
+      ref: event.ref,
+      spendLimitCompanyId: event.spendLimitCompanyId,
+    },
     t
   )
   const title = t(msg("Message not sent"))

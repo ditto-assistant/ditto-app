@@ -46,6 +46,11 @@ vi.mock("@/lib/providerKeys", async (importOriginal) => ({
   openProviderKeys: settingsNav.openProviderKeys,
 }))
 
+const spendLink = vi.hoisted(() => ({ allowed: true }))
+vi.mock("@/hooks/useOrgSpendLimitsLink", () => ({
+  useOrgSpendLimitsLink: () => () => spendLink.allowed,
+}))
+
 // The Ditto Fallback offer reads the profile and writes the setting.
 const fallbackHooks = vi.hoisted(() => ({
   setting: undefined as
@@ -253,10 +258,14 @@ describe("FailedChatPrompt", () => {
     }
   )
 
-  it("sends a reached spending limit to Usage settings instead of feedback", async () => {
+  it("links a reached spending limit to that organization in the Admin console", async () => {
     render(() => (
       <FailedChatPrompt
-        message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+        message={{
+          ...failedMessage(),
+          code: "resource_spend_limit_reached",
+          spendLimitCompanyId: "org-1",
+        }}
         retryAvailable
         onRetry={vi.fn()}
         onDismiss={vi.fn()}
@@ -273,10 +282,32 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Retry failed message" })
     ).toBeEnabled()
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Review spending limits/ })
+    const link = screen.getByRole("link", { name: /Review spending limits/ })
+    expect(link).toHaveAttribute(
+      "href",
+      "https://admin.heyditto.ai/spend?company=org-1#spending-limits"
     )
-    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+    expect(link).toHaveAttribute("target", "_blank")
+  })
+
+  it("explains a spending limit without a link where the store forbids one", () => {
+    spendLink.allowed = false
+    try {
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.getByText(/Only the owner who funds the organization/)
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Review spending limits")).toBeNull()
+    } finally {
+      spendLink.allowed = true
+    }
   })
 
   it("keeps a spend-limit failure retryable when the row omits retryable", () => {
