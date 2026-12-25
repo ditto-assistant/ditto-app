@@ -158,7 +158,10 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: mocks.userAccessor }),
+  useAuth: () => ({
+    user: mocks.userAccessor,
+    accountScopedStateVersion: () => 0,
+  }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -1956,6 +1959,64 @@ describe("FilePreview", () => {
         screen.getByRole("dialog", { name: "Edit with Ditto" })
       ).toBeVisible()
     )
+  })
+
+  const openDocumentAssistant = async () => {
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    return screen.findByRole("textbox", {
+      name: "Document editing instructions",
+    })
+  }
+
+  it("keeps an unsent edit instruction after leaving and reopening the file", async () => {
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+    // Settings replaces the Files surface, which unmounts the preview.
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
+  })
+
+  it("forgets an edit instruction the person cleared", async () => {
+    renderPreview()
+    const instruction = await openDocumentAssistant()
+    await fireEvent.input(instruction, {
+      target: { value: "Tighten the intro" },
+    })
+    await fireEvent.input(instruction, { target: { value: "" } })
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("")
+  })
+
+  it("keeps an edit instruction to the Space it was typed in", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+
+    setGraph("app_other_owner")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("")
+
+    setGraph("")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
   })
 
   it("closes the document assistant when the active graph changes", async () => {

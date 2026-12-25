@@ -143,6 +143,12 @@ import {
   readFileDraft,
   writeFileDraft,
 } from "@/lib/fileDrafts"
+import {
+  discardDraft,
+  type DraftScope,
+  readLocalDraft,
+  saveDraft,
+} from "@/lib/composerDrafts"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
@@ -247,7 +253,7 @@ export default function FilePreview(props: {
   const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
-  const [assistantPrompt, setAssistantPrompt] = createSignal("")
+  const [assistantPrompt, setAssistantPromptValue] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
   const [assistantBridge, setAssistantBridge] =
     createSignal<DocumentAssistantEditorBridge>()
@@ -329,7 +335,7 @@ export default function FilePreview(props: {
     if (serverVerdict !== null) return serverVerdict
     return activeGraph().canAdminister === true
   })
-  const { user: authUser } = useAuth()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
@@ -1799,6 +1805,34 @@ export default function FilePreview(props: {
   )
 
   // Metadata/refetch updates keep the same editing session and its Undo state.
+  // The "Edit with Ditto" instruction is a draft like any composer's: it lives
+  // in the local draft mirror for this artifact, so leaving for Settings (which
+  // unmounts this preview) and coming back keeps what was typed (#1626).
+  const assistantDraftScope = (): DraftScope | null => {
+    const scope = draftScope()
+    return scope
+      ? {
+          accountVersion: accountScopedStateVersion(),
+          uid: scope.uid,
+          agentID: `file-assistant:${scope.artifactId}`,
+          kgID: scope.kgID,
+          localOnly: true,
+        }
+      : null
+  }
+  const setAssistantPrompt = (value: string) => {
+    setAssistantPromptValue(value)
+    const scope = assistantDraftScope()
+    if (!scope) return
+    if (value) saveDraft(scope, { prompt: value, updatedAt: Date.now() })
+    else discardDraft(scope)
+  }
+  const restoreAssistantPrompt = () => {
+    if (assistantPrompt()) return
+    const scope = assistantDraftScope()
+    const saved = scope ? readLocalDraft(scope)?.prompt : undefined
+    if (saved) setAssistantPromptValue(saved)
+  }
   const assistantScopeKey = createMemo(() =>
     JSON.stringify([
       draftScope(),
@@ -1851,13 +1885,16 @@ export default function FilePreview(props: {
     clearAssistantReview()
     setAssistantApplied(null)
     setAssistantSelection("")
-    setAssistantPrompt("")
+    // A scope change only empties the field. The stored draft stays with the
+    // artifact it was typed for and comes back when the assistant reopens.
+    setAssistantPromptValue("")
   })
   const openAssistant = () => {
     const bridge = assistantBridge()
     if (!bridge || !canEditContent() || !isEditing()) return
     try {
       setAssistantSelection(bridge.getSnapshot().selection.text)
+      restoreAssistantPrompt()
       setAssistantOpen(true)
     } catch {
       toast.error(
