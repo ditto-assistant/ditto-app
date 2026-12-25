@@ -158,6 +158,24 @@ const show = (
 const section = (title: string) =>
   screen.getByText(title).closest("section") as HTMLElement
 
+// DITTO-4315: Cancel and Save go away with the editor.
+it("puts focus back on Edit when the editor closes", async () => {
+  mocks.detail = loaded("Ask where they want to go.")
+  show()
+  const edit = screen.getByRole("button", { name: "Edit" })
+  edit.focus()
+  fireEvent.click(edit)
+  await screen.findByTestId("workflow-editor")
+  expect(document.activeElement).toBe(document.body)
+
+  ;(mocks.editorProps as { onDone: () => void }).onDone()
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Edit" })
+    )
+  )
+})
+
 describe("a guide's page", () => {
   beforeEach(() => {
     mocks.detail = undefined

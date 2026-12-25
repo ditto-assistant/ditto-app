@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when a reply ends",
+          "description": "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes."
+        }
+      ]
+    }
+  ]
+}

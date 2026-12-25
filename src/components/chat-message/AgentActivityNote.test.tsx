@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import { AgentActivityNote } from "./AgentActivityNote"
@@ -56,6 +62,24 @@ describe("AgentActivityNote", () => {
       "aria-expanded",
       "true"
     )
+  })
+
+  it("opens with focus on the dialog, not on a message action (DITTO-4349)", async () => {
+    render(() => (
+      <AgentActivityNote
+        kind="saved"
+        label="Saved to memory by notification"
+        preview="A file was shared"
+        pairId="pair-1"
+      >
+        {() => <button type="button">Copy message</button>}
+      </AgentActivityNote>
+    ))
+    fireEvent.click(screen.getByTestId("agent-activity-note-trigger"))
+    const dialog = await screen.findByRole("dialog")
+    await waitFor(() => expect(dialog).toHaveFocus())
+    // A notification is not an agent, so the description names neither.
+    expect(dialog).not.toHaveTextContent("An agent saved this")
   })
 
   it("names a saved memory as a memory, not an exchange", () => {
@@ -145,5 +169,59 @@ describe("AgentActivityNote", () => {
     expect(trigger.getAttribute("aria-label")).toBe(
       "Message from Claude Code via MCP. Summarise the launch thread. Open the exchange"
     )
+  })
+
+  it("draws a Discord event under Discord's mark, with its cues", async () => {
+    render(() => (
+      <AgentActivityNote
+        kind="exchange"
+        label="Discord · SN118 #118"
+        preview="Alice: how do I submit a security report?"
+        pairId="pair-discord"
+        discord={{
+          description: "1 message in #118 · Mentioned @SN118 Agent",
+          mentioned: true,
+          replied: true,
+        }}
+      >
+        {() => <p>event</p>}
+      </AgentActivityNote>
+    ))
+    const trigger = screen.getByTestId("agent-activity-note-trigger")
+    expect(
+      trigger.querySelector('[data-testid="agent-activity-discord-mark"] svg')
+    ).not.toBeNull()
+    expect(
+      screen.getByTestId("agent-activity-note-mention").textContent
+    ).toContain("@mention")
+    expect(screen.getByTestId("agent-activity-note-replied").textContent).toBe(
+      "Replied"
+    )
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Discord · SN118 #118. Mentioned your agent. Alice: how do I submit a security report? Posted to Discord. Open the Discord event"
+    )
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveAccessibleName("Discord · SN118 #118")
+    expect(dialog).toHaveTextContent(
+      "1 message in #118 · Mentioned @SN118 Agent"
+    )
+    expect(dialog).not.toHaveTextContent("over MCP")
+  })
+
+  it("draws no Discord mark or cue on other traffic", () => {
+    render(() => (
+      <AgentActivityNote
+        kind="exchange"
+        label="Message from Codex via MCP"
+        preview="hi"
+        pairId="pair-mcp"
+      >
+        {() => <p>exchange</p>}
+      </AgentActivityNote>
+    ))
+    expect(screen.queryByTestId("agent-activity-discord-mark")).toBeNull()
+    expect(screen.queryByTestId("agent-activity-note-mention")).toBeNull()
+    expect(screen.queryByTestId("agent-activity-note-replied")).toBeNull()
   })
 })

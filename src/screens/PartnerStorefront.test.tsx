@@ -37,6 +37,34 @@ vi.mock("@/api/partnerStorefront", () => ({
     },
     spaces: [{ agents: 2, workflows: 1, schedules: 0, docs: 3 }],
   }),
+  installedGraphs: async () => ({
+    knowledgeGraphs: [
+      {
+        companySlug: "practice",
+        mode: "company",
+        canRead: true,
+        isCompanyMain: false,
+        name: "Intake",
+        alias: "practice/intake",
+      },
+      {
+        companySlug: "other",
+        mode: "company",
+        canRead: true,
+        isCompanyMain: false,
+        name: "Other",
+        alias: "other/docs",
+      },
+      {
+        companySlug: "practice",
+        mode: "company",
+        canRead: false,
+        isCompanyMain: false,
+        name: "Hidden",
+        alias: "practice/hidden",
+      },
+    ],
+  }),
   startSetup: mocks.start,
 }))
 function mount() {
@@ -76,10 +104,23 @@ it("resumes only the signed-in buyer's checkout", async () => {
   sessionStorage.setItem("storefront:pilot:buyer", "Practice")
   mocks.start.mockResolvedValue({ slug: "practice" })
   const client = mount()
+  // Setup must remain usable even if a graph refresh never settles.
+  const refresh = vi
+    .spyOn(client, "invalidateQueries")
+    .mockImplementationOnce(() => new Promise<void>(() => {}))
   await waitFor(() =>
     expect(mocks.start).toHaveBeenCalledWith("pilot", "Practice", true, "buyer")
   )
   expect(await screen.findByText("Your organization is ready")).toBeTruthy()
+  expect(refresh).toHaveBeenCalledWith({
+    queryKey: ["accessibleKnowledgeGraphs"],
+    refetchType: "all",
+  })
+  refresh.mockRestore()
+  fireEvent.click(await screen.findByText("Open Intake"))
+  expect(mocks.navigate).toHaveBeenCalledWith("/?graph=practice%2Fintake")
+  expect(screen.queryByText("Open Other")).toBeNull()
+  expect(screen.queryByText("Open Hidden")).toBeNull()
   expect(sessionStorage.getItem("storefront:pilot:buyer")).toBeNull()
   await client.invalidateQueries({ queryKey: ["partner-storefront", "pilot"] })
   expect(screen.getByText("Your organization is ready")).toBeTruthy()
@@ -243,6 +284,48 @@ it("keeps personal setup separate and requires an explicit refill choice", async
       amountCents: 2500,
       thresholdCents: 200,
       monthlyBudgetCents: 4000,
+    },
+  })
+})
+it("authorizes $5 refills at the exact charge when the quote offers them", async () => {
+  mocks.signedIn = true
+  mocks.start
+    .mockResolvedValueOnce({
+      quote: {
+        quoteId: "q",
+        grossCents: 500,
+        feeReserveCents: 0,
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        minimumAutoTopupBudgetCents: 3250,
+        minimumAutoTopupAmountCents: 500,
+        autoTopupProcessingFeeCents: 98,
+        minimumAutoTopupBudgetWithFeeCents: 778,
+      },
+    })
+    .mockResolvedValueOnce({ slug: "personal" })
+  mount()
+  fireEvent.click(await screen.findByText("Personal · Flex"))
+  fireEvent.click(await screen.findByText("Start personal setup"))
+  fireEvent.click(
+    await screen.findByRole("checkbox", {
+      name: /automatically charge \$5\.98 \(\$5 of credits plus a \$0\.98 processing fee\) plus applicable tax when my balance falls below \$2/,
+    })
+  )
+  const input = await screen.findByLabelText("Monthly refill limit (USD)")
+  expect(screen.getByText(/Enter \$\s*7\.78 to \$10,000/)).toBeTruthy()
+  fireEvent.input(input, { target: { value: "20" } })
+  await waitFor(() => expect(input).toHaveValue("20"))
+  fireEvent.click(screen.getByText("Continue to Stripe"))
+  expect(await screen.findByText("Your personal copy is ready")).toBeTruthy()
+  expect(mocks.start).toHaveBeenLastCalledWith("pilot", "", false, "buyer", {
+    personal: true,
+    quoteId: "q",
+    autoTopup: {
+      consent: true,
+      amountCents: 500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 2000,
+      acceptProcessingFee: true,
     },
   })
 })

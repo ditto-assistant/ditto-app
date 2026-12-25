@@ -1,8 +1,6 @@
 import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import ConversationContext, {
-  ConversationMemories,
-} from "./ConversationContext"
+import { ConversationMemories } from "./ConversationContext"
 import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
@@ -269,7 +267,13 @@ export default function ContextRightPane(
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
-      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      aria-label={
+        props.headerDrawer
+          ? undefined
+          : directPreview()
+            ? t(msg("File preview"))
+            : t(msg("Chat details"))
+      }
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
@@ -374,15 +378,6 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
-        <Loading
-          fallback={
-            <p role="status">
-              <T>Loading context…</T>
-            </p>
-          }
-        >
-          <ConversationContext threadId={activeThreadId() ?? "main"} />
-        </Loading>
         <ThreadSubagents threadId={activeThreadId() ?? "main"} />
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />

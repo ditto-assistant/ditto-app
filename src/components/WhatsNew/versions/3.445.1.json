@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get back to your plan details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open plans from paid feature prompts",
+          "description": "When a paid feature prompts you to review plans, you can now open the plan options directly. If you need to leave to complete sign-in, Ditto refreshes your plan access when you return so you can continue."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest"
-import { teleportSessionGraphAlias } from "./teleport"
+import { teleportSessionGraphAlias, teleportTargetLabel } from "./teleport"
+
+describe("teleportTargetLabel", () => {
+  it("uses Ditto's names for its own stores, not the vendor label", () => {
+    expect(
+      teleportTargetLabel({ target: "ditto-primary", label: "Ditto (hippius)" })
+    ).toBe("Ditto storage")
+    expect(
+      teleportTargetLabel({
+        target: "ditto-secondary",
+        label: "Ditto (backblaze)",
+      })
+    ).toBe("Ditto backup")
+  })
+
+  it("keeps the API label for other targets", () => {
+    expect(teleportTargetLabel({ target: "user:b1", label: "My R2" })).toBe(
+      "My R2"
+    )
+    expect(teleportTargetLabel({ target: "user:b1", label: "" })).toBe(
+      "Your bucket b1"
+    )
+  })
+})
 
 describe("teleportSessionGraphAlias", () => {
   it("prefers the explicit graph alias", () => {

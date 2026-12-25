@@ -40,6 +40,7 @@ import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useSecretMutation } from "@/lib/useSecretMutation"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode } from "@/types/errors"
 import { z } from "zod"
@@ -150,7 +151,7 @@ export function useInvalidateSecrets() {
 export function useSetupVault() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<SetupKeyringResponse, Error, string>(() => ({
+  return useSecretMutation<SetupKeyringResponse, Error, string>(() => ({
     mutationFn: async (passphrase) => {
       const result = await setupKeyring(passphrase)
       if (result.err) throw result.err
@@ -169,20 +170,22 @@ export function useSetupVaultWithWallet() {
   const t = useT()
   const queryClient = useQueryClient()
   const invalidate = useInvalidateSecrets()
-  return useMutation<SetupKeyringResponse, Error, SetupWalletKeyringInput>(
-    () => ({
-      mutationFn: async (input) => {
-        const result = await setupKeyringWithWallet(input)
-        if (result.err) throw result.err
-        return result.ok
-      },
-      onSuccess: () => {
-        invalidate()
-        void queryClient.invalidateQueries({ queryKey: ["graphEncryption"] })
-        toast.success(t(msg("TAO wallet vault created")))
-      },
-    })
-  )
+  return useSecretMutation<
+    SetupKeyringResponse,
+    Error,
+    SetupWalletKeyringInput
+  >(() => ({
+    mutationFn: async (input) => {
+      const result = await setupKeyringWithWallet(input)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      invalidate()
+      void queryClient.invalidateQueries({ queryKey: ["graphEncryption"] })
+      toast.success(t(msg("TAO wallet vault created")))
+    },
+  }))
 }
 
 export class WalletUnlockIncompleteError extends Error {
@@ -194,33 +197,35 @@ export class WalletUnlockIncompleteError extends Error {
 
 export function useVerifyWalletVaultUnlock() {
   const t = useT()
-  return useMutation<VerifyWalletUnlockResponse, Error, WalletUnlockProof>(
-    () => ({
-      mutationFn: async (walletProof) => {
-        const result = await verifyWalletVaultUnlock(walletProof)
-        if (result.err) throw result.err
-        if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
-          throw new WalletUnlockIncompleteError(
-            t(
-              msg(
-                "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
-              )
+  return useSecretMutation<
+    VerifyWalletUnlockResponse,
+    Error,
+    WalletUnlockProof
+  >(() => ({
+    mutationFn: async (walletProof) => {
+      const result = await verifyWalletVaultUnlock(walletProof)
+      if (result.err) throw result.err
+      if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
+        throw new WalletUnlockIncompleteError(
+          t(
+            msg(
+              "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
             )
           )
-        }
-        return result.ok
-      },
-      onSuccess: () => {
-        toast.success(t(msg("TAO wallet unlock verified")))
-      },
-    })
-  )
+        )
+      }
+      return result.ok
+    },
+    onSuccess: () => {
+      toast.success(t(msg("TAO wallet unlock verified")))
+    },
+  }))
 }
 
 export function useRotatePassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     RotatePassphraseResponse,
     Error,
     { currentPassphrase: string; newPassphrase: string }
@@ -249,7 +254,7 @@ export function useRotatePassphrase() {
 export function useRecoverPassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     RecoverPassphraseResponse,
     Error,
     { recoveryCode: string; newPassphrase: string }
@@ -273,7 +278,7 @@ export function useRecoverPassphrase() {
 
 export function useReissueRecoveryKit() {
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     ReissueRecoveryKitResponse,
     Error,
     string | { walletProof: WalletUnlockProof }
@@ -292,7 +297,7 @@ export function useReissueRecoveryKit() {
 export function useDestroyVault() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     { status: string },
     Error,
     string | { walletProof: WalletUnlockProof }
@@ -327,7 +332,7 @@ export function useDestroyVault() {
 export function usePutSecret() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<SecretMetadata, Error, PutSecretInput>(() => ({
+  return useSecretMutation<SecretMetadata, Error, PutSecretInput>(() => ({
     mutationFn: async (input) => {
       const result = await putSecret(input)
       if (result.err) throw result.err
@@ -346,7 +351,7 @@ export function usePutSecret() {
 export function usePatchSecret() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<SecretMetadata, Error, PatchSecretInput>(() => ({
+  return useSecretMutation<SecretMetadata, Error, PatchSecretInput>(() => ({
     mutationFn: async (input) => {
       const result = await patchSecret(input)
       if (result.err) throw result.err
@@ -363,7 +368,7 @@ export function usePatchSecret() {
 export function useDeleteSecret() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     { status: string },
     Error,
     {
@@ -399,7 +404,7 @@ export function useDeleteSecret() {
 export function useUnlockSecrets() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<Grant, Error, UnlockInput>(() => ({
+  return useSecretMutation<Grant, Error, UnlockInput>(() => ({
     mutationFn: async (input) => {
       const result = await unlockSecrets(input)
       if (result.err) throw result.err
@@ -437,7 +442,7 @@ export function useRevokeGrant() {
 export function usePutBrowserLogin() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<
+  return useSecretMutation<
     z.infer<typeof BrowserLoginSchema>,
     Error,
     PutBrowserLoginInput
@@ -461,7 +466,7 @@ export function usePutBrowserLogin() {
 export function useBindAutomationSecrets() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<Grant, Error, BindAutomationInput>(() => ({
+  return useSecretMutation<Grant, Error, BindAutomationInput>(() => ({
     mutationFn: async (input) => {
       const result = await bindAutomationSecrets(input)
       if (result.err) throw result.err

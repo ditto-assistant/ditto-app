@@ -42,7 +42,7 @@ import {
   DOCX_CONTENT_TYPE,
   DOCX_MAX_COMPRESSED_BYTES,
   validateDocxFilename,
-} from "@/lib/docx"
+} from "@/lib/docxFile"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import { isDocxFile } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
@@ -251,6 +251,8 @@ export interface FilePreviewTarget {
   project?: Pick<ProjectSummary, "projectDir" | "agentId">
   /** The request opened the file inside the Chat details drawer. */
   inChatDetails?: boolean
+  /** Just created: open with the cursor in the page or the first cell. */
+  startTyping?: boolean
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -1195,9 +1197,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const openArtifact = (
     artifact: AgentArtifact,
-    project?: FilePreviewTarget["project"]
+    project?: FilePreviewTarget["project"],
+    startTyping?: boolean
   ): void => {
-    if (deferSurfaceLeave(() => openArtifact(artifact, project))) return
+    if (deferSurfaceLeave(() => openArtifact(artifact, project, startTyping)))
+      return
     invalidateProjectOpen()
     // `fileURL` is the durable storage address with its signature stripped,
     // so private buckets answer it with 403 (DITTO-2388). Show the signed or
@@ -1251,6 +1255,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       agentId: detached.agentId,
       artifact: detached,
       project,
+      startTyping,
     })
     setView("editor")
     surfaces.openFiles({
@@ -1417,7 +1422,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       content: "",
     })
     if (user()?.uid === uid && activeGraphKgID() === kgID)
-      openArtifact(artifact)
+      openArtifact(artifact, undefined, true)
   }
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {
@@ -1431,8 +1436,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
     let nextCategory = category()
     let uploadedCount = 0
+    // Files that still need a confirmation. Audio that is indexed into a Space
+    // reports its own result.
+    const unconfirmedNames: string[] = []
     try {
       for (const file of Array.from(files)) {
+        let confirmed = false
         const wordFormatError = validateDocxFilename(file)
         if (wordFormatError) {
           if (sameScope()) toast.error(wordFormatError)
@@ -1547,9 +1556,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             })
             if (!sameScope()) return
             createdArtifact = uploadedAudio.artifact
+            confirmed = Boolean(
+              uploadedAudio.ingestJob ||
+              uploadedAudio.ingestError ||
+              parseSpaceAppIdFromKg(kgID)
+            )
             if (uploadedAudio.ingestJob) {
               toast.success(
-                `Uploaded ${file.name} and queued indexing for Course Coach`
+                t(
+                  msg("Uploaded {{name}} and queued indexing for Course Coach"),
+                  { name: file.name }
+                )
               )
             } else if (uploadedAudio.ingestError) {
               toast.error(
@@ -1606,9 +1623,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         }
         if (!sameScope()) return
         uploadedCount += 1
-        if (uploadPath !== file.name) {
-          toast.success(`Imported ${file.name} as ${uploadPath}`)
-        }
+        // Name the file as the Library lists it, never by its storage path.
+        if (!confirmed) unconfirmedNames.push(file.name)
         const uploadedType = createdArtifact.contentType.trim().toLowerCase()
         if (FOLDER_CATEGORIES.has(category())) {
           // Inside a folder, follow the file to the folder that shows it.
@@ -1628,6 +1644,17 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       }
       if (uploadedCount > 0 && sameScope()) {
         selectCategory(nextCategory)
+        if (unconfirmedNames.length === 1) {
+          toast.success(
+            t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })
+          )
+        } else if (unconfirmedNames.length > 1) {
+          toast.success(
+            t(msg("Uploaded {{count}} files"), {
+              count: unconfirmedNames.length,
+            })
+          )
+        }
       }
     } finally {
       if (uploadInputRef) uploadInputRef.value = ""

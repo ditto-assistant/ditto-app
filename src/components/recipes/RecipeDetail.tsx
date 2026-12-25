@@ -3,6 +3,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
@@ -12,6 +13,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
   untrack,
@@ -201,17 +203,20 @@ export const RecipeDetail: Component<{
   // catalog says nothing about this workflow. The catalog is large, so it is
   // read only when a step names an app.
   const auth = useAuth()
-  const checksApps = createMemo(
+  // Write access must not decide the request. It is read with `latest()`, and
+  // a query mounted while the access list refetches (a cold load of a workflow
+  // link) then builds its options on that provisional read. Solid serves them
+  // as `undefined`, and the query crashes the page (DITTO-4313).
+  const readsApps = createMemo(
     () =>
       recipe().userId === auth.user()?.uid &&
-      isWritable() &&
       !isArchived() &&
       !isGuide() &&
       usesConnectableApp((recipe().steps ?? []).flatMap(stepToolNames))
   )
-  const toolCatalog = useAutomationTools(checksApps)
+  const toolCatalog = useAutomationTools(readsApps)
   const missingAppsFor = (step: Recipe["steps"][number]) => {
-    if (!checksApps()) return []
+    if (!readsApps() || !isWritable()) return []
     // An empty catalog is one that has not loaded, not a lost app. Reading the
     // last answer keeps a slow catalog refresh from holding up the page.
     const tools = latestQueryData(toolCatalog)?.tools ?? []
@@ -279,10 +284,19 @@ export const RecipeDetail: Component<{
       editStarting = false
     }
   }
+  // Closing the editor removes the button that was pressed. Focus goes back to
+  // Edit, which mounts again with this page, instead of falling to <body>.
+  let editButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
     setEditSchedule(undefined)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => editButton, {
+      preventScroll: true,
+    })
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -437,6 +451,9 @@ export const RecipeDetail: Component<{
               </Show>
               <Show when={isWritable()}>
                 <SecondaryAction
+                  ref={(el: HTMLButtonElement) => {
+                    editButton = el
+                  }}
                   // Disabled until the full recipe has loaded — editing a partial
                   // list row (no steps/edges) and saving would wipe the graph.
                   disabled={

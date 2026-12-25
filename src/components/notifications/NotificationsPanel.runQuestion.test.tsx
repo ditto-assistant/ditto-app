@@ -1,8 +1,8 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   isNotificationUnread,
   needsYouList,
@@ -127,6 +127,18 @@ describe("V2 notification workflow questions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
     flush()
   }
+
+  // The form loads with the first question; later ones render at once.
+  beforeAll(async () => {
+    seed()
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.getByRole("status", { name: "Loading…" })).toBeVisible()
+    expect(await screen.findByRole("radio", { name: "Warm" })).toBeVisible()
+    cleanup()
+    resetNotificationsForTest()
+    flush()
+  })
 
   it("separates past and current requests for the same workflow", () => {
     const current = {

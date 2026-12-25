@@ -948,6 +948,29 @@ describe("passport workspace safety", () => {
     )
     expect(passportMocks.startExport).not.toHaveBeenCalledWith("app_b_owner")
   })
+
+  it("explains a failed export without the server's error text", async () => {
+    passportMocks.startExport.mockResolvedValue({ ok: { id: "export-1" } })
+    passportMocks.poll.mockResolvedValue({
+      ok: {
+        id: "export-1",
+        status: "error",
+        error: "upload export: s3 secret-bucket 403",
+      },
+    })
+    render(() => <ExportPassportCard />)
+    const download = await screen.findByRole("button", {
+      name: "Download your data",
+    })
+    await waitFor(() => expect(download).toBeEnabled())
+    fireEvent.click(download)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn’t finish this export/
+    )
+    expect(screen.queryByText(/secret-bucket/)).toBeNull()
+    expect(passportMocks.download).not.toHaveBeenCalled()
+  })
 })
 
 function render(ui: () => JSX.Element) {

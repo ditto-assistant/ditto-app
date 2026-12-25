@@ -3,6 +3,7 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
 import ArchivedTabContent from "./ArchivedTabContent"
 import type { JSX } from "@solidjs/web"
 
@@ -77,6 +78,11 @@ vi.mock("lucide-solid", () => {
 })
 
 vi.mock("@/hooks/useThreads", () => ({
+  archivedSessionsBaseKey: (kgID: string | undefined) => [
+    "sessions",
+    "archived",
+    kgID,
+  ],
   useThreads: () => ({
     updateThread: mocks.updateThread,
     deleteThread: mocks.deleteThread,
@@ -479,5 +485,102 @@ describe("ArchivedTabContent", () => {
     await waitFor(() =>
       expect(mocks.deleteThread).toHaveBeenCalledWith("agent-1")
     )
+  })
+
+  describe("keyboard focus once a row is gone (DITTO-4307)", () => {
+    const refresh = () =>
+      (mocks.state as typeof mocks.state & { refresh: () => void }).refresh()
+    const setRows = (titles: string[]) => {
+      mocks.state.archivedItems = titles.map((title) => ({
+        id: title.toLowerCase(),
+        title,
+        type: "chat",
+        status: "archived",
+        pinned: false,
+        metadata: null,
+        createdAt: "2026-05-12T12:00:00.000Z",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      }))
+    }
+    const removeRow = async (id: string) => {
+      mocks.state.archivedItems = mocks.state.archivedItems.filter(
+        (row) => row.id !== id
+      )
+      refresh()
+      flush()
+    }
+    const unarchive = (title: string) => {
+      const button = screen.getByLabelText(`Unarchive ${title}`)
+      button.focus()
+      fireEvent.click(button)
+    }
+
+    beforeEach(() => {
+      mocks.updateThread.mockImplementation(removeRow)
+      mocks.deleteThread.mockImplementation(removeRow)
+    })
+
+    it("moves from Unarchive to the next row, then the previous, then the list", async () => {
+      setRows(["Work", "Personal", "Travel"])
+      render(() => <ArchivedTabContent />)
+
+      unarchive("Personal")
+      await waitFor(() =>
+        expect(screen.getByLabelText("Unarchive Travel")).toHaveFocus()
+      )
+      unarchive("Travel")
+      await waitFor(() =>
+        expect(screen.getByLabelText("Unarchive Work")).toHaveFocus()
+      )
+      unarchive("Work")
+      await waitFor(() =>
+        expect(
+          screen.getByText("No archived agents").closest('[role="group"]')
+        ).toHaveFocus()
+      )
+    })
+
+    it("moves to the next row's menu after Delete forever", async () => {
+      setRows(["Work", "Personal"])
+      mocks.showConfirmationDialog.mockImplementation(({ onConfirm }) => {
+        onConfirm()
+      })
+      render(() => <ArchivedTabContent />)
+
+      await openDeleteAction()
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "More actions for Personal" })
+        ).toHaveFocus()
+      )
+    })
+
+    it("does not restore the next agent while the key is still held", async () => {
+      setRows(["Work", "Personal"])
+      render(() => <ArchivedTabContent />)
+
+      unarchive("Work")
+      const next = screen.getByLabelText("Unarchive Personal")
+      await waitFor(() => expect(next).toHaveFocus())
+
+      // fireEvent returns false when the key's default action was cancelled.
+      expect(fireEvent.keyDown(next, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      fireEvent.keyUp(next, { key: "Enter" })
+      expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+    })
+
+    it("keeps focus on the pressed control when restoring fails", async () => {
+      setRows(["Work", "Personal"])
+      mocks.updateThread.mockRejectedValue(new Error("offline"))
+      render(() => <ArchivedTabContent />)
+
+      unarchive("Work")
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalled())
+      expect(screen.getByLabelText("Unarchive Work")).toHaveFocus()
+    })
   })
 })

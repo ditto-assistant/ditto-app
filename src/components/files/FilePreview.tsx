@@ -19,7 +19,10 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import LiveAppBar from "@/components/files/LiveAppBar"
 import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import { queryData } from "@/lib/queryData"
-import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  isFocusDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -34,6 +37,7 @@ import {
   Loader2,
   MessagesSquare,
   Pencil,
+  TriangleAlert,
   WandSparkles,
   X,
 } from "lucide-solid"
@@ -152,6 +156,7 @@ import {
   deployedAppFrameURL,
   getArtifactKindLabel,
   htmlFrameSandbox,
+  isSpreadsheetArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
@@ -170,7 +175,7 @@ import {
   previewStatusLabel,
   previewTitle,
 } from "@/components/files/filePreviewChrome"
-import type { JSX } from "@solidjs/web"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
@@ -272,7 +277,10 @@ export default function FilePreview(props: {
       }
     | undefined
   const [renaming, setRenaming] = createSignal(false)
+  /** An open workbook is showing the file's title and actions in its header. */
+  const [workbookHeader, setWorkbookHeader] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
+  const [deleteError, setDeleteError] = createSignal("")
   const [documentOutlineHost, setDocumentOutlineHost] =
     createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
@@ -339,7 +347,14 @@ export default function FilePreview(props: {
   )
   const updateArtifact = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
-  const deleteArtifact = useDeleteAgentArtifact()
+  // The open dialog hides toasts, so it shows its own failures.
+  const reportDeleteError = (message: string): void => {
+    if (!disposed && confirmingDelete()) setDeleteError(message)
+    else toast.error(message)
+  }
+  const deleteArtifact = useDeleteAgentArtifact({
+    onFailure: reportDeleteError,
+  })
   const shareQuery = useAgentArtifactShare(
     () => props.target.agentId,
     () => props.target.artifactId
@@ -501,6 +516,8 @@ export default function FilePreview(props: {
     return editable() && !!current && !current.truncated
   }
   const title = createMemo(() => previewTitle(artifact()))
+  // A rename's response has no body, so the text comes from the read itself.
+  const workbookContent = () => detail()?.content ?? artifact()?.content
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
   // A file of a deployed Ditto Code project: the bar above it opens the live
   // app and sets who may open it (DITTO-818). A string, so a refetch that
@@ -1518,6 +1535,27 @@ export default function FilePreview(props: {
     else rootRef?.focus({ preventScroll: true })
   })
 
+  // A file the person just created opens ready to type in: the cursor goes to
+  // the page, or to the first cell of a spreadsheet, once the editor loads.
+  createEffect(
+    () => (props.target.startTyping ? props.target.artifactId : null),
+    (artifactId) => {
+      if (!artifactId) return
+      return holdFocusWhileDropped(
+        () =>
+          rootRef?.querySelector<HTMLElement>(
+            '.document-editor .ProseMirror[contenteditable="true"], .workbook-grid .is-selected'
+          ),
+        {
+          preventScroll: true,
+          windowMs: 15_000,
+          waitThroughTyping: true,
+          extraDropped: (active) => active === rootRef,
+        }
+      )
+    }
+  )
+
   onSettled(() => {
     if (lastFocusDocument) {
       cancelFilePreviewFocusReturn()
@@ -1621,6 +1659,9 @@ export default function FilePreview(props: {
 
   const hasExplicitFileExtension = (base: string): boolean =>
     base.lastIndexOf(".") > 0 && /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(base)
+
+  const extensionOf = (base: string): string =>
+    base.slice(base.lastIndexOf("."))
 
   createEffect(renaming, (isRenaming, previous) => {
     if (previous === undefined) return
@@ -2117,11 +2158,25 @@ export default function FilePreview(props: {
     return undefined
   }
 
-  const commitRename = (nextPath: string): void => {
+  // Renaming edits the title people see, not the storage path: a new document's
+  // path carries a generated ID. A title with a slash would read as a folder,
+  // so that one still edits the path.
+  const renameValue = (): string => {
+    const name = title()
+    return name.includes("/") ? (artifact()?.path ?? name) : name
+  }
+
+  const commitRename = (nextName: string): void => {
     const file = artifact()
-    const trimmed = nextPath.trim()
+    let trimmed = nextName.trim()
+    // A spreadsheet's name always ends in .xlsx, as it does when it is saved.
+    const isSpreadsheet = !!file && isSpreadsheetArtifact(file)
+    if (isSpreadsheet && trimmed !== renameValue()) {
+      const stem = trimmed.replace(/(\.md|\.xlsx)+$/i, "")
+      trimmed = stem && !stem.endsWith("/") ? `${stem}.xlsx` : ""
+    }
     setRenaming(false)
-    if (!file || !trimmed) return
+    if (!file || !trimmed || trimmed === renameValue()) return
     const currentPath = file.path
     const currentSlash = currentPath.lastIndexOf("/")
     const currentDir =
@@ -2140,13 +2195,22 @@ export default function FilePreview(props: {
       resolvedSlash >= 0 ? resolvedPath.slice(resolvedSlash + 1) : resolvedPath
     if (!resolvedBase) return
     const userProvidedExt = hasExplicitFileExtension(resolvedBase)
-    if (!userProvidedExt && currentExt) {
+    // An uploaded "notes.txt" is stored as "notes.txt.md": an extension that was
+    // already in the name doesn't ask for a different file type.
+    const shownName = renameValue()
+    const keepsShownExt =
+      userProvidedExt &&
+      (isSpreadsheet ||
+        (hasExplicitFileExtension(shownName) &&
+          extensionOf(resolvedBase) === extensionOf(shownName))) &&
+      extensionOf(resolvedBase) !== currentExt
+    if ((!userProvidedExt || keepsShownExt) && currentExt) {
       resolvedPath = `${resolvedPath}${currentExt}`
     }
-    if (resolvedPath === currentPath) return
     const nextTitle = userProvidedExt
       ? resolvedBase
       : trimmed.split("/").pop() || resolvedBase
+    if (resolvedPath === currentPath && nextTitle === file.title) return
     renameArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
@@ -2238,6 +2302,7 @@ export default function FilePreview(props: {
   }
 
   const remove = async (): Promise<void> => {
+    setDeleteError("")
     const file = artifact()
     if (!file) return
     const scope = draftScope()
@@ -2252,7 +2317,7 @@ export default function FilePreview(props: {
       (file.kgId ?? "") !== kg ||
       (kg && (!uid || !activeGraph().canWrite || !file.revision))
     ) {
-      toast.error(
+      reportDeleteError(
         t(
           msg(
             "Check your Space access and reopen this file before deleting it."
@@ -2280,6 +2345,317 @@ export default function FilePreview(props: {
     setConfirmingDelete(false)
 
     props.onBack()
+  }
+
+  // A workbook brings its own header, which covers this one. It shows the
+  // title, the actions button and the menu below in that header instead, and
+  // only one copy of them exists at a time. Its menu leaves out what acts on
+  // the stored text behind the cells (source, copy contents, download).
+  const fileTitle = () => (
+    <Show
+      when={renaming()}
+      fallback={
+        <button
+          ref={(element) => {
+            titleButtonRef = element
+          }}
+          type="button"
+          class="preview-title"
+          disabled={!editable()}
+          title={artifact()?.path || title()}
+          aria-label={editable() ? `Rename ${title()}` : `File: ${title()}`}
+          onClick={() => {
+            if (editable()) setRenaming(true)
+          }}
+        >
+          <span class="preview-title-text">{title()}</span>
+          <Show when={editable()}>
+            <Pencil class="preview-title-pencil" size={16} aria-hidden="true" />
+          </Show>
+        </button>
+      }
+    >
+      <input
+        ref={(element) => {
+          renameInputRef = element
+        }}
+        class="preview-rename"
+        value={renameValue()}
+        aria-label={t(msg("File name"))}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            returnFocusAfterRename = true
+            commitRename(event.currentTarget.value)
+          }
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            returnFocusAfterRename = true
+            setRenaming(false)
+          }
+        }}
+        onBlur={(event) => {
+          if (renaming()) commitRename(event.currentTarget.value)
+        }}
+      />
+    </Show>
+  )
+
+  const fileActionsButton = () => (
+    <button
+      type="button"
+      class="preview-action"
+      ref={(element) => {
+        actionsTrigger = element
+      }}
+      aria-label={t(msg("More file actions for {{title}}"), {
+        title: title(),
+      })}
+      aria-haspopup="menu"
+      aria-expanded={actionsOpen() ? "true" : "false"}
+      aria-controls={actionsOpen() ? actionsDrawerId : undefined}
+      // Touch may focus the trigger before click, dismissing the drawer.
+      // Preserve the pointer's toggle intent across that focus-out.
+      onPointerDown={(event) => {
+        actionsPointerWasOpen = event.button === 0 ? actionsOpen() : undefined
+      }}
+      onPointerCancel={() => {
+        actionsPointerWasOpen = undefined
+      }}
+      onMouseDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        actionsPointerWasOpen = undefined
+        if (actionsOpen() && event.key === "Escape") {
+          event.preventDefault()
+          event.stopPropagation()
+          closeActions(true)
+        }
+      }}
+      onClick={() => {
+        const wasOpen = actionsPointerWasOpen ?? actionsOpen()
+        actionsPointerWasOpen = undefined
+        // Closing removes the focused item, so hand focus back here.
+        if (wasOpen) closeActions(true)
+        else setActionsOpen(true)
+      }}
+    >
+      <BrandIcon name="more" />
+    </button>
+  )
+
+  const fileActionsMenu = () => (
+    <Show when={actionsOpen()}>
+      {/* File actions open as a drawer under the header (like the editor's
+            More tools drawer) rather than a floating menu, grouped by what
+            they do: view and file, copy and export, then delete. */}
+      <div
+        id={actionsDrawerId}
+        class="preview-actions-drawer"
+        role="menu"
+        aria-label={t(msg("File actions"))}
+        ref={(element) => {
+          actionsDrawer = element
+          queueMicrotask(() =>
+            element
+              .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
+              ?.focus({ preventScroll: true })
+          )
+        }}
+        onKeyDown={onActionsKeyDown}
+        onFocusOut={(event) => {
+          const next = event.relatedTarget as Node | null
+          if (next) {
+            if (!actionsDrawer?.contains(next)) closeActions()
+            return
+          }
+          // Browsers omit relatedTarget when focus leaves the document.
+          // Defer until focus settles so Safari clicks inside the drawer
+          // can still activate their action.
+          queueMicrotask(() => {
+            if (!actionsOpen()) return
+            const activeElement = document.activeElement
+            const documentFocused = document.hasFocus()
+            if (!documentFocused || !actionsDrawer?.contains(activeElement))
+              closeActions(
+                documentFocused &&
+                  (activeElement === document.body ||
+                    activeElement === document.documentElement)
+              )
+          })
+        }}
+      >
+        <div class="preview-drawer-group" role="none">
+          <Show when={!workbookHeader() && discussionScope()}>
+            <DrawerAction
+              icon={<MessagesSquare size={16} aria-hidden="true" />}
+              label={t(msg("Discuss and ask Ditto"))}
+              onSelect={openDiscussion}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              displayKind() === "markdown" &&
+              canEditContent() &&
+              isEditing() &&
+              viewMode() === "preview"
+            }
+          >
+            <DrawerAction
+              icon={<WandSparkles size={16} aria-hidden="true" />}
+              label={t(msg("Edit with Ditto"))}
+              disabled={!assistantBridge()}
+              onSelect={openAssistant}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              displayKind() === "markdown" &&
+              canShowSource()
+            }
+          >
+            <DrawerAction
+              icon="code-mode"
+              label={
+                viewMode() === "source"
+                  ? t(msg("Show visual editor"))
+                  : t(msg("Show file source"))
+              }
+              onSelect={toggleViewModePreservingScroll}
+            />
+          </Show>
+          <Show when={!workbookHeader() && canFullscreen()}>
+            <DrawerAction
+              icon={fullscreen() ? "collapse" : "expand"}
+              label={
+                fullscreen()
+                  ? t(msg("Exit full screen"))
+                  : t(msg("View full screen"))
+              }
+              onSelect={toggleFullscreen}
+            />
+          </Show>
+          <Show when={props.onOpenInLibrary}>
+            {(openInLibrary) => (
+              <DrawerAction
+                icon={<FolderOpen size={16} aria-hidden="true" />}
+                label={t(msg("Open in Library"))}
+                onSelect={() => openInLibrary()()}
+              />
+            )}
+          </Show>
+          <Show when={!workbookHeader()}>
+            <DrawerAction
+              icon="share"
+              label="Share"
+              onSelect={() => openShare()}
+            />
+          </Show>
+          <Show when={sourceMessageID()}>
+            {(pairID) => (
+              <DrawerAction
+                icon="chat"
+                label={t(msg("View source message"))}
+                onSelect={() =>
+                  runAfterSurfaceLeave(() => viewMemory(pairID()))
+                }
+              />
+            )}
+          </Show>
+          <DrawerAction icon="info" label="Details" onSelect={openDetails} />
+          <Show when={editable()}>
+            <DrawerAction
+              icon="edit"
+              label="Rename"
+              onSelect={() => setRenaming(true)}
+            />
+          </Show>
+        </div>
+        <div class="preview-drawer-group" role="none">
+          <Show when={!workbookHeader() && canCopyContent()}>
+            <DrawerAction
+              icon="copy"
+              label="Copy contents"
+              onSelect={() => void copy(draft(), "Contents")}
+            />
+          </Show>
+          <DrawerAction
+            icon="copy"
+            label="Copy path"
+            onSelect={() => void copy(artifact()?.path || title(), "Path")}
+          />
+          <Show when={!workbookHeader() && shareURL()}>
+            {(url) => (
+              <DrawerAction
+                icon="link"
+                label="Copy share link"
+                onSelect={() => void copy(url(), "Share link")}
+              />
+            )}
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              (displayKind() !== "audio" || canDownloadAudio())
+            }
+          >
+            <DrawerAction
+              icon={<Download size={16} aria-hidden="true" />}
+              label="Download"
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              onSelect={() => void download()}
+            />
+          </Show>
+          <Show
+            when={
+              !workbookHeader() &&
+              (displayKind() !== "audio" || canDownloadAudio()) &&
+              openURL()
+            }
+          >
+            {(url) => (
+              <DrawerAction
+                icon={<ExternalLink size={16} aria-hidden="true" />}
+                label="Open in new tab"
+                onSelect={() =>
+                  window.open(url(), "_blank", "noopener,noreferrer")
+                }
+              />
+            )}
+          </Show>
+        </div>
+        <Show when={canRemove()}>
+          <div class="preview-drawer-group" role="none">
+            <DrawerAction
+              icon="trash"
+              label="Delete"
+              danger
+              onSelect={() => {
+                setDeleteError("")
+                setConfirmingDelete(true)
+              }}
+            />
+          </div>
+        </Show>
+      </div>
+    </Show>
+  )
+
+  const WorkbookFileActions = () => {
+    onSettled(() => {
+      setWorkbookHeader(true)
+      return () => {
+        if (!disposed) setWorkbookHeader(false)
+      }
+    })
+    return <>{fileActionsButton()}</>
+  }
+  const workbookHeaderSlots = {
+    fileTitle,
+    fileActions: () => <WorkbookFileActions />,
+    fileMenu: () => <Show when={workbookHeader()}>{fileActionsMenu()}</Show>,
   }
 
   return (
@@ -2332,60 +2708,7 @@ export default function FilePreview(props: {
           />
         </Show>
         <div class="preview-identity">
-          <Show
-            when={renaming()}
-            fallback={
-              <button
-                ref={(element) => {
-                  titleButtonRef = element
-                }}
-                type="button"
-                class="preview-title"
-                disabled={!editable()}
-                title={artifact()?.path || title()}
-                aria-label={
-                  editable() ? `Rename ${title()}` : `File: ${title()}`
-                }
-                onClick={() => {
-                  if (editable()) setRenaming(true)
-                }}
-              >
-                <span class="preview-title-text">{title()}</span>
-                <Show when={editable()}>
-                  <Pencil
-                    class="preview-title-pencil"
-                    size={16}
-                    aria-hidden="true"
-                  />
-                </Show>
-              </button>
-            }
-          >
-            <input
-              ref={(element) => {
-                renameInputRef = element
-              }}
-              class="preview-rename"
-              value={artifact()?.path ?? ""}
-              aria-label="File path"
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault()
-                  returnFocusAfterRename = true
-                  commitRename(event.currentTarget.value)
-                }
-                if (event.key === "Escape") {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  returnFocusAfterRename = true
-                  setRenaming(false)
-                }
-              }}
-              onBlur={(event) => {
-                if (renaming()) commitRename(event.currentTarget.value)
-              }}
-            />
-          </Show>
+          <Show when={!workbookHeader()}>{fileTitle()}</Show>
           <Show when={displayKind() !== "markdown" && status()}>
             {(label) => (
               <span class="preview-status" role="status" aria-live="polite">
@@ -2645,46 +2968,7 @@ export default function FilePreview(props: {
               <BrandIcon name={fullscreen() ? "collapse" : "expand"} />
             </button>
           </Show>
-          <button
-            type="button"
-            class="preview-action"
-            ref={(element) => {
-              actionsTrigger = element
-            }}
-            aria-label={t(msg("More file actions for {{title}}"), {
-              title: title(),
-            })}
-            aria-haspopup="menu"
-            aria-expanded={actionsOpen() ? "true" : "false"}
-            aria-controls={actionsOpen() ? actionsDrawerId : undefined}
-            // Touch may focus the trigger before click, dismissing the drawer.
-            // Preserve the pointer's toggle intent across that focus-out.
-            onPointerDown={(event) => {
-              actionsPointerWasOpen =
-                event.button === 0 ? actionsOpen() : undefined
-            }}
-            onPointerCancel={() => {
-              actionsPointerWasOpen = undefined
-            }}
-            onMouseDown={(event) => event.preventDefault()}
-            onKeyDown={(event) => {
-              actionsPointerWasOpen = undefined
-              if (actionsOpen() && event.key === "Escape") {
-                event.preventDefault()
-                event.stopPropagation()
-                closeActions(true)
-              }
-            }}
-            onClick={() => {
-              const wasOpen = actionsPointerWasOpen ?? actionsOpen()
-              actionsPointerWasOpen = undefined
-              // Closing removes the focused item, so hand focus back here.
-              if (wasOpen) closeActions(true)
-              else setActionsOpen(true)
-            }}
-          >
-            <BrandIcon name="more" />
-          </button>
+          <Show when={!workbookHeader()}>{fileActionsButton()}</Show>
           <Show when={displayKind() === "markdown"}>
             <span
               class="document-header-control"
@@ -2693,183 +2977,7 @@ export default function FilePreview(props: {
           </Show>
         </div>
       </header>
-      <Show when={actionsOpen()}>
-        {/* File actions open as a drawer under the header (like the editor's
-            More tools drawer) rather than a floating menu, grouped by what
-            they do: view and file, copy and export, then delete. */}
-        <div
-          id={actionsDrawerId}
-          class="preview-actions-drawer"
-          role="menu"
-          aria-label={t(msg("File actions"))}
-          ref={(element) => {
-            actionsDrawer = element
-            queueMicrotask(() =>
-              element
-                .querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")
-                ?.focus({ preventScroll: true })
-            )
-          }}
-          onKeyDown={onActionsKeyDown}
-          onFocusOut={(event) => {
-            const next = event.relatedTarget as Node | null
-            if (next) {
-              if (!actionsDrawer?.contains(next)) closeActions()
-              return
-            }
-            // Browsers omit relatedTarget when focus leaves the document.
-            // Defer until focus settles so Safari clicks inside the drawer
-            // can still activate their action.
-            queueMicrotask(() => {
-              if (!actionsOpen()) return
-              const activeElement = document.activeElement
-              const documentFocused = document.hasFocus()
-              if (!documentFocused || !actionsDrawer?.contains(activeElement))
-                closeActions(
-                  documentFocused &&
-                    (activeElement === document.body ||
-                      activeElement === document.documentElement)
-                )
-            })
-          }}
-        >
-          <div class="preview-drawer-group" role="none">
-            <Show when={discussionScope()}>
-              <DrawerAction
-                icon={<MessagesSquare size={16} aria-hidden="true" />}
-                label={t(msg("Discuss and ask Ditto"))}
-                onSelect={openDiscussion}
-              />
-            </Show>
-            <Show
-              when={
-                displayKind() === "markdown" &&
-                canEditContent() &&
-                isEditing() &&
-                viewMode() === "preview"
-              }
-            >
-              <DrawerAction
-                icon={<WandSparkles size={16} aria-hidden="true" />}
-                label={t(msg("Edit with Ditto"))}
-                disabled={!assistantBridge()}
-                onSelect={openAssistant}
-              />
-            </Show>
-            <Show when={displayKind() === "markdown" && canShowSource()}>
-              <DrawerAction
-                icon="code-mode"
-                label={
-                  viewMode() === "source"
-                    ? t(msg("Show visual editor"))
-                    : t(msg("Show file source"))
-                }
-                onSelect={toggleViewModePreservingScroll}
-              />
-            </Show>
-            <Show when={canFullscreen()}>
-              <DrawerAction
-                icon={fullscreen() ? "collapse" : "expand"}
-                label={
-                  fullscreen()
-                    ? t(msg("Exit full screen"))
-                    : t(msg("View full screen"))
-                }
-                onSelect={toggleFullscreen}
-              />
-            </Show>
-            <Show when={props.onOpenInLibrary}>
-              {(openInLibrary) => (
-                <DrawerAction
-                  icon={<FolderOpen size={16} aria-hidden="true" />}
-                  label={t(msg("Open in Library"))}
-                  onSelect={() => openInLibrary()()}
-                />
-              )}
-            </Show>
-            <DrawerAction
-              icon="share"
-              label="Share"
-              onSelect={() => openShare()}
-            />
-            <Show when={sourceMessageID()}>
-              {(pairID) => (
-                <DrawerAction
-                  icon="chat"
-                  label={t(msg("View source message"))}
-                  onSelect={() =>
-                    runAfterSurfaceLeave(() => viewMemory(pairID()))
-                  }
-                />
-              )}
-            </Show>
-            <DrawerAction icon="info" label="Details" onSelect={openDetails} />
-            <Show when={editable()}>
-              <DrawerAction
-                icon="edit"
-                label="Rename"
-                onSelect={() => setRenaming(true)}
-              />
-            </Show>
-          </div>
-          <div class="preview-drawer-group" role="none">
-            <Show when={canCopyContent()}>
-              <DrawerAction
-                icon="copy"
-                label="Copy contents"
-                onSelect={() => void copy(draft(), "Contents")}
-              />
-            </Show>
-            <DrawerAction
-              icon="copy"
-              label="Copy path"
-              onSelect={() => void copy(artifact()?.path || title(), "Path")}
-            />
-            <Show when={shareURL()}>
-              {(url) => (
-                <DrawerAction
-                  icon="link"
-                  label="Copy share link"
-                  onSelect={() => void copy(url(), "Share link")}
-                />
-              )}
-            </Show>
-            <Show when={displayKind() !== "audio" || canDownloadAudio()}>
-              <DrawerAction
-                icon={<Download size={16} aria-hidden="true" />}
-                label="Download"
-                disabled={fileDownload.downloading(artifact()?.id ?? "")}
-                onSelect={() => void download()}
-              />
-            </Show>
-            <Show
-              when={
-                (displayKind() !== "audio" || canDownloadAudio()) && openURL()
-              }
-            >
-              {(url) => (
-                <DrawerAction
-                  icon={<ExternalLink size={16} aria-hidden="true" />}
-                  label="Open in new tab"
-                  onSelect={() =>
-                    window.open(url(), "_blank", "noopener,noreferrer")
-                  }
-                />
-              )}
-            </Show>
-          </div>
-          <Show when={canRemove()}>
-            <div class="preview-drawer-group" role="none">
-              <DrawerAction
-                icon="trash"
-                label="Delete"
-                danger
-                onSelect={() => setConfirmingDelete(true)}
-              />
-            </div>
-          </Show>
-        </div>
-      </Show>
+      <Show when={!workbookHeader()}>{fileActionsMenu()}</Show>
 
       <Show when={detail()?.truncated}>
         <div class="preview-conflict" role="status">
@@ -3058,14 +3166,14 @@ export default function FilePreview(props: {
           <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
             <Loading fallback={<WorkbookLoading />}>
               <WorkbookEditor
-                initialContent={artifact()?.content}
+                initialContent={workbookContent()}
                 artifactId={artifact()?.id}
                 artifactAgentId={artifact()?.agentId}
                 artifactRevision={artifact()?.revision}
                 canSave={canEditContent()}
                 initialURL={
                   safeBrowserURL(
-                    artifact()?.content?.match(
+                    workbookContent()?.match(
                       /^\[workbook-source\]: (https?:\/\/\S+)$/m
                     )?.[1]
                   ) ||
@@ -3076,11 +3184,13 @@ export default function FilePreview(props: {
                     : undefined)
                 }
                 initialFilename={String(
-                  artifact()?.metadata?.workbookFilename ||
-                    artifact()?.title ||
+                  artifact()?.title ||
+                    artifact()?.metadata?.workbookFilename ||
                     "Untitled.xlsx"
                 )}
                 onBack={props.onBack}
+                renamingFile={renaming()}
+                {...workbookHeaderSlots}
               />
             </Loading>
           </Match>
@@ -3125,6 +3235,8 @@ export default function FilePreview(props: {
                 downloading={fileDownload.downloading(file().id)}
                 onDownload={() => void download()}
                 onBack={props.onBack}
+                workbookHeader={workbookHeaderSlots}
+                renamingFile={renaming()}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
                     contentType: file().contentType,
@@ -3269,6 +3381,12 @@ export default function FilePreview(props: {
                 </Show>
               </DialogDescription>
             </DialogHeader>
+            <Show when={deleteError()}>
+              <div role="alert" class="feedback-dialog-error">
+                <TriangleAlert size={20} aria-hidden="true" />
+                <p>{deleteError()}</p>
+              </div>
+            </Show>
             <DialogFooter class="flex-row gap-2 sm:flex-row">
               <Button
                 variant="outline"
@@ -3339,6 +3457,11 @@ function ArtifactPreview(props: {
   downloading?: boolean
   onDownload?: () => void
   onBack?: () => void
+  workbookHeader?: Pick<
+    ComponentProps<typeof WorkbookEditor>,
+    "fileTitle" | "fileActions" | "fileMenu"
+  >
+  renamingFile?: boolean
   onOpenImage: (src: string) => void
 }) {
   const androidRenderingStability = useAndroidRenderingStability()
@@ -3417,8 +3540,10 @@ function ArtifactPreview(props: {
                 openURL()
             )}
             initialFilename={
-              props.artifact.originalFilename || props.artifact.title
+              props.artifact.title || props.artifact.originalFilename
             }
+            renamingFile={props.renamingFile}
+            {...props.workbookHeader}
             onBack={() => {
               if (props.onBack) props.onBack()
               else window.history.back()

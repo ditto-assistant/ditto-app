@@ -651,12 +651,28 @@ try {
     accountSpec?.features?.includes("partner_program")
   ) {
     stage = "partner storefront"
-    await partnerStorefrontSmoke(page, pr, output)
+    const buyer = roster.accounts.find(
+      (a) =>
+        a.handle === "buyer" && a.orgRole === "owner" && a.planTier === "hero"
+    )
+    await partnerStorefrontSmoke(
+      page,
+      pr,
+      output,
+      buyer
+        ? {
+            email: previewTestEmail(scope, buyer.handle),
+            uid: previewTestUID(scope, buyer.handle),
+            password: qaPassword,
+          }
+        : undefined
+    )
     checks.push({
       service: stage,
       status: "pass",
-      detail:
-        "Draft, agent, template, publication, anonymous and signed-in pages, withdrawal",
+      detail: buyer
+        ? "Partner MCP, buyer sign-in, simulated Pro install, buyer-owned Space and agents, withdrawal"
+        : "Draft, agent, template, publication, anonymous and signed-in pages, withdrawal",
     })
   }
   for (const service of ["platform", "admin"]) {

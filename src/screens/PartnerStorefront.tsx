@@ -1,9 +1,13 @@
-import type { PaygQuote } from "@/api/payg"
-import { useQuery } from "@tanstack/solid-query"
+import { type PaygQuote, paygRefill, paygRefillConsent } from "@/api/payg"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { ArrowRight, Lock } from "lucide-solid"
-import { getStorePage, startSetup } from "@/api/partnerStorefront"
+import {
+  getStorePage,
+  installedGraphs,
+  startSetup,
+} from "@/api/partnerStorefront"
 import { StorePitch } from "./StorePitch"
 import "./storefront.css"
 import { Button } from "@/components/ui/button"
@@ -27,14 +31,31 @@ export default function PartnerStorefront() {
   const [busy, setBusy] = createSignal(false)
   const [message, setMessage] = createSignal("")
   const [ready, setReady] = createSignal("")
+  const [personal, setPersonal] = createSignal(false)
+  const client = useQueryClient()
+  const installed = useQuery(() => ({
+    queryKey: ["storefront-spaces", user()?.uid, id(), ready()],
+    enabled: Boolean(user()?.uid && ready() && !personal()),
+    queryFn: () => installedGraphs(user()!.uid),
+    retry: false,
+    gcTime: 0,
+  }))
+  const spaces = () =>
+    queryData(installed)?.knowledgeGraphs.filter(
+      (graph) =>
+        graph.companySlug === ready() &&
+        graph.mode === "company" &&
+        graph.canRead &&
+        graph.isCompanyMain === false &&
+        graph.alias !== ready()
+    ) ?? []
   const [pending, setPending] = createSignal(false)
   const storageKey = () => `storefront:${id()}:${user()?.uid}`
-  const [personal, setPersonal] = createSignal(false)
   const [quote, setQuote] = createSignal<PaygQuote>()
   const [refill, setRefill] = createSignal(false)
   const [limit, setLimit] = createSignal("50")
-  const minimum = () =>
-    Math.max(3250, quote()?.minimumAutoTopupBudgetCents ?? 0)
+  const refillTerms = () => paygRefill(quote())
+  const minimum = () => refillTerms().minimumBudgetCents
   const cap = () => Math.round(Number(limit()) * 100)
   const valid = () =>
     /^\d+(\.\d{1,2})?$/.test(limit()) && cap() >= minimum() && cap() <= 1000000
@@ -89,12 +110,10 @@ export default function PartnerStorefront() {
                   quoteId: currentQuote.quoteId,
                   ...(refill()
                     ? {
-                        autoTopup: {
-                          consent: true,
-                          amountCents: 2500,
-                          thresholdCents: 200,
-                          monthlyBudgetCents: cap(),
-                        },
+                        autoTopup: paygRefillConsent(
+                          paygRefill(currentQuote),
+                          cap()
+                        ),
                       }
                     : {}),
                 }
@@ -124,7 +143,23 @@ export default function PartnerStorefront() {
         }
       } else {
         sessionStorage.removeItem(key)
-        setReady(result.slug)
+        // A deep link can arrive while the previous graph list is still fresh.
+        for (const queryKey of [
+          "accessibleKnowledgeGraphs",
+          "dedicatedGraphs",
+          "companies",
+          "entitlements",
+        ]) {
+          void client.invalidateQueries({
+            queryKey: [queryKey],
+            refetchType: "all",
+          })
+        }
+        if (
+          current === generation &&
+          key === (flex ? personalKey() : storageKey())
+        )
+          setReady(result.slug)
       }
     } catch (error) {
       if (current === generation) setMessage(getErrorMessage(error))
@@ -236,13 +271,34 @@ export default function PartnerStorefront() {
                           ? "Your personal copy is ready"
                           : "Your organization is ready"}
                       </h2>
-                      <Button
-                        onClick={() =>
-                          navigate("/?graph=" + encodeURIComponent(ready()))
-                        }
-                      >
-                        Open workspace <ArrowRight size={16} />
-                      </Button>
+                      <div class="mt-5 min-w-0">
+                        <For each={spaces()}>
+                          {(space) => (
+                            <Button
+                              class="store-button mb-2 w-full break-words"
+                              onClick={() =>
+                                navigate(
+                                  "/?graph=" + encodeURIComponent(space.alias)
+                                )
+                              }
+                            >
+                              Open {space.name || space.alias}{" "}
+                              <ArrowRight size={16} />
+                            </Button>
+                          )}
+                        </For>
+                        <Button
+                          class={
+                            spaces().length ? "w-full" : "store-button w-full"
+                          }
+                          variant={spaces().length ? "outline" : "default"}
+                          onClick={() =>
+                            navigate("/?graph=" + encodeURIComponent(ready()))
+                          }
+                        >
+                          Open workspace <ArrowRight size={16} />
+                        </Button>
+                      </div>
                     </>
                   }
                 >
@@ -320,9 +376,30 @@ export default function PartnerStorefront() {
                                     setRefill(e.currentTarget.checked)
                                   }
                                 />{" "}
-                                Save my card and automatically refill $25 plus
-                                applicable tax when my balance falls below $2
-                                until I turn this off in Billing.
+                                Save my card and automatically{" "}
+                                <Show
+                                  when={refillTerms().feeCents > 0}
+                                  fallback={
+                                    <>
+                                      refill ${refillTerms().amountCents / 100}{" "}
+                                      plus applicable tax
+                                    </>
+                                  }
+                                >
+                                  charge $
+                                  {(
+                                    (refillTerms().amountCents +
+                                      refillTerms().feeCents) /
+                                    100
+                                  ).toFixed(2)}{" "}
+                                  (${refillTerms().amountCents / 100} of credits
+                                  plus a $
+                                  {(refillTerms().feeCents / 100).toFixed(2)}{" "}
+                                  processing fee) plus applicable tax
+                                </Show>{" "}
+                                when my balance falls below $
+                                {refillTerms().thresholdCents / 100} until I
+                                turn this off in Billing.
                               </label>
                               <Show when={refill()}>
                                 <label>
@@ -339,8 +416,8 @@ export default function PartnerStorefront() {
                                   />
                                 </label>
                                 <p>
-                                  Includes tax on refills. Excludes today’s
-                                  deposit and manual purchases. Enter $
+                                  Includes fees and tax on refills. Excludes
+                                  today’s deposit and manual purchases. Enter $
                                   {(minimum() / 100).toFixed(2)} to $10,000.
                                 </p>
                               </Show>

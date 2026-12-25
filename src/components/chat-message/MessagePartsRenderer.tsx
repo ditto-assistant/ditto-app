@@ -13,6 +13,7 @@ import {
   PRConversationCard,
   RecipeApprovalCard,
   SeedMemoriesDisplay,
+  TokenUsageDisplay,
   ToolApprovalCard,
   TweetDraftCard,
   WorkflowRunReportCard,
@@ -106,7 +107,6 @@ import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   formatBlockedSideEffectReason,
   parseBlockedSideEffectToolResult,
@@ -138,9 +138,11 @@ import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
+  CHAT_IMAGE_BUTTON_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ChatImageSlot } from "./ChatImageSlot"
+import { chatImageNames } from "./chatImageNames"
 import { ImageCarousel } from "./ImageCarousel"
 import { WordAttachmentCard } from "./WordAttachmentCard"
 import { MemoryResultCard } from "./MemoryResultCard"
@@ -4606,27 +4608,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       <Show
         when={androidRenderingStability()}
         fallback={
-          <img
-            src={image.content}
-            alt={
-              image.alt ||
-              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-            }
-            loading="lazy"
-            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-            draggable={false}
+          <button
+            type="button"
+            class={CHAT_IMAGE_BUTTON_CLASS}
+            aria-label={chatImageNames([image], t)[0]?.openLabel}
             onClick={(e) => {
               e.stopPropagation()
               openImagePart(image)
             }}
-          />
+          >
+            <img
+              src={image.content}
+              alt={chatImageNames([image], t)[0]?.alt}
+              loading="lazy"
+              class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+              draggable={false}
+            />
+          </button>
         }
       >
         <ChatImageSlot
           image={image}
-          alt={
-            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-          }
+          alt={chatImageNames([image], t)[0]?.alt ?? ""}
           kgID={imageRecoveryKgID()}
           agentId={imageRecoveryAgentId()}
           onImageClick={openImagePart}
@@ -5338,7 +5341,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             >
               <ImageCarousel
                 images={imageParts()}
-                keyPrefix={props.keyPrefix}
                 kgID={imageRecoveryKgID()}
                 agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}

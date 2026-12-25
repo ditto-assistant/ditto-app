@@ -24,7 +24,6 @@ import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
@@ -65,7 +64,6 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
@@ -224,16 +222,17 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
-/** Holds the frame of the agent, chat and task editors while they load. */
+/** Holds the frame of the editors and the subject viewer while they load. */
 const EditorSkeletonModal = (props: {
-  id: (typeof ModalId)["newThread" | "newAgent"]
+  id: (typeof ModalId)["newThread" | "newAgent" | "subjectViewer"]
+  size?: { width: number; height: number }
 }) => {
   const t = useT()
   return (
     <Modal
       id={props.id}
       title={t(msg("Loading…"))}
-      initialSize={{ width: 660, height: 720 }}
+      initialSize={props.size ?? { width: 660, height: 720 }}
     >
       <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
         <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
@@ -261,7 +260,20 @@ const modalRegistry: ModalRegistry = {
     component: () => <MemoryNodeModal />,
   },
   [ModalId.subjectViewer]: {
-    component: () => <SubjectModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/SubjectModal")}
+        fallback={
+          <EditorSkeletonModal
+            id={ModalId.subjectViewer}
+            size={{ width: 540, height: 620 }}
+          />
+        }
+        cacheKey="subject-modal"
+      >
+        {(SubjectModal) => <SubjectModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.personalityAssessments]: {
     component: () => (
@@ -858,7 +870,6 @@ const FullApp = () => {
                             contentProvider={BookmarkProvider}
                           >
                             <SimulatorSnapshotController />
-                            <DesktopCommandController />
                             <WakeWordController />
                             <PlayInstallReferrerConsent />
                             <Show
@@ -1036,11 +1047,5 @@ function SimulatorSnapshotController() {
 
   onSettled(() => installSimulatorHooks(threads, queryClient, owner))
 
-  return null
-}
-
-function DesktopCommandController() {
-  const { setActiveThreadId } = useThreads()
-  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

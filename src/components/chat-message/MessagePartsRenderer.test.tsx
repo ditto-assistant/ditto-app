@@ -230,6 +230,7 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
@@ -3481,6 +3482,7 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(button)
     flush()
     expect(button).toBeDisabled()
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalled())
     expect(wordDownloadMock).toHaveBeenCalledExactlyOnceWith(
       wordPart.content,
       wordPart.originalFilename
@@ -3675,6 +3677,58 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
     flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
+  })
+
+  it("makes a plain single image focusable and preserves its lightbox action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="single"
+        parts={[{ type: "image", content: "/plain.png", alt: "Plain image" }]}
+      />
+    ))
+    const opener = screen.getByRole("button", {
+      name: "Open image: Plain image",
+    })
+    opener.focus()
+    expect(opener).toHaveFocus()
+    fireEvent.click(opener)
+    expect(mockHandleImageClick).toHaveBeenCalledWith("/plain.png")
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ originalFilename: "green.png" }, "Open image: green.png", "green.png"],
+    [{}, "Open image attachment", "Image"],
+  ])("names a sent picture without alt text (%o)", (part, label, alt) => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="in"
+        parts={[{ type: "image", content: "/sent.png", ...part }]}
+      />
+    ))
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument()
+    expect(screen.getByAltText(alt)).toBeInTheDocument()
+  })
+
+  it("keeps an artifact-backed single image on the file preview route", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="saved"
+        parts={[
+          {
+            type: "image",
+            content: "/saved.png",
+            alt: "Saved image",
+            artifactId: "saved-artifact",
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open image: Saved image" })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("saved-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
   })
 
   it("reserves a fixed frame for single image attachments", () => {

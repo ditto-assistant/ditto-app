@@ -518,9 +518,9 @@
       "hash": "ac1de1eeec0b81f7",
       "source": "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
     },
-    "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.": {
-      "hash": "e5e2dcb74345af13",
-      "source": "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+    "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": {
+      "hash": "70481ddd00dcd184",
+      "source": "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
     },
     "{{count}} orphaned subjects": {
       "hash": "2a00d4ced1e6a293",
@@ -3626,10 +3626,6 @@
       "hash": "94091a802f914008",
       "source": "Export failed: {{message}}"
     },
-    "Export failed.": {
-      "hash": "307cfd717ce3d895",
-      "source": "Export failed."
-    },
     "Export is not available right now. Try again later.": {
       "hash": "8905c86665fdd56a",
       "source": "Export is not available right now. Try again later."
@@ -6062,17 +6058,9 @@
       "hash": "b2d2d74574bb6ac1",
       "source": "Remove {{name}}?"
     },
-    "Remove audio": {
-      "hash": "4a4c9e8ddf9dff41",
-      "source": "Remove audio"
-    },
     "Remove connection from {{from}} to {{to}}": {
       "hash": "92cd61f3e77317c6",
       "source": "Remove connection from {{from}} to {{to}}"
-    },
-    "Remove document": {
-      "hash": "e17eb479943674a9",
-      "source": "Remove document"
     },
     "Remove friend": {
       "hash": "f2c4fc85b7897909",
@@ -11597,6 +11585,18 @@
     "Uploaded": {
       "hash": "3cc3767e7032c703",
       "source": "Uploaded"
+    },
+    "Uploaded {{count}} files": {
+      "hash": "785113f7f50979de",
+      "source": "Uploaded {{count}} files"
+    },
+    "Uploaded {{name}}": {
+      "hash": "1ae0c1ed56efe23f",
+      "source": "Uploaded {{name}}"
+    },
+    "Uploaded {{name}} and queued indexing for Course Coach": {
+      "hash": "852b7d6b478e0800",
+      "source": "Uploaded {{name}} and queued indexing for Course Coach"
     },
     "Uploading": {
       "hash": "8b898ca34ce71371",
@@ -21134,10 +21134,6 @@
       "hash": "3a1a39accc2e5886",
       "source": "Actual size (1)"
     },
-    "Add {{name}} to Favorites": {
-      "hash": "3e19e77b0c29ab01",
-      "source": "Add {{name}} to Favorites"
-    },
     "Add a login": {
       "hash": "366e8aa8a3b10569",
       "source": "Add a login"
@@ -26598,10 +26594,6 @@
       "hash": "500de2b4f32b66b6",
       "source": "Remove {{name}} from comparison"
     },
-    "Remove {{name}} from Favorites": {
-      "hash": "7e55ce0a95fc8a41",
-      "source": "Remove {{name}} from Favorites"
-    },
     "Remove {{name}} from this Space?": {
       "hash": "02d7aa0ac07d15a4",
       "source": "Remove {{name}} from this Space?"
@@ -29073,10 +29065,6 @@
     "Your invite counted": {
       "hash": "1d88d6de8d1c635b",
       "source": "Your invite counted"
-    },
-    "Your invite counts when they actually use it.": {
-      "hash": "f65079f166d75064",
-      "source": "Your invite counts when they actually use it."
     },
     "Your invite link": {
       "hash": "1ed61b786730c464",
@@ -31633,6 +31621,10 @@
     "Favorite": {
       "hash": "ea713ecd8537f77e",
       "source": "Favorite"
+    },
+    "Favorite {{name}}": {
+      "source": "Favorite {{name}}",
+      "hash": "5215147abe025660"
     },
     "Feedback not sent": {
       "hash": "27f625e25d0b5247",
@@ -44858,6 +44850,10 @@
       "source": "{{count}}+ apps connected",
       "hash": "884b156efd8a10ba"
     },
+    "{{count}}+ results": {
+      "source": "{{count}}+ results",
+      "hash": "d1fd888f54ebec0d"
+    },
     "{{title}}. Exact values and sources are in the data table below.": {
       "source": "{{title}}. Exact values and sources are in the data table below.",
       "hash": "d9163fd9a8fa860c"
@@ -45642,9 +45638,9 @@
       "hash": "61f5746e6c6a9df6",
       "source": "An agent asked Ditto this over MCP. It is kept out of the chat so the conversation stays yours."
     },
-    "An agent saved this to memory. It is kept out of the chat so the conversation stays yours.": {
-      "hash": "4cc9752fec3f33f2",
-      "source": "An agent saved this to memory. It is kept out of the chat so the conversation stays yours."
+    "This was saved to memory from outside this conversation, so it is kept out of the chat.": {
+      "hash": "3428b70558e687c0",
+      "source": "This was saved to memory from outside this conversation, so it is kept out of the chat."
     },
     "MCP exchanges and memories saved by an agent now appear as compact notes in the conversation. Choose the view action to inspect the full exchange or memory in a modal, keeping the transcript easier to scan.": {
       "hash": "254d0136425d69b1",
@@ -54689,6 +54685,10 @@
     "{{count}} updated": {
       "hash": "e120226816b43467",
       "source": "{{count}} updated"
+    },
+    "{{name}} ({{n}} of {{total}})": {
+      "hash": "ae46614c6d648b06",
+      "source": "{{name}} ({{n}} of {{total}})"
     },
     "{{name}} actions": {
       "hash": "67f4f83d6322e443",
@@ -78810,9 +78810,21 @@
       "hash": "ff752fb5ffbdee13",
       "source": "Partner storefronts can now showcase real agents, connector branding, interactive examples, and customer quotes to help you see what each agent can do."
     },
-    "Paste an issue, PR or screenshot URL": {
-      "hash": "2cfb4446eb73249b",
-      "source": "Paste an issue, PR or screenshot URL"
+    "Paste an issue, PR or to-do link": {
+      "hash": "6b7ae5b9d91e8cd5",
+      "source": "Paste an issue, PR or to-do link"
+    },
+    "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here.": {
+      "hash": "4053c2669a6acaba",
+      "source": "This link can't be added. Use a web page, such as an issue, pull request or document, or another to-do in this Space. Image files, meeting links, sign-in links and other Ditto pages don't work here."
+    },
+    "You can only link to another to-do that's in the same Space.": {
+      "hash": "92e626b14e26147f",
+      "source": "You can only link to another to-do that's in the same Space."
+    },
+    "This to-do has as many links as it can hold. Remove one to add another.": {
+      "hash": "4bab20ace4fccda3",
+      "source": "This to-do has as many links as it can hold. Remove one to add another."
     },
     "Project key": {
       "hash": "d37b096aaf1539fa",
@@ -82845,6 +82857,1454 @@
     "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app.": {
       "hash": "30eb5b7f0ebaac52",
       "source": "When you connect an app from a chat card, workflow, or template setup, Ditto now completes the sign-in when you return to the app."
+    },
+    "A clearer desktop chat layout": {
+      "source": "A clearer desktop chat layout",
+      "hash": "c588a6191ea8e99e"
+    },
+    "A more consistent setup experience": {
+      "source": "A more consistent setup experience",
+      "hash": "8d516db823374f5a"
+    },
+    "A more responsive chat experience": {
+      "source": "A more responsive chat experience",
+      "hash": "4a5c8146efe3ef13"
+    },
+    "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.": {
+      "source": "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching.",
+      "hash": "aaabd1ba64329da7"
+    },
+    "Add a card": {
+      "source": "Add a card",
+      "hash": "be8f51d20dd8988c"
+    },
+    "Add a card for when your free credits run out?": {
+      "source": "Add a card for when your free credits run out?",
+      "hash": "a0d032f342fa0cd3"
+    },
+    "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.": {
+      "source": "After setting up through a partner, you can open your delivered Space right away. Ditto refreshes your saved access in the background so the Space is ready to use without waiting for the refresh.",
+      "hash": "083795a7bdbec14d"
+    },
+    "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up.": {
+      "source": "An onboarding card can guide eligible web accounts through saving a payment method and choosing auto top-up. You can skip either step, and the card doesn’t appear for native apps, paying accounts, or accounts that already have a card or auto top-up.",
+      "hash": "742dbf3ed2fdd1ff"
+    },
+    "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type.": {
+      "source": "Attach SRT and WebVTT subtitle files in chat. Ditto now routes subtitle files, conversation exports, and JSON files to the right place based on their type.",
+      "hash": "e771c3572fe45c12"
+    },
+    "Auto top-up is on. Change it anytime in Settings › Usage.": {
+      "source": "Auto top-up is on. Change it anytime in Settings › Usage.",
+      "hash": "8f7a748a89a6d9ec"
+    },
+    "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.": {
+      "source": "Auto-top-up is off because your saved refill amount is below the minimum. Check the amount and turn auto-top-up back on.",
+      "hash": "ad6f763e86fdd619"
+    },
+    "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.": {
+      "source": "By turning it on, you authorize Ditto to charge your saved card automatically, including while you're away, up to {0} each calendar month, tax included. Change it or turn it off anytime in Settings › Usage.",
+      "hash": "970139f42681e664"
+    },
+    "Card saved. Turn on auto top-up?": {
+      "source": "Card saved. Turn on auto top-up?",
+      "hash": "0ed9aeb2e5931e7d"
+    },
+    "Choose $5 top-ups": {
+      "source": "Choose $5 top-ups",
+      "hash": "31614ece3b4da7b7"
+    },
+    "Choose built-in tools with confidence": {
+      "source": "Choose built-in tools with confidence",
+      "hash": "583ece3ebbb4da86"
+    },
+    "Clear passphrases and recovery codes after use": {
+      "source": "Clear passphrases and recovery codes after use",
+      "hash": "153e30e7d71d5c0d"
+    },
+    "Clicking in the message box to start typing no longer inserts a follow-up suggestion into your draft.": {
+      "source": "Clicking in the message box to start typing no longer inserts a follow-up suggestion into your draft.",
+      "hash": "7297bd7b94d5ed50"
+    },
+    "Continue after stopping a reply": {
+      "source": "Continue after stopping a reply",
+      "hash": "42bf3e0b80792bce"
+    },
+    "Couldn't load older notifications.": {
+      "source": "Couldn't load older notifications.",
+      "hash": "4ad31aa8ee6fb77c"
+    },
+    "Couldn't open card setup": {
+      "source": "Couldn't open card setup",
+      "hash": "c3b1ac30e6698163"
+    },
+    "Couldn't turn on auto top-up": {
+      "source": "Couldn't turn on auto top-up",
+      "hash": "d4df0cb7053a2974"
+    },
+    "Deleted or restored agents now disappear from the Archive list right away.": {
+      "source": "Deleted or restored agents now disappear from the Archive list right away.",
+      "hash": "6fbec8b824f32c68"
+    },
+    "Ditto asks for a name before creating an agent, so an unnamed draft won’t appear in your sidebar.": {
+      "source": "Ditto asks for a name before creating an agent, so an unnamed draft won’t appear in your sidebar.",
+      "hash": "156e1f74066322e7"
+    },
+    "Ditto now forgets passphrases and recovery codes when the request that needed them is finished.": {
+      "source": "Ditto now forgets passphrases and recovery codes when the request that needed them is finished.",
+      "hash": "35403fa25edd41dd"
+    },
+    "Ditto validates private memory data more efficiently and copies it in larger batches, reducing how often the full vault needs to be saved again.": {
+      "source": "Ditto validates private memory data more efficiently and copies it in larger batches, reducing how often the full vault needs to be saved again.",
+      "hash": "de9e1e4c44482661"
+    },
+    "Download images from chat on desktop": {
+      "source": "Download images from chat on desktop",
+      "hash": "b5cce61bc61f1ccd"
+    },
+    "Each charge includes a {0} processing fee, which adds no credits.": {
+      "source": "Each charge includes a {0} processing fee, which adds no credits.",
+      "hash": "2ded484750d4f20a"
+    },
+    "Each refill: {0} of credits, {1} charged each time, plus tax.": {
+      "source": "Each refill: {0} of credits, {1} charged each time, plus tax.",
+      "hash": "dd7af7afd492b142"
+    },
+    "Find microphone settings on desktop": {
+      "source": "Find microphone settings on desktop",
+      "hash": "c44a86618fdc1606"
+    },
+    "For accounts included in the setup rollout, Ditto now keeps the assigned setup experience consistent as you move through onboarding, even if the page reloads or you return later. The experience remains available only when enabled for your account.": {
+      "source": "For accounts included in the setup rollout, Ditto now keeps the assigned setup experience consistent as you move through onboarding, even if the page reloads or you return later. The experience remains available only when enabled for your account.",
+      "hash": "5dcb749f81946440"
+    },
+    "Get back to your plan details": {
+      "source": "Get back to your plan details",
+      "hash": "b53ad42c242d1239"
+    },
+    "Get clearer help with device features": {
+      "source": "Get clearer help with device features",
+      "hash": "7660a6ced85e7c7a"
+    },
+    "Get guided billing setup after your first useful reply": {
+      "source": "Get guided billing setup after your first useful reply",
+      "hash": "24c773c2436720c1"
+    },
+    "Get started with partner Spaces": {
+      "source": "Get started with partner Spaces",
+      "hash": "cd8b8744595cd4ae"
+    },
+    "Get to Models and Connectors sooner": {
+      "source": "Get to Models and Connectors sooner",
+      "hash": "6375dc15589f63eb"
+    },
+    "I authorize Ditto to charge my saved payment method {0} plus tax for each {1} refill automatically, including while I am away, up to the monthly budget I set.": {
+      "source": "I authorize Ditto to charge my saved payment method {0} plus tax for each {1} refill automatically, including while I am away, up to the monthly budget I set.",
+      "hash": "c5d1cad6fe5bd222"
+    },
+    "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills (plus tax) when my balance drops below {2}, up to my monthly refill cap including fees and tax.": {
+      "source": "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills (plus tax) when my balance drops below {2}, up to my monthly refill cap including fees and tax.",
+      "hash": "1d3a7fc87dd1a10f"
+    },
+    "If Ditto can’t access your microphone, its recovery guidance now points you to your system settings, including during live dictation.": {
+      "source": "If Ditto can’t access your microphone, its recovery guidance now points you to your system settings, including during live dictation.",
+      "hash": "6972e1e9da85faaa"
+    },
+    "If you try to send a message without a connection, it stays in the composer instead of appearing as if a reply is underway.": {
+      "source": "If you try to send a message without a connection, it stays in the composer instead of appearing as if a reply is underway.",
+      "hash": "bca4dccf8fba54cf"
+    },
+    "Keep chat details and notifications beside your chat": {
+      "source": "Keep chat details and notifications beside your chat",
+      "hash": "5d0a13b8b50ca47e"
+    },
+    "Keep chats and agents on track": {
+      "source": "Keep chats and agents on track",
+      "hash": "696b17aa8ca7cc8a"
+    },
+    "Keep escaped text intact in PDF exports": {
+      "source": "Keep escaped text intact in PDF exports",
+      "hash": "e10dade4c5cfc71f"
+    },
+    "Keep file previews focused after a reply": {
+      "source": "Keep file previews focused after a reply",
+      "hash": "5ccaf8154fd4495f"
+    },
+    "Keep follow-up suggestions out of your draft": {
+      "source": "Keep follow-up suggestions out of your draft",
+      "hash": "02123cdd9ae0d1a2"
+    },
+    "Keep keyboard search selection steady": {
+      "source": "Keep keyboard search selection steady",
+      "hash": "0b0ce40570d8293c"
+    },
+    "Keep more of your text in PDF exports": {
+      "source": "Keep more of your text in PDF exports",
+      "hash": "52938c58d5df00a2"
+    },
+    "Keep the iPhone keyboard open while composing": {
+      "source": "Keep the iPhone keyboard open while composing",
+      "hash": "40e529a1a975986e"
+    },
+    "Keep the same setup path as you continue": {
+      "source": "Keep the same setup path as you continue",
+      "hash": "c16473b9876055d3"
+    },
+    "Keep your message draft focused": {
+      "source": "Keep your message draft focused",
+      "hash": "2b50c3fd0a096bfb"
+    },
+    "Keep your message when you’re offline": {
+      "source": "Keep your message when you’re offline",
+      "hash": "93e59bace77e8143"
+    },
+    "Keep your voice preview while searching settings": {
+      "source": "Keep your voice preview while searching settings",
+      "hash": "69ef2ce434531e96"
+    },
+    "Keyboard shortcuts you record now work in the web and desktop apps. A shortcut you assign to Settings also replaces the default desktop menu shortcut.": {
+      "source": "Keyboard shortcuts you record now work in the web and desktop apps. A shortcut you assign to Settings also replaces the default desktop menu shortcut.",
+      "hash": "89cfc54f6cdf5310"
+    },
+    "Make keyboard shortcuts your own": {
+      "source": "Make keyboard shortcuts your own",
+      "hash": "4db5efe592556550"
+    },
+    "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.": {
+      "source": "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+      "hash": "3de787ae0c7048be"
+    },
+    "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC). Change or turn off anytime below.": {
+      "source": "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC). Change or turn off anytime below.",
+      "hash": "01cc3a8b234eb64c"
+    },
+    "Monthly refill cap must cover one refill with its processing fee ({{amount}}).": {
+      "source": "Monthly refill cap must cover one refill with its processing fee ({{amount}}).",
+      "hash": "3cad67a89ff7c17c"
+    },
+    "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys.": {
+      "source": "Moving the pointer over search results no longer changes the result selected with your keyboard, so you can continue navigating with the arrow keys.",
+      "hash": "0e77ed5154deb110"
+    },
+    "Name an agent before creating it": {
+      "source": "Name an agent before creating it",
+      "hash": "21032a499c0a7041"
+    },
+    "Navigate chat lists with your keyboard": {
+      "source": "Navigate chat lists with your keyboard",
+      "hash": "2dc81be3fe994ae2"
+    },
+    "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.": {
+      "source": "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.",
+      "hash": "69b3180cbbcdb078"
+    },
+    "On desktop, chat details and notifications open in docked panels beside the conversation, which makes room for the chat and keeps other pages in place. The clear header lets the conversation use more of the window, while phones and tablets keep their familiar drawer layout.": {
+      "source": "On desktop, chat details and notifications open in docked panels beside the conversation, which makes room for the chat and keeps other pages in place. The clear header lets the conversation use more of the window, while phones and tablets keep their familiar drawer layout.",
+      "hash": "da8f0c9e6e548d88"
+    },
+    "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window.": {
+      "source": "On desktop, Ditto links now open in the window where you’re signed in, so you can continue without losing your place in another window.",
+      "hash": "03a01638630420da"
+    },
+    "Open chat image previews with the keyboard": {
+      "source": "Open chat image previews with the keyboard",
+      "hash": "4b3ff5434e02894a"
+    },
+    "Open Ditto links in your current window": {
+      "source": "Open Ditto links in your current window",
+      "hash": "2439eb4fb65bfa60"
+    },
+    "Open image: {{name}}": {
+      "source": "Open image: {{name}}",
+      "hash": "6753500354464b80"
+    },
+    "Open plans from paid feature prompts": {
+      "source": "Open plans from paid feature prompts",
+      "hash": "7cdbc2ed9717dcf1"
+    },
+    "Open Settings lists more quickly": {
+      "source": "Open Settings lists more quickly",
+      "hash": "f19dd6cc215d6301"
+    },
+    "Open your Space after partner setup": {
+      "source": "Open your Space after partner setup",
+      "hash": "f73cc0ae69e6c795"
+    },
+    "PDF exports now preserve text such as “&lt;b&gt;” instead of removing it as markup, and avoid decoding escaped text more than once.": {
+      "source": "PDF exports now preserve text such as “&lt;b&gt;” instead of removing it as markup, and avoid decoding escaped text more than once.",
+      "hash": "2de3cbaec6f7e5e1"
+    },
+    "PDF exports now retain accented letters and common punctuation instead of dropping them. Characters a PDF can’t display now get a printable substitute rather than disappearing.": {
+      "source": "PDF exports now retain accented letters and common punctuation instead of dropping them. Characters a PDF can’t display now get a printable substitute rather than disappearing.",
+      "hash": "2178ab8d513f8de2"
+    },
+    "Play chat videos and audio when you’re ready": {
+      "source": "Play chat videos and audio when you’re ready",
+      "hash": "f01dae202f27146c"
+    },
+    "Play video: {{name}}": {
+      "source": "Play video: {{name}}",
+      "hash": "d2e1da39f3d14d09"
+    },
+    "Preserve accented characters in PDFs": {
+      "source": "Preserve accented characters in PDFs",
+      "hash": "b6a639e8080bc5b2"
+    },
+    "Protect sensitive information": {
+      "source": "Protect sensitive information",
+      "hash": "ab8d170e51263e6a"
+    },
+    "Refill amount must be a whole dollar from {{min}} to $1,000.": {
+      "source": "Refill amount must be a whole dollar from {{min}} to $1,000.",
+      "hash": "d7205bff0c648d49"
+    },
+    "Refresh the Archive when agents change": {
+      "source": "Refresh the Archive when agents change",
+      "hash": "d87c7adf0cf23b98"
+    },
+    "Remote browser changed. Try copying again.": {
+      "source": "Remote browser changed. Try copying again.",
+      "hash": "07f18e8e88aaf473"
+    },
+    "Remote browser changed. Try pasting again.": {
+      "source": "Remote browser changed. Try pasting again.",
+      "hash": "4e5a2c741cc03bd0"
+    },
+    "Resize notifications": {
+      "source": "Resize notifications",
+      "hash": "b9dfb86ab1affb1c"
+    },
+    "Review app access before connecting": {
+      "source": "Review app access before connecting",
+      "hash": "ca67a8b0658a75e2"
+    },
+    "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name.": {
+      "source": "Save files from Ditto on iOS and Android. Ditto puts them in the app’s Documents folder and preserves each file extension when it shortens a long name.",
+      "hash": "7a63465446f3a30d"
+    },
+    "Save files from the mobile app": {
+      "source": "Save files from the mobile app",
+      "hash": "804aa3d29d19a938"
+    },
+    "Save workbook changes more reliably, and use keyboard commands to save a workbook or find text in a document.": {
+      "source": "Save workbook changes more reliably, and use keyboard commands to save a workbook or find text in a document.",
+      "hash": "1c626e63f82d1002"
+    },
+    "Save workbooks and find text with the keyboard": {
+      "source": "Save workbooks and find text with the keyboard",
+      "hash": "583a13b7f8256371"
+    },
+    "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.": {
+      "source": "Saving a card never enables charges. Next, you can choose whether to turn on auto top-up. Stripe stores the card.",
+      "hash": "ea62ccf9ee370984"
+    },
+    "See agent task updates with less waiting": {
+      "source": "See agent task updates with less waiting",
+      "hash": "b0c2a954e1d06ce3"
+    },
+    "See clearer notifications for shared Spaces": {
+      "source": "See clearer notifications for shared Spaces",
+      "hash": "9454cf957be30f31"
+    },
+    "See each built-in app’s name": {
+      "source": "See each built-in app’s name",
+      "hash": "62610b4b103abdf8"
+    },
+    "Send subtitle files in chat": {
+      "source": "Send subtitle files in chat",
+      "hash": "0482610b7316a5ca"
+    },
+    "Set auto top-ups to $5": {
+      "source": "Set auto top-ups to $5",
+      "hash": "f293ac0b9b9e7369"
+    },
+    "Show the real sender and message": {
+      "source": "Show the real sender and message",
+      "hash": "9574446fb62c7a50"
+    },
+    "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback.": {
+      "source": "Some chat videos and audio now show a play button instead of downloading as they approach the screen. Tap to fetch and start playback.",
+      "hash": "3b4add0cb6a217b0"
+    },
+    "Subtitle uploads are disabled for this account.": {
+      "source": "Subtitle uploads are disabled for this account.",
+      "hash": "9571513d77c694af"
+    },
+    "Sync and copy private memories with less waiting": {
+      "source": "Sync and copy private memories with less waiting",
+      "hash": "fc2366c27ec42db6"
+    },
+    "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears.": {
+      "source": "Tapping the message box at the bottom of the chat no longer closes the iPhone keyboard after it appears.",
+      "hash": "c63cf3453dcf1b04"
+    },
+    "The agent tool picker now labels each built-in app with its own name instead of showing “Ditto tools” for every group. Tool switches also identify the app they come from.": {
+      "source": "The agent tool picker now labels each built-in app with its own name instead of showing “Ditto tools” for every group. Tool switches also identify the app they come from.",
+      "hash": "e20e37f67c3e79f0"
+    },
+    "The charge includes a {0} processing fee, which adds no credits.": {
+      "source": "The charge includes a {0} processing fee, which adds no credits.",
+      "hash": "d95e8000eb04f302"
+    },
+    "The chat row menu now works with the keyboard, including actions to pin, unarchive, and make a workflow.": {
+      "source": "The chat row menu now works with the keyboard, including actions to pin, unarchive, and make a workflow.",
+      "hash": "dd182b34e417558f"
+    },
+    "The consent screen makes the app identity and requested permissions clearer when you connect an account.": {
+      "source": "The consent screen makes the app identity and requested permissions clearer when you connect an account.",
+      "hash": "0416470d22006cb2"
+    },
+    "The Ditto bot is unavailable for this account.": {
+      "source": "The Ditto bot is unavailable for this account.",
+      "hash": "9ac540a19cc733ac"
+    },
+    "The Models list now appears sooner and fills in the remaining options as you browse. Reopening Connectors is also smoother, so you can get back to managing your apps with less waiting.": {
+      "source": "The Models list now appears sooner and fills in the remaining options as you browse. Reopening Connectors is also smoother, so you can get back to managing your apps with less waiting.",
+      "hash": "50d462f2efce73f7"
+    },
+    "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": {
+      "source": "This limit caps what auto-top-up charges your card each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.",
+      "hash": "d8c52ea799b2e18f"
+    },
+    "Top-ups must be whole dollars from {0} to $1,000. Your monthly limit must cover at least one top-up, up to $10,000.": {
+      "source": "Top-ups must be whole dollars from {0} to $1,000. Your monthly limit must cover at least one top-up, up to $10,000.",
+      "hash": "41ccafb07dfc5c68"
+    },
+    "Try again on a stopped reply": {
+      "source": "Try again on a stopped reply",
+      "hash": "21d164459d7d56d8"
+    },
+    "Turn on auto top-up": {
+      "source": "Turn on auto top-up",
+      "hash": "e3b1279213dea276"
+    },
+    "Use chat row actions without a mouse": {
+      "source": "Use chat row actions without a mouse",
+      "hash": "445d80888a7ba800"
+    },
+    "Use your recorded shortcuts": {
+      "source": "Use your recorded shortcuts",
+      "hash": "9e13d49cd313dbfc"
+    },
+    "View plans": {
+      "source": "View plans",
+      "hash": "a72e2bd3e148c05e"
+    },
+    "When a paid feature prompts you to review plans, you can now open the plan options directly. If you need to leave to complete sign-in, Ditto refreshes your plan access when you return so you can continue.": {
+      "source": "When a paid feature prompts you to review plans, you can now open the plan options directly. If you need to leave to complete sign-in, Ditto refreshes your plan access when you return so you can continue.",
+      "hash": "29d0ebeb9d4afdb3"
+    },
+    "When Ditto’s updated image viewer is available on Android, images follow the same keyboard tab order as the rest of the chat.": {
+      "source": "When Ditto’s updated image viewer is available on Android, images follow the same keyboard tab order as the rest of the chat.",
+      "hash": "5e56d9128cdb623e"
+    },
+    "When supported for your account, you can choose $5 automatic credit refills. Before you authorize a refill, Ditto shows the full charge, including the processing fee, and asks you to confirm if that charge changes.": {
+      "source": "When supported for your account, you can choose $5 automatic credit refills. Before you authorize a refill, Ditto shows the full charge, including the processing fee, and asks you to confirm if that charge changes.",
+      "hash": "994ca21dbdf5ee53"
+    },
+    "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file.": {
+      "source": "When you send a reply while a file preview is open, the preview keeps its focus so you can continue working with the file.",
+      "hash": "01bcfb84c9c0aef8"
+    },
+    "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).": {
+      "source": "When your balance falls below the threshold, add your chosen amount. The monthly limit includes fees and tax and resets on the first day of each month (UTC).",
+      "hash": "1232e7883adb5501"
+    },
+    "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.": {
+      "source": "When your balance is below {0}, Ditto adds {1} of credits so your work keeps going, up to {2} a month.",
+      "hash": "ca16eea90420e36c"
+    },
+    "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.": {
+      "source": "While an agent task is running, Ditto reuses activity it has already loaded and checks only for newer events, making task updates more efficient.",
+      "hash": "076f48de5a086cd8"
+    },
+    "Work with files and media more smoothly": {
+      "source": "Work with files and media more smoothly",
+      "hash": "4b47f93c32e3bc18"
+    },
+    "Work with files more easily": {
+      "source": "Work with files more easily",
+      "hash": "fcaf850c3755c7d3"
+    },
+    "Work with private memories more efficiently": {
+      "source": "Work with private memories more efficiently",
+      "hash": "4d834d5839250e23"
+    },
+    "You can now download images shown inline in chat.": {
+      "source": "You can now download images shown inline in chat.",
+      "hash": "a0766e2c5fe553b6"
+    },
+    "You can retry the latest reply you stopped, just as you can retry a reply that failed. The partial answer stays in the conversation in case you want to keep it.": {
+      "source": "You can retry the latest reply you stopped, just as you can retry a reply that failed. The partial answer stays in the conversation in case you want to keep it.",
+      "hash": "92674fb5d49fc4f7"
+    },
+    "You're offline. Your message is still in the box; send it when you reconnect.": {
+      "source": "You're offline. Your message is still in the box; send it when you reconnect.",
+      "hash": "a068f6cb8df68f7c"
+    },
+    "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.": {
+      "source": "Your balance is {0}, so your card is charged {1} plus any tax as soon as you turn this on.",
+      "hash": "3fc6ea92ca0ac3df"
+    },
+    "Your refills have no processing fee. Changing the top-up amount adds one.": {
+      "source": "Your refills have no processing fee. Changing the top-up amount adds one.",
+      "hash": "e5c83eae48b4d238"
+    },
+    "A more familiar chat details panel": {
+      "hash": "3bc974a14102986b",
+      "source": "A more familiar chat details panel"
+    },
+    "An agent’s updated name and description now appear in the sidebar as soon as you save your changes.": {
+      "hash": "764a6e935861843a",
+      "source": "An agent’s updated name and description now appear in the sidebar as soon as you save your changes."
+    },
+    "Chat details now match the look of the left sidebar and bring Files, Links, and Media into one set of tabs. Search results appear as you type, making it easier to find something shared in the conversation.": {
+      "hash": "85ee10c10ebfb766",
+      "source": "Chat details now match the look of the left sidebar and bring Files, Links, and Media into one set of tabs. Search results appear as you type, making it easier to find something shared in the conversation."
+    },
+    "Find and manage your notifications": {
+      "hash": "648e834ddabfa5ac",
+      "source": "Find and manage your notifications"
+    },
+    "Find files, links, and media together": {
+      "hash": "98e51248b170049c",
+      "source": "Find files, links, and media together"
+    },
+    "Hide camera controls when they aren’t available": {
+      "hash": "5fe258e4267763a4",
+      "source": "Hide camera controls when they aren’t available"
+    },
+    "If you stop reconnecting an app, Ditto keeps the account you already saved. If an account remains stuck connecting, you can start reconnecting it from chat.": {
+      "hash": "e2617f71a635ab98",
+      "source": "If you stop reconnecting an app, Ditto keeps the account you already saved. If an account remains stuck connecting, you can start reconnecting it from chat."
+    },
+    "Keep connected apps and agents up to date": {
+      "hash": "7b77d3687213b031",
+      "source": "Keep connected apps and agents up to date"
+    },
+    "Keep saved accounts when you stop reconnecting": {
+      "hash": "24e478a2d013ecef",
+      "source": "Keep saved accounts when you stop reconnecting"
+    },
+    "Keep typing to search this chat.": {
+      "hash": "1265b9753e5d0bc9",
+      "source": "Keep typing to search this chat."
+    },
+    "Keep your network and device controls clear": {
+      "hash": "e5e7c3c312aa6946",
+      "source": "Keep your network and device controls clear"
+    },
+    "Keep your own network outside the residential tunnel": {
+      "hash": "407aada37913aa4f",
+      "source": "Keep your own network outside the residential tunnel"
+    },
+    "Links sent in this chat will appear here.": {
+      "hash": "f2a65ced1e7704c7",
+      "source": "Links sent in this chat will appear here."
+    },
+    "Live Mode no longer shows camera actions when your desktop can’t use a camera.": {
+      "hash": "6307f2c47c5b42b2",
+      "source": "Live Mode no longer shows camera actions when your desktop can’t use a camera."
+    },
+    "Load more files": {
+      "hash": "5c455f6d7ca7799d",
+      "source": "Load more files"
+    },
+    "Loading links…": {
+      "hash": "8662575b9c7b7767",
+      "source": "Loading links…"
+    },
+    "No files in the loaded messages.": {
+      "hash": "c1827895f290140a",
+      "source": "No files in the loaded messages."
+    },
+    "No links in the loaded messages.": {
+      "hash": "62a75a2d97bf8c32",
+      "source": "No links in the loaded messages."
+    },
+    "On Android and desktop, the residential tunnel now avoids routing traffic to your own network through the tunnel.": {
+      "hash": "6802c075b4ec8e1b",
+      "source": "On Android and desktop, the residential tunnel now avoids routing traffic to your own network through the tunnel."
+    },
+    "Reach older notifications and mark them all read": {
+      "hash": "6fb6aed7a8a08e2e",
+      "source": "Reach older notifications and mark them all read"
+    },
+    "See agent edits in the sidebar right away": {
+      "hash": "18eaabfd76d2d50e",
+      "source": "See agent edits in the sidebar right away"
+    },
+    "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish.": {
+      "hash": "aec921af63d569a3",
+      "source": "The notifications panel now reaches items beyond the first 50, and its count includes them all. Mark all as read stays available as earlier read updates finish."
+    },
+    "Dropped": {
+      "hash": "739f68fe97ad306e",
+      "source": "Dropped"
+    },
+    "Found this to-do in a memory": {
+      "hash": "1a8ca74af934a4f3",
+      "source": "Found this to-do in a memory"
+    },
+    "Created this to-do with an agent": {
+      "hash": "be4ceff1003641fe",
+      "source": "Created this to-do with an agent"
+    },
+    "Created this to-do": {
+      "hash": "74f0e5202ffbf32e",
+      "source": "Created this to-do"
+    },
+    "Changed status from {{from}} to {{to}}": {
+      "hash": "3cbbf3ec7e9d579e",
+      "source": "Changed status from {{from}} to {{to}}"
+    },
+    "Changed priority from {{from}} to {{to}}": {
+      "hash": "479bb8b8aeb3d6b4",
+      "source": "Changed priority from {{from}} to {{to}}"
+    },
+    "Changed the key from {{from}} to {{to}}": {
+      "hash": "3c0080c3587a0583",
+      "source": "Changed the key from {{from}} to {{to}}"
+    },
+    "Set the due date": {
+      "hash": "9d654e88e0666c55",
+      "source": "Set the due date"
+    },
+    "Removed the due date": {
+      "hash": "6ea967dbeb2be2e7",
+      "source": "Removed the due date"
+    },
+    "Changed the due date": {
+      "hash": "4766bb1ba6b0c25e",
+      "source": "Changed the due date"
+    },
+    "Added a parent to-do": {
+      "hash": "6ccb78907e722a98",
+      "source": "Added a parent to-do"
+    },
+    "Removed the parent to-do": {
+      "hash": "f89a8d1c69c4116e",
+      "source": "Removed the parent to-do"
+    },
+    "Changed the parent to-do": {
+      "hash": "6322de4209bee499",
+      "source": "Changed the parent to-do"
+    },
+    "Edited the title": {
+      "hash": "3557ed67015cbd41",
+      "source": "Edited the title"
+    },
+    "Edited the description": {
+      "hash": "58be4da2ed51ace2",
+      "source": "Edited the description"
+    },
+    "Edited the title and description": {
+      "hash": "5a6e753b41e0e5a1",
+      "source": "Edited the title and description"
+    },
+    "Updated this to-do": {
+      "hash": "72c7c94474c2eae7",
+      "source": "Updated this to-do"
+    },
+    "Delete this to-do?": {
+      "hash": "a858416bdc00206d",
+      "source": "Delete this to-do?"
+    },
+    "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone.": {
+      "hash": "b90bfe36b921df37",
+      "source": "“{{title}}” will be permanently deleted with its comments and links, and any to-dos under it. This can't be undone."
+    },
+    "To-do deleted": {
+      "hash": "93ed7217a2a8182c",
+      "source": "To-do deleted"
+    },
+    "File deleted": {
+      "hash": "fac5d9097f2eb756",
+      "source": "File deleted"
+    },
+    "File renamed": {
+      "hash": "f0146f11771d0b18",
+      "source": "File renamed"
+    },
+    "File saved": {
+      "hash": "8939e8915e2dc9c5",
+      "source": "File saved"
+    },
+    "Failed to create file": {
+      "hash": "fd7ee8c9b7653064",
+      "source": "Failed to create file"
+    },
+    "Failed to delete file": {
+      "hash": "4be7167b42f243bb",
+      "source": "Failed to delete file"
+    },
+    "Failed to rename file": {
+      "hash": "bba9caec67861e5a",
+      "source": "Failed to rename file"
+    },
+    "Failed to save file": {
+      "hash": "a11e2c2cca33b1fa",
+      "source": "Failed to save file"
+    },
+    "Deleted {{count}} files from {{folder}}": {
+      "hash": "dc4e4a23898a3ea5",
+      "source": "Deleted {{count}} files from {{folder}}"
+    },
+    "Loading more files": {
+      "hash": "2b2b7ddb11fe061e",
+      "source": "Loading more files"
+    },
+    "File path": {
+      "hash": "2fb6d38632ea2c06",
+      "source": "File path"
+    },
+    "The file metadata is available, but the markdown body could not be read.": {
+      "hash": "748dc5a4ab102a2d",
+      "source": "The file metadata is available, but the markdown body could not be read."
+    },
+    "The file metadata is available, but the CSV body could not be read.": {
+      "hash": "1287ca5f057083a2",
+      "source": "The file metadata is available, but the CSV body could not be read."
+    },
+    "The file metadata is available, but Ditto could not fetch a playable audio URL.": {
+      "hash": "0954b74775dda9eb",
+      "source": "The file metadata is available, but Ditto could not fetch a playable audio URL."
+    },
+    "Ditto saved this file, but the current response does not include inline content or a downloadable file URL.": {
+      "hash": "9fa619bf5123eb90",
+      "source": "Ditto saved this file, but the current response does not include inline content or a downloadable file URL."
+    },
+    "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration.": {
+      "source": "A workflow run’s elapsed time now follows the latest time confirmed by the server, so it won’t keep counting after the run ends. Recent runs also refresh more often for a more timely duration.",
+      "hash": "a4c6dadcbfab9b48"
+    },
+    "Buttons that are busy now keep keyboard focus, so you can continue from the same place when an action finishes.": {
+      "source": "Buttons that are busy now keep keyboard focus, so you can continue from the same place when an action finishes.",
+      "hash": "abc0f823c0d2937d"
+    },
+    "Confirm before deleting a to-do": {
+      "source": "Confirm before deleting a to-do",
+      "hash": "142a4e799a96b781"
+    },
+    "Ditto now asks you to confirm before deleting a to-do and its related comments, links, and nested to-dos. Deleting from a to-do’s page returns you to the board.": {
+      "source": "Ditto now asks you to confirm before deleting a to-do and its related comments, links, and nested to-dos. Deleting from a to-do’s page returns you to the board.",
+      "hash": "cfaa3d6429e1f5fb"
+    },
+    "Fit card buttons in narrow board columns": {
+      "source": "Fit card buttons in narrow board columns",
+      "hash": "4860802849dec019"
+    },
+    "Follow workflow run times": {
+      "source": "Follow workflow run times",
+      "hash": "8024466ee0e07a7d"
+    },
+    "Keep elapsed time accurate": {
+      "source": "Keep elapsed time accurate",
+      "hash": "9c67f602f2066c23"
+    },
+    "Keep keyboard focus as you work": {
+      "source": "Keep keyboard focus as you work",
+      "hash": "a4369c5c12db905e"
+    },
+    "Keep to-do actions in view": {
+      "source": "Keep to-do actions in view",
+      "hash": "c7f2baf9801bda1d"
+    },
+    "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again.": {
+      "source": "Keyboard focus now stays with the relevant workflow control when you start a run, create or open a workflow, return to the list, or delete or restore a workflow. Keep navigating without having to find your place again.",
+      "hash": "6fb3389044e0a5c6"
+    },
+    "Load workflow pages without errors": {
+      "source": "Load workflow pages without errors",
+      "hash": "07ed2dd1c4725519"
+    },
+    "Open workflow links reliably": {
+      "source": "Open workflow links reliably",
+      "hash": "1f20b8a61d63e231"
+    },
+    "Restore keyboard focus after workflow actions": {
+      "source": "Restore keyboard focus after workflow actions",
+      "hash": "cea92be5f1259552"
+    },
+    "Return focus after editing a workflow": {
+      "source": "Return focus after editing a workflow",
+      "hash": "b158ba626a4be40b"
+    },
+    "Review a to-do deletion first": {
+      "source": "Review a to-do deletion first",
+      "hash": "d35b332e963cc1a4"
+    },
+    "Stay on focused controls while they load": {
+      "source": "Stay on focused controls while they load",
+      "hash": "7d26f6d01efe75d4"
+    },
+    "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.": {
+      "source": "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.",
+      "hash": "d83109618ae22576"
+    },
+    "When you save or cancel edits on a workflow page, focus returns to Edit. Opening the schedule form moves focus to its title.": {
+      "source": "When you save or cancel edits on a workflow page, focus returns to Edit. Opening the schedule form moves focus to its title.",
+      "hash": "a3f37c483a544177"
+    },
+    "Workflow links now open reliably, including when your access is still refreshing.": {
+      "source": "Workflow links now open reliably, including when your access is still refreshing.",
+      "hash": "2b5dc40467d69400"
+    },
+    "Adding or updating a to-do no longer sends keyboard focus back to the page when its controls change or a save is in progress. Continue working from the control you were using.": {
+      "hash": "ff69787dbe728bcf",
+      "source": "Adding or updating a to-do no longer sends keyboard focus back to the page when its controls change or a save is in progress. Continue working from the control you were using."
+    },
+    "Clearer file actions in Library": {
+      "hash": "d078fb393e50bb7d",
+      "source": "Clearer file actions in Library"
+    },
+    "Keep keyboard focus after to-do changes": {
+      "hash": "ffaadf4127454017",
+      "source": "Keep keyboard focus after to-do changes"
+    },
+    "Keep your place while managing to-dos": {
+      "hash": "f701e3502ff8052d",
+      "source": "Keep your place while managing to-dos"
+    },
+    "Library messages for deleting, renaming, saving, creating, and loading now refer to files, so the wording matches the action you took.": {
+      "hash": "d970604f8726b2b0",
+      "source": "Library messages for deleting, renaming, saving, creating, and loading now refer to files, so the wording matches the action you took."
+    },
+    "See file-specific messages": {
+      "hash": "945289b8bd9fc0c2",
+      "source": "See file-specific messages"
+    },
+    "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again.": {
+      "source": "Ditto now explains why a link won’t work beside the to-do’s link field. Reasons include unsupported link types, a to-do in another Space, or reaching the link limit. Your link stays in the field so you can correct it and try again.",
+      "hash": "a6935b6fd2039cfd"
+    },
+    "Read to-do activity more clearly": {
+      "source": "Read to-do activity more clearly",
+      "hash": "1d519c005333b60a"
+    },
+    "See who made each change": {
+      "source": "See who made each change",
+      "hash": "02a6192780d6bd08"
+    },
+    "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.": {
+      "source": "To-do activity now shows the actor’s name and describes each change in plain language, with dates formatted consistently across the app.",
+      "hash": "6fbee9cac53e27e3"
+    },
+    "Understand to-do link errors": {
+      "source": "Understand to-do link errors",
+      "hash": "d4f84b21d3fcd6e8"
+    },
+    "If deleting a file fails, the dialog now shows an error message so you can see what happened without closing it to check for a toast.": {
+      "hash": "f38614d536a72752",
+      "source": "If deleting a file fails, the dialog now shows an error message so you can see what happened without closing it to check for a toast."
+    },
+    "See file deletion errors": {
+      "hash": "8cb3a4bd7356a33e",
+      "source": "See file deletion errors"
+    },
+    "Show errors in the delete dialog": {
+      "hash": "c00c9d87334eb7fb",
+      "source": "Show errors in the delete dialog"
+    },
+    "After deleting or restoring an archived agent, keyboard focus now moves to the same control on a nearby row, or to the list if no rows remain. A key held during the change won’t accidentally activate a control on another row.": {
+      "source": "After deleting or restoring an archived agent, keyboard focus now moves to the same control on a nearby row, or to the list if no rows remain. A key held during the change won’t accidentally activate a control on another row.",
+      "hash": "28309708ce096581"
+    },
+    "Attach files from paste": {
+      "source": "Attach files from paste",
+      "hash": "438350bce5f86038"
+    },
+    "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.": {
+      "source": "Attachment remove buttons now identify the file they remove, with positions distinguishing repeated names or image links. Image attachments use the file name as alt text. After keyboard removal, focus moves to the next remove button, or back to the composer when no attachments remain.",
+      "hash": "721466522ee9bc09"
+    },
+    "Avoid duplicate pasted content": {
+      "source": "Avoid duplicate pasted content",
+      "hash": "37c6a41a428c4878"
+    },
+    "Clearer attachment controls": {
+      "source": "Clearer attachment controls",
+      "hash": "6edd0f08470b1a72"
+    },
+    "Give sent pictures clearer names": {
+      "source": "Give sent pictures clearer names",
+      "hash": "f7952cfbafe12690"
+    },
+    "Identify pictures in chat": {
+      "source": "Identify pictures in chat",
+      "hash": "7ee4600d0ff8012e"
+    },
+    "Keep pasted spreadsheet text": {
+      "source": "Keep pasted spreadsheet text",
+      "hash": "ea4967d933e9d786"
+    },
+    "Keep your place in archived agents": {
+      "source": "Keep your place in archived agents",
+      "hash": "9061005f6f64eded"
+    },
+    "Manage attachments accessibly": {
+      "source": "Manage attachments accessibly",
+      "hash": "95bd94c97d076f15"
+    },
+    "Paste files into the composer": {
+      "source": "Paste files into the composer",
+      "hash": "9708ad485a81ccfc"
+    },
+    "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.": {
+      "source": "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.",
+      "hash": "1dd61f640938f3db"
+    },
+    "Restore focus when closing a chat file preview": {
+      "source": "Restore focus when closing a chat file preview",
+      "hash": "bd8f530bb21eeb75"
+    },
+    "Restore keyboard focus after an agent change": {
+      "source": "Restore keyboard focus after an agent change",
+      "hash": "d0fd0ac02973a2f6"
+    },
+    "Return to a file after preview": {
+      "source": "Return to a file after preview",
+      "hash": "8b44c91e34ef4a76"
+    },
+    "When pasted spreadsheet cells include a picture of the same content, the composer now keeps the text and skips the duplicate image. The unsupported-file message also now lists CSV files.": {
+      "source": "When pasted spreadsheet cells include a picture of the same content, the composer now keeps the text and skips the duplicate image. The unsupported-file message also now lists CSV files.",
+      "hash": "fcf57faa45f006ac"
+    },
+    "When you close a file preview opened from a chat message, keyboard focus now returns to the control that opened it, when it is still available. The side panel is also named “File preview” while the file is open.": {
+      "source": "When you close a file preview opened from a chat message, keyboard focus now returns to the control that opened it, when it is still available. The side panel is also named “File preview” while the file is open.",
+      "hash": "924141eea6ae759a"
+    },
+    "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": {
+      "source": "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.",
+      "hash": "1dd353bb36c95c08"
+    },
+    "Keep focus on the highlighted menu item": {
+      "hash": "f360b984297e1dbe",
+      "source": "Keep focus on the highlighted menu item"
+    },
+    "Keep keyboard access in modal menus": {
+      "hash": "fba085b414abba73",
+      "source": "Keep keyboard access in modal menus"
+    },
+    "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice.": {
+      "hash": "23e2e3e94fcdf339",
+      "source": "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice."
+    },
+    "Restore focus after cancelling a confirmation": {
+      "hash": "3fb55dcee23dbdbb",
+      "source": "Restore focus after cancelling a confirmation"
+    },
+    "Return to where you started": {
+      "hash": "32da89d3e659ea87",
+      "source": "Return to where you started"
+    },
+    "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed.": {
+      "hash": "2bb014606dbf3c7e",
+      "source": "When you cancel a confirmation opened from a menu, keyboard focus now returns to the control that opened it, even if the menu has already closed."
+    },
+    "Comment deleted": {
+      "hash": "7199a134a33912a5",
+      "source": "Comment deleted"
+    },
+    "Couldn't delete the comment": {
+      "hash": "a40a1e24361b458e",
+      "source": "Couldn't delete the comment"
+    },
+    "Couldn't save the comment": {
+      "hash": "f426abf9bb520c47",
+      "source": "Couldn't save the comment"
+    },
+    "Delete comment": {
+      "hash": "e43811a170283c8e",
+      "source": "Delete comment"
+    },
+    "Delete this comment?": {
+      "hash": "4d92d7c51643f6cb",
+      "source": "Delete this comment?"
+    },
+    "Edit comment": {
+      "hash": "4f346f7772f15602",
+      "source": "Edit comment"
+    },
+    "It will be permanently deleted for everyone who can see this to-do. This can't be undone.": {
+      "hash": "10a183768569bfde",
+      "source": "It will be permanently deleted for everyone who can see this to-do. This can't be undone."
+    },
+    "This isn’t valid JSON. Check for missing quotes, commas or brackets, then try again.": {
+      "hash": "e8056bc9133a6069",
+      "source": "This isn’t valid JSON. Check for missing quotes, commas or brackets, then try again."
+    },
+    "Ditto couldn’t find memories in this JSON. Check that it matches the format above.": {
+      "hash": "8a04709fc7e69215",
+      "source": "Ditto couldn’t find memories in this JSON. Check that it matches the format above."
+    },
+    "Ditto couldn’t finish this export. Try again in a few minutes.": {
+      "hash": "746b5e00222605e7",
+      "source": "Ditto couldn’t finish this export. Try again in a few minutes."
+    },
+    "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first.": {
+      "hash": "1353aea8d6c7454d",
+      "source": "Keep passwords, API keys, addresses and secure notes in your vault. To create it, set up Sovereign Memory first."
+    },
+    "1 Discord event": {
+      "hash": "e39a08e00ae94401",
+      "source": "1 Discord event"
+    },
+    "{{count}} Discord events": {
+      "hash": "abaa6bf23c1f0927",
+      "source": "{{count}} Discord events"
+    },
+    "1 new message": {
+      "hash": "d16c100a66d721ac",
+      "source": "1 new message"
+    },
+    "{{count}} new messages": {
+      "hash": "e2f12cf495489da9",
+      "source": "{{count}} new messages"
+    },
+    "{{count}} messages from {{authors}}": {
+      "hash": "524121451c851c2a",
+      "source": "{{count}} messages from {{authors}}"
+    },
+    "{{messages}} in {{channel}}": {
+      "hash": "31a0cc09d902a879",
+      "source": "{{messages}} in {{channel}}"
+    },
+    "@mention": {
+      "hash": "c13a770f53c52481",
+      "source": "@mention"
+    },
+    "Agent response": {
+      "hash": "45dd9668e6537e24",
+      "source": "Agent response"
+    },
+    "Discord messages": {
+      "hash": "a46410d0aff5cbcd",
+      "source": "Discord messages"
+    },
+    "Discord reply failed": {
+      "hash": "d2966c46180cb4f5",
+      "source": "Discord reply failed"
+    },
+    "Discord watch": {
+      "hash": "85087869fce69b00",
+      "source": "Discord watch"
+    },
+    "Discord watch · {{label}}": {
+      "hash": "3db649a2fc1fa9a9",
+      "source": "Discord watch · {{label}}"
+    },
+    "Mentioned": {
+      "hash": "e594369993fa1c0e",
+      "source": "Mentioned"
+    },
+    "Mentioned your agent": {
+      "hash": "a9edf40edcd557a8",
+      "source": "Mentioned your agent"
+    },
+    "Mentioned {{role}}": {
+      "hash": "9416e64092b27ed1",
+      "source": "Mentioned {{role}}"
+    },
+    "No Discord reply sent": {
+      "hash": "b49915cb9374eb73",
+      "source": "No Discord reply sent"
+    },
+    "No text": {
+      "hash": "66aba5c4e65d2cc3",
+      "source": "No text"
+    },
+    "Open the Discord event": {
+      "hash": "806c2994fc09c333",
+      "source": "Open the Discord event"
+    },
+    "Owner standing instructions": {
+      "hash": "8e84bdae9b7c9a38",
+      "source": "Owner standing instructions"
+    },
+    "Posted to Discord": {
+      "hash": "a6324eb1a0fb0394",
+      "source": "Posted to Discord"
+    },
+    "Posted to Discord, with an error": {
+      "hash": "23864b38ebde4e60",
+      "source": "Posted to Discord, with an error"
+    },
+    "Prompt sent to the agent": {
+      "hash": "ce6137ffdcd960f6",
+      "source": "Prompt sent to the agent"
+    },
+    "Replied": {
+      "hash": "1cd7fa936258e09c",
+      "source": "Replied"
+    },
+    "Replying to an earlier message": {
+      "hash": "2231971fd871b51a",
+      "source": "Replying to an earlier message"
+    },
+    "Showing {{shown}} of {{total}} messages.": {
+      "hash": "4935829c36b1f2b0",
+      "source": "Showing {{shown}} of {{total}} messages."
+    },
+    "Some of this event could not be loaded.": {
+      "hash": "5ffade9ebf97ed76",
+      "source": "Some of this event could not be loaded."
+    },
+    "Some older messages were not checked in busy channels: {{channels}}": {
+      "hash": "1e48ee0b8f926fe3",
+      "source": "Some older messages were not checked in busy channels: {{channels}}"
+    },
+    "Technical details & standing instructions": {
+      "hash": "6005d91fcdd9e98d",
+      "source": "Technical details & standing instructions"
+    },
+    "Watch alert": {
+      "hash": "c839bdfc58fe14aa",
+      "source": "Watch alert"
+    },
+    "Watching for: {{topic}}": {
+      "hash": "893bfb0ebce7ddfd",
+      "source": "Watching for: {{topic}}"
+    },
+    "Add links to to-dos more easily": {
+      "source": "Add links to to-dos more easily",
+      "hash": "8e453aded93b7513"
+    },
+    "Cancel a cell edit without closing the workbook": {
+      "source": "Cancel a cell edit without closing the workbook",
+      "hash": "e60a7455a09e5a5c"
+    },
+    "Choose memories with confidence": {
+      "source": "Choose memories with confidence",
+      "hash": "15da3e726e82d260"
+    },
+    "Clearer Teleport settings": {
+      "source": "Clearer Teleport settings",
+      "hash": "82c5298b9e4f8d9e"
+    },
+    "Clearer to-do activity": {
+      "source": "Clearer to-do activity",
+      "hash": "8fc76c8c6ca4a2e8"
+    },
+    "Clearer upload confirmations": {
+      "source": "Clearer upload confirmations",
+      "hash": "88e97f41f4debbd5"
+    },
+    "Closing a window or quitting now asks before discarding unsaved work, so you can choose whether to continue.": {
+      "source": "Closing a window or quitting now asks before discarding unsaved work, so you can choose whether to continue.",
+      "hash": "ddee0485191e4780"
+    },
+    "Comments with available actions can now be edited or deleted by their author from to-do activity. Use Cmd/Ctrl+Enter to post a comment or save an edit.": {
+      "source": "Comments with available actions can now be edited or deleted by their author from to-do activity. Use Cmd/Ctrl+Enter to post a comment or save an edit.",
+      "hash": "6f6fc178c4f54cb7"
+    },
+    "Confirm uploads by file name": {
+      "source": "Confirm uploads by file name",
+      "hash": "8d9e6caed0e20a11"
+    },
+    "Copying from chat details no longer closes the panel when the app uses its fallback copy action.": {
+      "source": "Copying from chat details no longer closes the panel when the app uses its fallback copy action.",
+      "hash": "3fb4dcce98685672"
+    },
+    "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.": {
+      "source": "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing.",
+      "hash": "7809f973a4fa3b23"
+    },
+    "Documents and spreadsheets created from the Library now open with the cursor in the page or first cell. The rename field shows the file title, making it easier to give your file a name.": {
+      "source": "Documents and spreadsheets created from the Library now open with the cursor in the page or first cell. The rename field shows the file title, making it easier to give your file a name.",
+      "hash": "ed07f6734e12595a"
+    },
+    "Edit or delete your comments": {
+      "source": "Edit or delete your comments",
+      "hash": "86a38e517b67b346"
+    },
+    "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.": {
+      "source": "Every upload now displays a translated confirmation that names the file, so you can see what you added without an internal storage path.",
+      "hash": "e76975fde488cc3a"
+    },
+    "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.": {
+      "source": "Fee choices in agent settings now identify the selected option to assistive technologies, and selected toggles have a distinct appearance.",
+      "hash": "162ee776f99e99e4"
+    },
+    "File > New Chat now waits for your response to the unsaved-work prompt before clearing the current chat.": {
+      "source": "File > New Chat now waits for your response to the unsaved-work prompt before clearing the current chat.",
+      "hash": "d7eae2fdc38cc1b1"
+    },
+    "Find referral details more easily": {
+      "source": "Find referral details more easily",
+      "hash": "b7ad3c8f48bce3e4"
+    },
+    "Find won't-do to-dos on the board": {
+      "source": "Find won't-do to-dos on the board",
+      "hash": "4b90a9330af4a785"
+    },
+    "Focus the link field with room to type": {
+      "source": "Focus the link field with room to type",
+      "hash": "644909713cece7f6"
+    },
+    "Get clearer plan details": {
+      "source": "Get clearer plan details",
+      "hash": "44f7f5b56601199a"
+    },
+    "Get context when no vault is set up": {
+      "source": "Get context when no vault is set up",
+      "hash": "baadd1f7e5ede2c5"
+    },
+    "Get to the referral rules without repetition": {
+      "source": "Get to the referral rules without repetition",
+      "hash": "3145c1b31821a3e6"
+    },
+    "Hear search and filter results": {
+      "source": "Hear search and filter results",
+      "hash": "7541c988aafde29f"
+    },
+    "Import memories with clearer feedback": {
+      "source": "Import memories with clearer feedback",
+      "hash": "855d02773ee6af9f"
+    },
+    "Keep chat details open while copying": {
+      "source": "Keep chat details open while copying",
+      "hash": "f183ade0a2d68cee"
+    },
+    "Keep focus when removing a favorite": {
+      "source": "Keep focus when removing a favorite",
+      "hash": "cf7488b013a106ec"
+    },
+    "Keep keyboard focus when a reply ends": {
+      "source": "Keep keyboard focus when a reply ends",
+      "hash": "92f1c76cff1d0ca7"
+    },
+    "Keep keyboard focus while editing instructions": {
+      "source": "Keep keyboard focus while editing instructions",
+      "hash": "fb598744992ca5ea"
+    },
+    "Keep New Chat behind the unsaved-work prompt": {
+      "source": "Keep New Chat behind the unsaved-work prompt",
+      "hash": "7d524960c07f737f"
+    },
+    "Keep track of won't-do to-dos": {
+      "source": "Keep track of won't-do to-dos",
+      "hash": "b4cf170552d4f64d"
+    },
+    "Keep your place in Favorites": {
+      "source": "Keep your place in Favorites",
+      "hash": "1212bd874f139a7d"
+    },
+    "Keep your place in Instructions": {
+      "source": "Keep your place in Instructions",
+      "hash": "36b4dae8d43e08b8"
+    },
+    "Keep your place in the composer": {
+      "source": "Keep your place in the composer",
+      "hash": "28a10fa437ac22c3"
+    },
+    "Keep your place while paging through receipts": {
+      "source": "Keep your place while paging through receipts",
+      "hash": "22ba877917dc01b5"
+    },
+    "Keep your place while selecting memories": {
+      "source": "Keep your place while selecting memories",
+      "hash": "d6530fbf5c371c28"
+    },
+    "Keep your workbook open while editing": {
+      "source": "Keep your workbook open while editing",
+      "hash": "691a02d6e0f46f84"
+    },
+    "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.": {
+      "source": "Keyboard focus now moves to the composer when you stop a reply or when the Stop control disappears as the reply finishes.",
+      "hash": "2611dcf165e00a02"
+    },
+    "Know what Library search finds": {
+      "source": "Know what Library search finds",
+      "hash": "32f4d8b02038ed25"
+    },
+    "Library search and filters now announce the number of matches, or when nothing matches. Clearing a search or filter also keeps keyboard focus in the Library so you can continue browsing.": {
+      "source": "Library search and filters now announce the number of matches, or when nothing matches. Clearing a search or filter also keeps keyboard focus in the Library so you can continue browsing.",
+      "hash": "9d3a4acd86f440c7"
+    },
+    "Load tools when you need them": {
+      "source": "Load tools when you need them",
+      "hash": "062513a2d0a99eb9"
+    },
+    "Manage spreadsheets while they’re open": {
+      "source": "Manage spreadsheets while they’re open",
+      "hash": "2eaa27d0674dc7c7"
+    },
+    "Manage your to-do comments": {
+      "source": "Manage your to-do comments",
+      "hash": "5b2cace2f9faaa9c"
+    },
+    "Memories saved by a notification or agent now appear as messages from their source instead of looking like messages you wrote yourself.": {
+      "source": "Memories saved by a notification or agent now appear as messages from their source instead of looking like messages you wrote yourself.",
+      "hash": "e7e81aefea62cf48"
+    },
+    "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.": {
+      "source": "Memory suggestions now expose their selected state, and removing a suggestion or note keeps keyboard focus on a control that remains available.",
+      "hash": "e52f66fbe3a76c43"
+    },
+    "More ways to work from the desktop menu": {
+      "source": "More ways to work from the desktop menu",
+      "hash": "564e35bce1542365"
+    },
+    "Navigate back and forward": {
+      "source": "Navigate back and forward",
+      "hash": "fc44b67c737197b6"
+    },
+    "Plan choices now identify each option by name and describe the current plan, its price, and what’s included. The Current label also stays together on narrow cards, with long plan names wrapping instead.": {
+      "source": "Plan choices now identify each option by name and describe the current plan, its price, and what’s included. The Current label also stays together on narrow cards, with long plan names wrapping instead.",
+      "hash": "13c7e3f0a9380146"
+    },
+    "Pressing Escape in the formula bar now cancels the edit and returns you to the cell, without closing the spreadsheet.": {
+      "source": "Pressing Escape in the formula bar now cancels the edit and returns you to the cell, without closing the spreadsheet.",
+      "hash": "bf35ab9969204887"
+    },
+    "Protect unsaved work when closing": {
+      "source": "Protect unsaved work when closing",
+      "hash": "f79d60f357f46c81"
+    },
+    "Read mirror names at a glance": {
+      "source": "Read mirror names at a glance",
+      "hash": "5170763952c47290"
+    },
+    "Read model names at a glance": {
+      "source": "Read model names at a glance",
+      "hash": "70ec5c2fbf716099"
+    },
+    "Receipt details now show readable model names instead of raw model identifiers, making it easier to see what each charge was for.": {
+      "source": "Receipt details now show readable model names instead of raw model identifiers, making it easier to see what each charge was for.",
+      "hash": "7a057d48212a2b46"
+    },
+    "Rename or delete from the spreadsheet": {
+      "source": "Rename or delete from the spreadsheet",
+      "hash": "ec277b6dfcbdbb3a"
+    },
+    "Review receipts more easily": {
+      "source": "Review receipts more easily",
+      "hash": "88f03261da2b315a"
+    },
+    "See a clear reason when an export fails": {
+      "source": "See a clear reason when an export fails",
+      "hash": "3ad194a998a8aea9"
+    },
+    "See setup steps only when your plan allows Teleport": {
+      "source": "See setup steps only when your plan allows Teleport",
+      "hash": "045af00be4552518"
+    },
+    "See what changed in a to-do": {
+      "source": "See what changed in a to-do",
+      "hash": "5d47dd866d5a81d1"
+    },
+    "See where saved memories came from": {
+      "source": "See where saved memories came from",
+      "hash": "55b10566c07bad44"
+    },
+    "See which fee is selected": {
+      "source": "See which fee is selected",
+      "hash": "c0263fb4006cec6f"
+    },
+    "Show the source of saved memories": {
+      "source": "Show the source of saved memories",
+      "hash": "c7f130e5e4a8b219"
+    },
+    "Start editing as a file opens": {
+      "source": "Start editing as a file opens",
+      "hash": "2be8f05c955167f5"
+    },
+    "Start editing new files right away": {
+      "source": "Start editing new files right away",
+      "hash": "1ab975728b9b2f45"
+    },
+    "Teleport mirrors now use straightforward labels, such as Ditto storage and Ditto backup, instead of technical provider names.": {
+      "source": "Teleport mirrors now use straightforward labels, such as Ditto storage and Ditto backup, instead of technical provider names.",
+      "hash": "357c7602cec29ef1"
+    },
+    "Terminal setup steps are now hidden on plans that don't include Teleport, so the page shows instructions only when you can use them.": {
+      "source": "Terminal setup steps are now hidden on plans that don't include Teleport, so the page shows instructions only when you can use them.",
+      "hash": "fc204c5ef6816f5c"
+    },
+    "The app flags malformed pasted JSON beside the text field before upload. If an import job fails, you’ll see a readable explanation and can try again without losing the source or your input.": {
+      "source": "The app flags malformed pasted JSON beside the text field before upload. If an import job fails, you’ll see a readable explanation and can try again without losing the source or your input.",
+      "hash": "bb03ec7d830a0340"
+    },
+    "The desktop right-click menu now offers actions for links, images, video, spelling, and approved app links. You can also save media from Ditto itself.": {
+      "source": "The desktop right-click menu now offers actions for links, images, video, spelling, and approved app links. You can also save media from Ditto itself.",
+      "hash": "1edbe22b15778bcd"
+    },
+    "The Export & backup page now explains export failures in plain language instead of showing internal error text. If an import loses its connection, the notification also avoids displaying raw request details.": {
+      "source": "The Export & backup page now explains export failures in plain language instead of showing internal error text. If an import loses its connection, the notification also avoids displaying raw request details.",
+      "hash": "b26000d9b32055d0"
+    },
+    "The receipt list now keeps keyboard focus on its paging controls as you move between pages, so you can continue browsing without losing your place.": {
+      "source": "The receipt list now keeps keyboard focus on its paging controls as you move between pages, so you can continue browsing without losing your place.",
+      "hash": "1b82e29eec489f7c"
+    },
+    "The Rewards section no longer repeats the referral introduction. Its steps explain what qualifies and when you receive credits.": {
+      "source": "The Rewards section no longer repeats the referral introduction. Its steps explain what qualifies and when you receive credits.",
+      "hash": "71fe3f92d1160dbd"
+    },
+    "The Secrets tab now explains what your vault stores and how to create one, even before setup. Opening Encryption from Secrets also moves keyboard focus to the Encryption tab so you can continue navigating.": {
+      "source": "The Secrets tab now explains what your vault stores and how to create one, even before setup. Opening Encryption from Secrets also moves keyboard focus to the Encryption tab so you can continue navigating.",
+      "hash": "37f77a6242838156"
+    },
+    "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.": {
+      "source": "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance.",
+      "hash": "b940b67166a0e894"
+    },
+    "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.": {
+      "source": "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work.",
+      "hash": "321c011e8fa7b023"
+    },
+    "Understand and retry failed imports": {
+      "source": "Understand and retry failed imports",
+      "hash": "a053b01515373ec9"
+    },
+    "Understand memory export issues": {
+      "source": "Understand memory export issues",
+      "hash": "e782e9db5be1dcd9"
+    },
+    "Understand your plan options": {
+      "source": "Understand your plan options",
+      "hash": "10442ac88206a185"
+    },
+    "Understand your Secrets vault": {
+      "source": "Understand your Secrets vault",
+      "hash": "3a5ccdb8756c2823"
+    },
+    "Use Back and Forward in the View menu, or the keyboard shortcuts, to move through your navigation history.": {
+      "source": "Use Back and Forward in the View menu, or the keyboard shortcuts, to move through your navigation history.",
+      "hash": "9a5778d64fa87a43"
+    },
+    "Use helpful actions from the right-click menu": {
+      "source": "Use helpful actions from the right-click menu",
+      "hash": "159365879106613f"
+    },
+    "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.": {
+      "source": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL.",
+      "hash": "1e88c117e9565e91"
+    },
+    "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.": {
+      "source": "When you remove a favorite from its star or the file menu, focus moves to a nearby favorite or the open tab instead of the page body. The star keeps a consistent label while its selected state changes.",
+      "hash": "9cab11a62fce781a"
+    },
+    "Word document support, billing and usage details, and workflow forms now load when you use them instead of during initial startup. This reduces the code the app needs to load before you get started.": {
+      "source": "Word document support, billing and usage details, and workflow forms now load when you use them instead of during initial startup. This reduces the code the app needs to load before you get started.",
+      "hash": "0da57a2176c83839"
+    },
+    "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.": {
+      "source": "You can now rename or delete a spreadsheet without leaving it. Renaming keeps the workbook open with its undo history and unsaved edits, and Details identifies it as a spreadsheet.",
+      "hash": "556042250ee34276"
+    },
+    "Discord activity now appears in chat as readable messages, grouped when several events arrive together. Open an event to see its full content and details, while long messages remain readable in the feed.": {
+      "hash": "d289c06a70090733",
+      "source": "Discord activity now appears in chat as readable messages, grouped when several events arrive together. Open an event to see its full content and details, while long messages remain readable in the feed."
+    },
+    "Read Discord activity in chat": {
+      "hash": "ba7a9907e3747af1",
+      "source": "Read Discord activity in chat"
+    },
+    "View Discord events as messages": {
+      "hash": "23e9b6c3c20ed706",
+      "source": "View Discord events as messages"
     }
   }
 }

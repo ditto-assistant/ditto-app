@@ -26,6 +26,14 @@ export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
 export { rightSidebarOpen, setRightSidebarOpen }
 export { rightSidebarFullscreen, setRightSidebarFullscreen }
 export { rightSidebarDirectPreview, setRightSidebarDirectPreview }
+
+/** The control that opened the current direct preview, for focus on close. */
+let directPreviewOpener: HTMLElement | null = null
+export const takeDirectPreviewOpener = (): HTMLElement | null => {
+  const opener = directPreviewOpener
+  directPreviewOpener = null
+  return opener
+}
 export { requestedEditWithDitto, setRequestedEditWithDitto }
 export { rightPaneTab, setRightPaneTab }
 
@@ -84,18 +92,27 @@ export function useArtifactViewer() {
     )
   }
 
+  const focusedControl = (): HTMLElement | null => {
+    if (typeof document === "undefined") return null
+    const active = document.activeElement
+    return active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement
+      ? active
+      : null
+  }
+
   const viewArtifact = (
     artifactId?: string | null,
     agentId?: string | null,
-    preservedOutsideDetails?: boolean
+    // Read when the person clicked, before a leave dialog could take focus.
+    source = {
+      outsideDetails: detectOpenedOutsideDetailsPane(),
+      opener: focusedControl(),
+    }
   ) => {
-    const openedOutsideDetailsPane =
-      preservedOutsideDetails ?? detectOpenedOutsideDetailsPane()
-    if (
-      deferSurfaceLeave(() =>
-        viewArtifact(artifactId, agentId, openedOutsideDetailsPane)
-      )
-    )
+    const openedOutsideDetailsPane = source.outsideDetails
+    if (deferSurfaceLeave(() => viewArtifact(artifactId, agentId, source)))
       return
     const target = resolvePreviewTarget(artifactId, agentId)
     const opensFullSurface = target.kind === "browser" || !inConversation()
@@ -128,12 +145,16 @@ export function useArtifactViewer() {
       // from a pointer/focus target outside the open details pane, or while
       // switching to another chat artifact; keep Chat Details back navigation
       // when the user opened the file from inside Chat Details.
-      setRightSidebarDirectPreview(
+      const direct =
         opensInChat &&
-          (!rightSidebarOpen() ||
-            rightSidebarDirectPreview() ||
-            openedOutsideDetailsPane)
-      )
+        (!rightSidebarOpen() ||
+          rightSidebarDirectPreview() ||
+          openedOutsideDetailsPane)
+      // A link followed inside the preview keeps the opener in the chat.
+      if (!direct) directPreviewOpener = null
+      else if (!source.opener?.closest("#v2-context-right-pane"))
+        directPreviewOpener = source.opener
+      setRightSidebarDirectPreview(direct)
       setRightSidebarOpen(opensInChat)
       setRightSidebarFullscreen(false)
       setRightPaneTab("files")

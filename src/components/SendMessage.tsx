@@ -90,6 +90,10 @@ import { toast } from "@/lib/toast"
 import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
+  countRepeatedNames,
+  moveFocusAfterAttachmentRemoval,
+} from "@/lib/attachmentRemoval"
+import {
   composerModeFor,
   draftStateFor,
   removeAttachment,
@@ -375,6 +379,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
@@ -407,6 +412,7 @@ import {
   runAside,
 } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
 import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
@@ -493,6 +499,7 @@ import {
   routeAttachmentFiles,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
+import { clipboardFiles, textBesideFiles } from "@/lib/clipboardFiles"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
@@ -5612,7 +5619,50 @@ export default function SendMessage(props: SendMessageProps) {
       if (stopRequest() === request) setStopRequest(null)
     }
   }
-  const handleStopGeneration = () => stopGeneration()
+  const focusableComposer = () =>
+    canFocusTextareaNode(textAreaRef) ? textAreaRef : null
+
+  const handleStopGeneration = (event: MouseEvent) => {
+    // Stop is disabled as soon as it is pressed, which drops keyboard focus to
+    // the top of the page. Pointer presses are left alone: focusing the
+    // composer would open the on-screen keyboard.
+    if (event.detail === 0) {
+      ignoreHeldKey()
+      focusableComposer()?.focus({ preventScroll: true })
+      // While files upload the composer is disabled until the send is undone.
+      holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+    }
+    void stopGeneration()
+  }
+
+  // Stop also goes away when the reply ends by itself. If the keyboard was on
+  // it (Send becomes Stop in place, so sending by keyboard counts), move on to
+  // the composer.
+  createEffect(showStopInSendSlot, (shown) => {
+    if (!shown) return
+    const isKeyboardOnStop = (element: Element | null) =>
+      !!element?.closest(".composer-send-slot") &&
+      element.matches(":focus-visible")
+    let keyboardOnStop = isKeyboardOnStop(document.activeElement)
+    const onFocusIn = (event: FocusEvent) => {
+      keyboardOnStop =
+        event.target instanceof Element && isKeyboardOnStop(event.target)
+    }
+    const onPointerDown = () => {
+      keyboardOnStop = false
+    }
+    document.addEventListener("focusin", onFocusIn)
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => {
+      document.removeEventListener("focusin", onFocusIn)
+      document.removeEventListener("pointerdown", onPointerDown, true)
+      if (keyboardOnStop)
+        holdFocusWhileDropped(focusableComposer, {
+          preventScroll: true,
+          windowMs: 1000,
+        })
+    }
+  })
 
   const uploadFiles = async (fileArrays: {
     images: Array<string | File>
@@ -6397,6 +6447,31 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // A send started offline cannot reach the server, so refuse it before the
+  // draft leaves the box. Dispatching it anyway drew the message and a Stop
+  // button for a reply that could not start, then ended in "Couldn't confirm
+  // your message was sent" (DITTO-4051). Attachments still uploading keep
+  // their own explanation of what happens to them.
+  const offlineSendBlock = (
+    attachments: Array<string | File>
+  ): ComposeSubmitReceipt | null => {
+    if (typeof navigator === "undefined" || navigator.onLine !== false)
+      return null
+    const reason = composerAttachmentUploads.hasPending(attachments)
+      ? t(
+          msg(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
+      : t(
+          msg(
+            "You're offline. Your message is still in the box; send it when you reconnect."
+          )
+        )
+    toast.error(reason, { id: "composer-offline" })
+    return { status: "blocked", reason }
+  }
+
   const runHandleSubmit = async (
     options: { targetThreadID?: string; voiceAgent?: boolean },
     singleSendGuard: boolean
@@ -6448,6 +6523,12 @@ export default function SendMessage(props: SendMessageProps) {
       if (!text && !hasAttachments) {
         return { status: "blocked", reason: "There is no message to send." }
       }
+      const offlineBlocked = offlineSendBlock([
+        ...attachments.images,
+        ...attachments.documents,
+        ...attachments.audios,
+      ])
+      if (offlineBlocked) return offlineBlocked
       // Say why before sending rather than let a file silently drop out of
       // the turn (DITTO-834).
       if (attachments.images.length > 0 && rejectUnsupportedImageInput()) {
@@ -6593,6 +6674,12 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       return { status: "blocked", reason: "There is no message to send." }
     }
+    const offlineBlocked = offlineSendBlock([
+      ...images(),
+      ...documents(),
+      ...audios(),
+    ])
+    if (offlineBlocked) return offlineBlocked
     const submittedUser = authUser()
     const userID = submittedUser?.uid
     if (!userID) {
@@ -7704,10 +7791,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Add all uploaded content (images, documents, audio files, etc.)
         optimisticInput.push(
-          ...uploadedImageURIs.map((u) => ({
-            type: "image" as const,
-            content: u,
-          })),
+          // The name is for this local copy only: the backend writes a title for
+          // a picture that arrives without one, and saves it with the message.
+          ...uploadedImageURIs.map((u, i) => {
+            const originalFilename = getUploadLabel(
+              submittedDraft.images[i]!,
+              ""
+            )
+            return {
+              type: "image" as const,
+              content: u,
+              ...(originalFilename && { originalFilename }),
+            }
+          }),
           ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
             type: contentType,
             content: url,
@@ -9304,7 +9400,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(
           msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
           ),
           { count: routing.unsupported.length }
         ),
@@ -9810,53 +9906,105 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const attachPastedImages = (pasted: File[]) => {
+    if (rejectUnsupportedImageInput()) return
+    const validFiles: File[] = []
+    for (const blob of pasted) {
+      // Keep the pasted file's name when available so per-thumbnail status
+      // labels stay distinct; fall back to a default name for anonymous clips.
+      const name = blob.name?.trim() || "pasted-image.png"
+      const file = new File([blob], name, {
+        type: blob.type || "image/png",
+      })
+      if (validateFileSizeCallback(file)) {
+        validFiles.push(file)
+      }
+    }
+    if (validFiles.length > 0) {
+      setImages((prev) => [...prev, ...validFiles])
+    }
+  }
+
+  /**
+   * Takes pasted text that should not go into the draft as typed: memory links
+   * become references and very long text becomes a Markdown attachment.
+   */
+  const takePastedText = (
+    pastedText: string,
+    target: ComposerTextElement | null,
+    eventTarget: EventTarget | null
+  ): boolean => {
+    if (memoryReferencesEnabled() && target) {
+      const links = findMemoryLinks(pastedText)
+      if (links.length > 0) {
+        void pasteMemoryReferences(target, pastedText, links)
+        return true
+      }
+    }
+
+    if (isUploading() || isWaitingForResponse()) return false
+    if (!pastedText.trim()) return false
+    const nextLength = nextTextareaValueLength(
+      composerText(),
+      pastedText,
+      target ?? eventTarget
+    )
+    if (
+      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
+      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+    ) {
+      return false
+    }
+
+    const file = new File([pastedText], formatMarkdownPasteFilename(), {
+      type: "text/markdown",
+      lastModified: Date.now(),
+    })
+    if (!validateFileSizeCallback(file)) return true
+
+    track("compose", { action: "attach", context: "markdown_paste" })
+    setDocuments((prev) => [...prev, file])
+    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
+    return true
+  }
+
+  /**
+   * Attach pasted files and paste any text copied with them. The rich editor
+   * leaves every file paste to this code, so whatever is not taken here
+   * disappears without a word.
+   */
+  const pasteFiles = (
+    files: File[],
+    data: DataTransfer | null,
+    target: ComposerTextElement | null
+  ) => {
+    // Read the text first: `data` is only readable during the paste event.
+    const text = textBesideFiles(data, files)
+    if (files.every((file) => file.type.includes("image"))) {
+      attachPastedImages(files)
+    } else {
+      void routePickedFiles(files, "picker")
+    }
+    if (!text || takePastedText(text, target, target)) return
+    const before = composerText()
+    const start = target?.selectionStart ?? before.length
+    const end = target?.selectionEnd ?? start
+    setComposerText(before.slice(0, start) + text + before.slice(end))
+    scheduleMentionTextareaFocus({
+      force: true,
+      caretPosition: start + text.length,
+    })
+  }
+
   const handlePaste = (event: ClipboardEvent) => {
+    const files = clipboardFiles(event.clipboardData)
     if (accountTransitionMasked() || !isCurrentPrincipal()) {
-      if (
-        Array.from(event.clipboardData?.items ?? []).some((item) =>
-          item.type.startsWith("image/")
-        )
-      ) {
+      if (files.length > 0) {
         event.preventDefault()
         toast.error(t(msg("Wait for account switching to finish")))
       }
       return
     }
-    const items = event.clipboardData?.items
-    const pastedBlobs: File[] = []
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf("image") === -1) continue
-        const blob = items[i].getAsFile()
-        if (blob) pastedBlobs.push(blob)
-      }
-    }
-    if (pastedBlobs.length === 0 && event.clipboardData?.files?.length) {
-      for (const file of Array.from(event.clipboardData.files)) {
-        if (file.type.indexOf("image") !== -1) pastedBlobs.push(file)
-      }
-    }
-    if (pastedBlobs.length > 0) {
-      event.preventDefault()
-      if (rejectUnsupportedImageInput()) return
-      const validFiles: File[] = []
-      for (const blob of pastedBlobs) {
-        // Keep the pasted file's name when available so per-thumbnail status
-        // labels stay distinct; fall back to a default name for anonymous clips.
-        const name = blob.name?.trim() || "pasted-image.png"
-        const file = new File([blob], name, {
-          type: blob.type || "image/png",
-        })
-        if (validateFileSizeCallback(file)) {
-          validFiles.push(file)
-        }
-      }
-      if (validFiles.length > 0) {
-        setImages((prev) => [...prev, ...validFiles])
-      }
-      return
-    }
-
     const pasteComposerTarget = isComposerTextElement(event.target)
       ? event.target
       : event.target instanceof Element
@@ -9864,42 +10012,15 @@ export default function SendMessage(props: SendMessageProps) {
             '[data-composer-rich-text="true"]'
           )
         : null
-
-    if (memoryReferencesEnabled() && pasteComposerTarget) {
-      const pasted = event.clipboardData?.getData("text/plain") ?? ""
-      const links = findMemoryLinks(pasted)
-      if (links.length > 0) {
-        event.preventDefault()
-        void pasteMemoryReferences(pasteComposerTarget, pasted, links)
-        return
-      }
-    }
-
-    if (isUploading() || isWaitingForResponse()) return
-    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
-    if (!pastedText.trim()) return
-    const nextLength = nextTextareaValueLength(
-      composerText(),
-      pastedText,
-      pasteComposerTarget ?? event.target
-    )
-    if (
-      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
-      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
-    ) {
+    if (files.length > 0) {
+      event.preventDefault()
+      pasteFiles(files, event.clipboardData, pasteComposerTarget)
       return
     }
-
-    event.preventDefault()
-    const file = new File([pastedText], formatMarkdownPasteFilename(), {
-      type: "text/markdown",
-      lastModified: Date.now(),
-    })
-    if (!validateFileSizeCallback(file)) return
-
-    track("compose", { action: "attach", context: "markdown_paste" })
-    setDocuments((prev) => [...prev, file])
-    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
+    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
+    if (takePastedText(pastedText, pasteComposerTarget, event.target)) {
+      event.preventDefault()
+    }
   }
 
   const isFileDragEvent = (event: DragEvent) =>
@@ -10279,11 +10400,31 @@ export default function SendMessage(props: SendMessageProps) {
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
+  const focusAfterAttachmentRemoval = (e: MouseEvent) =>
+    moveFocusAfterAttachmentRemoval(e, focusableComposer)
+
   const createImageClearHandler = (image: string | File) => (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    focusAfterAttachmentRemoval(e)
     handleClearImage(image)
   }
+
+  // What each attachment is called, in tray order: images, documents, audio.
+  // By position, because the same image URL can be attached twice.
+  const attachmentNames = createMemo(() =>
+    countRepeatedNames(
+      [...images(), ...documents(), ...audios()].map((item, i) =>
+        getUploadLabel(item, t(msg("Image {{n}}"), { n: i + 1 }))
+      )
+    ).map(({ name, n, total }) =>
+      total > 1
+        ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+        : name
+    )
+  )
+  const removeAttachmentLabel = (position: number) =>
+    t(msg("Remove {{name}}"), { name: attachmentNames()[position] ?? "" })
 
   const handleSendPointerDown = (event: PointerEvent) => {
     event.preventDefault()
@@ -11200,19 +11341,7 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         if (files.length) {
-          // The rich editor delegates file pastes. Keep accompanying plain
-          // text at the selection, without putting an export in the draft.
-          if (text) {
-            const before = composerText()
-            const start = textarea.selectionStart ?? before.length
-            const end = textarea.selectionEnd ?? start
-            setComposerText(before.slice(0, start) + text + before.slice(end))
-            scheduleMentionTextareaFocus({
-              force: true,
-              caretPosition: start + text.length,
-            })
-          }
-          void routePickedFiles(files, "picker")
+          pasteFiles(files, data, textarea)
           return
         }
         if (consentHold() || !historyScope()) {
@@ -11865,6 +11994,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={hasComposerAttachments()}>
                 <div
                   class="composer-attachments-tray"
+                  data-attachment-tray=""
                   data-testid="composer-attachments"
                 >
                   {/* Image previews */}
@@ -11878,7 +12008,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <img
                             src={imageUrl()}
-                            alt={t(msg("Preview"))}
+                            alt={attachmentNames()[idx()] ?? ""}
                             class="composer-attachment-img"
                           />
                           <AttachmentUploadStatus
@@ -11894,7 +12024,8 @@ export default function SendMessage(props: SendMessageProps) {
                             variant="ghost"
                             size="icon"
                             type="button"
-                            aria-label={t(msg("Remove image"))}
+                            aria-label={removeAttachmentLabel(idx())}
+                            data-attachment-remove=""
                             class="composer-attachment-remove"
                             onClick={createImageClearHandler(img)}
                           >
@@ -11907,7 +12038,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Document previews */}
                   <For each={documents()}>
-                    {(doc) => (
+                    {(doc, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
                         <FileText class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
@@ -11920,11 +12051,15 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove document"))}
+                          aria-label={removeAttachmentLabel(
+                            images().length + idx()
+                          )}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setDocuments((prev) => removeAttachment(prev, doc))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("pdf-upload")
@@ -11938,7 +12073,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Audio previews */}
                   <For each={audios()}>
-                    {(audio) => (
+                    {(audio, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
                         <AudioLines class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
@@ -11951,11 +12086,15 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           type="button"
-                          aria-label={t(msg("Remove audio"))}
+                          aria-label={removeAttachmentLabel(
+                            images().length + documents().length + idx()
+                          )}
+                          data-attachment-remove=""
                           class="composer-attachment-remove"
                           onClick={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            focusAfterAttachmentRemoval(e)
                             setAudios((prev) => removeAttachment(prev, audio))
                             // Reset input to allow re-attaching the same file
                             resetFileInput("audio-upload")
@@ -13307,9 +13446,9 @@ export default function SendMessage(props: SendMessageProps) {
                               <Tooltip>
                                 <TooltipTrigger
                                   type="button"
-                                  onClick={() => {
+                                  onClick={(event: MouseEvent) => {
                                     if (showStopInSendSlot()) {
-                                      handleStopGeneration()
+                                      handleStopGeneration(event)
                                       return
                                     }
                                     handleSubmit()

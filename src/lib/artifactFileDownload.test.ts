@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
   artifactFileDownloadName,
   downloadArtifactFile,
   filenameFromDisposition,
+  saveRemoteFile,
 } from "./artifactFileDownload"
 
 const artifact = {
@@ -137,5 +138,34 @@ describe("downloadArtifactFile", () => {
     io.fetchContent.mockRejectedValue(failure)
     await expect(downloadArtifactFile(artifact, {}, io)).rejects.toBe(failure)
     expect(io.save).not.toHaveBeenCalled()
+  })
+})
+
+describe("saveRemoteFile", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("saves an inline image in Desktop without a data URL fetch", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const fetch = vi.fn().mockRejectedValue(new TypeError("Blocked by CSP"))
+    vi.stubGlobal("fetch", fetch)
+    const save = vi.fn()
+
+    await saveRemoteFile("data:image/png;base64,AP%2BA", "image.png", { save })
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), "image.png")
+    const [image] = save.mock.calls[0]
+    expect(image.type).toBe("image/png")
+    expect(image.size).toBe(3)
+  })
+
+  it("rejects malformed inline image data without saving it", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const save = vi.fn()
+
+    await expect(
+      saveRemoteFile("data:image/png;base64,!", "image.png", { save })
+    ).rejects.toThrow()
+    expect(save).not.toHaveBeenCalled()
   })
 })

@@ -384,10 +384,16 @@ export function notificationRoutes(): Route[] {
     ),
     route.get("/api/v5/notifications", (ctx) => {
       const unreadOnly = /^true$/i.test(ctx.query.get("unreadOnly") ?? "")
-      const items = unreadOnly
-        ? list(ctx).filter((item) => !item.read)
-        : list(ctx)
-      return json({ items })
+      const limit = Number(ctx.query.get("limit")) || 50
+      const before = ctx.query.get("before") ?? ""
+      const items = list(ctx)
+        .filter((item) => !unreadOnly || !item.read)
+        .filter((item) => !before || item.createdAt < before)
+        .slice(0, limit)
+      return json({
+        items,
+        nextBefore: items.length === limit ? items.at(-1)?.createdAt : "",
+      })
     }),
   ]
 }

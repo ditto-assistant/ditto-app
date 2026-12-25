@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get started with less loading",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load tools when you need them",
+          "description": "Word document support, billing and usage details, and workflow forms now load when you use them instead of during initial startup. This reduces the code the app needs to load before you get started."
+        }
+      ]
+    }
+  ]
+}

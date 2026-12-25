@@ -2,6 +2,7 @@ import { AutoTopUpSchema } from "./autoTopUp"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   autoTopUpDollarsToCents,
+  autoTopUpTerms,
   autoTopUpURL,
   getAutoTopUp,
   setupAutoTopUp,
@@ -110,6 +111,57 @@ describe("auto-top-up dollar validation", () => {
     expect(validAutoTopUpLimits(2499, 0, 5000)).toBe(false)
     expect(validAutoTopUpLimits(100_001, 0, 1_000_000)).toBe(false)
     expect(validAutoTopUpLimits(2500, 0, 1_000_001)).toBe(false)
+  })
+})
+
+describe("auto-top-up terms", () => {
+  const legacy = {
+    enabled: true,
+    amountCents: 2500,
+    thresholdCents: 500,
+    monthlyBudgetCents: 10000,
+    monthlySpentCents: 0,
+    monthlyReservedCents: 0,
+    pending: false,
+    paymentMethodReady: true,
+    status: "ready" as const,
+  }
+  const reported = {
+    ...legacy,
+    minimumAmountCents: 500,
+    processingFeeCents: 158,
+    processingFeeAccepted: false,
+  }
+  const feeFree = { minimumCents: 2500, feeCents: 0, acceptFee: false }
+  it("parses responses with and without the fee fields", () => {
+    expect(AutoTopUpSchema.parse(legacy)).toEqual(legacy)
+    expect(AutoTopUpSchema.parse(reported)).toEqual(reported)
+  })
+  it("stays fee-free on older servers and for unchanged fee-free refills", () => {
+    expect(autoTopUpTerms(undefined, 500)).toEqual(feeFree)
+    expect(autoTopUpTerms(legacy, 500)).toEqual(feeFree)
+    expect(autoTopUpTerms(reported, 2500)).toEqual(feeFree)
+  })
+  it("adds the fee to a new amount, to turning refills on, and to accepted terms", () => {
+    const fee = (feeCents: number) => ({
+      minimumCents: 500,
+      feeCents,
+      acceptFee: true,
+    })
+    expect(autoTopUpTerms(reported, 500)).toEqual(fee(98))
+    expect(autoTopUpTerms({ ...reported, enabled: false }, 2500)).toEqual(
+      fee(158)
+    )
+    expect(
+      autoTopUpTerms({ ...reported, processingFeeAccepted: true }, 2500)
+    ).toEqual(fee(158))
+    expect(autoTopUpTerms(reported, 550)).toEqual(fee(0))
+  })
+  it("counts the fee against the monthly cap", () => {
+    const terms = autoTopUpTerms(reported, 500)
+    expect(validAutoTopUpLimits(500, 200, 597, terms)).toBe(false)
+    expect(validAutoTopUpLimits(500, 200, 598, terms)).toBe(true)
+    expect(validAutoTopUpLimits(500, 200, 10000)).toBe(false)
   })
 })
 

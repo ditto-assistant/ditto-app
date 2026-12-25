@@ -18,6 +18,7 @@
  *   handlers here are synchronous and only need the binding to be stable.
  * - Nothing is presigned: simulator attachment URLs never expire.
  */
+import type { DiscordEvent } from "@/types/messageContext"
 import type { ContentV2, Memory } from "@/types/memory"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
@@ -951,7 +952,7 @@ export function feedTurn(memory: Memory): FeedTurn {
     ["respondingAgent", memory.respondingAgent],
     ["mentionChain", memory.mentionChain],
     ["tokenUsage", memory.tokenUsage],
-    ["messageContext", memory.messageContext],
+    ["messageContext", fitDiscordEvent(memory.messageContext)],
   ] as const) {
     if (value == null) continue
     if (goEncodedLength(value) > FEED_BUDGETS.envelopeFieldBytes)
@@ -1065,6 +1066,41 @@ export function projectFeedInference(
     sessions.set(context.sessionId, current)
   }
   return result
+}
+
+/**
+ * Backend `DiscordEvent.Fit`, closely enough for the simulator: an event over
+ * the envelope is sent as a `partial` copy with shortened messages.
+ */
+function fitDiscordEvent(context: unknown): unknown {
+  const event = (context as { discordEvent?: DiscordEvent } | undefined)
+    ?.discordEvent
+  const room = FEED_BUDGETS.envelopeFieldBytes
+  if (!event || goEncodedLength(context) <= room) return context
+  const { instructions: _, topic: __, gaps: ___, ...header } = event
+  const messages: DiscordEvent["messages"] = []
+  const fitted = () => ({
+    discordEvent: { ...header, messages, partial: true },
+  })
+  for (const { replyTo: _, attachments, ...message } of [
+    ...event.messages,
+  ].reverse()) {
+    messages.unshift({
+      ...message,
+      content:
+        message.content.length > 300
+          ? `${message.content.slice(0, 300)}…`
+          : message.content,
+      ...(attachments
+        ? { attachments: attachments.map(({ name }) => ({ name })) }
+        : {}),
+    })
+    if (goEncodedLength(fitted()) > room) {
+      messages.shift()
+      break
+    }
+  }
+  return fitted()
 }
 
 /**

@@ -57,8 +57,7 @@ import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
-import { usageCostLabel } from "./TokenUsageDisplay"
-import UsageDetailsDialog from "./UsageDetailsDialog"
+import { usageCostLabel } from "./usageCostLabel"
 import {
   autoEffortLabel,
   autoTierName,
@@ -144,6 +143,7 @@ interface MessageActionsProps {
 }
 
 const MemoryShareDialog = lazy(() => import("./MemoryShareDialog"))
+const UsageDetailsDialog = lazy(() => import("./UsageDetailsDialog"))
 
 const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
 
@@ -978,12 +978,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       </Show>
       <Show when={usageDialogMounted() && props.usage}>
         {(usage) => (
-          <UsageDetailsDialog
-            open={usageDialogOpen()}
-            usage={usage()}
-            onClose={() => setUsageDialogOpen(false)}
-            returnFocus={() => moreActionsTrigger}
-          />
+          <OptionalLazyBoundary name="UsageDetailsDialog">
+            <Loading fallback={null}>
+              <UsageDetailsDialog
+                open={usageDialogOpen()}
+                usage={usage()}
+                onClose={() => setUsageDialogOpen(false)}
+                returnFocus={() => moreActionsTrigger}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         )}
       </Show>
     </div>

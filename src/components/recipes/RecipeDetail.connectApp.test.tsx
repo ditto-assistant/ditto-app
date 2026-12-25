@@ -185,26 +185,29 @@ describe("RecipeDetail apps a step lost", () => {
     expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
   })
 
+  // Write access is a `latest()` read. When it gated the request, a workflow
+  // link opened while the access list refetched crashed the page (DITTO-4313).
+  it("offers nothing on a read-only workflow without gating the catalog on write access", () => {
+    mocks.catalog = () => ["search_web"]
+    show({ steps: [step(["gmail_search"])] }, false)
+    expect(mocks.catalogEnabled()).toBe(true)
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
+  })
+
   it.each([
-    ["uses no app", { steps: [step(["search_web"])] }, true],
+    ["uses no app", { steps: [step(["search_web"])] }],
     [
       "belongs to someone else",
       { userId: "user-2", steps: [step(["gmail_search"])] },
-      true,
     ],
-    ["is read-only", { steps: [step(["gmail_search"])] }, false],
     [
       "is archived",
       { archivedAt: "2026-12-12T00:00:00Z", steps: [step(["gmail_search"])] },
-      true,
     ],
-  ] as const)(
-    "does not load the catalog when the workflow %s",
-    (_, over, writable) => {
-      mocks.catalog = () => ["search_web"]
-      show(over as unknown as Partial<Recipe>, writable)
-      expect(mocks.catalogEnabled()).toBe(false)
-      expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
-    }
-  )
+  ] as const)("does not load the catalog when the workflow %s", (_, over) => {
+    mocks.catalog = () => ["search_web"]
+    show(over as unknown as Partial<Recipe>)
+    expect(mocks.catalogEnabled()).toBe(false)
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
+  })
 })
