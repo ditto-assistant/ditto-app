@@ -602,6 +602,14 @@ export default function BotSidebar(props: {
     }
     return ""
   })
+  // A direct rail switch should start a fresh search and query, while
+  // refreshed metadata for the same history should preserve its filter.
+  const historyKey = () => {
+    const drill = sidebarDrill()
+    if (drill?.kind === "agent") return `agent:${drill.agent.id}`
+    if (drill?.kind === "app") return `app:${drill.provider}`
+    return null
+  }
   const leaveDrill = () => {
     setPendingMessagingRoute(null)
     setSidebarDrill(null)
@@ -1238,10 +1246,10 @@ export default function BotSidebar(props: {
             />
           )}
         </Match>
-        <Match when={sidebarDrill()}>
-          {(current) => (
+        <Match keyed when={historyKey()}>
+          {(_key) => (
             <BotThreads
-              drill={current()}
+              drill={sidebarDrill()!}
               mobile={props.mobile}
               onBack={() => {
                 setPendingMessagingRoute(null)
@@ -2333,7 +2341,7 @@ function BotThreads(props: {
     const current = agent()
     return (
       !!current &&
-      (session.id === current.mainThreadId || session.id === current.id)
+      (session.id === mainThreadIdOf(current) || session.id === current.id)
     )
   }
   const when = (session: Session): string => {

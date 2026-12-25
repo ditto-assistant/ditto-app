@@ -1,3 +1,4 @@
+import * as sidebarMenus from "./contextMenus/useSidebarContextMenus"
 import MobileAppsSheet from "./MobileAppsSheet"
 import {
   cleanup,
@@ -73,6 +74,8 @@ const mocks = vi.hoisted(() => ({
   connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
+  laneError: false,
+  laneNext: vi.fn(),
   sessions: [] as Session[],
   streaming: [] as string[],
   activeThreadId: null as string | null,
@@ -263,9 +266,9 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
       sessions: () => mocks.laneRows,
       isPending: () => false,
       isFetching: () => false,
-      isError: () => false,
+      isError: () => mocks.laneError,
       hasNextPage: () => false,
-      fetchNextPage: vi.fn(),
+      fetchNextPage: mocks.laneNext,
       isSearchPending: () => false,
       refetch: vi.fn(),
     }
@@ -394,6 +397,7 @@ describe("BotSidebar", () => {
     mocks.activeThreadId = null
     mocks.laneOptions = []
     mocks.laneRows = []
+    mocks.laneError = false
     mocks.foldThreads = false
     mocks.focusComposerOnAgentSwitch = false
     mocks.focusMainInput.mockReset()
@@ -1426,6 +1430,18 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-primary__card")).toBeNull()
   })
 
+  it("keeps cached history visible and retries only on request", () => {
+    mocks.laneRows = [thread("cached")]
+    mocks.laneError = true
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(screen.getByRole("button", { name: /^cached/ })).toBeVisible()
+    expect(mocks.laneNext).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading chats" }))
+    expect(mocks.laneNext).toHaveBeenCalledOnce()
+  })
+
   it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <BotSidebar />)
     expect(mocks.laneOptions).toHaveLength(0)
@@ -1437,6 +1453,31 @@ describe("BotSidebar", () => {
     expect(
       screen.getByRole("button", { name: "Agent actions for Ops agent" })
     ).toBeVisible()
+  })
+
+  it("clears a history search on agent switches and keeps it on same-agent refresh", () => {
+    const ops = agent("ops", { name: "Ops" })
+    setSidebarDrill({ kind: "agent", agent: ops })
+    flush()
+    render(() => <BotSidebar />)
+    const search = screen.getByRole("searchbox", { name: "Search Ops chats" })
+    fireEvent.input(search, { target: { value: "incident" } })
+    flush()
+    setSidebarDrill({ kind: "agent", agent: { ...ops, name: "Ops renamed" } })
+    flush()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Ops renamed chats" })
+    ).toBe(search)
+    expect((search as HTMLInputElement).value).toBe("incident")
+
+    setSidebarDrill({
+      kind: "agent",
+      agent: agent("billing", { name: "Billing" }),
+    })
+    flush()
+    const next = screen.getByRole("searchbox", { name: "Search Billing chats" })
+    expect((next as HTMLInputElement).value).toBe("")
+    expect(mocks.laneOptions.at(-1)?.agentId?.()).toBe("billing")
   })
 
   it("opens an agent's main chat, registering it first, and Ditto's", async () => {
@@ -2431,6 +2472,47 @@ describe("BotSidebar", () => {
       screen.getByRole("button", { name: /Ops today/ })
     ).not.toHaveAttribute("aria-current")
   })
+
+  it.each([
+    ["main:A", true],
+    ["main", true],
+    ["side", false],
+  ] as const)(
+    "classifies fallback Space history row %s for title and menu",
+    (id, isMain) => {
+      const original = sidebarMenus.useSidebarContextMenus
+      const openThreadContextMenu = vi.fn()
+      const spy = vi
+        .spyOn(sidebarMenus, "useSidebarContextMenus")
+        .mockImplementation(() => ({
+          ...original(),
+          openThreadContextMenu,
+        }))
+      try {
+        mocks.laneRows = [thread(id, { title: "Original" })]
+        render(() => <BotSidebar mobile />)
+        setSidebarDrill({
+          kind: "agent",
+          agent: agent("main", { kind: "main", mainThreadId: "", kgId: "A" }),
+        })
+        flush()
+        const row = document.querySelector<HTMLButtonElement>(
+          `[data-chat-thread-id="${id}"]`
+        )!
+        expect.soft(row).toHaveTextContent(isMain ? "Main chat" : "Original")
+        fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+        expect
+          .soft(openThreadContextMenu)
+          .toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ id }),
+            expect.objectContaining({ isMain })
+          )
+      } finally {
+        spy.mockRestore()
+      }
+    }
+  )
 
   it("replaces per-row three-dots menus with touch long-press menus on mobile", () => {
     vi.useFakeTimers()
