@@ -84305,6 +84305,18 @@
     "View Discord events as messages": {
       "hash": "23e9b6c3c20ed706",
       "source": "View Discord events as messages"
+    },
+    "Download only the changed parts": {
+      "hash": "754bc072c8c727d7",
+      "source": "Download only the changed parts"
+    },
+    "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.": {
+      "hash": "2941c586fab0270c",
+      "source": "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update."
+    },
+    "Smaller Mac app updates": {
+      "hash": "9d307b270d0a58ee",
+      "source": "Smaller Mac app updates"
     }
   }
 }

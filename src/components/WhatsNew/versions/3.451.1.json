@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smaller Mac app updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Download only the changed parts",
+          "description": "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update."
+        }
+      ]
+    }
+  ]
+}
