@@ -389,43 +389,59 @@ function ArtifactHTML(data: D.ArtifactHTMLData) {
   return (
     <>
       <div class="artifact-view">
-        <div
-          class="shrink-0 border-b border-border bg-card px-4 py-3"
-          role="note"
-          data-testid="artifact-trust-banner"
-        >
-          {data.Username === "" ? (
-            <>
-              <strong>Shared interactive content</strong>
-            </>
-          ) : (
-            <>
-              <strong>{"Interactive content by @" + data.Username}</strong>
-            </>
-          )}
-          <span>
-            · User-authored content. Never enter passwords or payment details.
-          </span>
-          <a
-            class="text-link underline"
-            href="mailto:support@heyditto.ai?subject=Report%20shared%20interactive%20content"
+        <div class="artifact-info" data-testid="artifact-info">
+          <details>
+            <summary>
+              <span>
+                {data.Username === ""
+                  ? "Shared content"
+                  : "Shared by @" + data.Username}
+              </span>
+              <span aria-hidden="true">&#9662;</span>
+            </summary>
+            <div>
+              <div role="note" data-testid="artifact-trust-banner">
+                <strong>
+                  {data.Username === ""
+                    ? "Shared interactive content"
+                    : "Interactive content by @" + data.Username}
+                </strong>
+                <span>
+                  User-authored content. Never enter passwords or payment
+                  details.
+                </span>
+                <span>
+                  If content does not appear,{" "}
+                  <a
+                    class="text-link underline"
+                    href={data.BaseURL + "/s/" + data.ShareID}
+                    data-testid="artifact-reload"
+                  >
+                    reload the page
+                  </a>
+                  .
+                </span>
+                <a
+                  class="text-link underline"
+                  href="mailto:support@heyditto.ai?subject=Report%20shared%20interactive%20content"
+                >
+                  Report content
+                </a>
+              </div>
+              {data.Viewer.SignedInAs !== "" ? (
+                <div class="artifact-info-account">
+                  {viewerChip(data.Viewer)}
+                </div>
+              ) : null}
+            </div>
+          </details>
+          <span
+            hidden
+            class="artifact-links-paused"
+            data-artifact-links-paused
+            role="status"
           >
-            · Report content
-          </a>
-          <span>
-            · If content does not appear,{" "}
-            <a
-              class="text-link underline"
-              href={data.BaseURL + "/s/" + data.ShareID}
-              data-testid="artifact-reload"
-            >
-              reload the page
-            </a>
-            .
-          </span>
-          <span hidden data-artifact-links-paused role="status">
-            {" "}
-            · External links paused.{" "}
+            External links paused.{" "}
             <button
               type="button"
               class="text-link underline"
@@ -435,11 +451,6 @@ function ArtifactHTML(data: D.ArtifactHTMLData) {
             </button>
           </span>
         </div>
-        {data.Viewer.SignedInAs !== "" ? (
-          <>
-            <div class="shrink-0 px-4 pt-3">{viewerChip(data.Viewer)}</div>
-          </>
-        ) : null}
         <div
           class="artifact-stage"
           data-artifact-state="native"
