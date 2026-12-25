@@ -2197,6 +2197,52 @@ describe("BotSidebar", () => {
     }
   })
 
+  it.each(["composer", "lost", "unmounted"])(
+    "restores focus after delayed section deletion only when needed (%s)",
+    async (destination) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+        { id: "s2", name: "Home", position: 1, agentIds: [], threadIds: [] },
+      ]
+      const [agents, setAgents] = createSignal(mocks.agents())
+      mocks.agents = agents
+      const removal = Promise.withResolvers<void>()
+      mocks.removeSection.mockReturnValueOnce(removal.promise)
+      const { unmount } = render(() => (
+        <>
+          <BotSidebar />
+          <textarea aria-label="Composer" />
+        </>
+      ))
+      const remove = screen.getByRole("button", { name: "Delete section Work" })
+      const next = screen.getByRole("button", { name: "Rename Home" })
+      const focusNext = vi.spyOn(next, "focus")
+      const composer = screen.getByLabelText("Composer")
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      fireEvent.click(remove)
+      flush()
+      expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+      if (destination === "composer") composer.focus()
+      if (destination === "unmounted") unmount()
+      else {
+        // Refresh the directory with Work removed while the request settles.
+        mocks.sections = mocks.sections.slice(1)
+        setAgents(agents().map((item) => ({ ...item })))
+        flush()
+        expect(remove).not.toBeInTheDocument()
+      }
+      removal.resolve()
+      await removal.promise
+      await Promise.resolve()
+      if (destination === "lost") expect(next).toHaveFocus()
+      else expect(focusNext).not.toHaveBeenCalled()
+      if (destination === "composer") expect(composer).toHaveFocus()
+    }
+  )
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
