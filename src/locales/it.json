@@ -21182,5 +21182,10 @@
   "Recommended for customer data.": "Consigliato per i dati dei clienti.",
   "Setting up your app": "Configurazione della tua app",
   "Start an app from a template": "Crea un'app da un modello",
-  "This space already has a project with that name.": "Questo Space ha già un progetto con quel nome."
+  "This space already has a project with that name.": "Questo Space ha già un progetto con quel nome.",
+  "Skip all questions": "Salta tutte le domande",
+  "Skipping…": "Salto in corso…",
+  "You skipped this": "Hai saltato questa domanda",
+  "Ditto could not skip this question.": "Ditto non è riuscito a saltare questa domanda.",
+  "I'm skipping this question. Don't guess my answers or ask it again.": "Salto questa domanda. Non indovinare le mie risposte e non farmela di nuovo."
 }

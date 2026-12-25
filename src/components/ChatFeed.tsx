@@ -18,7 +18,11 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
-import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import {
+  type GenUIAnswer,
+  genUIAnswerFor,
+  registerGenUIAnswer,
+} from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
@@ -1991,7 +1995,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const collectedAttentionCards = createMemo<{
     cards: AttentionCard[]
     freshCardIDs: string[]
-    answers: { uiId: string; label: string; response: string }[]
+    answers: (GenUIAnswer & { uiId: string })[]
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
@@ -2088,7 +2092,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       })
     }
 
-    const answers: { uiId: string; label: string; response: string }[] = []
+    const answers: (GenUIAnswer & { uiId: string })[] = []
     const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
       // "Fresh" = the turn landed after this surface mounted. History
@@ -2109,6 +2113,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             uiId: part.a2ui.uiId,
             label: part.a2ui.actionLabel ?? "",
             response: part.content,
+            actionId: part.a2ui.actionId,
           })
         }
       }
@@ -2145,8 +2150,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       const answers = JSON.parse(serialized) as ReturnType<
         typeof collectedAttentionCards
       >["answers"]
-      for (const { uiId, label, response } of answers) {
-        registerGenUIAnswer(uiId, { label, response })
+      for (const { uiId, ...answer } of answers) {
+        registerGenUIAnswer(uiId, answer)
         // A cached card has no new notice batch when its answer arrives.
         const id = `genui:${uiId}`
         if (getNotification(id)) removeNotification(id)

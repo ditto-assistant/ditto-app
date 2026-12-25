@@ -21182,5 +21182,10 @@
   "Recommended for customer data.": "고객 데이터에 권장됩니다.",
   "Setting up your app": "앱을 설정하는 중",
   "Start an app from a template": "템플릿으로 앱 시작하기",
-  "This space already has a project with that name.": "이 Space에는 같은 이름의 프로젝트가 이미 있습니다."
+  "This space already has a project with that name.": "이 Space에는 같은 이름의 프로젝트가 이미 있습니다.",
+  "Skip all questions": "모든 질문 건너뛰기",
+  "Skipping…": "건너뛰는 중…",
+  "You skipped this": "이 질문을 건너뛰었습니다",
+  "Ditto could not skip this question.": "Ditto가 이 질문을 건너뛰지 못했습니다.",
+  "I'm skipping this question. Don't guess my answers or ask it again.": "이 질문은 건너뛸게요. 제 답을 추측하거나 다시 묻지 마세요."
 }
