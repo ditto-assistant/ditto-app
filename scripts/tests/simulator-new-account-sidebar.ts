@@ -71,7 +71,7 @@ async function assertDittoLeadsPane(
         .forEach((mark) => mark.replaceWith(mark.getAttribute("aria-label")!))
       return (copy.textContent ?? "").replace(/\s+/g, " ").trim()
     }),
-    "Ditto",
+    "Main Ditto",
     `${where}: the Ditto row shows more than its name`
   )
   assert.equal(

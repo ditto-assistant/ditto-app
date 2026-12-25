@@ -551,7 +551,10 @@
   text-overflow: ellipsis;
 }
 /* As tall as a written name's line, so it sits level with the other pins'. */
-.home-pin__name > .bot-name-wordmark {
+.home-pin__wordmark {
+  display: block;
+  width: auto;
+  height: 14px;
   margin-block: 5px;
 }
 .home-pin[data-long-pressing],
