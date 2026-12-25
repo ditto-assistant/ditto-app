@@ -61,6 +61,8 @@ export default function ThreadRowMenu(props: {
   session: Session
   /** Agent history knows the canonical Main ID even on a fallback Space. */
   isMain?: boolean
+  /** Keep the accessible name aligned with host-specific Main labels. */
+  mainLabel?: string
   onArchived?: () => void
   /** Extra entries a host adds after Pin (the rail's "Move to section"). */
   extraItems?: JSX.Element
@@ -179,7 +181,7 @@ export default function ThreadRowMenu(props: {
 
   const title = () =>
     props.isMain
-      ? t(msg("Main chat"))
+      ? (props.mainLabel ?? t(msg("Main chat")))
       : props.session.title?.trim() || t(msg("this chat"))
 
   const unarchive = async (restorePinned: boolean): Promise<void> => {

@@ -1044,11 +1044,12 @@ export default function BotSidebar(props: {
       >
         <For each={recentOf(row.agent)} keyed={(session) => session.id}>
           {(session) => {
+            const isMain = () =>
+              session().id === mainThreadOf(row.agent) ||
+              session().id === row.agent.id
             const press = longPress.rowHandlers((trigger) =>
               contextMenus.openThreadContextMenu(trigger, session(), {
-                isMain:
-                  session().id === mainThreadOf(row.agent) ||
-                  session().id === row.agent.id,
+                isMain: isMain(),
                 onOpen: () => openRecent(row.agent, session()),
                 onNavigate: props.onNavigate,
               })
@@ -1096,6 +1097,7 @@ export default function BotSidebar(props: {
                 <Show when={!props.mobile}>
                   <ThreadRowMenu
                     session={session()}
+                    isMain={isMain()}
                     onNavigate={props.onNavigate}
                   />
                 </Show>
