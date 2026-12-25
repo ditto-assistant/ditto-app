@@ -32,6 +32,8 @@ export type Outfit = {
   cups?: boolean
   /** Goes on over the ears, which would poke out through it. */
   overEars?: boolean
+  /** Has sleeves, in cloth of the head's own colour. */
+  sleeves?: boolean
 }
 
 const GOLD = "#f5c451"
@@ -40,7 +42,6 @@ const WHITE = "#f8fafc"
 const NAVY = "#3a4a72"
 const PURPLE = "#7d5fdc"
 const PINK = "#f489b8"
-const RED = "#f26b5b"
 
 /** Where things go on the face, in the 2D artwork. */
 const EYES = { x: 14, y: 54 }
@@ -53,6 +54,7 @@ class Tailor {
   private readonly cloth = new Map<string, THREE.BufferGeometry[]>()
   cups = false
   overEars = false
+  sleeves = false
 
   add(geometry: THREE.BufferGeometry, color?: string, outlined = true) {
     const key = `${color ?? ""}|${outlined ? 1 : 0}`
@@ -79,7 +81,13 @@ class Tailor {
       top = Math.max(top, geometry.boundingBox!.max.y)
       return { geometry, color: color || undefined, outlined: outlined === "1" }
     })
-    return { garments, top, cups: this.cups, overEars: this.overEars }
+    return {
+      garments,
+      top,
+      cups: this.cups,
+      overEars: this.overEars,
+      sleeves: this.sleeves,
+    }
   }
 }
 
@@ -293,13 +301,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
   },
   readers(tailor, fit) {
     glasses(tailor, fit)
-    // A pencil tucked in beside the crown.
-    const at = skin(fit, 32, 58, 2)
-    const pencil = (geometry: THREE.BufferGeometry, along: number) =>
-      place(place(geometry, [0, along, 0]), [at.x, at.y, at.z], [0, 0, -30])
-    tailor.add(pencil(rod(3, 15), 0), GOLD)
-    tailor.add(pencil(ball(3.4), 10.5), PINK)
-    tailor.add(pencil(new THREE.ConeGeometry(3, 7, 20), -13), CREAM)
+    pencil(tailor, fit)
   },
   scholar(tailor, fit) {
     const cap = dome(fit, HAT - 3, 2.5)
@@ -407,7 +409,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     }
     puff.computeVertexNormals()
     tailor.add(place(puff, [x, seat + rise + 7, 0]), WHITE)
-    scarf(tailor, fit)
+    apron(tailor, fit)
   },
   bowtie(tailor, fit) {
     const at = skin(fit, NECK, 0, 3)
@@ -423,9 +425,8 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.add(place(plump(8, 9, 9), [at.x, at.y, at.z + 1]), "#ffd3e6")
   },
   tie(tailor, fit) {
-    const y = fit.ground - NECK
-    tailor.add(wrap(fit, y - 2.5, y + 3, 1.8), WHITE)
-    const at = skin(fit, NECK, 0, 4)
+    collar(tailor, fit)
+    const at = skin(fit, NECK, 0, 4.6)
     const blade = new THREE.Shape()
     blade.moveTo(-2.6, 0)
     blade.lineTo(2.6, 0)
@@ -436,6 +437,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.add(place(plump(10, 8, 7), [at.x, at.y + 1, at.z + 1]), "#8b7cf0")
   },
   hoodie(tailor, fit) {
+    tailor.sleeves = true
     const low = fit.ground - 84
     // The hood stands around the face, open from the crown to the chin.
     tailor.add(wrap(fit, low - 4, fit.crown - 0.4, 6, 12))
@@ -449,15 +451,178 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
   },
 }
 
-function scarf(tailor: Tailor, fit: HeadFit) {
+/** Cloth laid on the front of the body. `edge` gives its outline, going round. */
+function panel(
+  fit: HeadFit,
+  /** How far round, in degrees, and how far down, in the 2D artwork. */
+  edge: [phi: number, from: number][],
+  gap: number,
+  thick: number
+) {
+  const shape = new THREE.Shape(edge.map(([x, y]) => new THREE.Vector2(x, -y)))
+  const flat = new THREE.ShapeGeometry(shape)
+  const at = flat.getAttribute("position")
+  const corners = Array.from({ length: at.count }, (_, i) => [
+    at.getX(i),
+    -at.getY(i),
+  ])
+  const faces = [...flat.index!.array]
+  flat.dispose()
+  // Cut finely enough to bend with the body.
+  for (let pass = 0; pass < 3; pass++) {
+    const halves = new Map<string, number>()
+    const half = (a: number, b: number) => {
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`
+      let i = halves.get(key)
+      if (i === undefined) {
+        i = corners.length
+        halves.set(key, i)
+        corners.push([
+          (corners[a][0] + corners[b][0]) / 2,
+          (corners[a][1] + corners[b][1]) / 2,
+        ])
+      }
+      return i
+    }
+    for (const [a, b, c] of triples(faces.splice(0))) {
+      const [d, e, f] = [half(a, b), half(b, c), half(c, a)]
+      faces.push(a, d, f, d, b, e, f, e, c, d, e, f)
+    }
+  }
+  const count = corners.length
+  const points = [gap + thick, gap].flatMap((out) =>
+    corners.flatMap(([phi, from]) => skin(fit, from, phi, out).toArray())
+  )
+  const index = [...faces]
+  const open = new Map<string, [number, number]>()
+  for (const [a, b, c] of triples(faces)) {
+    index.push(a + count, c + count, b + count)
+    for (const [p, q] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ])
+      if (!open.delete(`${q}|${p}`)) open.set(`${p}|${q}`, [p, q])
+  }
+  for (const [p, q] of open.values())
+    index.push(p, p + count, q, q, p + count, q + count)
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
+  geometry.setIndex(index)
+  const sharp = geometry.toNonIndexed()
+  geometry.dispose()
+  sharp.computeVertexNormals()
+  return sharp
+}
+
+function* triples(list: number[]) {
+  for (let i = 0; i < list.length; i += 3)
+    yield [list[i], list[i + 1], list[i + 2]]
+}
+
+/** A pencil tucked in at the side of the head, lying along it. */
+function pencil(tailor: Tailor, fit: HeadFit) {
+  const [from, phi] = [35, 60]
+  const at = skin(fit, from, phi, 0)
+  const back = skin(fit, from, phi + 2, 0)
+    .sub(at)
+    .normalize()
+  const up = skin(fit, from - 1, phi, 0)
+    .sub(at)
+    .normalize()
+  const out = back.clone().cross(up).normalize()
+  if (out.z < 0) out.negate()
+  const along = back.multiplyScalar(0.62).add(up).normalize()
+  const turn = new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), along)
+  at.addScaledVector(out, 2.2)
+  const add = (
+    geometry: THREE.BufferGeometry,
+    where: number,
+    color: string
+  ) => {
+    geometry.translate(0, where, 0)
+    geometry.applyQuaternion(turn)
+    tailor.add(geometry.translate(at.x, at.y, at.z), color)
+  }
+  const R = 2.7
+  add(new THREE.CylinderGeometry(R, R, 17, 6), 1, GOLD)
+  add(new THREE.CylinderGeometry(R + 0.3, R + 0.3, 3, 20), 11, "#c9d1dc")
+  add(new THREE.CapsuleGeometry(R, 2, 8, 20), 13.4, PINK)
+  add(new THREE.CylinderGeometry(R, 1.1, 5, 6), -10, CREAM)
+  add(new THREE.ConeGeometry(1.1, 2.4, 12).rotateX(Math.PI), -13.6, "#2b2f3a")
+}
+
+/** The body with its underside filled in, for cloth that hangs straight down. */
+function hanging(fit: HeadFit, from: number): HeadFit {
+  const edge = fit.ground - from
+  const { x, r } = fit.at(edge)
+  return {
+    ...fit,
+    at: (y) => (y > edge ? fit.at(y) : { x, r: r - (edge - y) * 0.16 }),
+  }
+}
+
+/** A cook's apron: a bib with round corners, tied round the back. */
+function apron(tailor: Tailor, fit: HeadFit) {
   const y = fit.ground - NECK
-  tailor.add(wrap(fit, y - 2, y + 3.5, 2.2), RED)
-  const at = skin(fit, NECK, 0, 3)
-  const corner = new THREE.Shape()
-  corner.moveTo(-9, 2)
-  corner.lineTo(9, 2)
-  corner.lineTo(0, -10)
-  tailor.add(place(cutout(corner, 5, 1.6), [at.x, at.y - 1, at.z]), RED)
+  tailor.add(wrap(fit, y - 1, y + 3, 1.6), WHITE)
+  const [wide, top, low, round] = [30, 82.5, 98, 6]
+  const edge: [number, number][] = [
+    [-wide + 6, top],
+    [wide - 6, top],
+  ]
+  for (const side of [1, -1])
+    for (let i = 0; i <= 6; i++) {
+      const a = ((side > 0 ? i : 6 - i) / 6) * (Math.PI / 2)
+      edge.push([
+        side * (wide - round * 2 * (1 - Math.cos(a))),
+        low - round * (1 - Math.sin(a)),
+      ])
+    }
+  const cloth = hanging(fit, 84)
+  tailor.add(panel(cloth, edge, 1, 1.8), WHITE)
+  // A pocket in the middle.
+  const pocket: [number, number][] = [
+    [-15, 87.5],
+    [-14, 92],
+    [-9, 94],
+    [0, 94.2],
+    [9, 94],
+    [14, 92],
+    [15, 87.5],
+    [0, 87.5],
+    [-15, 87.5],
+  ]
+  wire(
+    tailor,
+    pocket.map(([phi, from]) => skin(cloth, from, phi, 2.9)),
+    0.55,
+    "#8d97a8"
+  )
+}
+
+/** A shirt collar, folded down into a point either side of the knot. */
+function collar(tailor: Tailor, fit: HeadFit) {
+  const y = fit.ground - NECK
+  tailor.add(wrap(fit, y - 1, y + 3.5, 1.8), WHITE)
+  for (const side of [-1, 1])
+    tailor.add(
+      panel(
+        hanging(fit, 83),
+        (
+          [
+            [2, 82],
+            [52, 82.5],
+            [47, 86],
+            [26, 93.5],
+            [4, 87],
+          ] as [number, number][]
+        ).map(([phi, from]) => [side * phi, from]),
+        1.2,
+        2
+      ),
+      WHITE
+    )
 }
 
 /** Undefined for nothing to wear. */
