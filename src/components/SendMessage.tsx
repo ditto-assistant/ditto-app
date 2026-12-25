@@ -69,6 +69,7 @@ import {
   type ResolvedMessageReply,
 } from "@/lib/messageReply"
 import {
+  type ComponentProps,
   createEffect,
   createMemo,
   createRenderEffect,
@@ -1336,6 +1337,9 @@ export default function SendMessage(props: SendMessageProps) {
     string | undefined
   >(undefined)
   const [dictationScope, setDictationScope] = createSignal<string | null>(null)
+  const [audioScope, setAudioScope] = createSignal<string | null>(null)
+  const recordingScope = () =>
+    voiceRecordingIntent() === "audio" ? audioScope() : dictationScope()
   const isLiveDictating = () =>
     isVoiceRecording() && voiceRecordingIntent() === "dictation"
   // Live dictation that writes into the composer as it goes. A recovered
@@ -10139,6 +10143,7 @@ export default function SendMessage(props: SendMessageProps) {
       action: "view",
       context: "audio_message",
     })
+    setAudioScope(actionDraftScope())
     setVoiceRecordingIntent("audio")
     setIsVoiceRecording(true)
   }
@@ -10285,19 +10290,24 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Cancel live dictation and any trailing wrap-up reveal cleanly if the active
+  // Cancel audio, live dictation and any trailing wrap-up reveal cleanly if the active
   // thread, workspace, account, or composer surface changes so streaming
   // callbacks never overwrite another draft.
   createEffect(
     () =>
       [
-        isLiveDictating(),
+        isVoiceRecording(),
         isDictationWrappingUp(),
         actionDraftScope(),
-        dictationScope(),
+        recordingScope(),
       ] as const,
-    ([dictating, wrappingUp, currentScope, startedScope]) => {
-      if (dictating && startedScope !== null && currentScope !== startedScope) {
+    ([recording, wrappingUp, currentScope, startedScope]) => {
+      if (recording && startedScope !== null && currentScope !== startedScope) {
+        if (untrack(voiceRecordingIntent) === "audio") {
+          toast.info(
+            t(msg("Audio message canceled because the conversation changed."))
+          )
+        }
         setDictationScope(null)
         setIsVoiceRecording(false)
       }
@@ -10340,6 +10350,36 @@ export default function SendMessage(props: SendMessageProps) {
         }
       })
     }
+  }
+
+  // A pending batch transcript can resolve after unmount, even after a new
+  // recorder opens in the original thread. Bind results to this mount.
+  const ScopedVoiceRecorder = (
+    props: Omit<
+      ComponentProps<typeof InlineVoiceRecorder>,
+      "onTranscribe" | "onAttachAudio"
+    >
+  ) => {
+    // Dictation clears its live scope while restoring text immediately
+    // before attaching fallback audio. Keep the original scope for both.
+    const startedScope = untrack(recordingScope)
+    let disposed = false
+    onCleanup(() => {
+      disposed = true
+    })
+    const current = () =>
+      !disposed && isVoiceRecording() && startedScope === actionDraftScope()
+    return (
+      <InlineVoiceRecorder
+        {...props}
+        onAttachAudio={(file) => {
+          if (current()) handleVoiceAttachAudio(file)
+        }}
+        onTranscribe={(text) => {
+          if (current()) handleVoiceTranscribe(text)
+        }}
+      />
+    )
   }
 
   const handleLiveDictationText = (text: string) => {
@@ -12870,7 +12910,7 @@ export default function SendMessage(props: SendMessageProps) {
                           </div>
                         }
                       >
-                        <InlineVoiceRecorder
+                        <ScopedVoiceRecorder
                           dictation={voiceRecordingIntent() === "dictation"}
                           recoverRecordingId={
                             isLiveDictating() ? recoverRecordingId() : undefined
@@ -12883,8 +12923,6 @@ export default function SendMessage(props: SendMessageProps) {
                             isLiveComposing() ? dictationBaseText() : undefined
                           }
                           audioAttachmentDisabledReason={audioInputDisabledReason()}
-                          onAttachAudio={handleVoiceAttachAudio}
-                          onTranscribe={handleVoiceTranscribe}
                           onLiveText={
                             isLiveComposing()
                               ? handleLiveDictationText

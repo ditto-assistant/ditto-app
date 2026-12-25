@@ -9518,6 +9518,10 @@
       "hash": "1ff9d0ee65c74795",
       "source": "Audio message"
     },
+    "Audio message canceled because the conversation changed.": {
+      "hash": "783c5bbddd6e3699",
+      "source": "Audio message canceled because the conversation changed."
+    },
     "Audio playback error": {
       "hash": "5d04623ce9974e1e",
       "source": "Audio playback error"

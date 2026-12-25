@@ -2339,6 +2339,7 @@
   "Audio level indicator": "オーディオレベルインジケーター",
   "Audio level visualization": "オーディオレベルの視覚化",
   "Audio message": "オーディオメッセージ",
+  "Audio message canceled because the conversation changed.": "会話が切り替わったため、音声メッセージをキャンセルしました。",
   "Audio playback error": "オーディオ再生エラー",
   "Audio player": "オーディオプレーヤー",
   "Audio playing waveform": "音声再生中の波形",

@@ -2339,6 +2339,7 @@
   "Audio level indicator": "Audiopegelanzeige",
   "Audio level visualization": "Visualisierung des Audiopegels",
   "Audio message": "Audionachricht",
+  "Audio message canceled because the conversation changed.": "Die Audionachricht wurde abgebrochen, weil du den Chat gewechselt hast.",
   "Audio playback error": "Fehler bei der Audiowiedergabe",
   "Audio player": "Audioplayer",
   "Audio playing waveform": "Wellenform der Audiowiedergabe",
