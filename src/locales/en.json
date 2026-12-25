@@ -21149,5 +21149,20 @@
   "Opening the live app…": "Opening the live app…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.",
   "Space members only": "Space members only",
-  "This app is private to its Space.": "This app is private to its Space."
+  "This app is private to its Space.": "This app is private to its Space.",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "Adding its files, creating its database and publishing it. This takes about a minute.",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "Anyone with the link can open it. Its files are in Projects as {{folder}}.",
+  "App from template": "App from template",
+  "Couldn't create the app": "Couldn't create the app",
+  "Couldn't load the templates. Try again in a moment.": "Couldn't load the templates. Try again in a moment.",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.",
+  "Lowercase letters, numbers, - and _.": "Lowercase letters, numbers, - and _.",
+  "Members of this space": "Members of this space",
+  "No app templates are available right now.": "No app templates are available right now.",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "Only members of this space can open it. Its files are in Projects as {{folder}}.",
+  "Recommended for customer data.": "Recommended for customer data.",
+  "Setting up your app": "Setting up your app",
+  "Start an app from a template": "Start an app from a template",
+  "This space already has a project with that name.": "This space already has a project with that name."
 }

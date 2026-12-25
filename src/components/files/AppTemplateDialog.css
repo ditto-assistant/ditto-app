@@ -1,0 +1,161 @@
+/* New → App from template (DITTO-840). */
+.app-templates {
+  width: min(640px, calc(100vw - 32px));
+}
+.app-templates-note {
+  margin: 8px 0;
+  color: var(--app-muted);
+  font-size: 14px;
+}
+.app-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.app-template-card {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-height: 88px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.app-template-card:hover {
+  border-color: color-mix(in srgb, var(--app-ink) 30%, var(--app-line));
+}
+.app-template-card:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.app-template-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, oklch(62% 0.17 300) 16%, transparent);
+  color: oklch(62% 0.17 300);
+}
+.app-template-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.app-template-copy strong {
+  font-size: 15px;
+}
+.app-template-copy small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.app-template-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.app-template-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.app-template-features li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.app-template-features .brand-icon {
+  width: 14px;
+  height: 14px;
+  color: oklch(62% 0.15 150);
+}
+.app-template-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.app-template-field input {
+  min-height: 44px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font: inherit;
+}
+.app-template-field input[aria-invalid="true"] {
+  border-color: oklch(60% 0.2 25);
+}
+.app-template-field small {
+  color: var(--app-muted);
+}
+.app-template-access {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.app-template-access legend {
+  margin-bottom: 6px;
+}
+.app-template-access label {
+  display: flex;
+  align-items: flex-start;
+  min-height: 44px;
+  padding-block: 4px;
+  gap: 8px;
+  cursor: pointer;
+}
+.app-template-access label span {
+  display: flex;
+  flex-direction: column;
+}
+.app-template-access small {
+  color: var(--app-muted);
+}
+.app-template-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 8px;
+  text-align: center;
+}
+.app-template-progress small {
+  color: var(--app-muted);
+}
+.app-template-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--app-line);
+  border-top-color: var(--app-ink);
+  border-radius: 999px;
+  animation: app-template-spin 0.9s linear infinite;
+}
+@keyframes app-template-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-template-spinner {
+    animation: none;
+  }
+}

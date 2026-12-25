@@ -84605,6 +84605,66 @@
     "This app is private to its Space.": {
       "hash": "3e3ad80c7982ed9f",
       "source": "This app is private to its Space."
+    },
+    "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": {
+      "hash": "17ea9ddb9acbdf06",
+      "source": "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards."
+    },
+    "Adding its files, creating its database and publishing it. This takes about a minute.": {
+      "hash": "2d1f8603de17ed06",
+      "source": "Adding its files, creating its database and publishing it. This takes about a minute."
+    },
+    "Anyone with the link can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "e3c46f09c1656975",
+      "source": "Anyone with the link can open it. Its files are in Projects as {{folder}}."
+    },
+    "App from template": {
+      "hash": "e4cf1f46ab7b9f2b",
+      "source": "App from template"
+    },
+    "Couldn't create the app": {
+      "hash": "779e5ce031bc1fa5",
+      "source": "Couldn't create the app"
+    },
+    "Couldn't load the templates. Try again in a moment.": {
+      "hash": "357159e34d92fcd9",
+      "source": "Couldn't load the templates. Try again in a moment."
+    },
+    "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": {
+      "hash": "0f2195e7520fc74c",
+      "source": "Ditto is still restricting the app's own address. It is already private when you open it from Ditto."
+    },
+    "Lowercase letters, numbers, - and _.": {
+      "hash": "1bd6e542e8244a20",
+      "source": "Lowercase letters, numbers, - and _."
+    },
+    "Members of this space": {
+      "hash": "6b7e9a741093effd",
+      "source": "Members of this space"
+    },
+    "No app templates are available right now.": {
+      "hash": "369f2fb6de7af6fa",
+      "source": "No app templates are available right now."
+    },
+    "Only members of this space can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "cba7bb8df2e69794",
+      "source": "Only members of this space can open it. Its files are in Projects as {{folder}}."
+    },
+    "Recommended for customer data.": {
+      "hash": "a125407469730f56",
+      "source": "Recommended for customer data."
+    },
+    "Setting up your app": {
+      "hash": "e1505585d2b7328b",
+      "source": "Setting up your app"
+    },
+    "Start an app from a template": {
+      "hash": "98d6d06a478fe70f",
+      "source": "Start an app from a template"
+    },
+    "This space already has a project with that name.": {
+      "hash": "1fdfaef082806dd7",
+      "source": "This space already has a project with that name."
     }
   }
 }
