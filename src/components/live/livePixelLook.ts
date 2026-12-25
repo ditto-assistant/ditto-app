@@ -19,6 +19,19 @@ export interface ResolvedPixelLook {
 }
 
 /**
+ * The thread to look an agent's Pixel up by. An agent's own chat can have
+ * another id than the agent. Undefined for an agent that isn't in the list.
+ */
+export function threadOfAgent(
+  agentId: string,
+  agents: readonly ChatAgent[]
+): string | undefined {
+  if (agentId === "main") return agentId
+  const agent = agents.find((row) => row.id === agentId)
+  return agent && (agent.mainThreadId || agent.id)
+}
+
+/**
  * Resolve the holographic Pixel look (shape + colour palette) for a given
  * thread/agent in a graph. Matches SendMessage's activePixelStage logic so
  * in-app PixelCompanion, LiveModeDock, and Desktop's floating Pixel window

@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   AlertTriangle,
   CalendarClock,
@@ -522,6 +523,7 @@ export const RecipeApprovalCard: Component<{
     if (isSuperseded()) return "superseded"
     return "pending"
   })
+  useWaiting(() => state() === "pending")
   const decisionPending = () =>
     state() === "applying" || state() === "dismissing"
   // Resume uses the stored approval, so original inputs/connections must not

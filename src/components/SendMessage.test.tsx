@@ -7239,45 +7239,19 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Dictate message")).toBe(mic)
     })
 
-    it("leaves a live call's voice controls to Pixel on mobile (DITTO-3042)", () => {
+    it("leaves a live call's voice controls to its dock on mobile (DITTO-3042)", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
-      // jsdom has no layout; report Pixel as on screen the way a browser would.
-      vi.stubGlobal(
-        "IntersectionObserver",
-        class {
-          constructor(
-            private cb: (entries: { isIntersecting: boolean }[]) => void
-          ) {}
-          observe() {
-            this.cb([{ isIntersecting: true }])
-          }
-          disconnect() {}
-        }
-      )
       try {
         renderSendMessage()
         liveCall[1]("live")
         flush()
-        // Pixel's live controls mute and end the call (no floating
-        // orb over Pixel); the composer still texts.
-        const controls = screen.getByTestId("pixel-live-controls")
-        expect(controls).toContainElement(
-          screen.getByLabelText("Mute microphone")
-        )
-        expect(controls).toContainElement(
-          screen.getByLabelText("End live mode")
-        )
-        expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
-          "data-pixel-mood",
-          "warm"
-        )
+        // The dock mutes and ends the call; the composer still texts.
         expect(screen.queryByLabelText("Dictate message")).toBeNull()
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Send message")).toBeInTheDocument()
 
         liveCall[1]("meeting")
         flush()
-        expect(screen.queryByTestId("pixel-live-controls")).toBeNull()
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Dictate message")).toBeDisabled()
 

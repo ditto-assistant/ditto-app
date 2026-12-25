@@ -1,5 +1,6 @@
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
@@ -1226,4 +1227,26 @@ it("shows a ready reply, reveals its earlier source and asks in one tap", async 
   } finally {
     stop()
   }
+})
+
+describe("waiting for the person", () => {
+  const waits = (value: GenUICardValue) => {
+    const cards = createWaiting()
+    render(() => (
+      <WaitingContext value={cards.join}>
+        <GenUICard value={value} />
+      </WaitingContext>
+    ))
+    flush()
+    return cards.waiting()
+  }
+
+  it("counts a card that only has buttons to answer with", () => {
+    expect(waits(reviewCard)).toBe(true)
+  })
+
+  it("leaves out decided cards and ones that only inform", () => {
+    expect(waits({ ...reviewCard, state: "complete" })).toBe(false)
+    expect(waits({ ...reviewCard, actions: [] })).toBe(false)
+  })
 })

@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   AlertTriangle,
   CalendarClock,
@@ -214,6 +215,7 @@ export const AutomationApprovalCard: Component<{
 
   // Collapse once dismissed/cancelled, or for historical applied cards without
   // an active Cancel workflow control.
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () =>
       state() === "dismissed" ||

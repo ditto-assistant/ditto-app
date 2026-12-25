@@ -16,6 +16,12 @@
   overflow: visible;
 }
 
+/* The 3D Pixel moves by itself; only the hover lift and nudge are shared. */
+.pixel-avatar__3d {
+  transform-origin: 50% 92%;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
 /* Shared with chat-app faces (AppAvatar) so app rows lift and spring back
    exactly like agent rows. */
 .pixel-avatar [data-sway],
@@ -89,6 +95,7 @@
   )
   :is(
     .pixel-avatar:not(.pixel-avatar--working) [data-sway],
+    .pixel-avatar:not(.pixel-avatar--working) .pixel-avatar__3d,
     .app-avatar [data-sway],
     .app-avatar img
   ) {
@@ -108,7 +115,9 @@
 }
 
 /* Attention nudge when an agent needs user approval. */
-[data-needs-you] .pixel-avatar:not(.pixel-avatar--working) [data-sway] {
+[data-needs-you]
+  .pixel-avatar:not(.pixel-avatar--working)
+  :is([data-sway], .pixel-avatar__3d) {
   animation: pixel-av-nudge 2.4s ease-in-out infinite;
 }
 

@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { queryData } from "@/lib/queryData"
 import {
   ArrowRight,
@@ -103,6 +104,7 @@ export const WorkflowActionProposalCard: Component<{
   })
   const state = () =>
     local() === "pending" && alreadyDone() ? "done" : local()
+  useWaiting(() => state() === "pending")
   const setState = setLocal
 
   const confirm = async () => {
