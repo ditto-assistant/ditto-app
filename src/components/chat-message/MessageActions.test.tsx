@@ -283,6 +283,71 @@ describe("MessageActions - More menu", () => {
     )
   })
 
+  const autoUsage = (finalModel: string, mode = "auto") => ({
+    model: "anthropic/claude-haiku-5.5",
+    agentTurns: 1,
+    inputTokens: 1_000,
+    outputTokens: 200,
+    costCredits: 300_000,
+    billed: true,
+    costAvailable: true,
+    execution: {
+      routing: {
+        mode,
+        model: "anthropic/claude-haiku-5.5",
+        effort: "low",
+        level: "balanced",
+        tier: "fast",
+        reason: "simple",
+        decisionMs: 120,
+      },
+      requestedModel: "ditto/auto-balanced",
+      finalModel,
+      totalAttempts: 1,
+      attempts: [],
+    },
+  })
+
+  it("names the model that answered an Auto reply, without a cost, and opens its usage", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        showAutoModel
+        // A fallback answered: the reply names it, not the model Auto chose.
+        usage={autoUsage("z-ai/glm-5.3-flash")}
+      />
+    ))
+    const model = screen.getByTestId("message-auto-model")
+    expect(model).toHaveTextContent(/^GLM[- ]5\.3[- ]Flash$/i)
+    expect(screen.queryByText(/\$0\.0/)).toBeNull()
+
+    model.focus()
+    fireEvent.click(model)
+    const dialog = await screen.findByTestId("usage-details-dialog")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await waitFor(() => expect(model).toHaveFocus())
+  })
+
+  it("names no model on a reply whose model the user picked, or where the row does not ask", () => {
+    render(() => (
+      <>
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          showAutoModel
+          usage={autoUsage("anthropic/claude-haiku-5.5", "manual")}
+        />
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          usage={autoUsage("anthropic/claude-haiku-5.5")}
+        />
+      </>
+    ))
+    expect(screen.queryByTestId("message-auto-model")).toBeNull()
+  })
+
   it("keeps primary actions inline on non-compact rows and offers Report response in More", async () => {
     render(() => <MessageActions {...baseProps} isUser={false} />)
     for (const name of ["Copy message", "Like response", "Dislike response"]) {
