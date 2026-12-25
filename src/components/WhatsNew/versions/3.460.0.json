@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Meet Pixel in 3D",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your agents alongside their replies",
+          "description": "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box."
+        }
+      ]
+    }
+  ]
+}

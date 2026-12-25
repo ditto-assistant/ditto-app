@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Control who can open your apps",
+      "features": [
+        {
+          "type": "new",
+          "title": "Make deployed apps private to a Space",
+          "description": "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app."
+        }
+      ]
+    }
+  ]
+}

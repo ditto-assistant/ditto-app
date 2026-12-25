@@ -84737,6 +84737,94 @@
     "This space already has a project with that name.": {
       "hash": "1fdfaef082806dd7",
       "source": "This space already has a project with that name."
+    },
+    "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran.": {
+      "hash": "7b09dc628ad13416",
+      "source": "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran."
+    },
+    "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box.": {
+      "hash": "239b9c3ea21f5196",
+      "source": "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box."
+    },
+    "Catch up on workflows that ran while you were away": {
+      "hash": "0e89fe79ab0a98e1",
+      "source": "Catch up on workflows that ran while you were away"
+    },
+    "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use.": {
+      "hash": "12c615be3176237f",
+      "source": "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use."
+    },
+    "Choose when workflows interrupt": {
+      "hash": "2ae45fc2f657533b",
+      "source": "Choose when workflows interrupt"
+    },
+    "Control who can open your apps": {
+      "hash": "e614b1ddafbede04",
+      "source": "Control who can open your apps"
+    },
+    "Create an app without starting a code run": {
+      "hash": "18610cb4794f9a88",
+      "source": "Create an app without starting a code run"
+    },
+    "Go straight to the organization’s limit controls": {
+      "hash": "e73fe1d27aa0cdae",
+      "source": "Go straight to the organization’s limit controls"
+    },
+    "Keep computer sessions ready": {
+      "hash": "c47c8b7caf0af510",
+      "source": "Keep computer sessions ready"
+    },
+    "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared.": {
+      "hash": "88ea70173b4202ad",
+      "source": "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared."
+    },
+    "Make deployed apps private to a Space": {
+      "hash": "801d1990aade92e8",
+      "source": "Make deployed apps private to a Space"
+    },
+    "Manage organization spending limits": {
+      "hash": "ed215e80bb419ed1",
+      "source": "Manage organization spending limits"
+    },
+    "Meet Pixel in 3D": {
+      "hash": "9824c502ef0ef863",
+      "source": "Meet Pixel in 3D"
+    },
+    "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting.": {
+      "hash": "0c49357f606029a0",
+      "source": "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting."
+    },
+    "Preview shared content at a glance": {
+      "hash": "e96607616a88456c",
+      "source": "Preview shared content at a glance"
+    },
+    "Reconnect less when reopening a minimized view": {
+      "hash": "9a46274581c762a7",
+      "source": "Reconnect less when reopening a minimized view"
+    },
+    "See your agents alongside their replies": {
+      "hash": "405c44b274c9f5f9",
+      "source": "See your agents alongside their replies"
+    },
+    "Set how each workflow gets your attention": {
+      "hash": "665b15627010ebbb",
+      "source": "Set how each workflow gets your attention"
+    },
+    "Show the shared card in link previews": {
+      "hash": "0fe8fd35d4f6e682",
+      "source": "Show the shared card in link previews"
+    },
+    "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed.": {
+      "hash": "b47f86bc214fb470",
+      "source": "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed."
+    },
+    "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls.": {
+      "hash": "58abf76d3d1cb093",
+      "source": "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls."
+    },
+    "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app.": {
+      "hash": "268df786dcb816bb",
+      "source": "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app."
     }
   }
 }
