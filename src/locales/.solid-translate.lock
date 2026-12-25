@@ -62638,6 +62638,10 @@
       "source": "Claim {0}",
       "hash": "d716c5df692fd9f0"
     },
+    "Ditto doesn't show visitors your name or handle here. They see only what you put on the page.": {
+      "hash": "2d95d2520e4968fb",
+      "source": "Ditto doesn't show visitors your name or handle here. They see only what you put on the page."
+    },
     "Claim a free {0} address for {1}, or connect a domain you own.": {
       "source": "Claim a free {0} address for {1}, or connect a domain you own.",
       "hash": "abdd9780411286d0"
