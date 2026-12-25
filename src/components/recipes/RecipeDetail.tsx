@@ -1,6 +1,9 @@
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useAutomationTools } from "@/hooks/useAutomations"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
@@ -10,6 +13,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
   untrack,
@@ -44,6 +48,7 @@ import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { GoalText } from "@/components/workflows/GoalText"
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -65,6 +70,11 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import {
+  missingApps,
+  stepToolNames,
+  usesConnectableApp,
+} from "@/components/workflows/workflowConnections"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
@@ -77,6 +87,7 @@ import {
   typedDraftFrom,
   typedProblem,
 } from "@/components/workflows/typedInputs"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
@@ -186,6 +197,37 @@ export const RecipeDetail: Component<{
   const isWritable = () => props.writable ?? true
   const isArchived = () => Boolean(recipe().archivedAt)
 
+  // An app can be disconnected after the workflow was saved. Runs then leave
+  // its tools out without saying so, so the step says what is missing.
+  // Runs use the owner's apps, so only the owner is told: anyone else's
+  // catalog says nothing about this workflow. The catalog is large, so it is
+  // read only when a step names an app.
+  const auth = useAuth()
+  // Write access must not decide the request. It is read with `latest()`, and
+  // a query mounted while the access list refetches (a cold load of a workflow
+  // link) then builds its options on that provisional read. Solid serves them
+  // as `undefined`, and the query crashes the page (DITTO-4313).
+  const readsApps = createMemo(
+    () =>
+      recipe().userId === auth.user()?.uid &&
+      !isArchived() &&
+      !isGuide() &&
+      usesConnectableApp((recipe().steps ?? []).flatMap(stepToolNames))
+  )
+  const toolCatalog = useAutomationTools(readsApps)
+  const missingAppsFor = (step: Recipe["steps"][number]) => {
+    if (!readsApps() || !isWritable()) return []
+    // An empty catalog is one that has not loaded, not a lost app. Reading the
+    // last answer keeps a slow catalog refresh from holding up the page.
+    const tools = latestQueryData(toolCatalog)?.tools ?? []
+    return tools.length > 0
+      ? missingApps(
+          stepToolNames(step),
+          tools.map((tool) => tool.name)
+        )
+      : []
+  }
+
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
@@ -242,10 +284,19 @@ export const RecipeDetail: Component<{
       editStarting = false
     }
   }
+  // Closing the editor removes the button that was pressed. Focus goes back to
+  // Edit, which mounts again with this page, instead of falling to <body>.
+  let editButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
     setEditSchedule(undefined)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => editButton, {
+      preventScroll: true,
+    })
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -400,6 +451,9 @@ export const RecipeDetail: Component<{
               </Show>
               <Show when={isWritable()}>
                 <SecondaryAction
+                  ref={(el: HTMLButtonElement) => {
+                    editButton = el
+                  }}
                   // Disabled until the full recipe has loaded — editing a partial
                   // list row (no steps/edges) and saving would wipe the graph.
                   disabled={
@@ -682,6 +736,27 @@ export const RecipeDetail: Component<{
                         />
                       </Show>
                     </p>
+                    {/* Keyed by app: a catalog refresh mid-connect must not
+                        remount the button that is waiting on it. */}
+                    <For
+                      each={missingAppsFor(s)}
+                      keyed={(requirement) => requirement.app}
+                    >
+                      {(requirement) => (
+                        <p
+                          class="mt-2 text-sm"
+                          data-connect-app={requirement().app}
+                        >
+                          <ConnectAppButton
+                            requirement={requirement()}
+                            look="text"
+                          />{" "}
+                          <span class="text-muted-foreground">
+                            <T>so this step can use it.</T>
+                          </span>
+                        </p>
+                      )}
+                    </For>
                   </div>
                 </div>
               )}

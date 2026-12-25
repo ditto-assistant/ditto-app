@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
-import { readChatScroll } from "@/lib/chat/scrollController"
+import { chatTopInset, readChatScroll } from "@/lib/chat/scrollController"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,
@@ -46,7 +46,10 @@ const timeOf = (row: HTMLElement) => Number(row.dataset.messageTime)
 /** The first timed row that reaches below the bar, by binary search. */
 const topVisibleRow = (container: HTMLElement): HTMLElement | undefined => {
   const rows = container.querySelectorAll<HTMLElement>(TIMED_ROW_SELECTOR)
-  const boundary = container.getBoundingClientRect().top + BAR_CLEARANCE_PX
+  const boundary =
+    container.getBoundingClientRect().top +
+    chatTopInset(container) +
+    BAR_CLEARANCE_PX
   let low = 0
   let high = rows.length - 1
   let found: HTMLElement | undefined
@@ -171,6 +174,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
       container.scrollTop +
         target.getBoundingClientRect().top -
         container.getBoundingClientRect().top -
+        chatTopInset(container) -
         BAR_CLEARANCE_PX
     )
   }

@@ -18,6 +18,7 @@ import {
 const mockRequestRealtimeToken = vi.fn()
 const mockTranscribeAudio = vi.fn()
 const mockIsNativePlatform = vi.fn(() => true)
+const mockIsDesktopApp = vi.fn(() => false)
 
 vi.mock("@/api/transcription", () => ({
   requestRealtimeTranscriptionToken: (...args: unknown[]) =>
@@ -58,6 +59,7 @@ vi.mock("@/lib/haptics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mockIsNativePlatform(),
+  isDesktopApp: () => mockIsDesktopApp(),
 }))
 
 class MockSocket implements RealtimeSocketLike {
@@ -542,6 +544,30 @@ describe("useRealtimeDictation", () => {
     flush()
     expect(restored).toBe("Keep this")
     expect(dictation.status()).toBe("idle")
+
+    dispose()
+  })
+
+  it("points Desktop to system settings when the microphone is denied", async () => {
+    mockIsNativePlatform.mockReturnValueOnce(false)
+    mockIsDesktopApp.mockReturnValueOnce(true)
+    navigator.mediaDevices.getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
+
+    let dictation!: UseRealtimeDictationReturn
+    let dispose!: () => void
+    createRoot((rootDispose) => {
+      dictation = useRealtimeDictation()
+      dispose = rootDispose
+    })
+
+    await dictation.start("")
+    flush()
+    expect(dictation.error()).toBe(
+      "Microphone access is disabled for Ditto. Enable it in your system settings, then try again."
+    )
+    expect(dictation.permissionError()?.canOpenSettings).toBe(false)
 
     dispose()
   })

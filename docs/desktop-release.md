@@ -208,7 +208,11 @@ Signed Apple-silicon macOS builds (`Ditto-<version>-mac-arm64.zip` + `latest-mac
 and signed Windows x64 builds (`Ditto-<version>-win-x64.exe` + `latest.yml`, via
 `NsisUpdater`) check the public repository's latest stable release and require a
 strictly newer version and the exact platform asset and metadata. Ditto asks before
-downloading; a verified update is staged for the next normal quit and reopen,
+downloading. Once one update has been downloaded with its
+`Ditto-<version>-mac-arm64.zip.blockmap`, later ones fetch only the changed parts
+of the ZIP and rebuild the rest from the cached copy; anything unexpected falls
+back to the full ZIP, and the SHA-512 and signature checks are the same either
+way. A verified update is staged for the next normal quit and reopen,
 without interrupting work. Staging, dev, Intel macOS, Linux, web and mobile builds
 do not use this feed. A build that predates the updater cannot update itself and
 needs one manual upgrade.

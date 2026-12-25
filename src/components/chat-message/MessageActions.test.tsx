@@ -430,7 +430,11 @@ describe("MessageActions - More menu", () => {
     const menu = await openMoreMenu()
     setOptimistic(true)
     flush()
-    expect(screen.getByRole("button", { name: "More actions" })).toBeDisabled()
+    const more = screen.getByRole("button", { name: "More actions" })
+    // Opening the menu focuses this Button; a focused Button stays natively
+    // enabled and uses aria-disabled so keyboard focus is not dropped.
+    expect(more).toHaveAttribute("aria-disabled", "true")
+    expect(more).toHaveFocus()
     expect(
       within(menu).getByRole("menuitem", { name: "Bookmark" })
     ).toHaveAttribute("aria-disabled", "true")

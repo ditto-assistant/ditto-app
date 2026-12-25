@@ -33,10 +33,14 @@ const EXPANDED_TASK_INK_PATH =
 export default function ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
   const [freshNotification, setFreshNotification] = createSignal(false)
-  const { count: runningJobCount } = useRunningJobCount()
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
+  // Only the physical island draws the task count. Elsewhere this control is
+  // just the bell, so it must not ask for a count nobody can see.
+  const { count: runningJobCount } = useRunningJobCount(
+    () => presentationMode() === "physical"
+  )
   const unread = () => unreadNotificationCount()
   const hasPhysicalActivity = () =>
     presentationMode() === "physical" && runningJobCount() > 0

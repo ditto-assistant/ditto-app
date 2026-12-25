@@ -3,6 +3,7 @@ import { Paragraph } from "@tiptap/extension-paragraph"
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands"
 import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
 import { NodeSelection, TextSelection } from "@tiptap/pm/state"
+import { pictureRepeatsText } from "@/lib/clipboardFiles"
 import { isDesktopApp } from "@/lib/platform"
 import StarterKit from "@tiptap/starter-kit"
 import {
@@ -681,10 +682,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             return true
           }
           if (
-            (clipboard.files && clipboard.files.length > 0) ||
-            Array.from(clipboard.items ?? []).some(
-              (item) => item.kind === "file"
-            )
+            ((clipboard.files && clipboard.files.length > 0) ||
+              Array.from(clipboard.items ?? []).some(
+                (item) => item.kind === "file"
+              )) &&
+            !pictureRepeatsText(clipboard)
           ) {
             return delegate()
           }

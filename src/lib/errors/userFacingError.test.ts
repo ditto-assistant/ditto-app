@@ -355,9 +355,32 @@ describe("toUserFacingError", () => {
         expect(ue.title).not.toContain(leak)
         expect(ue.message).not.toContain(leak)
       }
-      // ...but keeps it for the developer console.
-      expect(ue.technical).toContain("billing_ledger")
     }
+  })
+
+  it("keeps a server response's text out of the technical detail", () => {
+    const errors = [
+      new DittoHTTPError(500, `HTTP 500: ${RAW}`, {
+        bodyText: RAW,
+        payload: { code: "secret_save_failed", message: RAW },
+      }),
+      new DittoBackendError(
+        { status: 500, message: RAW, code: "secret_save_failed" },
+        { bodyText: RAW }
+      ),
+    ]
+    for (const error of errors) {
+      const { technical, code, status } = toUserFacingError(error)
+      expect(technical).toBe(`${error.name} · 500 · secret_save_failed`)
+      expect({ code, status }).toEqual({
+        code: "secret_save_failed",
+        status: 500,
+      })
+    }
+    // An error raised in the app is not a response, so its detail stays.
+    expect(toUserFacingError(new Error(RAW)).technical).toContain(
+      "billing_ledger"
+    )
   })
 
   it("puts what the user can do first", () => {
@@ -924,15 +947,50 @@ describe("chat failure classification codes", () => {
       "resource_access_denied",
       "Organization license required",
       "request_access",
-      false,
+      true,
       false,
     ],
     [
       "resource_subscription_required",
       "Organization funding requires a Pro plan",
       "upgrade",
+      true,
+      false,
+    ],
+    [
+      "provider_insufficient_credits",
+      "Provider credits needed",
+      "update_settings",
+      true,
+      false,
+    ],
+    [
+      "provider_key_limit_reached",
+      "Your API key reached its spending limit",
+      "update_settings",
+      true,
+      false,
+    ],
+    [
+      "saved_workflow_limit_reached",
+      "You've reached your saved workflow limit",
+      "upgrade",
       false,
       false,
+    ],
+    [
+      "active_workflow_limit_reached",
+      "You've reached your active workflow limit",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "workflow_capacity_unavailable",
+      "Couldn't check your workflow allowance",
+      "retry",
+      true,
+      true,
     ],
     [
       "resource_subscription_expired",

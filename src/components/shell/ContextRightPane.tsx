@@ -1,8 +1,6 @@
 import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import ConversationContext, {
-  ConversationMemories,
-} from "./ConversationContext"
+import { ConversationMemories } from "./ConversationContext"
 import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
@@ -45,10 +43,14 @@ export default function ContextRightPane(
   } = {}
 ) {
   const directory = useFilesDirectory()
+  // Only a file opened from Chat details. The Library keeps its own selection.
+  const chatPreview = () => {
+    const target = directory.previewTarget()
+    return target?.inChatDetails ? target : null
+  }
   const t = useT()
   const contact = useActiveChatContact()
-  const directPreview = () =>
-    !!directory.previewTarget() && rightSidebarDirectPreview()
+  const directPreview = () => !!chatPreview() && rightSidebarDirectPreview()
   let paneRef: HTMLElement | undefined
   let closeRef: HTMLButtonElement | undefined
   let overviewRef: HTMLElement | undefined
@@ -68,7 +70,7 @@ export default function ContextRightPane(
     }
   )
   createEffect(
-    () => directory.previewTarget()?.artifactId,
+    () => chatPreview()?.artifactId,
     (artifactId) => {
       if (!artifactId) {
         setRightSidebarFullscreen(false)
@@ -90,8 +92,7 @@ export default function ContextRightPane(
         observer = undefined
       }
       const moveFocusIntoPreview = (): boolean => {
-        if (disposed || !paneRef?.isConnected || !directory.previewTarget())
-          return true
+        if (disposed || !paneRef?.isConnected || !chatPreview()) return true
         const previewRoot = paneRef.querySelector<HTMLElement>(".file-preview")
         const active = document.activeElement
         if (
@@ -132,7 +133,7 @@ export default function ContextRightPane(
         })
       }
       const timer = window.setTimeout(() => {
-        if (!disposed && paneRef?.isConnected && directory.previewTarget()) {
+        if (!disposed && paneRef?.isConnected && chatPreview()) {
           if (isFocusDropped()) {
             const previewRoot =
               paneRef.querySelector<HTMLElement>(".file-preview")
@@ -197,7 +198,7 @@ export default function ContextRightPane(
   }
   const restoreOverviewFocus = (remainingFrames: number): void => {
     cancelOverviewFocusRestore()
-    if (!paneRef?.isConnected || directory.previewTarget()) return
+    if (!paneRef?.isConnected || chatPreview()) return
     if (overviewRef) overviewRef.scrollTop = overviewScrollTop
     const target =
       overviewFocus?.isConnected && overviewRef?.contains(overviewFocus)
@@ -227,13 +228,13 @@ export default function ContextRightPane(
   }
   const handleContactNavigate = (): void => {
     queueMicrotask(() => {
-      if (rightPaneTab() === "files" && directory.previewTarget()) return
+      if (rightPaneTab() === "files" && chatPreview()) return
       closeContextPane(directory.showList)
     })
   }
   const closePane = (): void => closeContextPane(directory.showList)
   const openPreviewInLibrary = (): void => {
-    const target = directory.previewTarget()
+    const target = chatPreview()
     if (!target) return
     runAfterSurfaceLeave(() => {
       setRightSidebarFullscreen(false)
@@ -266,7 +267,13 @@ export default function ContextRightPane(
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
-      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      aria-label={
+        props.headerDrawer
+          ? undefined
+          : directPreview()
+            ? t(msg("File preview"))
+            : t(msg("Chat details"))
+      }
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
@@ -276,7 +283,7 @@ export default function ContextRightPane(
             <h2>
               <T>Chat details</T>
             </h2>
-            <Show when={props.headerDrawer && !directory.previewTarget()}>
+            <Show when={props.headerDrawer && !chatPreview()}>
               <button
                 type="button"
                 class="context-pane__close"
@@ -347,12 +354,10 @@ export default function ContextRightPane(
         class="context-overview"
         aria-label={t(msg("Chat details overview"))}
         onScroll={(event) => {
-          if (!directory.previewTarget())
-            overviewScrollTop = event.currentTarget.scrollTop
+          if (!chatPreview()) overviewScrollTop = event.currentTarget.scrollTop
         }}
         onPointerDown={(event) => {
-          if (directory.previewTarget() || !(event.target instanceof Element))
-            return
+          if (chatPreview() || !(event.target instanceof Element)) return
           const focusable = event.target.closest<HTMLElement>(
             'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]'
           )
@@ -360,11 +365,11 @@ export default function ContextRightPane(
             overviewFocus = focusable
         }}
         onFocusIn={(event) => {
-          if (!directory.previewTarget() && event.target instanceof HTMLElement)
+          if (!chatPreview() && event.target instanceof HTMLElement)
             overviewFocus = event.target
         }}
-        hidden={!!directory.previewTarget()}
-        inert={!!directory.previewTarget()}
+        hidden={!!chatPreview()}
+        inert={!!chatPreview()}
       >
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
@@ -373,15 +378,6 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
-        <Loading
-          fallback={
-            <p role="status">
-              <T>Loading context…</T>
-            </p>
-          }
-        >
-          <ConversationContext threadId={activeThreadId() ?? "main"} />
-        </Loading>
         <ThreadSubagents threadId={activeThreadId() ?? "main"} />
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />
@@ -401,7 +397,7 @@ export default function ContextRightPane(
           />
         </Loading>
       </section>
-      <Show when={directory.previewTarget()}>
+      <Show when={chatPreview()}>
         <div
           id="v2-context-panel-files"
           class="flex min-h-0 flex-1 flex-col overflow-hidden"

@@ -1,5 +1,6 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
 import {
+  type Component,
   createContext,
   Errored,
   For,
@@ -19,12 +20,13 @@ import {
 } from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { captureDialogOpener } from "@/lib/modal-accessibility"
 import {
   applyUpdate,
   updateApplyError,
   updateApplying,
 } from "@/lib/updateService"
-import type { JSX } from "@solidjs/web"
+import { dynamic, type JSX } from "@solidjs/web"
 
 // Numeric const-enum pattern for O(1) array access
 export const ModalId = {
@@ -59,6 +61,12 @@ interface SingleModalState {
   component: () => JSX.Element
   initialTabId?: string
   openingContext?: "agent"
+  /**
+   * What had focus when the modal was opened. A cold open mounts the modal more
+   * than once (its loading view, then the real one), and by the second mount
+   * focus has left the opener, so the modal can't capture it itself.
+   */
+  openedFrom?: HTMLElement | null
 }
 
 interface ModalContextType {
@@ -78,10 +86,17 @@ const ModalContext = createContext<ModalContextType | null>(null)
 interface ModalProviderProps {
   children: JSX.Element
   registry: ModalRegistry
+  /** Shared app state needed by both the page and registered modals.
+   * Runs inside ModalContext, so the provider can call useModal itself. */
+  contentProvider?: Component<{ children: JSX.Element }>
 }
+
+const Passthrough: Component<{ children: JSX.Element }> = (props) =>
+  props.children
 
 export function ModalProvider(props: ModalProviderProps) {
   const t = useT()
+  const ContentProvider = dynamic(() => props.contentProvider ?? Passthrough)
   // Pre-sized array store for O(1) access by numeric ModalId
   const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
     Array(MODAL_COUNT).fill(undefined)
@@ -115,6 +130,9 @@ export function ModalProvider(props: ModalProviderProps) {
             console.error(`No modal registered for id: ${id}`)
             return
           }
+          // Opening again while open comes from inside the modal: keep the
+          // control that first opened it.
+          const openedFrom = modals[id]?.openedFrom ?? captureDialogOpener()
           // Store the component factory function to be called during render
           setModals((draft) => {
             draft[id] = {
@@ -123,6 +141,7 @@ export function ModalProvider(props: ModalProviderProps) {
               initialTabId: tabId,
               // Always write this key so a normal reopen clears agent copy.
               openingContext,
+              openedFrom,
             }
           })
         },
@@ -276,17 +295,19 @@ export function ModalProvider(props: ModalProviderProps) {
 
   return (
     <ModalContext value={contextValue}>
-      {props.children}
-      {/* Render modals with ErrorBoundary to catch chunk load failures*/}
-      <Errored fallback={modalErrorFallback}>
-        <For keyed={false} each={modals}>
-          {(modal) => (
-            <Show when={modal()}>
-              {(m) => <Loading>{m().component()}</Loading>}
-            </Show>
-          )}
-        </For>
-      </Errored>
+      <ContentProvider>
+        {props.children}
+        {/* Render modals with ErrorBoundary to catch chunk load failures*/}
+        <Errored fallback={modalErrorFallback}>
+          <For keyed={false} each={modals}>
+            {(modal) => (
+              <Show when={modal()}>
+                {(m) => <Loading>{m().component()}</Loading>}
+              </Show>
+            )}
+          </For>
+        </Errored>
+      </ContentProvider>
     </ModalContext>
   )
 }

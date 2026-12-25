@@ -9,7 +9,8 @@ import { z } from "zod"
 const mockFetchDittoAPI = vi.fn()
 const mockFetchDittoAPIOrThrow = vi.fn()
 
-vi.mock("@/lib/fetchDittoAPI", () => ({
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
   fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
   fetchDittoAPIOrThrow: (...args: unknown[]) =>
     mockFetchDittoAPIOrThrow(...args),

@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   setParams: vi.fn(),
   runAutomation: vi.fn(),
   setRecipeArchived: vi.fn(),
+  deleteAutomation: vi.fn(),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -137,6 +138,9 @@ vi.mock("lucide-solid", () => {
     Plus: Icon,
     Settings2: Icon,
     Trash2: Icon,
+    Info: Icon,
+    TriangleAlert: Icon,
+    XIcon: Icon,
   }
 })
 // Search params behave like the router's: setParams merges into what the
@@ -266,7 +270,10 @@ vi.mock("@/hooks/useAutomations", async (importOriginal) => {
   const mutation = () => ({ mutate: vi.fn(), isPending: false })
   return {
     ...actual,
-    useDeleteAutomation: mutation,
+    useDeleteAutomation: () => ({
+      mutate: state.deleteAutomation,
+      isPending: false,
+    }),
     useRunAutomationNow: () => ({
       mutate: state.runAutomation,
       isPending: false,
@@ -377,6 +384,7 @@ vi.mock("./WorkflowEditor", () => ({
     seedPrompt?: string
     onDescription?: (text: string) => void
     onCreated?: (recipeId: string) => void
+    onSaved?: (saved: { recipeId: string }) => void
     onDone: () => void
   }) => (
     <>
@@ -389,6 +397,15 @@ vi.mock("./WorkflowEditor", () => ({
       </button>
       <button type="button" onClick={() => props.onDone()}>
         Editor cancels
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          props.onSaved?.({ recipeId: "recipe-edit" })
+          props.onDone()
+        }}
+      >
+        Editor saves
       </button>
       <textarea
         aria-label="Describe it"
@@ -1775,7 +1792,7 @@ describe("focus after the pressed button goes away", () => {
     fireEvent.click(button)
     flush()
   }
-  const focusLandsOn = (name: string) =>
+  const focusLandsOn = (name: string | RegExp) =>
     waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name }))
     )
@@ -1829,6 +1846,101 @@ describe("focus after the pressed button goes away", () => {
 
     await press("Back to workflow")
     await focusLandsOn("Back to workflows")
+  })
+
+  // DITTO-4308: the same, for every other move between these views.
+  it("opening a workflow moves it to the page, and Back to New workflow", async () => {
+    renderSurface(new QueryClient())
+    flush()
+
+    const row = await screen.findByRole("button", {
+      name: /Daily project brief/,
+    })
+    row.focus()
+    fireEvent.click(row)
+    flush()
+    await focusLandsOn("Back to workflows")
+
+    await press("Back to workflows")
+    await focusLandsOn("New workflow")
+  })
+
+  it("Run now moves it to the run's page", async () => {
+    state.runAutomation.mockResolvedValue({ id: "run-9" })
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Run now")
+    await focusLandsOn("Back to workflow")
+  })
+
+  it("Create moves it to the new workflow's page once the list has it", async () => {
+    renderSurface(new QueryClient())
+    flush()
+    await press("New workflow")
+
+    const refetched = deferred<unknown>()
+    state.recipesPending = refetched
+    await press("Editor saves")
+    expect(await screen.findByText("Opening workflow…")).toBeVisible()
+    refetched.resolve({ recipes: [recipe] })
+    await focusLandsOn("Back to workflows")
+    expect(screen.getByTestId("recipe-page")).toHaveTextContent(
+      "Research workflow"
+    )
+  })
+
+  const three = ["First", "Second", "Third"].map((name, i) => ({
+    ...automation,
+    id: `automation-${name}`,
+    name: `${name} brief`,
+    updatedAt: `2026-09-0${8 - i}T12:00:00Z`,
+  }))
+  const deleteRow = async (name: string) => {
+    const open = await screen.findByRole("button", {
+      name: new RegExp(`${name} brief`),
+    })
+    const row = open.closest(".workflow-directory-row") as HTMLElement
+    const button = within(row).getByRole("button", { name: "Delete workflow" })
+    button.focus()
+    fireEvent.click(button)
+    flush()
+    await press("Delete")
+  }
+
+  it.each([
+    ["Second", "Third"],
+    ["Third", "Second"],
+  ])("deleting the %s row moves it to the %s", async (gone, next) => {
+    const client = new QueryClient()
+    state.automationsOverride = { automations: three }
+    state.deleteAutomation.mockImplementation(async (id: string) => {
+      state.automationsOverride = {
+        automations: three.filter((a) => a.id !== id),
+      }
+      void client.invalidateQueries({ queryKey: ["automations"] })
+    })
+    renderSurface(client)
+    flush()
+
+    await deleteRow(gone)
+    await waitFor(() => expect(screen.queryByText(`${gone} brief`)).toBeNull())
+    await focusLandsOn(new RegExp(`${next} brief`))
+  })
+
+  it("deleting the last workflow moves it to New workflow", async () => {
+    const client = new QueryClient()
+    state.automationsOverride = { automations: three.slice(0, 1) }
+    state.deleteAutomation.mockImplementation(async () => {
+      state.automationsOverride = { automations: [] }
+      void client.invalidateQueries({ queryKey: ["automations"] })
+    })
+    renderSurface(client)
+    flush()
+
+    await deleteRow("First")
+    await waitFor(() => expect(screen.queryByText("First brief")).toBeNull())
+    await focusLandsOn("New workflow")
   })
 })
 

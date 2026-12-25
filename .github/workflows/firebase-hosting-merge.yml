@@ -79,7 +79,10 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           clean: true
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
 
       # A deliberate version jump (e.g. starting the 2.x line) is made by
       # raising package.json in a reviewed PR. When package.json is ahead of the
@@ -291,6 +294,7 @@ jobs:
           clean: true
           # Full tag history for the fallback below.
           fetch-depth: 0
+          filter: blob:none
 
       # Normally the release job's output. If that job failed, use the newest
       # strict vX.Y.Z tag rather than package.json, which lags the tags until

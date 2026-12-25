@@ -18,7 +18,13 @@ vi.mock("@/api/appDomains", async (original) => ({
   applyCloudflareDomainDNS: vi.fn(),
 }))
 
-function renderDialog(projectName = "App Domains Pilot") {
+const requestSettings = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings }))
+
+function renderDialog(
+  projectName = "App Domains Pilot",
+  handlers: { onClose?: () => void; onViewPlans?: () => void } = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -26,7 +32,8 @@ function renderDialog(projectName = "App Domains Pilot") {
     <QueryClientProvider client={client}>
       <AppDomainsDialog
         open
-        onClose={() => {}}
+        onClose={() => handlers.onClose?.()}
+        onViewPlans={() => handlers.onViewPlans?.()}
         projectName={projectName}
         target={{ userId: "owner", kgID: "", projectDir: "pilot" }}
       />
@@ -166,7 +173,12 @@ describe("AppDomainsDialog", () => {
     }
     vi.mocked(listAppDomains).mockResolvedValue(response)
 
-    renderDialog("Pilot")
+    const order: string[] = []
+    requestSettings.mockImplementation((tab) => order.push(`settings:${tab}`))
+    renderDialog("Pilot", {
+      onClose: () => order.push("close"),
+      onViewPlans: () => order.push("close host"),
+    })
 
     // Stays on the free heyditto.app tab even though a platform domain is already claimed.
     expect(await screen.findByText(/1 of 3 free/i)).toBeVisible()
@@ -182,6 +194,10 @@ describe("AppDomainsDialog", () => {
     ).toBeVisible()
     expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
     expect(screen.queryByRole("button", { name: "Add ($0.50/mo)" })).toBeNull()
+
+    // The plans open once nothing is left covering Settings.
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    expect(order).toEqual(["close", "close host", "settings:usage"])
   })
 
   it("shows $0.50/mo PAYG confirmation and sends acceptExtraCharge past included custom limit", async () => {

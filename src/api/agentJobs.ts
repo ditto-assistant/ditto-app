@@ -662,8 +662,7 @@ export async function deleteAgentSnapshot(
     { method: "DELETE" }
   )
   if (!resp.ok) {
-    const body = await resp.text().catch(() => "")
-    throw new Error(`Delete snapshot failed (${resp.status}): ${body}`)
+    throw parseDittoErrorResponse(resp, await resp.text().catch(() => ""))
   }
 }
 

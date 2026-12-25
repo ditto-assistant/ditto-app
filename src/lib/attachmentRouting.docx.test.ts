@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
 import { routeAttachmentFiles } from "./attachmentRouting"
 
@@ -46,5 +46,29 @@ describe("routeAttachmentFiles DOCX gating", () => {
     expect(routing.docxDisabledCount).toBe(0)
     expect(routing.unsupportedDocumentCount).toBe(1)
     expect(routing.documents).toHaveLength(0)
+  })
+})
+
+describe("validateDocxDocuments", () => {
+  afterEach(() => {
+    vi.doUnmock("@/lib/docx")
+    vi.resetModules()
+  })
+
+  it("names the file, not the failed download, when the check cannot load", async () => {
+    vi.resetModules()
+    vi.doMock("@/lib/docx", () => {
+      throw new TypeError("Failed to fetch dynamically imported module: /x.js")
+    })
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { validateDocxDocuments } = await import("./attachmentRouting")
+    const onError = vi.fn()
+    const docx = new File([], "report.docx", { type: DOCX_CONTENT_TYPE })
+    const pdf = new File([], "notes.pdf", { type: "application/pdf" })
+
+    expect(await validateDocxDocuments([docx, pdf], onError)).toEqual([pdf])
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't check report.docx. Check your connection and attach it again."
+    )
   })
 })

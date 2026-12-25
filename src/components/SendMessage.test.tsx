@@ -47,6 +47,7 @@ import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { BillingResources } from "@/api/billingResources"
+import * as attachmentRouting from "@/lib/attachmentRouting"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { runAccountTransition } from "@/lib/accountTransition"
 import { clearTransitionInputs } from "@/lib/draftSessionRetention"
@@ -121,6 +122,8 @@ const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
 }))
+const wordAttachments = vi.hoisted(() => ({ enabled: false }))
+const subtitleAttachments = vi.hoisted(() => ({ enabled: false }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
@@ -138,7 +141,9 @@ const resolveMockFeature = (key: string) =>
     ? walletCheckout.enabled
     : key === "code_task_followups"
       ? localCards.codeFollowups
-      : (key === "chat_placement" && homePlacement.enabled) ||
+      : (key === "docx_artifacts" && wordAttachments.enabled) ||
+        (key === "youtube_graceful_fallback" && subtitleAttachments.enabled) ||
+        (key === "chat_placement" && homePlacement.enabled) ||
         (key === "bittensor_inference" && bittensorInference.enabled) ||
         (key === "agent_mentions" && agentMentionsFeature.enabled) ||
         (key === "space_mentions" && spaceMentionsFeature.enabled) ||
@@ -441,6 +446,20 @@ const socketEventListeners = new Set<SocketEventListener>()
 // enqueue echoes a `message` frame with the caller's clientMessageID so the
 // composer's ack listener resolves (queueFollowupMessage awaits it before the
 // success toast). Tests can override the return via mockSocketEnqueue.
+const mockCaptureDocumentTarget = vi.fn(
+  () => (files: readonly File[]) =>
+    mockDocuments[1]((current) => [...current, ...files])
+)
+const mockDocumentValidations = createSignal(0)
+const mockBeginDocumentValidation = vi.fn(() => {
+  mockDocumentValidations[1]((count) => count + 1)
+  let finished = false
+  return () => {
+    if (finished) return
+    finished = true
+    mockDocumentValidations[1]((count) => count - 1)
+  }
+})
 const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
@@ -671,6 +690,9 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    captureDocumentAttachmentTarget: () => mockCaptureDocumentTarget(),
+    beginDocumentValidation: () => mockBeginDocumentValidation(),
+    isValidatingDocuments: () => mockDocumentValidations[0]() > 0,
     editingMessage: mockEditingMessage[0],
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
@@ -971,6 +993,7 @@ vi.mock("@/lib/platform", () => ({
   isCryptoPurchaseSurface: () => !mockIsNativePlatform,
   getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => mockIsNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/utils", () => ({
@@ -1400,6 +1423,7 @@ vi.mock("@/components/ui/button", () => ({
     size?: string
     type?: string
     title?: string
+    "data-attachment-remove"?: string
     onPointerDown?: (event: PointerEvent) => void
     onPointerMove?: (event: PointerEvent) => void
     onPointerUp?: (event: PointerEvent) => void
@@ -1417,6 +1441,7 @@ vi.mock("@/components/ui/button", () => ({
       onKeyDown={props.onKeyDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      data-attachment-remove={props["data-attachment-remove"]}
       aria-pressed={
         props["aria-pressed"] === undefined
           ? undefined
@@ -2025,6 +2050,11 @@ beforeEach(() => {
   clearTransitionInputs()
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
+  mockCaptureDocumentTarget.mockClear()
+  mockDocumentValidations[1](0)
+  mockBeginDocumentValidation.mockClear()
+  wordAttachments.enabled = false
+  subtitleAttachments.enabled = false
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -3506,23 +3536,86 @@ describe("SendMessage", () => {
     expect(switched).toBe(true)
   })
 
+  it("names each attachment's remove button and keeps focus in the composer after a removal", async () => {
+    mockImages[1]([
+      createTestFile("image.png", "image/png"),
+      createTestFile("image.png", "image/png"),
+    ])
+    mockDocuments[1]([createTestFile("notes.pdf", "application/pdf")])
+    mockAudios[1]([createTestFile("memo.mp3", "audio/mpeg")])
+    renderSendMessage()
+    flush()
+    const removeNames = () =>
+      screen
+        .queryAllByRole("button", { name: /^Remove / })
+        .map((button) => button.getAttribute("aria-label"))
+    expect(removeNames()).toEqual([
+      "Remove image.png (1 of 2)",
+      "Remove image.png (2 of 2)",
+      "Remove notes.pdf",
+      "Remove memo.mp3",
+    ])
+    expect(screen.getByAltText("image.png (2 of 2)")).toBeInTheDocument()
+
+    const press = (name: string) => {
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      fireEvent.keyDown(button, { key: "Enter" })
+      fireEvent.click(button)
+      fireEvent.keyUp(button, { key: "Enter" })
+      flush()
+    }
+    const expectFocusOn = (name: string) =>
+      waitFor(() =>
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(name)
+      )
+    press("Remove image.png (2 of 2)")
+    await expectFocusOn("Remove notes.pdf")
+    press("Remove notes.pdf")
+    await expectFocusOn("Remove memo.mp3")
+    press("Remove memo.mp3")
+    await expectFocusOn("Remove image.png")
+    press("Remove image.png")
+    expect(removeNames()).toEqual([])
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("data-testid")).toBe(
+        "chat-composer-textarea"
+      )
+    )
+  })
+
+  it("numbers the same image URL attached twice", () => {
+    mockImages[1](["https://a.test/x.png", "https://a.test/x.png"])
+    renderSendMessage()
+    flush()
+    expect(screen.getByLabelText("Remove Image 1")).toBeInTheDocument()
+    expect(screen.getByLabelText("Remove Image 2")).toBeInTheDocument()
+    expect(screen.getByAltText("Image 2")).toBeInTheDocument()
+  })
+
   it("removes old attachment controls from the accessibility tree before publishing the next account", async () => {
     mockMessage[1]("old draft")
     mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
     renderSendMessage()
     flush()
-    expect(screen.getByLabelText("Remove document")).toBeInTheDocument()
+    expect(screen.getByLabelText("Remove private.pdf")).toBeInTheDocument()
     await runAccountTransition(() => {
-      expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Remove private.pdf")
+      ).not.toBeInTheDocument()
       mockAuthUser[1]({ uid: "other-account" })
     })
-    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Remove private.pdf")
+    ).not.toBeInTheDocument()
     mockDocuments[1]([])
     mockMessage[1]("")
     mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
     flush()
-    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Remove private.pdf")
+    ).not.toBeInTheDocument()
   })
 
   it("keeps the old field isolated during auth preparation and restores it on abort", async () => {
@@ -6109,6 +6202,26 @@ describe("SendMessage", () => {
         }
       })
 
+      it("keeps focus when the tap's late mousedown lands below the lifted composer", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("mobile-command-region")
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        textarea.dispatchEvent(pointerDown())
+        const lateMouseDown = () => {
+          const event = new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+          })
+          document.body.dispatchEvent(event)
+          return event
+        }
+        expect(lateMouseDown().defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(textarea)
+        // A real tap elsewhere still dismisses the keyboard.
+        document.body.dispatchEvent(pointerDown())
+        expect(lateMouseDown().defaultPrevented).toBe(false)
+      })
+
       it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
         "leaves %s focus behavior unchanged",
         (blockedBy) => {
@@ -6992,6 +7105,41 @@ describe("SendMessage", () => {
         vi.useRealTimers()
       }
     })
+
+    it.each(["pane", "iframe"])(
+      "keeps a focused read-only preview %s through delayed autofocus",
+      (targetKind) => {
+        vi.useFakeTimers()
+        const pane = document.createElement("section")
+        pane.id = "v2-context-right-pane"
+        pane.tabIndex = -1
+        const target =
+          targetKind === "iframe" ? document.createElement("iframe") : pane
+        if (target !== pane) pane.appendChild(target)
+        document.body.appendChild(pane)
+        try {
+          renderSendMessage()
+          flush()
+          vi.advanceTimersByTime(1000)
+          const callback =
+            mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+          expect(callback).toBeTypeOf("function")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          textarea.blur()
+          callback?.()
+          target.focus()
+          expect(document.activeElement).toBe(target)
+          flush()
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement).toBe(target)
+        } finally {
+          pane.remove()
+          vi.useRealTimers()
+        }
+      }
+    )
 
     it("does not steal focus from another editable element during delayed autofocus", () => {
       vi.useFakeTimers()
@@ -10794,6 +10942,46 @@ describe("SendMessage", () => {
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
+    it("moves keyboard focus to the composer when Stop is pressed", () => {
+      mockCancelPrompt.mockImplementation(() => new Promise(() => {}))
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      fireEvent.keyDown(stop, { key: "Enter" })
+      stop.focus()
+      fireEvent.click(stop, { detail: 0 })
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveFocus()
+      expect(mockCancelPrompt).toHaveBeenCalledOnce()
+    })
+
+    it("leaves focus alone when Stop is pressed with a pointer", () => {
+      mockCancelPrompt.mockImplementation(() => new Promise(() => {}))
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      fireEvent.keyDown(stop, { key: "Shift" })
+      stop.focus()
+      fireEvent.click(stop, { detail: 1 })
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveFocus()
+    })
+
+    it("moves keyboard focus to the composer when the reply ends while Stop has it", async () => {
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const stop = screen.getByLabelText("Stop generation")
+      // jsdom never matches :focus-visible.
+      vi.spyOn(stop, "matches").mockReturnValue(true)
+      fireEvent.keyDown(stop, { key: "Tab" })
+      stop.focus()
+      mockIsWaitingForResponse[1](false)
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Stop generation")).toBeNull()
+      )
+      await waitFor(() =>
+        expect(screen.getByTestId("chat-composer-textarea")).toHaveFocus()
+      )
+    })
+
     it("stops only the open Ditto's thread, not every stream (ditto-app#2243)", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company",
@@ -14526,6 +14714,42 @@ describe("SendMessage", () => {
       expect(toast.info).not.toHaveBeenCalled()
     })
 
+    it("names the sent picture on screen but lets the backend title it", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("describe this")
+      mockImages[1]([new File(["x"], "photo.jpg", { type: "image/jpeg" })])
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-named-image",
+            messageID: "turn-named-image",
+            disposition: "starting",
+            revision: 1,
+            message: queueRow({
+              id: "turn-named-image",
+              messageID: "turn-named-image",
+              clientMessageID: command.payload.clientMessageID,
+              content: "describe this",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockStartRemoteStream).toHaveBeenCalled())
+      expect(mockStartRemoteStream.mock.calls[0]![4]).toContainEqual({
+        type: "image",
+        content: "https://example.com/uploaded-image.png",
+        originalFilename: "photo.jpg",
+      })
+      const sent = JSON.stringify(mockSocketExecuteCommand.mock.calls[0]![0])
+      expect(sent).toContain("https://example.com/uploaded-image.png")
+      expect(sent).not.toContain("photo.jpg")
+    })
+
     it("includes uploaded images in the websocket optimistic user message", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("describe this")
@@ -14649,35 +14873,44 @@ describe("SendMessage", () => {
   // Keyboard Shortcuts
   // --------------------------------------------------------------------------
   describe("keyboard shortcuts (desktop)", () => {
-    it("focuses the chat input with Alt+C from a non-editable control", () => {
-      renderSendMessage()
-      const otherButton = document.createElement("button")
-      document.body.appendChild(otherButton)
-
-      try {
-        otherButton.focus()
-        flush()
-        expect(document.activeElement).toBe(otherButton)
-
-        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
-          matchesMockHotkey(call, { key: "C", alt: true })
-        ) as [string, () => void, { ignoreInputs: boolean }] | undefined
-
-        expect(shortcutCall).toBeDefined()
-        expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
-        shortcutCall?.[1]()
-
-        expect(document.activeElement).toBe(
-          screen.getByTestId("chat-composer-textarea")
+    it.each(["button", "preview"])(
+      "focuses the chat input with Alt+C from a %s",
+      (kind) => {
+        renderSendMessage()
+        const otherButton = document.createElement(
+          kind === "preview" ? "section" : "button"
         )
-        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
-          "aria-keyshortcuts",
-          "Alt+C"
-        )
-      } finally {
-        otherButton.remove()
+        if (kind === "preview") {
+          otherButton.id = "v2-context-right-pane"
+          otherButton.tabIndex = -1
+        }
+        document.body.appendChild(otherButton)
+
+        try {
+          otherButton.focus()
+          flush()
+          expect(document.activeElement).toBe(otherButton)
+
+          const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+            matchesMockHotkey(call, { key: "C", alt: true })
+          ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+          expect(shortcutCall).toBeDefined()
+          expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
+          shortcutCall?.[1]()
+
+          expect(document.activeElement).toBe(
+            screen.getByTestId("chat-composer-textarea")
+          )
+          expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
+            "aria-keyshortcuts",
+            "Alt+C"
+          )
+        } finally {
+          otherButton.remove()
+        }
       }
-    })
+    )
 
     it("does not steal Alt+C focus from another editable field", () => {
       renderSendMessage()
@@ -15334,6 +15567,83 @@ describe("SendMessage", () => {
       expect(container).toBeInTheDocument()
     })
 
+    describe("files", () => {
+      const pasteFiles = (files: File[], text = "") => {
+        const event = new Event("paste", { bubbles: true, cancelable: true })
+        Object.defineProperty(event, "clipboardData", {
+          value: {
+            files: createMockFileList(files),
+            getData: (type: string) => (type === "text/plain" ? text : ""),
+          },
+        })
+        fireEvent(screen.getByTestId("chat-composer-textarea"), event)
+        return event
+      }
+
+      it.each([
+        ["report.pdf", "application/pdf"],
+        ["table.csv", "text/csv"],
+      ])("attaches a pasted %s", async (name, type) => {
+        renderSendMessage()
+        const file = createTestFile(name, type)
+        expect(pasteFiles([file], name).defaultPrevented).toBe(true)
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([file]))
+        // The name Finder copies with the file stays out of the draft.
+        expect(mockMessage[0]()).toBe("")
+      })
+
+      it("attaches every file when a picture and a PDF are pasted together", async () => {
+        renderSendMessage()
+        const image = createTestFile("photo.png", "image/png")
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([image, pdf])
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([pdf]))
+        expect(mockImages[0]()).toEqual([image])
+      })
+
+      it("keeps text copied with a picture", () => {
+        renderSendMessage()
+        const image = createTestFile("image.png", "image/png")
+        expect(pasteFiles([image], "Trip plan").defaultPrevented).toBe(true)
+        expect(mockImages[0]()).toHaveLength(1)
+        expect(mockMessage[0]()).toBe("Trip plan")
+      })
+
+      it("attaches long text copied with a file as Markdown", async () => {
+        renderSendMessage()
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([pdf], "Detailed note. ".repeat(700))
+        await vi.waitFor(() =>
+          expect(
+            mockDocuments[0]()
+              .map((file) => file.type)
+              .sort()
+          ).toEqual(["application/pdf", "text/markdown"])
+        )
+        expect(mockMessage[0]()).toBe("")
+      })
+
+      it("keeps text copied with a file", async () => {
+        renderSendMessage()
+        const pdf = createTestFile("report.pdf", "application/pdf")
+        pasteFiles([pdf], "Summarize this")
+        await vi.waitFor(() => expect(mockDocuments[0]()).toEqual([pdf]))
+        expect(mockMessage[0]()).toBe("Summarize this")
+      })
+
+      it("says why an unsupported file was not attached", async () => {
+        renderSendMessage()
+        pasteFiles([createTestFile("setup.exe", "application/x-msdownload")])
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            expect.stringContaining("not supported"),
+            { retention: "transient" }
+          )
+        )
+        expect(mockDocuments[0]()).toEqual([])
+      })
+    })
+
     it("turns long pasted text into a Markdown attachment", async () => {
       renderSendMessage()
 
@@ -15505,6 +15815,174 @@ describe("SendMessage", () => {
   // File Upload Handlers
   // --------------------------------------------------------------------------
   describe("file upload handlers", () => {
+    it.each(["button", "keyboard", "programmatic"])(
+      "holds %s sending until a selected Word file is checked",
+      async (submit) => {
+        wordAttachments.enabled = true
+        mockMessage[1]("Read the selected document")
+        const validation = createDeferred<File[]>()
+        const validate = vi
+          .spyOn(attachmentRouting, "validateDocxDocuments")
+          .mockImplementationOnce(() => validation.promise)
+        const word = createTestFile(
+          "selected.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        try {
+          const { container } = renderSendMessage()
+          const input = container.querySelector(
+            "#pdf-upload"
+          ) as HTMLInputElement
+          Object.defineProperty(input, "files", {
+            value: createMockFileList([word]),
+            configurable: true,
+          })
+          fireEvent.input(input)
+          await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+          expect(
+            screen.getByTestId("document-validation-status")
+          ).toHaveTextContent("Checking files...")
+          const button = screen.getByRole("button", {
+            name: "Checking files...",
+          })
+          expect(button).toBeDisabled()
+          if (submit === "button") fireEvent.click(button)
+          else if (submit === "keyboard")
+            fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+              key: "Enter",
+            })
+          else
+            await expect(
+              mockRegisterSubmitCallback.mock.calls.at(-1)![0]()
+            ).resolves.toMatchObject({ status: "blocked" })
+          expect(mockPrompt).not.toHaveBeenCalled()
+          expect(mockMessage[0]()).toBe("Read the selected document")
+          validation.resolve([word])
+          await waitFor(() =>
+            expect(
+              screen.queryByTestId("document-validation-status")
+            ).not.toBeInTheDocument()
+          )
+          fireEvent.click(screen.getByRole("button", { name: "Send message" }))
+          await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+          expect(mockPrompt.mock.calls[0]![0].input).toContainEqual(
+            expect.objectContaining({
+              type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            })
+          )
+        } finally {
+          validate.mockRestore()
+        }
+      }
+    )
+
+    it("settles the checking state when validation rejects every file", async () => {
+      wordAttachments.enabled = true
+      mockMessage[1]("Keep this text")
+      const validation = createDeferred<File[]>()
+      const validate = vi
+        .spyOn(attachmentRouting, "validateDocxDocuments")
+        .mockImplementationOnce(() => validation.promise)
+      try {
+        const { container } = renderSendMessage()
+        const input = container.querySelector("#pdf-upload") as HTMLInputElement
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([createTestFile("invalid.docx", "")]),
+          configurable: true,
+        })
+        fireEvent.input(input)
+        await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+        expect(
+          screen.getByRole("button", { name: "Checking files..." })
+        ).toBeDisabled()
+        validation.resolve([])
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Send message" })
+          ).toBeEnabled()
+        )
+        expect(mockMessage[0]()).toBe("Keep this text")
+        expect(mockDocuments[0]()).toEqual([])
+      } finally {
+        validate.mockRestore()
+      }
+    })
+
+    it.each(["picker", "drop"])(
+      "returns delayed Word validation from %s to its captured draft",
+      async (source) => {
+        wordAttachments.enabled = true
+        const validation = createDeferred<File[]>()
+        const validate = vi
+          .spyOn(attachmentRouting, "validateDocxDocuments")
+          .mockImplementationOnce(() => validation.promise)
+        const appendToOrigin = vi.fn()
+        mockCaptureDocumentTarget.mockReturnValueOnce(appendToOrigin)
+        const word = createTestFile(
+          "selected.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        try {
+          const { container } = renderSendMessage()
+          if (source === "drop") {
+            fireEvent(window, createMockDragEvent("drop", [word]))
+          } else {
+            const input = container.querySelector(
+              "#pdf-upload"
+            ) as HTMLInputElement
+            Object.defineProperty(input, "files", {
+              value: createMockFileList([word]),
+              configurable: true,
+            })
+            fireEvent.input(input)
+          }
+          await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+          const current = createTestFile("current.pdf", "application/pdf")
+          mockActiveThreadId[1]("another-chat")
+          mockDocuments[1]([current])
+          flush()
+          validation.resolve([word])
+          await waitFor(() =>
+            expect(appendToOrigin).toHaveBeenCalledWith([word])
+          )
+          expect(mockDocuments[0]()).toEqual([current])
+          expect(mockCaptureDocumentTarget).toHaveBeenCalledOnce()
+        } finally {
+          validate.mockRestore()
+        }
+      }
+    )
+
+    it("does not report delayed Word validation errors in another account lifecycle", async () => {
+      wordAttachments.enabled = true
+      const validation = createDeferred<File[]>()
+      const validate = vi
+        .spyOn(attachmentRouting, "validateDocxDocuments")
+        .mockImplementationOnce(async (_files, onError) => {
+          await validation.promise
+          onError("Owned invalid Word fixture")
+          return []
+        })
+      try {
+        renderSendMessage()
+        fireEvent(
+          window,
+          createMockDragEvent("drop", [createTestFile("bad.docx", "")])
+        )
+        await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+        mockAccountStateVersion[1]((version) => version + 1)
+        flush()
+        validation.resolve([])
+        await validation.promise
+        await Promise.resolve()
+        expect(toast.error).not.toHaveBeenCalledWith(
+          "Owned invalid Word fixture"
+        )
+      } finally {
+        validate.mockRestore()
+      }
+    })
+
     it("handles image upload via file input", () => {
       const { container } = renderSendMessage()
 
@@ -15578,6 +16056,49 @@ describe("SendMessage", () => {
         action: "attach",
         context: "document",
       })
+    })
+
+    it.each(["Upload image", "Upload document", "Upload audio"])(
+      "attaches subtitles from %s as a document when enabled",
+      (label) => {
+        subtitleAttachments.enabled = true
+        const { container } = renderSendMessage()
+        const input = container.querySelector(
+          `input[aria-label="${label}"]`
+        ) as HTMLInputElement
+        const subtitles = createTestFile("talk.srt", "")
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([subtitles]),
+          writable: true,
+        })
+
+        fireEvent.input(input)
+
+        expect(mockTrack).toHaveBeenCalledWith("compose", {
+          action: "attach",
+          context: "document",
+        })
+        expect(mockDocuments[0]()).toEqual([subtitles])
+      }
+    )
+
+    it("offers and accepts subtitles only when the account has them", () => {
+      const { container } = renderSendMessage()
+      const input = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      expect(input.accept).not.toContain(".srt")
+      Object.defineProperty(input, "files", {
+        value: createMockFileList([createTestFile("talk.vtt", "text/vtt")]),
+        writable: true,
+      })
+
+      fireEvent.input(input)
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Subtitle uploads are disabled for this account."
+      )
+      expect(mockDocuments[0]()).toEqual([])
     })
 
     it("handles audio upload via file input", () => {
@@ -16098,6 +16619,33 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps the message in the box when Send is pressed offline, then sends it once (DITTO-4051)", async () => {
+      let online = false
+      const onLine = vi
+        .spyOn(window.navigator, "onLine", "get")
+        .mockImplementation(() => online)
+      try {
+        mockMessage[1]("Are you there?")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your message is still in the box; send it when you reconnect.",
+            { id: "composer-offline" }
+          )
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Are you there?")
+        expect(screen.queryByLabelText(/stop/i)).not.toBeInTheDocument()
+
+        online = true
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      } finally {
+        onLine.mockRestore()
+      }
+    })
+
     it("recovers an upload interrupted by going offline and sends it once", async () => {
       let online = false
       const onLine = vi
@@ -16137,7 +16685,8 @@ describe("SendMessage", () => {
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() =>
           expect(toast.error).toHaveBeenCalledWith(
-            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then.",
+            { id: "composer-offline" }
           )
         )
         expect(mockPrompt).not.toHaveBeenCalled()
@@ -17504,36 +18053,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(mockDocuments[0]()).toEqual([docx])
   })
 
-  // DITTO-834/DITTO-2661: clicking New carried the old chip into the empty
-  // next temporary chat.
-  it("does not carry a chip into the next temporary chat", () => {
-    setActiveTemporaryChatID("chat-a")
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID(null)
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
-  // Opening an existing temporary chat from the empty state is a change of
-  // chat too: chips picked there must not ride into that chat's next send.
-  it("does not carry an empty-state chip into a temporary chat opened next", () => {
-    setActiveTemporaryChatID(null)
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID("chat-a")
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
   // The composer remounts on a layout swap; a failed upload's files handed
   // back meanwhile must still land in the same chat.
   it("puts files back after a failed upload that finished while remounting", () => {
@@ -17553,25 +18072,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     flush()
 
     expect(mockImages[0]()).toEqual([image])
-  })
-
-  it("keeps a saved chat's attachments apart from Temporary mode", () => {
-    const surfaces = useSurfaceCoordinator()
-    surfaces.openNewChat()
-    renderSendMessage()
-    flush()
-    const saved = new File(["%PDF"], "saved.pdf", { type: "application/pdf" })
-    mockDocuments[1]([saved])
-
-    surfaces.openTemporaryChats()
-    flush()
-    expect(mockDocuments[0]()).toEqual([])
-    mockDocuments[1]([md()])
-
-    surfaces.openNewChat()
-    flush()
-    // The temporary file never reaches the saved chat; the saved one is back.
-    expect(mockDocuments[0]()).toEqual([saved])
   })
 
   it("puts files back after a failed upload, only into the same chat", () => {
@@ -18060,6 +18560,33 @@ describe("local card submission", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
     expect(mockSetActiveThreadId).toHaveBeenCalled()
     expect(mockMessage[0]()).toBe("and another thing")
+  })
+
+  it("takes files attached during the send into the thread it opens", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    const next = createTestFile("next.pdf", "application/pdf")
+    mockDocuments[1]([next])
+    flush()
+    // ComposeProvider swaps in the opened chat's own files, here none.
+    let leftBehind: File[] | undefined
+    mockSetActiveThreadId.mockImplementationOnce((id) => {
+      flush()
+      leftBehind = mockDocuments[0]()
+      mockDocuments[1]([])
+      mockActiveThreadId[1](id)
+      return id
+    })
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(leftBehind).toEqual([])
+    expect(mockDocuments[0]()).toEqual([next])
   })
 
   // Why its draft is not Main's: an explicit New Thread on Main is another

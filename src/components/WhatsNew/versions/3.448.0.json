@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more familiar chat details panel",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find files, links, and media together",
+          "description": "Chat details now match the look of the left sidebar and bring Files, Links, and Media into one set of tabs. Search results appear as you type, making it easier to find something shared in the conversation."
+        }
+      ]
+    }
+  ]
+}

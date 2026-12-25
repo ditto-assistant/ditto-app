@@ -5,11 +5,15 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import TelegramPanel from "./TelegramPanel"
 
 const request = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "fixture" }) }),
+}))
+vi.mock("./secrets/WalletUnlockPrompt", () => ({ default: () => null }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: request }))
 vi.mock("./secrets/SecretFormDialog", () => ({ default: () => null }))
 vi.mock("./secrets/VaultSetupCard", () => ({ default: () => null }))
@@ -85,4 +89,36 @@ it("isolates pairing state, status and agent targets when switching bots", async
   })
   await choose(1)
   expect(screen.getByLabelText("Private pairing code")).toHaveValue("")
+})
+
+it("opens old chat cards directly with masked credentials and no selected bot", () => {
+  render(() => <TelegramPanel agent="old" kg="space" />)
+  flush()
+  expect(screen.getByLabelText("Bot token")).toHaveAttribute("type", "password")
+  expect(screen.getByLabelText("Vault passphrase")).toHaveAttribute(
+    "type",
+    "password"
+  )
+  expect(screen.getByLabelText(/Verified bot/)).toHaveValue("")
+  expect((screen.getByLabelText("Project") as HTMLInputElement).value).toMatch(
+    /^telegram-/
+  )
+  expect(screen.getByLabelText("Name")).toHaveValue("TELEGRAM_BOT")
+})
+it("clears credentials when the active agent or Space changes", () => {
+  const [agent, setAgent] = createSignal("one")
+  const [space, setSpace] = createSignal("first")
+  render(() => <TelegramPanel agent={agent()} kg={space()} />)
+  flush()
+  for (const change of [() => setAgent("two"), () => setSpace("second")]) {
+    const token = screen.getByLabelText("Bot token") as HTMLInputElement
+    const pass = screen.getByLabelText("Vault passphrase") as HTMLInputElement
+    token.value = "fixture"
+    pass.value = "fixture"
+    change()
+    flush()
+    expect(token.value).toBe("")
+    expect(pass.value).toBe("")
+    expect(screen.getByLabelText("Bot token")).toHaveValue("")
+  }
 })

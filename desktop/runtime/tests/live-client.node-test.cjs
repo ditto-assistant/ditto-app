@@ -23,27 +23,25 @@ test("protocol builds the desktop realtime URL from either session shape", async
   const full = new URL(
     buildWsUrl({
       wsUrl: "wss://api.example/api/v2/realtime/ws",
-      token: "t k",
       sessionId: "s1",
     }),
   );
   assert.equal(full.pathname, "/api/v2/realtime/ws");
-  assert.equal(full.searchParams.get("token"), "t k");
   assert.equal(full.searchParams.get("session_id"), "s1");
   assert.equal(full.searchParams.get("client"), "ditto-desktop");
   assert.equal(full.searchParams.has("activity_detection"), false);
   assert.equal(full.searchParams.has("resume_token"), false);
 
   const derived = new URL(
-    buildWsUrl({ apiBase: "https://api.example/", token: "t", sessionId: "s", resumeToken: "r1" }),
+    buildWsUrl({ apiBase: "https://api.example/", sessionId: "s", resumeToken: "r1" }),
   );
   assert.equal(derived.protocol, "wss:");
   assert.equal(derived.pathname, "/api/v2/realtime/ws");
   assert.equal(derived.searchParams.get("resume_token"), "r1");
 
-  const origin = new URL(buildWsUrl({ wsUrl: "ws://localhost:8080", token: "t", sessionId: "s" }));
+  const origin = new URL(buildWsUrl({ wsUrl: "ws://localhost:8080", sessionId: "s" }));
   assert.equal(origin.href.split("?")[0], "ws://localhost:8080/api/v2/realtime/ws");
-  assert.throws(() => buildWsUrl({ token: "t", sessionId: "s" }));
+  assert.throws(() => buildWsUrl({ sessionId: "s" }));
 });
 
 test("protocol parses server frames and drops malformed or unanswerable ones", async () => {
@@ -443,8 +441,9 @@ test("the tool runner caps its queue and can drop calls that have not started", 
 
 class FakeSocket {
   static all = [];
-  constructor(url) {
+  constructor(url, protocols) {
     this.url = new URL(url);
+    this.protocols = protocols;
     this.readyState = 1;
     this.sent = [];
     FakeSocket.all.push(this);
@@ -518,7 +517,8 @@ async function startSession(t, overrides = {}) {
 test("session connects as the desktop client and streams once started", async (t) => {
   const { session, live, audio, states, socket } = await startSession(t);
   assert.equal(socket.url.searchParams.get("client"), "ditto-desktop");
-  assert.equal(socket.url.searchParams.get("token"), "mock-token");
+  assert.equal(socket.url.searchParams.has("token"), false);
+  assert.deepEqual(socket.protocols, ["ditto-realtime.v1", "firebase-token.mock-token"]);
   assert.equal(socket.url.searchParams.get("session_id"), "mock-session");
   assert.deepEqual(states, ["connecting"]);
   audio.onChunk("AAAA");

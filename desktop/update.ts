@@ -283,6 +283,9 @@ export function installDesktopUpdater(options: {
         updater.setFeedURL({
           provider: "generic",
           url: release.feedURL.replace(feedSuffix, ""),
+          // GitHub's asset host answers a multi-range request with 501, which
+          // would turn every partial update into a full download.
+          useMultipleRangeRequest: false,
         })
         updater.autoDownload = false
         updater.allowDowngrade = false
@@ -310,6 +313,9 @@ export function installDesktopUpdater(options: {
         updater.setFeedURL({
           provider: "generic",
           url: release.feedURL.replace(feedSuffix, ""),
+          // GitHub's asset host answers a multi-range request with 501, which
+          // would turn every partial update into a full download.
+          useMultipleRangeRequest: false,
         })
       }
       const instance = updater

@@ -29,6 +29,7 @@ import {
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import TermsConsentComposerHold from "@/components/onboarding/TermsConsentComposerHold"
+import OnboardingBillingAsk from "@/components/onboarding/OnboardingBillingAsk"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import SendMessage from "@/components/SendMessage"
@@ -452,6 +453,9 @@ export default function HomeScreen() {
                                         : "block",
                                     }}
                                   >
+                                    <OnboardingBillingAsk
+                                      personal={activeGraph().kgID === ""}
+                                    />
                                     <SendMessage
                                       onCameraOpen={handleCameraOpen}
                                       onImageCapture={(handler) => {

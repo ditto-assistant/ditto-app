@@ -24,6 +24,7 @@ vi.mock("@/lib/vaultRecoveryScanner", () => ({
 }))
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.resetAllMocks()
   Reflect.deleteProperty(navigator, "mediaDevices")
@@ -46,6 +47,25 @@ function camera() {
   return { stop, stream, getUserMedia }
 }
 describe("RecoveryScanner lifecycle", () => {
+  it("offers file recovery instead of camera scanning in Electron", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const cam = camera()
+    mocks.image.mockResolvedValue(code)
+    const onScan = vi.fn()
+    render(() => <RecoveryScanner onScan={onScan} />)
+    expect(screen.queryByRole("button", { name: "Scan QR code" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Upload recovery PDF" })
+    ).toBeEnabled()
+    fireEvent.change(screen.getByLabelText("Choose recovery QR image"), {
+      target: {
+        files: [new File(["fixture"], "kit.png", { type: "image/png" })],
+      },
+    })
+    await waitFor(() => expect(onScan).toHaveBeenCalledExactlyOnceWith(code))
+    expect(cam.getUserMedia).not.toHaveBeenCalled()
+  })
+
   it("fills from an uploaded PDF without submitting recovery", async () => {
     mocks.pdf.mockResolvedValue(code)
     const onScan = vi.fn()

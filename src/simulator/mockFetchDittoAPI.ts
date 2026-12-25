@@ -158,6 +158,7 @@ import {
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import {
+  isCardAskScenario,
   isEmptyAccountScenario,
   isNewUserScenario,
   isPublishALinkScenario,
@@ -974,6 +975,7 @@ const resolvedSimulatorFeatures = () => ({
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
   mobile_egress_tunnel: false,
+  onboarding_card_ask: isCardAskScenario(),
   ...simulatorFlagOverrides(),
 })
 
@@ -1162,6 +1164,9 @@ export const simulatorUserResponse = () => {
     // A brand-new account has claimed no handle yet, so onboarding can ask.
     ...(isNewUserScenario() && !simulatorHandleClaimed
       ? { username: "", handle: "" }
+      : {}),
+    ...(isCardAskScenario()
+      ? { balance: 980_000_000, planTier: 0, subscriptionStatus: "free" }
       : {}),
   }
   if (!simulatorUsageBlocked()) return base
@@ -6016,7 +6021,14 @@ const handleSimulatorRequest = (
             {
               target: "ditto-primary",
               providerId: "hippius",
-              label: "Ditto storage",
+              label: "Ditto (hippius)",
+              required: true,
+              available: true,
+            },
+            {
+              target: "ditto-secondary",
+              providerId: "backblaze",
+              label: "Ditto (backblaze)",
               required: true,
               available: true,
             },

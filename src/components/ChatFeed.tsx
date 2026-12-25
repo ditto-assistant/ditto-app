@@ -66,6 +66,7 @@ const WorkflowQuestionCard = lazy(
   () => import("@/components/workflows/WorkflowQuestionCard"),
   { export: "WorkflowQuestionCard" }
 )
+const DiscordEventView = lazy(() => import("./chat-message/DiscordEventView"))
 const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
@@ -157,6 +158,7 @@ import {
   type RequestedThread,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
@@ -211,6 +213,20 @@ import {
   agentActivityMemberHidden,
 } from "@/lib/agentActivityGroups"
 import { mcpSenderName } from "@/lib/mcpHarness"
+import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
+import {
+  discordEventMentionsAgent,
+  discordEventOf,
+  discordEventOutcome,
+} from "@/lib/discordEvent"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import {
+  discordEventDescription,
+  discordEventPreview,
+  discordEventTitle,
+  discordGroupSource,
+} from "./chat-message/discordEventCopy"
+import { FeedTextTail } from "./chat-message/FeedLazy"
 import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
@@ -326,6 +342,8 @@ import {
 } from "./chat-message/historyImportChat"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
+import StoppedReplyRetry from "@/components/chat-message/StoppedReplyRetry"
+import { hasResendablePrompt, isStoppedReply } from "@/lib/stoppedReply"
 import WorkflowAuthoringRetryNotice from "@/components/chat-message/WorkflowAuthoringRetryNotice"
 import ChatMessage, {
   type AssistantFrame,
@@ -2222,6 +2240,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     return start ? rows.slice(start) : rows
   })
   const hasLocalHistory = () => renderWindow().start > 0
+  const hasEarlierTurns = () =>
+    renderedMessages().length > 0 &&
+    (hasLocalHistory() || !!conversationHistory.hasNextPage())
   const revealLocalHistory = (trimTo?: string) =>
     setReveal((current) => ({ revision: current.revision + 1, trimTo }))
 
@@ -2794,6 +2815,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   <ChatScroller
                     class={cn(
                       "messages-container",
+                      hasEarlierTurns() && "has-earlier-turns",
                       showHome() &&
                         !historyChat.current() &&
                         "home-surface-active"
@@ -3314,11 +3336,17 @@ const SettingsSurface: Component = () => {
     >
       <div class="main-surface-body">
         <LazyShow
-          load={() =>
-            import("@/components/modals/Settings").then((mod) => ({
+          load={() => {
+            // The page's own code, alongside the frame it opens in.
+            const tab = untrack(settingsSurfaceTab)
+            import("@/components/modals/Settings/settingsPages")
+              .then(({ preloadSettingsPage }) => preloadSettingsPage(tab))
+              // The frame below reports a failed load.
+              .catch(() => {})
+            return import("@/components/modals/Settings").then((mod) => ({
               default: mod.SettingsSurfaceContent,
             }))
-          }
+          }}
           cacheKey="settings-surface"
           fallback={<SettingsSkeleton />}
         >
@@ -3997,7 +4025,78 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         { pending: isPending(), dialogOpen: noteDialogOpen() }
       )
   )
+  // A Bittensor Discord webhook batch or watch alert.
+  const discordEvent = () => discordEventOf(props.message)
+  const discordOutcome = createMemo(() =>
+    discordEvent()
+      ? discordEventOutcome(props.message, {
+          pending: isPending(),
+          output: live()?.output,
+        })
+      : "unknown"
+  )
+  // Android's placeholder for explicit content stands in for the event too.
+  const visibleDiscordEvent = () =>
+    isNativePlatform() &&
+    getPlatformInfo().isAndroid &&
+    hasAndroidExplicitContentSafety(props.message.input)
+      ? undefined
+      : discordEvent()
+  const discordNote = () => {
+    const event = discordEvent()
+    return (
+      event && {
+        description: discordEventDescription(t, event),
+        mentioned: discordEventMentionsAgent(event),
+        replied:
+          discordOutcome() === "replied" || discordOutcome() === "partial",
+      }
+    )
+  }
+  const notePreview = () => {
+    const event = visibleDiscordEvent()
+    if (event) return discordEventPreview(t, event)
+    return discordEvent() ? "" : getMemoryText(props.message).prompt
+  }
+  const feedAddress = () => {
+    const feed = props.message.feed
+    return (
+      feed && {
+        pairId: props.message.id,
+        graph: feed.graph,
+        session: feed.session,
+        revision: feed.revision,
+      }
+    )
+  }
+  // The prompt behind a Discord event, for audit. The bounded feed cuts a long
+  // one; the rest is read when it is on screen, and kept here so redrawing the
+  // prompt does not lose it.
+  const [discordPromptTail, setDiscordPromptTail] = createSignal("")
+  const discordPromptCut = () => {
+    const part = props.message.input?.findLast((item) => item.type === "text")
+    const address = feedAddress()
+    return part?.truncated && address ? { part, address } : undefined
+  }
+  const discordPrompt = () => (
+    <>
+      {getMemoryText(props.message).prompt +
+        (discordPromptCut() ? discordPromptTail() : "")}
+      <Show when={discordPromptCut()}>
+        {(cut) => (
+          <FeedTextTail
+            address={cut().address}
+            part={cut().part}
+            side="input"
+            onText={setDiscordPromptTail}
+          />
+        )}
+      </Show>
+    </>
+  )
   const noteLabel = () => {
+    const event = discordEvent()
+    if (event) return discordEventTitle(t, event)
     if (noteKind() === "saved") {
       return t(msg("Saved to memory by {{agent}}"), {
         agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
@@ -4029,6 +4128,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}
+      isLatestMessagePair={isLatestEditablePair()}
       imagePartial={live()?.generatedImagePartial}
       // Ditto tuning the request shows only while the reply starts; a
       // finished reply keeps the details in its ⋯ menu instead.
@@ -4075,6 +4175,88 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         id: props.message.id,
       }}
     />
+  )
+
+  // The prompt is something a person sent, not an event drawn as a marker.
+  const showsUserMessage = () =>
+    !appConnected() &&
+    !approvalOutcome() &&
+    !agentWelcome() &&
+    !awayDigest() &&
+    !workflowAuthoring() &&
+    systemNotification() === null &&
+    !backgroundTaskReport() &&
+    !isMentionFollowUp() &&
+    !!props.message.input &&
+    props.message.input.length > 0
+  // Same limits as Edit: the viewer's own latest message, text only.
+  const canRetryStoppedReply = createMemo(
+    () =>
+      isLatestEditablePair() &&
+      !props.message.interrupted &&
+      isStoppedReply(props.message) &&
+      showsUserMessage() &&
+      !isAgentSavedMemory() &&
+      (!props.message.authorUID ||
+        props.message.authorUID === props.actorUID) &&
+      hasResendablePrompt(props.message)
+  )
+
+  // User message - always from cache (stable DOM).
+  const userMessage = () => (
+    <ChatMessage
+      inputParts={props.message.input}
+      timestamp={props.message.timestamp}
+      isUser={true}
+      source={props.message.source}
+      memoryMetadata={props.message.metadata}
+      messageOrigin={props.message.messageOrigin}
+      messageContext={props.message.messageContext}
+      isAgentSaved={isAgentSavedMemory()}
+      inference={inferenceContext()}
+      userAvatarSrc={props.userAvatarSrc}
+      senderTag={senderTag()}
+      authorUID={props.message.authorUID}
+      actorUID={props.actorUID}
+      kgID={props.kgID}
+      sessionId={props.sessionId}
+      canModerate={props.canModerate}
+      genUIEnabled
+      isLatestMessagePair={isLatestEditablePair()}
+      canForwardToAgent
+      canReplyToMessage
+      replySpeakerLabel={replySpeakerLabel()}
+      onJumpToReplyTarget={props.onJumpToReplyTarget}
+      feed={props.message.feed}
+      menuProps={{
+        id: props.message.id,
+      }}
+    />
+  )
+  // Assistant message: one instance whether streaming or finished.
+  const replyMessage = () => (
+    <Show
+      when={
+        showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
+      }
+    >
+      <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
+        <CrossAgentReplyPreview
+          agentName={respondingAgent()?.name || assistantDisplayName()}
+          triggeredByAgentName={mentionChain()?.triggeredByAgentName}
+          preview={crossAgentPreview()}
+          hopCapNotice={mentionHopCapNotice()}
+          pairId={props.message.id}
+          live={isLiveStreaming()}
+          expanded={crossAgentExpanded()}
+          onToggle={() =>
+            setCrossAgentUserExpanded((current) => !(current === true))
+          }
+        >
+          {assistantMessage}
+        </CrossAgentReplyPreview>
+      </Show>
+    </Show>
   )
 
   // The pair as it reads in the feed; an agent activity note mounts the same
@@ -4160,73 +4342,45 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
-      {/* User message - always from cache (stable DOM) */}
       <Show
-        when={
-          !appConnected() &&
-          !approvalOutcome() &&
-          !agentWelcome() &&
-          !awayDigest() &&
-          !workflowAuthoring() &&
-          systemNotification() === null &&
-          !backgroundTaskReport() &&
-          !isMentionFollowUp() &&
-          props.message.input &&
-          props.message.input.length > 0
+        when={showsUserMessage() && visibleDiscordEvent()}
+        fallback={
+          <>
+            <Show when={showsUserMessage()}>{userMessage()}</Show>
+            {replyMessage()}
+          </>
         }
       >
-        <ChatMessage
-          inputParts={props.message.input}
-          timestamp={props.message.timestamp}
-          isUser={true}
-          source={props.message.source}
-          memoryMetadata={props.message.metadata}
-          messageOrigin={props.message.messageOrigin}
-          messageContext={props.message.messageContext}
-          isAgentSaved={isAgentSavedMemory()}
-          inference={inferenceContext()}
-          userAvatarSrc={props.userAvatarSrc}
-          senderTag={senderTag()}
-          authorUID={props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          sessionId={props.sessionId}
-          canModerate={props.canModerate}
-          genUIEnabled
-          isLatestMessagePair={isLatestEditablePair()}
-          canForwardToAgent
-          canReplyToMessage
-          replySpeakerLabel={replySpeakerLabel()}
-          onJumpToReplyTarget={props.onJumpToReplyTarget}
-          feed={props.message.feed}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
-      </Show>
-
-      {/* Assistant message: one instance whether streaming or finished. */}
-      <Show
-        when={
-          showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
-        }
-      >
-        <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
-          <CrossAgentReplyPreview
-            agentName={respondingAgent()?.name || assistantDisplayName()}
-            triggeredByAgentName={mentionChain()?.triggeredByAgentName}
-            preview={crossAgentPreview()}
-            hopCapNotice={mentionHopCapNotice()}
-            pairId={props.message.id}
-            live={isLiveStreaming()}
-            expanded={crossAgentExpanded()}
-            onToggle={() =>
-              setCrossAgentUserExpanded((current) => !(current === true))
-            }
+        {(event) => (
+          <OptionalLazyBoundary
+            name="DiscordEventView"
+            fallback={(retry) => (
+              <>
+                <CardUnavailable onRetry={retry} />
+                {userMessage()}
+                {replyMessage()}
+              </>
+            )}
           >
-            {assistantMessage}
-          </CrossAgentReplyPreview>
-        </Show>
+            <Loading
+              fallback={
+                <p class="text-sm text-muted-foreground" role="status">
+                  {t(msg("Loading…"))}
+                </p>
+              }
+            >
+              <DiscordEventView
+                event={event()}
+                pair={feedAddress()}
+                outcome={discordOutcome()}
+                showHeading={!noteKind()}
+                prompt={discordPrompt}
+                hasResponse={showReply()}
+                response={replyMessage}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
+        )}
       </Show>
       <Show when={snapshot()}>
         {(value) => (
@@ -4240,6 +4394,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
+      </Show>
+      <Show when={canRetryStoppedReply()}>
+        <StoppedReplyRetry message={props.message} />
       </Show>
       <Show
         when={
@@ -4289,7 +4446,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           <AgentActivityNote
             kind={kind()}
             label={noteLabel()}
-            preview={agentActivityPreview(getMemoryText(props.message).prompt)}
+            preview={agentActivityPreview(notePreview())}
+            discord={discordNote()}
             pairId={props.message.id}
             live={isLiveStreaming()}
             open={noteDialogOpen()}
@@ -4404,6 +4562,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       isNote: (message) =>
         agentActivityNoteKind(message, { pending: false }) !== null,
       senderOf: (message) => agentActivitySender(message),
+      discordSourceOf: (message) => {
+        const event = discordEventOf(message)
+        return event ? discordGroupSource(event) : null
+      },
       isPinned: (message) =>
         message.id === props.latestMessageId ||
         message.id === props.streamingAssistant?.pendingMessageId ||
@@ -4641,6 +4803,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
 function agentActivitySender(message: Memory): string {
   const peer = message.messageContext?.peerMessage
   if (peer) return peer.sender.name || peer.sender.address
+  if (discordEventOf(message)) return "Discord"
   if (message.messageOrigin === "mcp")
     return mcpSenderName(message.metadata) ?? ""
   return agentSaveSourceLabel(message, "")

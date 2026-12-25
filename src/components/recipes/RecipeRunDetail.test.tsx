@@ -134,6 +134,16 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// The backend moves startedAt forward every minute a run works.
+it("measures a run from when it was created, not its last sign of life", () => {
+  mocks.run = run({
+    startedAt: "2026-09-30T00:04:00Z",
+    finishedAt: "2026-09-30T00:04:20Z",
+  })
+  render(() => <RecipeRunDetail runId="run-1" />)
+  expect(screen.getByText(/Completed in/).textContent).toContain("4m 20s")
+})
+
 describe("RecipeRunDetail", () => {
   it.each(["scheduled", "repeat"])(
     "distinguishes %s results from verified current observations",

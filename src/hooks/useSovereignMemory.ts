@@ -11,6 +11,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { getPlatformString } from "@/lib/platform"
+import { useSecretMutation } from "@/lib/useSecretMutation"
 import type { RosterDevice } from "@/lib/sovereign/dse1"
 import {
   createBrowserDeviceStore,
@@ -166,7 +167,7 @@ export interface EnrollVars {
 export function useEnrollSovereign() {
   const { user } = useAuth()
   const invalidate = useInvalidateSovereign()
-  return useMutation(() => ({
+  return useSecretMutation(() => ({
     mutationFn: async (vars: EnrollVars): Promise<EnrollResult> => {
       const uid = user()?.uid
       if (!uid) throw new Error("not signed in")
@@ -200,7 +201,7 @@ export function useEnrollSovereign() {
 export function useRestoreSovereign() {
   const { user } = useAuth()
   const invalidate = useInvalidateSovereign()
-  return useMutation(() => ({
+  return useSecretMutation(() => ({
     mutationFn: async (
       vars: { code: string } | { passkey: true }
     ): Promise<RestoreResult> => {
