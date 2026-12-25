@@ -21182,5 +21182,11 @@
   "Recommended for customer data.": "顧客データにはこちらをおすすめします。",
   "Setting up your app": "アプリを設定しています",
   "Start an app from a template": "テンプレートからアプリを始める",
-  "This space already has a project with that name.": "このSpaceには同じ名前のプロジェクトがすでにあります。"
+  "This space already has a project with that name.": "このSpaceには同じ名前のプロジェクトがすでにあります。",
+  "Open the chat that sent this": "これを送信したチャットを開く",
+  "Sent by {{name}}": "{{name}}が送信",
+  "Sent without asking": "確認なしで送信",
+  "Sent by a workflow": "ワークフローが送信",
+  "Sent by an app using your API key": "あなたのAPIキーを使うアプリが送信",
+  "Sent by an agent": "エージェントが送信"
 }

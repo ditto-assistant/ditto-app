@@ -132,6 +132,7 @@ import {
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
   listSimulatorConnectorMessages,
+  listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
   listSimulatorMutedThreads,
   listSimulatorSessions,
@@ -5695,6 +5696,18 @@ const handleSimulatorRequest = (
         decodeURIComponent(groupMePageMatch[1]),
         body.beforeId ?? "",
         body.refresh ?? false
+      ),
+    }
+  }
+  const connectorSendOriginsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/send-origins(?:\?|$)/
+  )
+  if (method === "GET" && connectorSendOriginsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorConnectorSendOrigins(
+        decodeURIComponent(connectorSendOriginsMatch[1])
       ),
     }
   }

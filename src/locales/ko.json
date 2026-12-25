@@ -21182,5 +21182,11 @@
   "Recommended for customer data.": "고객 데이터에 권장됩니다.",
   "Setting up your app": "앱을 설정하는 중",
   "Start an app from a template": "템플릿으로 앱 시작하기",
-  "This space already has a project with that name.": "이 Space에는 같은 이름의 프로젝트가 이미 있습니다."
+  "This space already has a project with that name.": "이 Space에는 같은 이름의 프로젝트가 이미 있습니다.",
+  "Open the chat that sent this": "이 메시지를 보낸 채팅 열기",
+  "Sent by {{name}}": "{{name}}이(가) 보냄",
+  "Sent without asking": "확인 없이 보냄",
+  "Sent by a workflow": "워크플로가 보냄",
+  "Sent by an app using your API key": "내 API 키를 사용하는 앱이 보냄",
+  "Sent by an agent": "에이전트가 보냄"
 }

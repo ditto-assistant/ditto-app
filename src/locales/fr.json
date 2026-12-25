@@ -21182,5 +21182,11 @@
   "Recommended for customer data.": "Recommandé pour les données clients.",
   "Setting up your app": "Configuration de votre application",
   "Start an app from a template": "Créer une application à partir d’un modèle",
-  "This space already has a project with that name.": "Ce Space contient déjà un projet portant ce nom."
+  "This space already has a project with that name.": "Ce Space contient déjà un projet portant ce nom.",
+  "Open the chat that sent this": "Ouvrir le chat qui a envoyé ceci",
+  "Sent by {{name}}": "Envoyé par {{name}}",
+  "Sent without asking": "Envoyé sans demander",
+  "Sent by a workflow": "Envoyé par un workflow",
+  "Sent by an app using your API key": "Envoyé par une application utilisant votre clé API",
+  "Sent by an agent": "Envoyé par un agent"
 }

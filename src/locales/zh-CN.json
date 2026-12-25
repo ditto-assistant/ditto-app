@@ -21182,5 +21182,11 @@
   "Recommended for customer data.": "建议用于客户数据。",
   "Setting up your app": "正在设置你的应用",
   "Start an app from a template": "从模板开始创建应用",
-  "This space already has a project with that name.": "此 Space 中已有同名项目。"
+  "This space already has a project with that name.": "此 Space 中已有同名项目。",
+  "Open the chat that sent this": "打开发送此消息的聊天",
+  "Sent by {{name}}": "由 {{name}} 发送",
+  "Sent without asking": "未经询问即发送",
+  "Sent by a workflow": "由工作流发送",
+  "Sent by an app using your API key": "由使用你的 API 密钥的应用发送",
+  "Sent by an agent": "由代理发送"
 }
