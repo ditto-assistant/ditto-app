@@ -603,6 +603,8 @@ describe("Studio sidebar: the agents pane", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByText("Sign out of all accounts")).toBeNull()
+      // Its own row is right below the menu, so the menu doesn't repeat it.
+      expect(screen.queryByRole("menuitemradio")).toBeNull()
       await choose(await screen.findByRole("menuitem", { name: /2.5B top-up/ }))
       expect(mocks.openSettings).toHaveBeenCalledWith("usage")
     } finally {

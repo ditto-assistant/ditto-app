@@ -63,6 +63,7 @@ import {
   type InlineMenu,
   inlineMenuContent,
   keepFocusOutside,
+  pushRowsUp,
 } from "./inlineMenu"
 import "./StudioSidebar.css"
 import "./MobileHome.css"
@@ -483,7 +484,7 @@ function StudioDesktopSidebar(props: {
           {/* The account menu opens here, above the account, and the agents
               give it the room. */}
           <div
-            ref={[setAccountHost, keepFocusOutside]}
+            ref={[setAccountHost, keepFocusOutside, pushRowsUp]}
             class="studio-inline-menu-host is-above"
           />
           <Show when={chrome.shows("settings") && !isStudent()}>
@@ -820,8 +821,9 @@ function StudioAccount(props: {
           }}
           onClose={() => setMenuOpen(false)}
           onNavigate={props.onNavigate}
+          // Inside the pane the account's own row is right below.
+          hideOnlyAccount={!!props.inline}
         >
-          <DropdownMenuSeparator />
           <Show when={chrome.shows("settings")}>
             <DropdownMenuItem
               onSelect={() => go(() => surfaces.openSettings("usage"))}

@@ -45,3 +45,44 @@ export function inlineMenuContent(inline: InlineMenu | undefined) {
     },
   }
 }
+
+/**
+ * A menu under a scrolling list would cover the list's last rows as it opens.
+ * This scrolls the list by as much as the menu grows, so the rows slide up
+ * with it instead, and back down as it closes.
+ */
+export function pushRowsUp(host: HTMLElement): void {
+  if (typeof ResizeObserver === "undefined") return
+  let height = 0
+  // Where each list was before the resize. The browser may already have
+  // clamped a list that was scrolled to its end when the menu gives room back.
+  const positions = new WeakMap<Element, number>()
+  const pane = () => host.closest(".studio-panel")
+  const lists = () =>
+    pane()?.querySelectorAll(
+      ".studio-sidebar-scroll, .studio-sidebar-settings-nav"
+    ) ?? []
+  const remember = (event: Event) => {
+    if (event.target instanceof Element)
+      positions.set(event.target, event.target.scrollTop)
+  }
+  // Both live exactly as long as the sidebar's own elements, so there is
+  // nothing to release.
+  queueMicrotask(() =>
+    pane()?.addEventListener("scroll", remember, {
+      capture: true,
+      passive: true,
+    })
+  )
+  new ResizeObserver(() => {
+    const next = host.offsetHeight
+    const grown = next - height
+    height = next
+    if (!grown) return
+    for (const list of lists()) {
+      if (!list.clientHeight) continue
+      list.scrollTop = (positions.get(list) ?? list.scrollTop) + grown
+      positions.set(list, list.scrollTop)
+    }
+  }).observe(host)
+}
