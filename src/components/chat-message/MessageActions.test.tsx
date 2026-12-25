@@ -253,7 +253,7 @@ describe("MessageActions - More menu", () => {
     expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Why long chats cost more" })
+      screen.getByRole("button", { name: "Understand long-chat costs" })
     )
     const note = await screen.findByRole("dialog")
     expect(note).toHaveTextContent(

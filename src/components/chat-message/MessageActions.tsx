@@ -664,14 +664,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 size="icon"
                 class="response-usage-hint h-11 w-11 text-foreground/70 hover:bg-background/20 data-[expanded]:bg-background/30 data-[expanded]:text-foreground transition-colors"
                 data-testid="message-usage-hint"
-                aria-label={t(msg("Why long chats cost more"))}
+                aria-label={t(msg("Understand long-chat costs"))}
               >
                 <Info size={16} aria-hidden="true" />
               </PopoverTrigger>
               <PopoverPortal>
                 <PopoverContent
                   class="p-3 text-xs leading-relaxed"
-                  aria-label={t(msg("Why long chats cost more"))}
+                  aria-label={t(msg("Understand long-chat costs"))}
                 >
                   <T>
                     This reply used <Var>{tokens().toLocaleString()}</Var> input

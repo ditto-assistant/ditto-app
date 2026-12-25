@@ -1163,7 +1163,7 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
     .chat-message-meta {
     opacity: 1;
   }
-  /* Copy and the cost hint stay visible. Secondary controls keep their space and keyboard
+  /* Copy and the cost hint stay visible. Other controls keep their space and keyboard
      targets, and remain visible while a menu or the details panel is open. */
   html
     .product-shell.studio-shell
