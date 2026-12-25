@@ -809,14 +809,7 @@ const PreferencesTabContent: Component<{
           aria-live="polite"
           aria-atomic="true"
         >
-          {enterKey.isPending ? (
-            <T>
-              Enter key behavior changed on this device. Syncing to your
-              account.
-            </T>
-          ) : (
-            status()
-          )}
+          {enterKey.isPending ? <T>Saving…</T> : status()}
         </p>
       </header>
 
@@ -1003,9 +996,10 @@ const PreferencesTabContent: Component<{
             <SegmentedChoices
               value={enterKey.enterKeyBehavior()}
               choices={enterKeyChoices}
-              onChange={(value) => {
-                enterKey.setEnterKeyBehavior(value)
-                announce(t(msg("Enter key behavior changed on this device")))
+              onChange={async (value) => {
+                setStatus("")
+                if (await enterKey.setEnterKeyBehavior(value))
+                  announce(t(msg("Enter key behavior changed on this device")))
               }}
               disabled={enterKey.isPending}
               ariaLabel={t(msg("Enter key behavior"))}

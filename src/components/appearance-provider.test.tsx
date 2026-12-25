@@ -212,6 +212,42 @@ describe("AppearanceProvider", () => {
     })
   })
 
+  it.each(["stale success", "stale failure", "duplicate failure"])(
+    "keeps the latest synced appearance after a %s",
+    async (outcome) => {
+      vi.useFakeTimers()
+      const first = Promise.withResolvers<User>()
+      const theme = outcome === "duplicate failure" ? "dark" : "light"
+      const savedAt = new Date("2026-06-24T12:01:00.000Z")
+      mocks.updateUserPreferences
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(makeUser({ theme }, savedAt))
+      const provider = renderAppearanceProvider(makeUser({ theme: "system" }))
+      const cachedTheme = () =>
+        provider.queryClient.getQueryData<User>(["user", "user-1"])?.preferences
+          .appearance?.theme
+      provider.appearance().setAppearance({ theme: "dark" })
+      await vi.advanceTimersByTimeAsync(401)
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
+      if (outcome === "duplicate failure")
+        window.dispatchEvent(new Event("focus"))
+      else provider.appearance().setAppearance({ theme: "light" })
+      await vi.advanceTimersByTimeAsync(401)
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
+      expect(cachedTheme()).toBe(theme)
+
+      if (outcome === "stale success")
+        first.resolve(makeUser({ theme: "dark" }))
+      else first.reject(new Error("offline"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(provider.queryClient.isMutating()).toBe(0)
+      expect(cachedTheme()).toBe(theme)
+      expect(
+        JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
+      ).toEqual({ serverUpdatedAt: savedAt.toISOString(), pendingLocal: false })
+    }
+  )
+
   it("does not overwrite a pending local appearance with an older refetch", async () => {
     vi.useFakeTimers()
     const oldServerTime = new Date("2026-06-24T12:00:00.000Z")

@@ -121,11 +121,11 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
           : {}),
       }),
     onSuccess: (updatedUser, variables) => {
+      if (variables.revision < latestSyncedRevision) return
       queryClient.setQueryData(
         ["user", authUser()?.uid],
         normalizeUserHandle(updatedUser)
       )
-      if (variables.revision < latestSyncedRevision) return
       latestSyncedRevision = variables.revision
       const serverUpdatedAt = timestampISO(
         updatedUser.preferences.appearanceUpdatedAt
@@ -143,7 +143,9 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         })
       }
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      // Focus can retry the same revision while its original save is in flight.
+      if (variables.revision <= latestSyncedRevision) return
       hasPendingLocal = true
       writeStoredAppearanceMeta({
         serverUpdatedAt: lastAppliedServerUpdatedAt,
