@@ -630,16 +630,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             type="button"
             class="response-model"
             data-testid="message-auto-model"
-            aria-label={t(msg("Auto used {{model}}. Usage details"), {
-              model: autoModelName(),
-            })}
             onClick={() => {
               triggerLightHaptic()
               usageFromModel = true
               setUsageDialogOpen(true)
             }}
           >
-            <span>{autoModelName()}</span>
+            <span>{autoModelName()}</span>{" "}
+            <span class="sr-only">
+              <T>Usage details</T>
+            </span>
           </button>
         </Show>
 

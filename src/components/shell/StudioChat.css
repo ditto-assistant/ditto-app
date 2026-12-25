@@ -1257,6 +1257,7 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
 /* The model Auto used, as quiet text beside the actions. It gives way first on
    a narrow row; the icon targets never do. */
 html .product-shell.studio-shell .response-actions > .response-model {
+  position: relative;
   display: inline-flex;
   align-items: center;
   width: auto !important;

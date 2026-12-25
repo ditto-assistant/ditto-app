@@ -319,7 +319,7 @@ describe("MessageActions - More menu", () => {
       />
     ))
     const model = screen.getByTestId("message-auto-model")
-    expect(model).toHaveTextContent(/^GLM[- ]5\.3[- ]Flash$/i)
+    expect(model).toHaveAccessibleName(/^GLM[- ]5\.3[- ]Flash Usage details$/i)
     expect(screen.queryByText(/\$0\.0/)).toBeNull()
 
     model.focus()
