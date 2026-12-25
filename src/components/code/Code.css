@@ -2258,7 +2258,9 @@
 
 /* Keep the task draft mounted but out of layout and keyboard navigation. */
 body
-  :where(.chat-feed-container):has(.code-start .personal-prs[data-focused])
+  :where(.chat-feed-container):where(
+    :not(:has(> .chat-feed-surface-stack > .chat-card-stage))
+  ):has(.code-start .personal-prs[data-focused])
   .mobile-command-region:has(.composer-shell-root) {
   display: none;
 }

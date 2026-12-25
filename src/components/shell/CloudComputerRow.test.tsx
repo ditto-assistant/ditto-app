@@ -16,6 +16,14 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => mocks.localComputersEnabled(),
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "app_team_owner",
+}))
+vi.mock("@/components/computers/CloudComputerPrice", () => ({
+  CloudComputerPrice: (props: { kgId?: string }) => (
+    <small>price for {props.kgId}</small>
+  ),
+}))
 vi.mock("@/components/computers/ComputerPickerSection", () => ({
   ComputerPickerSection: (props: { onOpen?: () => void }) => (
     <div data-testid="mock-computer-picker" onClick={() => props.onOpen?.()}>
@@ -32,6 +40,7 @@ describe("CloudComputerRow", () => {
 
     const row = screen.getByRole("region", { name: "Cloud computer" })
     expect(row).toHaveTextContent("Watch Ditto work, or take control")
+    expect(row).toHaveTextContent("price for app_team_owner")
     const open = screen.getByRole("button", { name: "Open" })
     // The hint, not the row's own title, describes the button.
     expect(open).toHaveAccessibleDescription(

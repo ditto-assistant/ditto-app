@@ -309,6 +309,12 @@ export function RadioList<V extends string>(props: {
                 value={option.value}
                 checked={checked()}
                 disabled={props.disabled}
+                // The label's two spans would run together: "AcmeOrganization".
+                aria-label={
+                  option.detail
+                    ? `${option.label}, ${option.detail}`
+                    : undefined
+                }
                 onChange={() => props.onChange(option.value)}
               />
               <span
