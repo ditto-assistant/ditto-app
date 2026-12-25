@@ -48,7 +48,10 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           ref: ${{ github.event.pull_request.head.sha || (github.event_name == 'push' && github.sha) || inputs.ref || 'main' }}
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           persist-credentials: false
       - name: Resolve release
@@ -81,6 +84,7 @@ jobs:
         with:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Checkout catch-up signing tooling
         if: github.event_name == 'push'
@@ -178,6 +182,7 @@ jobs:
         with:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Checkout catch-up claim tooling
         if: github.event_name == 'push'
