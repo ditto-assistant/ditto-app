@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import type { User } from "@/api/getUser"
 import {
   AppearanceProvider,
@@ -36,7 +37,10 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useUser", () => ({
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+vi.mock("@/hooks/useUser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useUser")>()),
   useUser: () => mocks.userQuery,
 }))
 
@@ -122,9 +126,11 @@ function renderAppearanceProvider(initialUser: User) {
     },
   }
 
+  let enter!: ReturnType<typeof useEnterKeyBehavior>
   let appearance!: ReturnType<typeof useAppearance>
   const Harness = (): JSX.Element => {
     appearance = useAppearance()
+    enter = useEnterKeyBehavior()
     return null
   }
 
@@ -138,6 +144,7 @@ function renderAppearanceProvider(initialUser: User) {
 
   return {
     appearance: () => appearance,
+    enter: () => enter,
     setUserData,
     queryClient,
   }
@@ -211,6 +218,52 @@ describe("AppearanceProvider", () => {
       expect(mocks.syncNativeSystemBars).toHaveBeenCalledWith("dark", "#08090c")
     })
   })
+
+  it.each(["appearance", "Enter"])(
+    "merges independent preference saves when the %s response arrives late",
+    async (late) => {
+      vi.useFakeTimers()
+      const provider = renderAppearanceProvider(makeUser({ theme: "system" }))
+      const key = ["user", "user-1"]
+      const cache = provider.queryClient
+      const themeSave = Promise.withResolvers<User>()
+      const enterSave = Promise.withResolvers<User>()
+      mocks.updateUserPreferences.mockImplementation((patch) =>
+        patch.appearance ? themeSave.promise : enterSave.promise
+      )
+      const savedAt = new Date("2026-06-24T12:01:00.000Z")
+      const dark = makeUser({ theme: "dark" }, savedAt)
+      dark.preferences.theme = "dark"
+      dark.preferences.enterKeyBehavior = "send"
+      const newline = makeUser({ theme: "system" })
+      newline.preferences.enterKeyBehavior = "newline"
+      provider.appearance().setAppearance({ theme: "dark" })
+      await vi.advanceTimersByTimeAsync(401)
+      const saveEnter = provider.enter().setEnterKeyBehavior("newline")
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
+      if (late === "appearance") enterSave.resolve(newline)
+      else themeSave.resolve(dark)
+      await vi.advanceTimersByTimeAsync(0)
+      cache.setQueryData<User>(key, (current) => ({
+        ...current!,
+        firstName: "Grace",
+      }))
+      if (late === "appearance") themeSave.resolve(dark)
+      else enterSave.resolve(newline)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await saveEnter).toBe(true)
+      expect(cache.getQueryData<User>(key)).toMatchObject({
+        firstName: "Grace",
+        preferences: {
+          theme: "dark",
+          appearance: { theme: "dark" },
+          appearanceUpdatedAt: savedAt,
+          enterKeyBehavior: "newline",
+        },
+      })
+    }
+  )
 
   it.each(["stale success", "stale failure", "duplicate failure"])(
     "keeps the latest synced appearance after a %s",
