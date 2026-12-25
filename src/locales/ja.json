@@ -137,6 +137,7 @@
   "{{checked}} of {{total}} selected": "{{total}} 件中 {{checked}} 件を選択済み",
   "{{color}} color": "{{color}}色",
   "{{connected}} of {{total}} services": "{{total}} サービス中 {{connected}} サービス",
+  "{{control}} for {{name}}": "{{name}}：{{control}}",
   "{{cost}} covered by Ditto": "Dittoが負担する{{cost}}",
   "{{count}} (no cap)": "{{count}} (上限なし)",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} 回実行",

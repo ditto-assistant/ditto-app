@@ -137,6 +137,7 @@
   "{{checked}} of {{total}} selected": "已选择 {{checked}}/{{total}}",
   "{{color}} color": "{{color}} 颜色",
   "{{connected}} of {{total}} services": "{{total}} 个服务中有 {{connected}} 个已连接",
+  "{{control}} for {{name}}": "{{name}}：{{control}}",
   "{{cost}} covered by Ditto": "Ditto 支付 {{cost}}",
   "{{count}} (no cap)": "{{count}}（无上限）",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} 次运行",

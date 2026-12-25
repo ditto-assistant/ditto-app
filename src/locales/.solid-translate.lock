@@ -12098,6 +12098,10 @@
       "hash": "98f9046c60b1d531",
       "source": "); a tool that fails returns a value with an"
     },
+    "{{control}} for {{name}}": {
+      "source": "{{control}} for {{name}}",
+      "hash": "173daf78b2abfb49"
+    },
     "{{cost}} covered by Ditto": {
       "hash": "bffce0d5bd222d69",
       "source": "{{cost}} covered by Ditto"
