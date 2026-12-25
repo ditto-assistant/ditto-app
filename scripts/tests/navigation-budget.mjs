@@ -244,7 +244,10 @@ try {
   ]
   for (const [label, name] of entries) {
     await tools.click()
-    const pick = page.getByRole("menuitem", { name: label, exact: true })
+    const pick = page
+      .locator("#desktop-context-pane")
+      .getByRole("group", { name: "Tools" })
+      .getByRole("button", { name: label, exact: true })
     const root = '[data-main-surface="' + name + '"]'
     await measure(
       name,

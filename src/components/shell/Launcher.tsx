@@ -1,5 +1,12 @@
-import { createSignal, For, lazy, Loading, Show } from "solid-js"
-import type { JSX } from "@solidjs/web"
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
+import { type JSX, Portal } from "@solidjs/web"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import {
@@ -17,7 +24,7 @@ import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { activeTodoRoute } from "@/lib/todoRoute"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import {
   ALL_DESTINATIONS,
   type PrimaryDestination,
@@ -59,6 +66,10 @@ export default function Launcher(props: {
   /** Rendered in the phone home bar, where a bottom search dock sits below it. */
   mobileHome?: boolean
   showApps?: boolean
+  /** Opens the tools inside this element, in the page's flow, instead of in a
+      menu floating over the chat. The open sidebar passes the slot above
+      Ditto; the folded rail has no room for one. */
+  inline?: { host: () => HTMLElement | undefined }
   /** After an app's or client's chats open in the pane: the folded rail
       unfolds it, since the pane is where they show. */
   onDrill?: () => void
@@ -131,9 +142,13 @@ export default function Launcher(props: {
         </>
       )
     }
+    const prepareOnFocus = (event: { currentTarget: HTMLElement }) => {
+      if (cell.tool && event.currentTarget.matches(":focus-visible"))
+        prepareTool(cell.tool)
+    }
     return (
       <Show
-        when={props.showApps}
+        when={props.showApps || props.inline}
         fallback={
           <DropdownMenuItem
             class="launcher__cell"
@@ -141,10 +156,7 @@ export default function Launcher(props: {
             onPointerEnter={() => {
               if (cell.tool) prepareTool(cell.tool)
             }}
-            onFocus={(event) => {
-              if (cell.tool && event.currentTarget.matches(":focus-visible"))
-                prepareTool(cell.tool)
-            }}
+            onFocus={prepareOnFocus}
           >
             <CellContents />{" "}
           </DropdownMenuItem>
@@ -153,6 +165,12 @@ export default function Launcher(props: {
         <button
           type="button"
           class="launcher__cell"
+          onPointerEnter={() => {
+            if (cell.tool && props.inline) prepareTool(cell.tool)
+          }}
+          onFocus={(event) => {
+            if (props.inline) prepareOnFocus(event)
+          }}
           onClick={() => {
             setMenuOpen(false)
             cell.onSelect()
@@ -189,11 +207,123 @@ export default function Launcher(props: {
       />
     </div>
   )
+  const Group = (group: { label: string; children: JSX.Element }) => (
+    <Show
+      when={props.inline}
+      fallback={
+        <DropdownMenuGroup class="launcher__group">
+          <DropdownMenuLabel class="launcher__heading">
+            {group.label}
+          </DropdownMenuLabel>
+          {group.children}
+        </DropdownMenuGroup>
+      }
+    >
+      <div class="launcher__group" role="group" aria-label={group.label}>
+        <div class="launcher__heading" aria-hidden="true">
+          {group.label}
+        </div>
+        {group.children}
+      </div>
+    </Show>
+  )
+  // Discord and Google Messages have rows of their own in the pane.
+  const clients = localServices.filter(
+    (service) => service !== "discord" && service !== "googlemessages"
+  )
+  const Groups = () => (
+    <>
+      <Show when={window.dittoDesktop?.channels && clients.length > 0}>
+        <Group label={t(msg("On this Mac"))}>
+          <div class="launcher__grid">
+            <For each={clients}>
+              {(service) => (
+                <Cell
+                  label={t(msg("{{service}} on this Mac"), {
+                    service: localServiceName(service),
+                  })}
+                  icon={() => <ConnectorLogo provider={service} size={22} />}
+                  onSelect={() => drillInto({ kind: "local", service })}
+                />
+              )}
+            </For>
+          </div>
+        </Group>
+      </Show>
+      <Group label={t(msg("Tools"))}>
+        <Tools />
+      </Group>
+    </>
+  )
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const changeOpen = (open: boolean) => {
+    setMenuOpen(open)
+    if (!open) return
+    // The first item can be activated immediately from the keyboard.
+    if (tools()[0] === "code") prepareTool("code")
+    // Electron ships these modules locally. On the web, wait for
+    // pointer or keyboard intent before downloading either surface.
+    if (isDesktopApp()) {
+      if (tools().includes("temporary")) prepareTool("temporary")
+      prepareTool("memories")
+    }
+  }
+  const openContextMenu = (event: MouseEvent) => {
+    contextMenus.openLauncherContextMenu(event, {
+      unreadApps: pane.unreadApps(),
+      onNavigate: props.onNavigate,
+    })
+    if (event.defaultPrevented) setMenuOpen(false)
+  }
 
   const navigate = () => {
     setMenuOpen(false)
     props.onNavigate?.()
+  }
+  if (props.inline) {
+    const inline = props.inline
+    const panelId = createUniqueId()
+    let trigger: HTMLButtonElement | undefined
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !menuOpen()) return
+      event.preventDefault()
+      event.stopPropagation()
+      setMenuOpen(false)
+      trigger?.focus()
+    }
+    return (
+      <>
+        <button
+          ref={(element) => {
+            trigger = element
+          }}
+          type="button"
+          class="studio-icon-button launcher__trigger"
+          aria-label={t(msg("Tools"))}
+          title={t(msg("Tools"))}
+          aria-expanded={menuOpen() ? "true" : "false"}
+          aria-controls={menuOpen() ? panelId : undefined}
+          onClick={() => changeOpen(!menuOpen())}
+          onKeyDown={closeOnEscape}
+          onContextMenu={openContextMenu}
+        >
+          <BrandIcon name="grid" />
+        </button>
+        <Show when={menuOpen() && inline.host()}>
+          {(host) => (
+            <Portal mount={host()}>
+              <div
+                id={panelId}
+                class="launcher launcher--inline"
+                onKeyDown={closeOnEscape}
+              >
+                <Groups />
+              </div>
+            </Portal>
+          )}
+        </Show>
+      </>
+    )
   }
   return (
     <Show
@@ -201,18 +331,7 @@ export default function Launcher(props: {
       fallback={
         <DropdownMenu
           open={menuOpen()}
-          onOpenChange={(open) => {
-            setMenuOpen(open)
-            if (!open) return
-            // The first item can be activated immediately from the keyboard.
-            if (tools()[0] === "code") prepareTool("code")
-            // Electron ships these modules locally. On the web, wait for
-            // pointer or keyboard intent before downloading either surface.
-            if (isDesktopApp()) {
-              if (tools().includes("temporary")) prepareTool("temporary")
-              prepareTool("memories")
-            }
-          }}
+          onOpenChange={changeOpen}
           modal={false}
           placement={props.placement ?? "bottom-start"}
           gutter={6}
@@ -221,15 +340,7 @@ export default function Launcher(props: {
             class="studio-icon-button launcher__trigger"
             aria-label={t(msg("Tools"))}
             title={t(msg("Tools"))}
-            onContextMenu={(event: MouseEvent) => {
-              contextMenus.openLauncherContextMenu(event, {
-                unreadApps: pane.unreadApps(),
-                onNavigate: props.onNavigate,
-              })
-              if (event.defaultPrevented) {
-                setMenuOpen(false)
-              }
-            }}
+            onContextMenu={openContextMenu}
           >
             <BrandIcon name="grid" />
           </DropdownMenuTrigger>
@@ -240,49 +351,7 @@ export default function Launcher(props: {
                 : "floating-menu portal-scope launcher"
             }
           >
-            <Show
-              when={
-                window.dittoDesktop?.channels &&
-                localServices.some(
-                  (service) =>
-                    service !== "discord" && service !== "googlemessages"
-                )
-              }
-            >
-              <DropdownMenuGroup class="launcher__group">
-                <DropdownMenuLabel class="launcher__heading">
-                  <T>On this Mac</T>
-                </DropdownMenuLabel>
-                <div class="launcher__grid">
-                  <For
-                    each={localServices.filter(
-                      (service) =>
-                        service !== "discord" && service !== "googlemessages"
-                    )}
-                  >
-                    {(service) => (
-                      <Cell
-                        label={t(msg("{{service}} on this Mac"), {
-                          service: localServiceName(service),
-                        })}
-                        icon={() => (
-                          <ConnectorLogo provider={service} size={22} />
-                        )}
-                        onSelect={() =>
-                          drillInto({ kind: "local", service: service })
-                        }
-                      />
-                    )}
-                  </For>
-                </div>
-              </DropdownMenuGroup>
-            </Show>
-            <DropdownMenuGroup class="launcher__group">
-              <DropdownMenuLabel class="launcher__heading">
-                <T>Tools</T>
-              </DropdownMenuLabel>
-              <Tools />
-            </DropdownMenuGroup>
+            <Groups />
           </DropdownMenuContent>
         </DropdownMenu>
       }
