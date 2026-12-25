@@ -19,6 +19,7 @@ import { triggerGestureHaptic } from "@/lib/haptics"
 import { preloadLocalChats } from "@/desktop/lazy-local-chats"
 import { type LocalService, localServices } from "@/desktop/local-chat-model"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   APP_LABELS,
   isOtherAppsContainer,
@@ -106,6 +107,7 @@ export default function ChatAppsSection(props: {
   mobile?: boolean
   onNavigate?: () => void
   onDrill?: () => void
+  registerEditEscape?: (exit: (() => void) | undefined) => void
 }) {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
@@ -543,6 +545,19 @@ export default function ChatAppsSection(props: {
     () => editing(),
     (isEditing) => {
       if (!isEditing || typeof window === "undefined") return
+      // A sheet owns Escape through its modal trap, including stacked menus.
+      // Register with it instead of racing its earlier window listener.
+      const register = props.registerEditEscape
+      if (register) {
+        register(() => {
+          if (draggingKey() !== null) return
+          exitEditing()
+          scheduleRestoreFocusIfDropped(() =>
+            sectionRef?.querySelector<HTMLButtonElement>(".bot-apps-head__btn")
+          )
+        })
+        return () => register(undefined)
+      }
       const onWindowKeyDown = (event: KeyboardEvent) => {
         if (event.key !== "Escape") return
         if (draggingKey() !== null) return

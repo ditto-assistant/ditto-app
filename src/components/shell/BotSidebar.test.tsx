@@ -1009,6 +1009,44 @@ describe("BotSidebar", () => {
     expect(scrolled).toEqual([0])
   })
 
+  it("exits app editing before closing the mobile apps sheet with Escape", async () => {
+    const close = vi.fn()
+    render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={close}
+        onNavigate={vi.fn()}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
+    const dialog = screen.getByRole("dialog", { name: "Apps and tools" })
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    const done = await screen.findByRole("button", { name: "Done" })
+    done.focus()
+    // A child overlay that has already consumed Escape retains ownership.
+    const handled = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    handled.preventDefault()
+    fireEvent(done, handled)
+    flush()
+    expect(done).toHaveFocus()
+    expect(close).not.toHaveBeenCalled()
+    await fireEvent.keyDown(done, { key: "Escape" })
+    flush()
+    expect(close).not.toHaveBeenCalled()
+    const edit = screen.getByRole("button", { name: "Edit apps" })
+    await waitFor(() => expect(edit).toHaveFocus())
+    await fireEvent.keyDown(edit, { key: "Escape" })
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
     render(() => (
@@ -2431,6 +2469,48 @@ describe("BotSidebar", () => {
       screen.getByRole("button", { name: /Ops today/ })
     ).not.toHaveAttribute("aria-current")
   })
+
+  it.each([
+    { id: "coach", student: true, enabled: false },
+    { id: "optimistic-agent:coach", student: false, enabled: false },
+    { id: "coach", student: false, enabled: true },
+  ])(
+    "advertises the mobile agent shortcut only when handled ($id, student=$student)",
+    ({ id, student, enabled }) => {
+      if (student) {
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID: "app_test-course_owner",
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          role: "student",
+          ready: true,
+        }
+      }
+      mocks.agents = () => [agent(id, { name: "Coach" })]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const row = screen.getByRole("button", { name: /^Coach$/ })
+      const key = new KeyboardEvent("keydown", {
+        key: "F10",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(row, key)
+      expect(key.defaultPrevented).toBe(enabled)
+      expect(row.getAttribute("aria-keyshortcuts")).toBe(
+        enabled ? "Shift+F10" : null
+      )
+    }
+  )
 
   it("replaces per-row three-dots menus with touch long-press menus on mobile", () => {
     vi.useFakeTimers()
