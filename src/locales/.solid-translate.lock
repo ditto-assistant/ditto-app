@@ -54,6 +54,10 @@
       "hash": "6d612a86bee4b0a6",
       "source": "Android"
     },
+    "Approval code": {
+      "hash": "59359f43714f1905",
+      "source": "Approval code"
+    },
     "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto.": {
       "hash": "7d227376dcfc6a3d",
       "source": "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto."
@@ -77,6 +81,10 @@
     "Close live view": {
       "hash": "d321550d9c6ed1d0",
       "source": "Close live view"
+    },
+    "Codes are exactly 6 digits, with no letters or symbols.": {
+      "hash": "9adaf5c1ab4a1a0e",
+      "source": "Codes are exactly 6 digits, with no letters or symbols."
     },
     "Couldn't add a passkey": {
       "hash": "86a55798b84c4283",
@@ -361,6 +369,10 @@
     "Expand thread with {{agent}}": {
       "hash": "56a1b666ba7e4d23",
       "source": "Expand thread with {{agent}}"
+    },
+    "On the Mac you're adding, choose Enroll this computer in Ditto Desktop, then enter the 6-digit code it shows.": {
+      "hash": "b028cdb9f71498fc",
+      "source": "On the Mac you're adding, choose Enroll this computer in Ditto Desktop, then enter the 6-digit code it shows."
     },
     "Open {0}’s chat": {
       "hash": "c3892363c2e72118",
@@ -64022,10 +64034,6 @@
       "source": "Enrollment request was denied.",
       "hash": "28fae87e4af79d48"
     },
-    "Enter 6-digit code from Mac": {
-      "source": "Enter 6-digit code from Mac",
-      "hash": "7ae92874cbc80d53"
-    },
     "Enter a chat thread ID for output delivery.": {
       "source": "Enter a chat thread ID for output delivery.",
       "hash": "5d828abb68895503"
@@ -66617,10 +66625,6 @@
     "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access.": {
       "source": "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access.",
       "hash": "e814be12cf83aa76"
-    },
-    "Six-digit approval code from Ditto Desktop": {
-      "source": "Six-digit approval code from Ditto Desktop",
-      "hash": "a01cc46d411f39a3"
     },
     "Slack sign-in failed: invalid callback": {
       "source": "Slack sign-in failed: invalid callback",
