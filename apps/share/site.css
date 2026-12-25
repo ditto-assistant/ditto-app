@@ -444,6 +444,7 @@ body.artifact-page {
   overflow: hidden;
 }
 .artifact-view {
+  position: relative;
   display: flex;
   flex: 1 1 0%;
   flex-direction: column;
@@ -458,6 +459,100 @@ body.artifact-page {
   min-height: 0;
   width: 100%;
   border: 0;
+}
+/* A small tab over the artifact, so the reader's page keeps the full height.
+   The frame scrolls on its own origin; nothing here can scroll with it. */
+.artifact-info {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  /* The strip beside the tab still belongs to the artifact. */
+  pointer-events: none;
+}
+.artifact-info > * {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.artifact-info > details > summary,
+.artifact-links-paused:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.artifact-info > details > summary {
+  width: fit-content;
+  max-width: min(16rem, 100%);
+  min-height: 1.5rem;
+  margin-inline: auto;
+  padding: 0 0.625rem;
+  border-top: 0;
+  border-radius: 0 0 0.5rem 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  list-style: none;
+  cursor: pointer;
+}
+.artifact-info > details > summary::-webkit-details-marker {
+  display: none;
+}
+.artifact-info > details > summary:hover,
+.artifact-info > details[open] > summary {
+  color: var(--foreground);
+}
+.artifact-info > details > summary > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-info > details > div,
+.artifact-info [role="note"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+.artifact-info > details > div {
+  width: min(20rem, calc(100vw - 1rem));
+  margin: 0.375rem auto 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+.artifact-links-paused:not([hidden]) {
+  margin-top: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+}
+.artifact-info-account {
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--border);
+}
+.artifact-info-account > div {
+  justify-content: flex-start;
+  margin: 0;
+}
+.artifact-info-account details {
+  width: 100%;
+}
+.artifact-info-account summary {
+  overflow-wrap: anywhere;
+}
+/* The account menu opens in place: this panel already floats and scrolls. */
+.artifact-info-account details > div {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow-wrap: break-word;
+  box-shadow: none;
 }
 .artifact-page > footer {
   flex-shrink: 0;
@@ -532,14 +627,15 @@ body.artifact-page {
 }
 
 /* Use the main product's materials for default Share surfaces. Explicit
-   publisher colors, contrast, sepia and midnight remain independent. */
+   publisher colors, contrast, sepia and midnight remain independent. HTML
+   artifact pages have no product shell, so they keep the root palette. */
 html:is(
     [data-appearance-theme="dark"],
     [data-appearance-theme="light"],
     [data-appearance-theme=""],
     :not([data-appearance-theme])
   )
-  body {
+  body.product-shell {
   --background: var(--app-canvas);
   --card: var(--app-surface);
   --card-foreground: var(--app-ink);
