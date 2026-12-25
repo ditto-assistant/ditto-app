@@ -903,6 +903,7 @@ function TodoCard(props: {
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
+  const [editing, setEditing] = createSignal(false)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
   const [linkProblem, setLinkProblem] = createSignal<string>()
@@ -1157,10 +1158,19 @@ function TodoCard(props: {
           </Show>
         </div>
       </div>
-      <Show when={expanded()}>
+      {/* Keep the draft, conflict baseline and in-flight save together across
+          collapse. Activity and its history query remain expansion-only. */}
+      <Show when={expanded() || editing()}>
         <Show when={props.writable}>
-          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
-            <IssueEditor item={props.item} />
+          <div
+            hidden={!expanded()}
+            class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2"
+          >
+            <IssueEditor
+              item={props.item}
+              editing={editing()}
+              onEditingChange={setEditing}
+            />
             <TodoAction
               ref={(el) => {
                 linkAction = el
@@ -1255,6 +1265,8 @@ function TodoCard(props: {
             </div>
           </div>
         </Show>
+      </Show>
+      <Show when={expanded()}>
         <Show when={props.writable && props.item.key}>
           <CodeHandoff
             graph={props.graph}
@@ -1400,12 +1412,16 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   )
 }
 
-function IssueEditor(props: { item: Todo }) {
+function IssueEditor(props: {
+  item: Todo
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
-  const [editing, setEditing] = createSignal(false)
+  onCleanup(() => props.onEditingChange(false))
   const [title, setTitle] = createSignal("")
   const [notes, setNotes] = createSignal("")
   const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
@@ -1417,11 +1433,11 @@ function IssueEditor(props: { item: Todo }) {
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
-    setEditing(true)
+    props.onEditingChange(true)
     holdFocus(() => titleField, {})
   }
   const close = () => {
-    setEditing(false)
+    props.onEditingChange(false)
     holdFocus(() => editAction)
   }
   // While saving, the refreshed issue is this edit, not someone else's.
@@ -1460,7 +1476,7 @@ function IssueEditor(props: { item: Todo }) {
   }
   return (
     <Show
-      when={editing()}
+      when={props.editing}
       fallback={
         <TodoAction
           icon="pencil"

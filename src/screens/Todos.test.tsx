@@ -860,6 +860,50 @@ describe("Space to-dos", () => {
       "Migrated"
     )
   })
+  it("keeps an issue edit across collapse until it is saved or cancelled", async () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc", title: "Planning", notes: "Before" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expand("Planning")
+    const edit = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
+      flush()
+    }
+    const title = () => screen.getByLabelText("Issue title")
+    const notes = () => screen.getByLabelText("Description")
+    edit()
+    fireEvent.input(title(), { target: { value: "Discard this" } })
+    flush()
+    expand("Planning")
+    expect(screen.queryByRole("textbox", { name: "Issue title" })).toBeNull()
+    expect(screen.queryByLabelText("Comment")).toBeNull()
+    expand("Planning")
+    expect(title()).toHaveValue("Discard this")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    edit()
+    expect(title()).toHaveValue("Planning")
+    const patch = { title: "Next steps", notes: "First line\nSecond line" }
+    fireEvent.input(title(), { target: { value: patch.title } })
+    fireEvent.input(notes(), { target: { value: patch.notes } })
+    flush()
+    expand("Planning")
+    expand("Planning")
+    expect(title()).toHaveValue(patch.title)
+    expect(notes()).toHaveValue(patch.notes)
+    expect(mocks.update).not.toHaveBeenCalled()
+    fireEvent.submit(notes().closest("form")!)
+    await Promise.resolve()
+    flush()
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      id: "abc",
+      expectedUserID: "alice",
+      patch,
+    })
+    expect(screen.queryByLabelText("Issue title")).toBeNull()
+  })
   it("edits the full description without rewriting the title", () => {
     mocks.query.data = {
       items: [todo({ id: "abc", title: "Keep this", notes: "Before" })],
