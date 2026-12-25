@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what visitors can see",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clarify handle visibility before publishing",
+          "description": "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain."
+        }
+      ]
+    }
+  ]
+}

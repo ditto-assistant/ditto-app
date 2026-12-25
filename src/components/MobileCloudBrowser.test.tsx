@@ -21,6 +21,8 @@ import {
 import { closeBrowser } from "@/hooks/useHomeScreen"
 
 const [minimizedSig, setMinimizedSig] = createSignal(false)
+const [streamingSig] = createSignal(false)
+const [userControlSig, setUserControlSig] = createSignal(true)
 const [mobileFlagSig, setMobileFlagSig] = createSignal(false)
 const flagState = vi.hoisted(() => ({
   mobileCloudBrowser: false,
@@ -59,6 +61,9 @@ vi.mock("@/hooks/useFeatures", () => ({
     return false
   },
 }))
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({ isThreadStreaming: () => streamingSig() }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "thread-1" }),
 }))
@@ -74,6 +79,8 @@ vi.mock("@/hooks/useComputers", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => true,
   browserMinimized: () => minimizedSig(),
+  browserUserControl: () => userControlSig(),
+  setBrowserUserControl: (next: boolean) => setUserControlSig(next),
   setBrowserMinimized: (next: boolean) => setMinimizedSig(next),
   clearRequestedBrowserSession: vi.fn(),
   closeBrowser: vi.fn(),
@@ -174,6 +181,7 @@ afterEach(() => {
   requestedSessionState.current = undefined
   requestedSessionState.fresh = false
   setMinimizedSig(false)
+  setUserControlSig(true)
   setViewportWidth(1280)
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(suspendBrowserSession).mockResolvedValue(undefined)

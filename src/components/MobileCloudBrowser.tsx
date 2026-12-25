@@ -15,6 +15,7 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  ChevronDown,
   Clipboard,
   ClipboardPaste,
   CornerDownLeft,
@@ -24,7 +25,6 @@ import {
   Layers,
   Loader2,
   Lock,
-  Minus,
   Monitor,
   MousePointerClick,
   RefreshCw,
@@ -517,7 +517,7 @@ export function MobileCloudBrowser(props: MobileCloudBrowserProps) {
             aria-label="Minimize browser"
             onClick={props.onMinimize}
           >
-            <Minus size={18} />
+            <ChevronDown size={20} />
           </Button>
           <Button
             variant="ghost"

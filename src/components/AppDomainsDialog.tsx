@@ -476,6 +476,12 @@ export default function AppDomainsDialog(props: AppDomainsDialogProps) {
               <Var>{props.projectName}</Var>, or connect a domain you own.
             </T>
           </DialogDescription>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Ditto doesn't show visitors your name or handle here. They see
+              only what you put on the page.
+            </T>
+          </p>
         </DialogHeader>
 
         <div

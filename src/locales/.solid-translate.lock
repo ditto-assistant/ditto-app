@@ -2,6 +2,14 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{low}} to {{high}} an hour while it runs": {
+      "hash": "5e3c0c9ec2a600b1",
+      "source": "{{low}} to {{high}} an hour while it runs"
+    },
+    "{{price}} an hour while it runs": {
+      "hash": "c4cb6fe5ee62ec77",
+      "source": "{{price}} an hour while it runs"
+    },
     "Hide summary": {
       "hash": "4cf94a81638f765d",
       "source": "Hide summary"
@@ -14,6 +22,10 @@
       "hash": "16bc6e27d809aa1d",
       "source": "{{threshold}} of {{total}} brokers needed"
     },
+    "Ditto is working": {
+      "hash": "80a6f678e890d11a",
+      "source": "Ditto is working"
+    },
     "Ditto's servers can't read your memories, so cloud answers can't use them.": {
       "hash": "1c62edd1c0042720",
       "source": "Ditto's servers can't read your memories, so cloud answers can't use them."
@@ -21,6 +33,10 @@
     "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault.": {
       "hash": "a433a659f3470322",
       "source": "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault."
+    },
+    "Take control": {
+      "hash": "fbf728c3c3bbd916",
+      "source": "Take control"
     },
     "The device was removed, but some keys weren't rotated yet. Choose Revoke again to finish.": {
       "hash": "c386d550ffdc8756",
@@ -38,6 +54,10 @@
       "hash": "6d612a86bee4b0a6",
       "source": "Android"
     },
+    "Approval code": {
+      "hash": "59359f43714f1905",
+      "source": "Approval code"
+    },
     "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto.": {
       "hash": "7d227376dcfc6a3d",
       "source": "At least 12 characters. It's stretched with Argon2id on this device and never sent to Ditto."
@@ -49,6 +69,22 @@
     "Broker quorum": {
       "hash": "144c892a13e20ca7",
       "source": "Broker quorum"
+    },
+    "Can’t reach the computer": {
+      "hash": "b1a1ed93e0ccb38c",
+      "source": "Can’t reach the computer"
+    },
+    "Click to take control": {
+      "hash": "56968eea366303ce",
+      "source": "Click to take control"
+    },
+    "Close live view": {
+      "hash": "d321550d9c6ed1d0",
+      "source": "Close live view"
+    },
+    "Codes are exactly 6 digits, with no letters or symbols.": {
+      "hash": "9adaf5c1ab4a1a0e",
+      "source": "Codes are exactly 6 digits, with no letters or symbols."
     },
     "Couldn't add a passkey": {
       "hash": "86a55798b84c4283",
@@ -145,6 +181,10 @@
     "Recovery code added. Choose Restore to continue.": {
       "hash": "0f0e406e78f60cfd",
       "source": "Recovery code added. Choose Restore to continue."
+    },
+    "Resize live computer": {
+      "hash": "22c3236cd214ffb2",
+      "source": "Resize live computer"
     },
     "Restore from Ditto Vault Recovery PDF": {
       "hash": "9a3c82c2c33a9e81",
@@ -302,6 +342,10 @@
       "hash": "f0be185d99beeebe",
       "source": "Vault restored on this device. Memories decrypted here: {{count}}."
     },
+    "Watching live": {
+      "hash": "9b130f610a233778",
+      "source": "Watching live"
+    },
     "Web browser": {
       "hash": "21d699ed42e38777",
       "source": "Web browser"
@@ -325,6 +369,10 @@
     "Expand thread with {{agent}}": {
       "hash": "56a1b666ba7e4d23",
       "source": "Expand thread with {{agent}}"
+    },
+    "On the Mac you're adding, choose Enroll this computer in Ditto Desktop, then enter the 6-digit code it shows.": {
+      "hash": "b028cdb9f71498fc",
+      "source": "On the Mac you're adding, choose Enroll this computer in Ditto Desktop, then enter the 6-digit code it shows."
     },
     "Open {0}’s chat": {
       "hash": "c3892363c2e72118",
@@ -4010,6 +4058,10 @@
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
     },
+    "Full screen": {
+      "hash": "674fe2acd0d5f47b",
+      "source": "Full screen"
+    },
     "Fusing {{count}} models": {
       "hash": "95f9d0d700caf29c",
       "source": "Fusing {{count}} models"
@@ -4085,14 +4137,6 @@
     "Generating…": {
       "hash": "d20a4476a0a85978",
       "source": "Generating…"
-    },
-    "Get a {{label}} API key": {
-      "hash": "c5424ddbe538c056",
-      "source": "Get a {{label}} API key"
-    },
-    "Get a {{label}} API key (opens docs)": {
-      "hash": "c33a8df1ba7835a6",
-      "source": "Get a {{label}} API key (opens docs)"
     },
     "GitHub App installation failed: {{error}}": {
       "hash": "bb342ab300c44f7b",
@@ -4385,6 +4429,10 @@
     "Live App": {
       "hash": "43bc1ee4735be5fd",
       "source": "Live App"
+    },
+    "Live browser": {
+      "hash": "12ee1fff895ecb17",
+      "source": "Live browser"
     },
     "Live mode": {
       "hash": "82086a274168247b",
@@ -4793,6 +4841,14 @@
     "Midnight": {
       "hash": "aa996cf21f0dbc61",
       "source": "Midnight"
+    },
+    "Minimize": {
+      "hash": "d72e311c4ddaf4ac",
+      "source": "Minimize"
+    },
+    "Minimize live view": {
+      "hash": "c3573c2783104fca",
+      "source": "Minimize live view"
     },
     "missing": {
       "hash": "ffa63583dfa6706b",
@@ -5285,6 +5341,10 @@
     "Open in Files": {
       "hash": "e1d250d03df060e3",
       "source": "Open in Files"
+    },
+    "Open live view: {{status}}": {
+      "hash": "ab5319d53dcb1159",
+      "source": "Open live view: {{status}}"
     },
     "Open menu": {
       "hash": "b40b3713b43dc702",
@@ -9050,6 +9110,10 @@
       "hash": "8a3d184bbfd08659",
       "source": "Your Prompt"
     },
+    "Your provider keys don't run any {{provider}} models.": {
+      "hash": "3cb810f4a69fe0f4",
+      "source": "Your provider keys don't run any {{provider}} models."
+    },
     "Your public files live under this handle.": {
       "hash": "69beb5ea45132066",
       "source": "Your public files live under this handle."
@@ -9061,6 +9125,10 @@
     "Your session expired. Sign in again to open this Word document.": {
       "hash": "08d250483de2b8b3",
       "source": "Your session expired. Sign in again to open this Word document."
+    },
+    "Your session is saved": {
+      "hash": "7f3e4af8fbae1228",
+      "source": "Your session is saved"
     },
     "Your Slack account is linked. Head back to Slack and keep chatting with Ditto there.": {
       "hash": "45ddb3bba714e23d",
@@ -10333,6 +10401,10 @@
     "No tool-capable models match your search.": {
       "hash": "0567b869443c8b84",
       "source": "No tool-capable models match your search."
+    },
+    "No tool-capable {{provider}} models are available right now.": {
+      "hash": "8a6390401f31abb4",
+      "source": "No tool-capable {{provider}} models are available right now."
     },
     "No tools available": {
       "hash": "0ec9813e343bb4e3",
@@ -12089,6 +12161,10 @@
     "); a tool that fails returns a value with an": {
       "hash": "98f9046c60b1d531",
       "source": "); a tool that fails returns a value with an"
+    },
+    "{{control}} for {{name}}": {
+      "source": "{{control}} for {{name}}",
+      "hash": "173daf78b2abfb49"
     },
     "{{cost}} covered by Ditto": {
       "hash": "bffce0d5bd222d69",
@@ -45014,6 +45090,14 @@
       "source": "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections.",
       "hash": "a9277b1fcf989fbf"
     },
+    "Get an API key for {{label}}": {
+      "hash": "edaac2a310e2aea8",
+      "source": "Get an API key for {{label}}"
+    },
+    "Get an API key for {{label}} (opens docs)": {
+      "hash": "3ab374c5fcb41a40",
+      "source": "Get an API key for {{label}} (opens docs)"
+    },
     "Get answers grounded in your memories": {
       "source": "Get answers grounded in your memories",
       "hash": "99f1d0af503c45f4"
@@ -62554,6 +62638,10 @@
       "source": "Claim {0}",
       "hash": "d716c5df692fd9f0"
     },
+    "Ditto doesn't show visitors your name or handle here. They see only what you put on the page.": {
+      "hash": "2d95d2520e4968fb",
+      "source": "Ditto doesn't show visitors your name or handle here. They see only what you put on the page."
+    },
     "Claim a free {0} address for {1}, or connect a domain you own.": {
       "source": "Claim a free {0} address for {1}, or connect a domain you own.",
       "hash": "abdd9780411286d0"
@@ -63949,10 +64037,6 @@
     "Enrollment request was denied.": {
       "source": "Enrollment request was denied.",
       "hash": "28fae87e4af79d48"
-    },
-    "Enter 6-digit code from Mac": {
-      "source": "Enter 6-digit code from Mac",
-      "hash": "7ae92874cbc80d53"
     },
     "Enter a chat thread ID for output delivery.": {
       "source": "Enter a chat thread ID for output delivery.",
@@ -66545,10 +66629,6 @@
     "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access.": {
       "source": "Single read-only check of your {{appName}} messages in this space. Approving runs this request once without granting standing access.",
       "hash": "e814be12cf83aa76"
-    },
-    "Six-digit approval code from Ditto Desktop": {
-      "source": "Six-digit approval code from Ditto Desktop",
-      "hash": "a01cc46d411f39a3"
     },
     "Slack sign-in failed: invalid callback": {
       "source": "Slack sign-in failed: invalid callback",
@@ -83750,6 +83830,10 @@
       "source": "Paste files into the composer",
       "hash": "9708ad485a81ccfc"
     },
+    "Picking a model needs Pro or your own provider key. Add a key to pick the models it runs, or upgrade to Pro to pick any model.": {
+      "hash": "29a846d3818db55b",
+      "source": "Picking a model needs Pro or your own provider key. Add a key to pick the models it runs, or upgrade to Pro to pick any model."
+    },
     "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.": {
       "source": "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.",
       "hash": "1dd61f640938f3db"
@@ -84305,6 +84389,150 @@
     "View Discord events as messages": {
       "hash": "23e9b6c3c20ed706",
       "source": "View Discord events as messages"
+    },
+    "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": {
+      "source": "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.",
+      "hash": "b50fb11eed14768a"
+    },
+    "Download only the changed parts": {
+      "source": "Download only the changed parts",
+      "hash": "754bc072c8c727d7"
+    },
+    "Know what cloud computers cost": {
+      "source": "Know what cloud computers cost",
+      "hash": "3a1eb404e0a7d845"
+    },
+    "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.": {
+      "source": "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.",
+      "hash": "2941c586fab0270c"
+    },
+    "See the hourly price before choosing": {
+      "source": "See the hourly price before choosing",
+      "hash": "1fda68c6e433c25f"
+    },
+    "Smaller Mac app updates": {
+      "source": "Smaller Mac app updates",
+      "hash": "9d307b270d0a58ee"
+    },
+    "Clearer instruction editing": {
+      "hash": "6f17f1d1b19c3106",
+      "source": "Clearer instruction editing"
+    },
+    "If you change Instructions & style and then restore the last saved settings, Ditto recognizes that there’s nothing left to save.": {
+      "hash": "995ef498ff731dec",
+      "source": "If you change Instructions & style and then restore the last saved settings, Ditto recognizes that there’s nothing left to save."
+    },
+    "Keep long chats responsive": {
+      "hash": "e00a6e68567fdefb",
+      "source": "Keep long chats responsive"
+    },
+    "Long conversations now stay more responsive as you type and receive replies, even when they contain many messages.": {
+      "hash": "be54dc9d8ad62b88",
+      "source": "Long conversations now stay more responsive as you type and receive replies, even when they contain many messages."
+    },
+    "Skip saving edits you undo": {
+      "hash": "a22e2fb4642b25bc",
+      "source": "Skip saving edits you undo"
+    },
+    "Type and stream replies smoothly": {
+      "hash": "321a4a4114e71b63",
+      "source": "Type and stream replies smoothly"
+    },
+    "Clearer skill controls": {
+      "hash": "6a44fb92089137d7",
+      "source": "Clearer skill controls"
+    },
+    "Identify each skill's review options": {
+      "hash": "7cfeb5f10fa05814",
+      "source": "Identify each skill's review options"
+    },
+    "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels.": {
+      "hash": "7b068f9383b26640",
+      "source": "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels."
+    },
+    "Browse shared artifacts with less clutter": {
+      "hash": "d1aa35d1c8bea4c3",
+      "source": "Browse shared artifacts with less clutter"
+    },
+    "Clearer model choices in Ditto Code": {
+      "hash": "ad3ff5e3bced588c",
+      "source": "Clearer model choices in Ditto Code"
+    },
+    "Navigate shared artifacts more easily": {
+      "hash": "f11ce18649c8a599",
+      "source": "Navigate shared artifacts more easily"
+    },
+    "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser.": {
+      "hash": "87ad13a2ce76926e",
+      "source": "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser."
+    },
+    "Understand model availability": {
+      "hash": "18f672178a461798",
+      "source": "Understand model availability"
+    },
+    "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model.": {
+      "hash": "81da5c71784d2cba",
+      "source": "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model."
+    },
+    "Dock the live view beside your chat": {
+      "source": "Dock the live view beside your chat",
+      "hash": "3915a32e6838ef5a"
+    },
+    "Keep your live computer close by": {
+      "source": "Keep your live computer close by",
+      "hash": "8a38ff936c9f6962"
+    },
+    "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": {
+      "source": "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.",
+      "hash": "44bd9792809c5578"
+    },
+    "Get clearer guidance for approval codes": {
+      "source": "Get clearer guidance for approval codes",
+      "hash": "5f5ef1d95435fc28"
+    },
+    "Set up computer approval with confidence": {
+      "source": "Set up computer approval with confidence",
+      "hash": "2e2146d80de7b8c9"
+    },
+    "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted.": {
+      "source": "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted.",
+      "hash": "d9eb6e6094aff03c"
+    },
+    "Keep computer actions within their cards": {
+      "hash": "c886e7172bbdf900",
+      "source": "Keep computer actions within their cards"
+    },
+    "On narrow screens, computer actions now move below the computer details and wrap within the card, so buttons like Revoke stay easy to reach.": {
+      "hash": "89dff65fea687316",
+      "source": "On narrow screens, computer actions now move below the computer details and wrap within the card, so buttons like Revoke stay easy to reach."
+    },
+    "Use computer settings on a phone": {
+      "hash": "fbc8b30bb5622059",
+      "source": "Use computer settings on a phone"
+    },
+    "Clarify handle visibility before publishing": {
+      "hash": "ec33d9910e2008f0",
+      "source": "Clarify handle visibility before publishing"
+    },
+    "Know what visitors can see": {
+      "hash": "ab7217c17a6a0635",
+      "source": "Know what visitors can see"
+    },
+    "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain.": {
+      "hash": "f43340758896597d",
+      "source": "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain."
+    },
+    "Keep Auto’s model visible on replies": {
+      "hash": "1653c4bcf895542c",
+      "source": "Keep Auto’s model visible on replies"
+    },
+    "See which model answered": {
+      "hash": "672d7012059bf181",
+      "source": "See which model answered"
+    },
+    "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu.": {
+      "hash": "5050a8b8a92bf7e9",
+      "source": "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu."
     },
     "Allow pop-ups for Ditto to open the app in a new tab.": {
       "hash": "9a1eaa88a9757737",

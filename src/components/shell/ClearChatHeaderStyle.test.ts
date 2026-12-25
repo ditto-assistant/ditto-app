@@ -11,7 +11,7 @@ const feed = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
 describe("clear desktop header over the main chat", () => {
   it("runs the chat behind a transparent bar, and only the chat", () => {
     expect(shell).toMatch(
-      /\.shell-stage:not\(\[data-floating\]\):has\(\s*\.chat-transcript-layer\.is-active > \.messages-container:first-child\s*\)\s*\{[^}]*--app-header-idle-surface: transparent;/
+      /\.shell-stage:not\(\[data-floating\]\):has\(\s*>[^{]*> \.chat-transcript-layer\.is-active\s*> \.messages-container:first-child\s*\)\s*\{[^}]*--app-header-idle-surface: transparent;/
     )
     expect(shell).toContain(
       "background: var(--app-header-idle-surface, var(--app-canvas));"

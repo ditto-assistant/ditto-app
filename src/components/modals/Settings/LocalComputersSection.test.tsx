@@ -159,9 +159,7 @@ describe("LocalComputersSection", () => {
     await waitFor(() => expect(approveBtn).not.toBeDisabled())
 
     // Approve via 6-digit fallback code
-    const codeInput = screen.getByLabelText(
-      /Six-digit approval code from Ditto Desktop/i
-    ) as HTMLInputElement
+    const codeInput = screen.getByLabelText<HTMLInputElement>("Approval code")
     codeInput.value = "654321"
     fireEvent.input(codeInput)
     const approveCodeBtn = screen.getByRole("button", { name: /Approve code/i })
@@ -179,6 +177,61 @@ describe("LocalComputersSection", () => {
         "host-1",
         "Revoked from Settings"
       )
+    )
+  })
+
+  describe("approval code field", () => {
+    const type = (value: string) => {
+      const field = screen.getByLabelText<HTMLInputElement>("Approval code")
+      field.value = value
+      fireEvent.input(field)
+      return field
+    }
+    const approve = () => screen.getByRole("button", { name: "Approve code" })
+
+    beforeEach(() => {
+      mocks.features.set("local_computers", true)
+      renderSection()
+    })
+
+    it("keeps saying where the code comes from while you type", async () => {
+      const field = type("12")
+      await waitFor(() => expect(field).toHaveValue("12"))
+      expect(field).toHaveAccessibleDescription(/Ditto Desktop.*6-digit code/)
+      expect(field).not.toHaveAttribute("aria-invalid")
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(approve()).toBeDisabled()
+    })
+
+    it.each(["ab12cd", "1234567", "12.34"])(
+      "says why %s can't be a code, and clears once fixed",
+      async (value) => {
+        const field = type(value)
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "Codes are exactly 6 digits"
+        )
+        expect(field).toHaveAttribute("aria-invalid", "true")
+        expect(field).toHaveAccessibleDescription(/exactly 6 digits/)
+        expect(approve()).toBeDisabled()
+
+        type("123456")
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+        expect(field).not.toHaveAttribute("aria-invalid")
+        expect(approve()).toBeEnabled()
+      }
+    )
+
+    it.each(["123 456", "123-456", " 123 456 "])(
+      "sends the digits of a code pasted as '%s'",
+      async (value) => {
+        const field = type(value)
+        await waitFor(() => expect(approve()).toBeEnabled())
+        expect(screen.queryByRole("alert")).toBeNull()
+        fireEvent.submit(field.closest("form")!)
+        await waitFor(() =>
+          expect(mocks.approveCode).toHaveBeenCalledWith("123456")
+        )
+      }
     )
   })
 })
