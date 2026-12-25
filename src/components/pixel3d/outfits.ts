@@ -28,6 +28,10 @@ export type Outfit = {
   garments: Garment[]
   /** Height of the highest point, so the picture can make room for it. */
   top: number
+  /** Has cups over the ears, where a raised arm would go. */
+  cups?: boolean
+  /** Goes on over the ears, which would poke out through it. */
+  overEars?: boolean
 }
 
 const GOLD = "#f5c451"
@@ -47,6 +51,8 @@ const NECK = 87
 /** Sews pieces together, one colour at a time. */
 class Tailor {
   private readonly cloth = new Map<string, THREE.BufferGeometry[]>()
+  cups = false
+  overEars = false
 
   add(geometry: THREE.BufferGeometry, color?: string, outlined = true) {
     const key = `${color ?? ""}|${outlined ? 1 : 0}`
@@ -73,7 +79,7 @@ class Tailor {
       top = Math.max(top, geometry.boundingBox!.max.y)
       return { geometry, color: color || undefined, outlined: outlined === "1" }
     })
-    return { garments, top }
+    return { garments, top, cups: this.cups, overEars: this.overEars }
   }
 }
 
@@ -232,15 +238,22 @@ function headphones(
   fit: HeadFit,
   { color, band, cup }: { color: string; band: number; cup: [number, number] }
 ) {
+  tailor.cups = true
   const y = fit.ground - EARS
   const { x, r } = fit.at(y)
   const wide = r + 2.5
   const tall = fit.crown - y + band + 1.5
   const points = Array.from({ length: 25 }, (_, i) => {
     const a = (i / 24) * Math.PI
+    const high = Math.sin(a) ** 0.86
+    // Follows a head that leans or comes to a point, so the band isn't left
+    // floating beside it.
+    const body = fit.at(y + (fit.crown - 0.4 - y) * high)
+    const round = wide * Math.abs(Math.cos(a))
+    const out = round - Math.max(0, round - body.r - band - 2) * 0.7
     return v3(
-      x - wide * Math.cos(a),
-      y + tall * Math.sin(a) ** 0.86,
+      x + (body.x - x) * 0.7 - Math.sign(Math.cos(a)) * out,
+      y + tall * high,
       // Leaning back a little, away from the brows.
       -4 * Math.sin(a)
     )
@@ -265,9 +278,9 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     wire(
       tailor,
       [
-        v3(x - wide - 2, y - 7, 4),
-        skin(fit, 66, -74, 6),
-        skin(fit, 74, -52, 5.5),
+        v3(x - wide + 1, y - 5, 9),
+        skin(fit, 60, -56, 5),
+        skin(fit, 70, -46, 5),
         tip,
       ],
       1.6,
@@ -281,7 +294,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
   readers(tailor, fit) {
     glasses(tailor, fit)
     // A pencil tucked in beside the crown.
-    const at = skin(fit, 24, 62, 1)
+    const at = skin(fit, 32, 58, 2)
     const pencil = (geometry: THREE.BufferGeometry, along: number) =>
       place(place(geometry, [0, along, 0]), [at.x, at.y, at.z], [0, 0, -30])
     tailor.add(pencil(rod(3, 15), 0), GOLD)
@@ -363,6 +376,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     }
   },
   toque(tailor, fit) {
+    tailor.overEars = true
     const seat = fit.ground - HAT + 2
     const { x, r } = fit.at(seat)
     const R = r + 2.5
