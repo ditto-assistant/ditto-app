@@ -137,6 +137,7 @@
   "{{checked}} of {{total}} selected": "{{checked}} de {{total}} seleccionados",
   "{{color}} color": "color {{color}}",
   "{{connected}} of {{total}} services": "{{connected}} de {{total}} servicios",
+  "{{control}} for {{name}}": "{{control}} de {{name}}",
   "{{cost}} covered by Ditto": "{{cost}} cubierto por Ditto",
   "{{count}} (no cap)": "{{count}} (sin límite)",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} ejecuciones",
