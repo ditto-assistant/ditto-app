@@ -17,10 +17,34 @@ export interface HeadExtra {
   line?: boolean
   /** On top of the head, where any hat or hood goes instead. */
   crown?: boolean
-  /** Beside the top, which only a tall hat covers. */
-  ear?: boolean
+  /** On the back, where only a hood covers it. */
+  back?: boolean
+  /** Grows where a hat goes, so it moves aside for one. */
+  aside?: Aside
 }
 type Point = [x: number, y: number, z?: number]
+/**
+ * How an ear or a horn makes room for a hat: what was at `from` goes to `to`,
+ * turned outwards by `turn` degrees. Given for the right side of the head.
+ */
+export type Aside = { side: -1 | 1; from: Point; to: Point; turn: number }
+
+const aside = (side: -1 | 1, from: Point, to: Point, turn: number): Aside => ({
+  side,
+  from,
+  to,
+  turn,
+})
+
+/** Where an aside puts something, measured from the top of the design box. */
+export function asideMatrix({ side, from, to, turn }: Aside) {
+  const put = (p: Point) => at([side * p[0], p[1], p[2]])
+  const back = put(from).negate()
+  return new THREE.Matrix4()
+    .setPosition(put(to))
+    .multiply(new THREE.Matrix4().makeRotationZ((-side * turn * Math.PI) / 180))
+    .multiply(new THREE.Matrix4().setPosition(back))
+}
 
 const at = ([x, y, z = 0]: Point) => new THREE.Vector3(x, -y, z)
 const UP = new THREE.Vector3(0, 1, 0)
@@ -165,13 +189,13 @@ const HEADS: Head[] = [
         {
           geo: ball([s * 19, 18, -2], [8.6, 20, 6], s * 13),
           color: "skin",
-          ear: true,
+          aside: aside(s, [15, 34], [34, 33, -3], 60),
         },
         {
           geo: ball([s * 19.3, 17, 2.6], [4.4, 13, 2.2], s * 13),
           color: "light",
           line: false,
-          ear: true,
+          aside: aside(s, [15, 34], [34, 33, -3], 60),
         },
       ]),
   },
@@ -179,12 +203,16 @@ const HEADS: Head[] = [
     shape: "bear",
     extras: () =>
       SIDES.flatMap((s): HeadExtra[] => [
-        { geo: ball([s * 32, 18, -2], [13, 13, 8]), color: "skin", ear: true },
+        {
+          geo: ball([s * 32, 18, -2], [13, 13, 8]),
+          color: "skin",
+          aside: aside(s, [32, 18], [38, 20, -4], 0),
+        },
         {
           geo: ball([s * 32.6, 17.4, 3.6], [7.4, 7.4, 3.4]),
           color: "deep",
           line: false,
-          ear: true,
+          aside: aside(s, [32, 18], [38, 20, -4], 0),
         },
       ]),
   },
@@ -203,7 +231,7 @@ const HEADS: Head[] = [
             1.6
           ),
           color: "light",
-          ear: true,
+          aside: aside(s, [23, 27], [35, 27, -3], 24),
         })
       ),
       // Little fins where ears would be.
@@ -247,6 +275,7 @@ const HEADS: Head[] = [
           ),
           color: "deep",
           crown: deg > -40,
+          back: deg < -40,
         }
       }),
     ],
@@ -340,6 +369,7 @@ const HEADS: Head[] = [
               3.4
             ),
             color: "light",
+            aside: aside(s, [30, 28], [35, 30], 6),
           })
         )
       ),
@@ -383,7 +413,7 @@ const HEADS: Head[] = [
             [s * 35, 4, -3]
           ),
           color: "skin",
-          ear: true,
+          aside: aside(s, [27, 25], [36, 30, -3], 26),
         })
       ),
     ],
@@ -404,7 +434,7 @@ const HEADS: Head[] = [
             2.4
           ),
           color: "deep",
-          ear: true,
+          aside: aside(s, [14, 28], [32, 27, -3], 44),
         },
         {
           geo: bar(
@@ -417,7 +447,7 @@ const HEADS: Head[] = [
             2.2
           ),
           color: "deep",
-          ear: true,
+          aside: aside(s, [14, 28], [32, 27, -3], 44),
         },
         { geo: ball([s * 37, 28, -3], [12, 6.2, 4.4], s * -14), color: "skin" },
       ]),
@@ -497,22 +527,36 @@ export function extrasFor(path: string): HeadExtra[] {
   return extras
 }
 
+/** The same for the plain pointed ears, which are part of the outline. */
+export const earAside = (side: -1 | 1) =>
+  asideMatrix(aside(side, [22, 26], [35, 31, -3], 26))
+
 const reaches = new Map<string, Map<number, [number, number]>>()
 /**
  * How far ears, horns and the like stick out to the left and right of the
  * middle, `row` units down from the top of the design box.
  */
-export function reachOf(path: string, row: number): [number, number] {
-  let rows = reaches.get(path)
+export function reachOf(
+  path: string,
+  row: number,
+  hat = false
+): [number, number] {
+  const name = `${path}|${hat}`
+  let rows = reaches.get(name)
   if (!rows) {
-    reaches.set(path, (rows = new Map()))
-    for (const { geo } of extrasFor(path)) {
+    reaches.set(name, (rows = new Map()))
+    const v = new THREE.Vector3()
+    for (const { geo, aside, crown } of extrasFor(path)) {
+      if (hat && crown) continue
+      const moved = hat && aside && asideMatrix(aside)
       const at = geo.getAttribute("position")
       for (let i = 0; i < at.count; i++) {
-        const key = Math.round(-at.getY(i) / 2)
+        v.fromBufferAttribute(at, i)
+        if (moved) v.applyMatrix4(moved)
+        const key = Math.round(-v.y / 2)
         const far = rows.get(key) ?? [0, 0]
-        far[0] = Math.max(far[0], -at.getX(i))
-        far[1] = Math.max(far[1], at.getX(i))
+        far[0] = Math.max(far[0], -v.x)
+        far[1] = Math.max(far[1], v.x)
         rows.set(key, far)
       }
     }

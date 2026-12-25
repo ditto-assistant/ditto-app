@@ -34,8 +34,6 @@ export type Outfit = {
   cups?: boolean
   /** Goes over the top of the head, where a horn or a leaf would be. */
   hat?: boolean
-  /** Goes on over the ears, which would poke out through it. */
-  overEars?: boolean
   /** Goes over the eyes. */
   glasses?: boolean
   /** Comes down to the brows. */
@@ -66,7 +64,6 @@ class Tailor {
   private readonly cloth = new Map<string, THREE.BufferGeometry[]>()
   cups = false
   hat = false
-  overEars = false
   sleeves = false
   band = false
   collar = false
@@ -108,7 +105,6 @@ class Tailor {
       top,
       cups: this.cups,
       hat: this.hat,
-      overEars: this.overEars,
       glasses: garments.some((g) => g.eyewear),
       band: this.band,
       collar: this.collar,
@@ -152,6 +148,9 @@ const lathe = (points: [r: number, y: number][]) =>
     56
   )
 
+/** No hat is narrower than this, even on a head that is. */
+const SMALLEST = 29
+
 /**
  * How high a hat sits: `from` down the 2D artwork, or a little lower on a head
  * that is still narrow there, so it isn't tiny.
@@ -166,8 +165,9 @@ function seatOf(fit: HeadFit, from: number) {
 function dome(tailor: Tailor, fit: HeadFit, from: number, gap: number) {
   tailor.hat = true
   const seat = seatOf(fit, from)
-  const { x, r } = fit.at(seat)
-  const tall = fit.crown - seat + gap
+  const { x, r: head } = fit.at(seat)
+  const r = Math.max(head, SMALLEST)
+  const tall = Math.max(fit.crown - seat, 9) + gap
   const points: [number, number][] = [[0, 0]]
   for (let i = 0; i <= 18; i++) {
     const a = ((i / 18) * Math.PI) / 2
@@ -477,9 +477,15 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.add(cap.geometry, PURPLE)
     const top = cap.seat + cap.tall
     const wide = cap.r * 2 + 18
+    // Taller on a pointed head, so the band under it stays a band.
+    const high = Math.max(19, cap.tall + 5)
     const tilt: [number, number, number] = [6, 0, -9]
     tailor.add(
-      place(plump(wide, 19, wide * 0.92, 2.3), [cap.x + 4, top - 5, -2], tilt),
+      place(
+        plump(wide, high, wide * 0.92, 2.3),
+        [cap.x + 4, top + 4.5 - high / 2, -2],
+        tilt
+      ),
       PURPLE
     )
     tailor.detail(place(rod(1.8, 5), [cap.x + 5.5, top + 6, -2], tilt), PURPLE)
@@ -514,10 +520,9 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.hat = true
     tailor.band = true
     tailor.collar = true
-    tailor.overEars = true
     const seat = seatOf(fit, HAT - 2)
     const { x, r } = fit.at(seat)
-    const R = r + 2.5
+    const R = Math.max(r, SMALLEST) + 2.5
     const rise = Math.max(13, fit.crown - seat + 1)
     tailor.add(
       place(

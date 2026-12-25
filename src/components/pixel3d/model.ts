@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { PixelRenderVals } from "@/components/chat/pixelEngine"
-import { extrasFor, reachOf } from "./heads"
+import { asideMatrix, earAside, extrasFor, reachOf } from "./heads"
 import { type HeadFit, makeOutfit, type Outfit } from "./outfits"
 import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
@@ -1050,6 +1050,11 @@ export class PixelModel {
   hat = 0
   /** The same with something floating beside a hat, which needs more. */
   room = 0
+  /** Where ears and horns are, bare-headed and beside a hat. */
+  private ears = new Map<
+    THREE.Object3D,
+    { own: THREE.Matrix4; aside: THREE.Matrix4 }
+  >()
   /** Whether it has headphones on, which the arms have to stay clear of. */
   private eyes = ""
   private cups = false
@@ -1288,9 +1293,19 @@ export class PixelModel {
     const { fit } = bodyFor(headPath, this.o, this.ground)
     const made = clothesFor(outfit, headPath, fit)
     this.made = made
-    for (const part of this.heads.get(headPath)?.children ?? [])
-      if (part.name === "ear") part.visible = !made?.overEars
-      else if (part.name === "crown") part.visible = !made?.hat
+    // A hood follows the head, and ears come out through it.
+    const hat = !!made?.hat && !made.sleeves
+    for (const part of this.heads.get(headPath)?.children ?? []) {
+      if (part.name === "crown") part.visible = !made?.hat
+      else if (part.name === "back") part.visible = !made?.sleeves
+      const ear = this.ears.get(part)
+      if (ear)
+        ear[hat ? "aside" : "own"].decompose(
+          part.position,
+          part.quaternion,
+          part.scale
+        )
+    }
     if (!made) return
     const key = `${outfit}|${headPath}|${headColor}`
     let group = this.clothes.get(key)
@@ -1353,9 +1368,11 @@ export class PixelModel {
     const { body, ear } = bodyFor(headPath, this.o, this.ground)
     parts.add(this.part(body, this.bodySkin, body, this.bodyShell))
     if (ear) {
-      for (const side of [-1, 1]) {
-        const g = this.part(earGeometry(), this.skin)
-        g.name = "ear"
+      for (const side of [-1, 1] as const) {
+        const g = this.joinParts(
+          this.part(earGeometry(), this.skin),
+          BEHIND_CLOTHES
+        )
         const tip = new THREE.Vector3(
           side * (60 - ear[0]),
           this.ground - ear[1],
@@ -1364,20 +1381,39 @@ export class PixelModel {
         const base = new THREE.Vector3(side * 22, tip.y - 21, 0)
         g.position.copy(base)
         g.quaternion.setFromUnitVectors(UP, tip.sub(base).normalize())
+        this.movable(g, earAside(side))
         parts.add(g)
       }
     }
     const own = { skin: this.skin, light: this.light, deep: this.deep }
-    for (const { geo, color, line, crown, ear } of extrasFor(headPath)) {
+    for (const { geo, color, line, crown, back, aside } of extrasFor(
+      headPath
+    )) {
       const skin = own[color]
       let g = new THREE.Group()
       if (line === false) g.add(new THREE.Mesh(geo, skin))
-      else g = this.joinParts(this.part(geo, skin), BEHIND_LIMBS)
+      else
+        g = this.joinParts(
+          this.part(geo, skin),
+          aside ? BEHIND_CLOTHES : BEHIND_LIMBS
+        )
       g.position.y = this.ground
-      g.name = crown ? "crown" : ear ? "ear" : ""
+      if (crown) g.name = "crown"
+      else if (back) g.name = "back"
+      if (aside) this.movable(g, asideMatrix(aside))
       parts.add(g)
     }
     return parts
+  }
+
+  /** Remembers both places of something that moves aside for a hat. */
+  private movable(part: THREE.Object3D, move: THREE.Matrix4) {
+    part.updateMatrix()
+    const own = part.matrix.clone()
+    // `move` is measured from the top of the design box.
+    const up = new THREE.Matrix4().makeTranslation(0, this.ground, 0)
+    const aside = up.clone().multiply(move).multiply(up.invert()).multiply(own)
+    this.ears.set(part, { own, aside })
   }
 
   /** Shows the extra line that keeps the outline readable on dark. */
@@ -1397,7 +1433,9 @@ export class PixelModel {
     for (let dy = -h - gap; dy <= h + gap; dy += 2) {
       const row = ground - (y + dy)
       let edge = Math.max(
-        reachOf(this.headPath, row)[side < 0 ? 0 : 1],
+        reachOf(this.headPath, row, !!this.made?.hat && !this.made.sleeves)[
+          side < 0 ? 0 : 1
+        ],
         this.made?.reach(y + dy)[side < 0 ? 0 : 1] ?? 0
       )
       if (row > o.y && row < o.y + o.h) {
