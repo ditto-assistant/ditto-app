@@ -46,43 +46,79 @@ export function inlineMenuContent(inline: InlineMenu | undefined) {
   }
 }
 
+/** Matches --studio-inline-menu-motion and --app-ease-out-quart. */
+const FOLD: KeyframeAnimationOptions = {
+  duration: 240,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+}
+
 /**
- * A menu under a scrolling list would cover the list's last rows as it opens.
- * This scrolls the list by as much as the menu grows, so the rows slide up
- * with it instead, and back down as it closes.
+ * Folds the slot shut after its menu closes. The menu itself is removed at
+ * once, which would make the rows around it jump.
+ *
+ * With `pushUp`, for a menu under a scrolling list, the list also scrolls by as
+ * much as the slot grows or shrinks. Its rows then slide up with the menu
+ * instead of being covered by it, and come back to where they were.
  */
-export function pushRowsUp(host: HTMLElement): void {
-  if (typeof ResizeObserver === "undefined") return
-  let height = 0
-  // Where each list was before the resize. The browser may already have
-  // clamped a list that was scrolled to its end when the menu gives room back.
-  const positions = new WeakMap<Element, number>()
-  const pane = () => host.closest(".studio-panel")
-  const lists = () =>
-    pane()?.querySelectorAll(
-      ".studio-sidebar-scroll, .studio-sidebar-settings-nav"
-    ) ?? []
-  const remember = (event: Event) => {
-    if (event.target instanceof Element)
-      positions.set(event.target, event.target.scrollTop)
-  }
-  // Both live exactly as long as the sidebar's own elements, so there is
-  // nothing to release.
-  queueMicrotask(() =>
-    pane()?.addEventListener("scroll", remember, {
-      capture: true,
-      passive: true,
-    })
-  )
-  new ResizeObserver(() => {
-    const next = host.offsetHeight
-    const grown = next - height
-    height = next
-    if (!grown) return
-    for (const list of lists()) {
-      if (!list.clientHeight) continue
-      list.scrollTop = (positions.get(list) ?? list.scrollTop) + grown
-      positions.set(list, list.scrollTop)
+export function foldInlineMenu(options?: { pushUp?: boolean }) {
+  return (host: HTMLElement): void => {
+    if (typeof ResizeObserver === "undefined") return
+    let height = 0
+    let closing: Animation | undefined
+    // Where each list was before the resize. The browser may already have
+    // clamped a list that was scrolled to its end when the slot gives room back.
+    const positions = new WeakMap<Element, number>()
+    const pane = () => host.closest(".studio-panel")
+    const scrollLists = (by: number) => {
+      if (!options?.pushUp) return
+      const lists =
+        pane()?.querySelectorAll(
+          ".studio-sidebar-scroll, .studio-sidebar-settings-nav"
+        ) ?? []
+      for (const list of lists) {
+        if (!list.clientHeight) continue
+        list.scrollTop = (positions.get(list) ?? list.scrollTop) + by
+        positions.set(list, list.scrollTop)
+      }
     }
-  }).observe(host)
+    const stopClosing = () => {
+      closing?.cancel()
+      closing = undefined
+      host.removeAttribute("data-closing")
+    }
+    // The listener and the observer live exactly as long as the sidebar's own
+    // elements, so there is nothing to release.
+    if (options?.pushUp)
+      queueMicrotask(() =>
+        pane()?.addEventListener(
+          "scroll",
+          (event) => {
+            if (event.target instanceof Element)
+              positions.set(event.target, event.target.scrollTop)
+          },
+          { capture: true, passive: true }
+        )
+      )
+    new ResizeObserver(() => {
+      if (closing && host.childElementCount) stopClosing()
+      if (
+        !closing &&
+        height > 0 &&
+        !host.childElementCount &&
+        host.closest("[hidden]") === null &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        // Runs before the frame is painted, so the slot never shows empty.
+        host.setAttribute("data-closing", "")
+        closing = host.animate(
+          [{ height: `${height}px` }, { height: "0px" }],
+          FOLD
+        )
+        closing.onfinish = stopClosing
+      }
+      const next = host.offsetHeight
+      scrollLists(next - height)
+      height = next
+    }).observe(host)
+  }
 }

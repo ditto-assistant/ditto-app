@@ -60,10 +60,10 @@ import StudioRail from "./StudioRail"
 import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import {
   createInlineMenus,
+  foldInlineMenu,
   type InlineMenu,
   inlineMenuContent,
   keepFocusOutside,
-  pushRowsUp,
 } from "./inlineMenu"
 import "./StudioSidebar.css"
 import "./MobileHome.css"
@@ -370,7 +370,7 @@ function StudioDesktopSidebar(props: {
         {/* Tools and the spaces open here, above Ditto, and move the pane
             down. */}
         <div
-          ref={[setHeadHost, keepFocusOutside]}
+          ref={[setHeadHost, keepFocusOutside, foldInlineMenu()]}
           class="studio-inline-menu-host"
         />
         <Show
@@ -400,7 +400,7 @@ function StudioDesktopSidebar(props: {
             />
           </div>
           <div
-            ref={[setSettingsSpaceHost, keepFocusOutside]}
+            ref={[setSettingsSpaceHost, keepFocusOutside, foldInlineMenu()]}
             class="studio-inline-menu-host"
           />
         </Show>
@@ -484,7 +484,11 @@ function StudioDesktopSidebar(props: {
           {/* The account menu opens here, above the account, and the agents
               give it the room. */}
           <div
-            ref={[setAccountHost, keepFocusOutside, pushRowsUp]}
+            ref={[
+              setAccountHost,
+              keepFocusOutside,
+              foldInlineMenu({ pushUp: true }),
+            ]}
             class="studio-inline-menu-host is-above"
           />
           <Show when={chrome.shows("settings") && !isStudent()}>

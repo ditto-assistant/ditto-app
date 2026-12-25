@@ -247,7 +247,7 @@
   flex: none;
 }
 
-.studio-inline-menu-host:empty {
+.studio-inline-menu-host:not(.is-above):empty:not([data-closing]) {
   display: none;
 }
 
@@ -303,8 +303,14 @@
   mask-image: linear-gradient(to top, transparent, #000 24px);
 }
 
+/* Always in the footer, minus its gap, so the fold starts and ends at nothing. */
+.studio-inline-menu-host.is-above {
+  display: block;
+  margin-bottom: -6px;
+}
+
 .studio-inline-menu-host.is-above .studio-inline-menu {
-  padding: 8px 0 2px;
+  padding: 8px 0;
   border-top: 1px solid var(--app-line);
   border-bottom: 0;
 }
