@@ -86,8 +86,8 @@
   line-height: 20px;
 }
 
-/* The wordmark fills the row, so while Ditto works only the dot shows there:
-   the full label would shrink the wordmark at every reply. */
+/* While Ditto works only the dot shows beside the wordmark: the full label
+   would shrink the wordmark at every reply. */
 .studio-sidebar:not(.is-mobile)
   .bot-primary__copy:has(.bot-primary__wordmark)
   + .bot-row__meta
@@ -99,10 +99,10 @@
 /* The brand wordmark stands in for the name until the person picks one. */
 .bot-primary__wordmark {
   display: block;
-  /* Leaves room for the working dot; narrows for an unread count. */
+  /* Narrows when the row's badges need the room. */
   width: 100%;
-  max-width: 156px;
-  height: 20px;
+  max-width: 113px;
+  height: 14px;
 }
 
 .bot-row__threads,
