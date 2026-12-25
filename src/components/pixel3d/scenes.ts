@@ -38,6 +38,8 @@ const bothSides = (
 ): THREE.Object3D[] => [...add(depth), ...add(-depth)]
 
 // ── Workflow ─────────────────────────────────────────────────────────────
+/** Far enough back that a block's outline never crosses the hand on it. */
+const BEHIND_BLOCK = 22
 const STACK = { loop: 10.4, each: 1.55 }
 export const blocks: SceneMaker = (m) => {
   const group = new THREE.Group()
@@ -47,7 +49,10 @@ export const blocks: SceneMaker = (m) => {
   const from = [v3(47, 0, 48), v3(32, 0, 54), v3(17, 0, 57)]
   const to = v3(58, 0, 33)
   const cubes = [TINT.coral, TINT.green, TINT.gold].map((color) => {
-    const cube = m.softPart(box(SIZE, SIZE, SIZE, 3.4), color)
+    const cube = m.joinParts(
+      m.softPart(box(SIZE, SIZE, SIZE, 3.4), color),
+      BEHIND_BLOCK
+    )
     group.add(cube)
     return cube
   })
@@ -128,7 +133,10 @@ export const handover: SceneMaker = (m) => {
   friend.setLook(COMPANION_HEAD_SHAPES.round.outer, "#a994f5")
   put(friend.root, FRIEND, 0, 0)
   group.add(friend.root)
-  const cube = m.softPart(box(15, 15, 15, 3), TINT.gold)
+  const cube = m.joinParts(
+    m.softPart(box(15, 15, 15, 3), TINT.gold),
+    BEHIND_BLOCK
+  )
   const patches = [shade(35, 49, 11, 10), shade(FRIEND - 35, 49, 11, 10)]
   group.add(cube, ...patches)
   const mine = v3(35, 10, 49)

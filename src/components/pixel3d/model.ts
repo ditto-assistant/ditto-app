@@ -49,7 +49,7 @@ type TubeSpec = {
 }
 const ARM = { len: 22, radius: 7.4, corner: 5, flare: 3.2, root: 9, blend: 8.5 }
 /** A sleeve over an arm: how thick the cloth is, and how much hand shows. */
-const SLEEVE = { cloth: 1.5, hand: 8, cuff: 3.4 }
+const SLEEVE = { cloth: 1.1, hand: 8, cuff: 3.4 }
 const LEG = { len: 14.4, radius: 8, corner: 5, flare: 1, root: 7, blend: 4.5 }
 
 // ── Geometry ─────────────────────────────────────────────────────────────
@@ -185,7 +185,7 @@ class LimbTube {
       const cloth = THREE.MathUtils.smoothstep(up, -0.6, 0.6)
       // The cuff is gathered, and the cloth above it a little fuller.
       const full =
-        0.9 * THREE.MathUtils.smoothstep(up, SLEEVE.cuff, SLEEVE.cuff + 2)
+        0.5 * THREE.MathUtils.smoothstep(up, SLEEVE.cuff, SLEEVE.cuff + 2)
       at.toArray(rings, to)
       rings[to + 3] =
         radius -
@@ -763,11 +763,25 @@ function pathCentreY(d: string) {
   return o.y + o.h / 2
 }
 
+/** What a face has to make room for. */
+type Room = { glasses?: boolean; band?: boolean; collar?: boolean }
+const roomKey = ({ glasses, band, collar }: Room) =>
+  `${glasses ? 1 : 0}${band ? 1 : 0}${collar ? 1 : 0}`
+/** The tallest eyes that glasses go round, and the middle of each one. */
+const LENS = 16.6
+const EYE_X = [46, 74]
+/** How high hearts sit in the lenses. */
+const HEART_Y = 53.5
+/** The highest brows under a hat, and the lowest mouth over a collar. */
+const BROWS = 33
+const CHIN_AT = 77
+
 /** Paints the production face, without its blush. `open` squeezes the eyes shut for a blink. */
 function paintFace(
   ctx: CanvasRenderingContext2D,
   vals: PixelRenderVals,
-  open: number
+  open: number,
+  room: Room
 ) {
   const { f } = vals
   const px = ctx.canvas.width
@@ -787,7 +801,26 @@ function paintFace(
     ctx.lineWidth = width
     ctx.stroke(new Path2D(d))
   }
+  /** Draws a pair of eyes, each one small enough for its lens. */
+  const eachEye = (d: string, draw: () => void, level?: number) => {
+    const { y, h } = outline(d)
+    const fits = Math.min(1, LENS / h)
+    if (!room.glasses || (fits === 1 && level === undefined)) return draw()
+    for (const x of EYE_X) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x < 60 ? 0 : 60, 0, 60, 120)
+      ctx.clip()
+      ctx.translate(x, level ?? y + h / 2)
+      ctx.scale(fits, fits)
+      ctx.translate(-x, -(y + h / 2))
+      draw()
+      ctx.restore()
+    }
+  }
+  if (room.band && f.brows) reset(Math.max(0, BROWS - outline(f.brows).y))
   line(f.brows, Number(vals.browWidth), Number(vals.browOpacity))
+  reset()
   if (f.eyesFill) {
     const p = new Path2D(f.eyesFill)
     if (open < 1) {
@@ -797,9 +830,11 @@ function paintFace(
       ctx.translate(0, -cy)
     }
     ctx.globalAlpha = 1
-    ctx.fill(p)
     ctx.lineWidth = 2.4
-    ctx.stroke(p)
+    eachEye(f.eyesFill, () => {
+      ctx.fill(p)
+      ctx.stroke(p)
+    })
     reset()
   }
   line(f.eyesStroke, 2.6)
@@ -807,6 +842,8 @@ function paintFace(
   reset(5)
   line(f.mouthStroke, 2.6)
   if (f.mouthFill) {
+    const { y, h } = outline(f.mouthFill)
+    if (room.collar) reset(5 - Math.max(0, y + h - CHIN_AT))
     ctx.globalAlpha = 1
     ctx.fill(new Path2D(f.mouthFill))
     line(f.mouthFill, 2.4)
@@ -818,7 +855,8 @@ function paintFace(
     const shape = new Path2D(d)
     if (fill !== "none") {
       ctx.fillStyle = fill
-      ctx.fill(shape)
+      if (fill === HEARTS) eachEye(d, () => ctx.fill(shape), HEART_Y)
+      else ctx.fill(shape)
     }
     if (edge === "none" || !Number(sw)) continue
     ctx.strokeStyle = edge
@@ -842,15 +880,15 @@ const FACES = 16
 const faces = new Map<string, THREE.CanvasTexture>()
 const faceIds = new WeakMap<PixelRenderVals, number>()
 let faceCount = 0
-function openFace(vals: PixelRenderVals, px: number) {
+function openFace(vals: PixelRenderVals, px: number, room: Room) {
   let id = faceIds.get(vals)
   if (id === undefined) faceIds.set(vals, (id = faceCount++))
-  const key = `${id}|${px}`
+  const key = `${id}|${px}|${roomKey(room)}`
   let map = faces.get(key)
   if (map) faces.delete(key)
   else {
     const face = faceTexture(px)
-    paintFace(face.ctx, vals, 1)
+    paintFace(face.ctx, vals, 1, room)
     map = face.map
     map.needsUpdate = true
     const [oldest] = faces.keys()
@@ -988,7 +1026,11 @@ export class PixelModel {
   /** Whether it has headphones on, which the arms have to stay clear of. */
   private eyes = ""
   private cups = false
-  private painted: { vals?: PixelRenderVals; open: number } = { open: -1 }
+  private painted: { vals?: PixelRenderVals; open: number; key?: string } = {
+    open: -1,
+  }
+  /** What the outfit asks the face to make room for. */
+  private made?: Room
   private lastJump = 0
   private readonly propSkins = new Map<string, THREE.MeshToonMaterial>()
   private readonly softSkins = new Map<string, THREE.MeshToonMaterial>()
@@ -1158,8 +1200,10 @@ export class PixelModel {
           ${
             limbs
               ? `if (upSleeve > 0.0) {
-            diffuseColor.rgb = sleeveColor;
-            lined = mix(sleeveColor, vec3(1.0), 0.3);
+            // Lighter toward the hand, so the arm stands out from the body.
+            float low = 1.0 - smoothstep(3.0, 13.0, upSleeve);
+            diffuseColor.rgb = mix(sleeveColor, diffuseColor.rgb, 0.3 * low);
+            lined = mix(diffuseColor.rgb, vec3(1.0), 0.3);
           }`
               : ""
           }
@@ -1176,12 +1220,10 @@ export class PixelModel {
           }
           ${
             limbs
-              ? `// The end of the sleeve, and the seam of its cuff.
+              ? `// The end of the sleeve, a step darker than its cloth.
           float end = abs(upSleeve - 0.2);
-          float seam = abs(upSleeve - ${SLEEVE.cuff.toFixed(1)});
           float soft = fwidth(upSleeve);
-          diffuseColor.rgb = mix(diffuseColor.rgb, sleeveInk, 1.0 - smoothstep(0.7, 0.7 + soft, end));
-          diffuseColor.rgb = mix(diffuseColor.rgb, sleeveInk, 0.55 * (1.0 - smoothstep(0.3, 0.3 + soft, seam)));`
+          diffuseColor.rgb = mix(diffuseColor.rgb, sleeveInk, 1.0 - smoothstep(0.45, 0.45 + soft, end));`
               : ""
           }
           ${
@@ -1219,6 +1261,7 @@ export class PixelModel {
     const made = clothesFor(outfit, headPath, fit)
     for (const part of this.heads.get(headPath)?.children ?? [])
       if (part.name === "ear") part.visible = !made?.overEars
+    this.made = made
     if (!made) return
     const key = `${outfit}|${headPath}|${headColor}`
     let group = this.clothes.get(key)
@@ -1243,7 +1286,7 @@ export class PixelModel {
     for (const { tube } of this.arms) tube.sleeve = !!made.sleeves
     const { sleeveColor, sleeveInk } = this.limbs.uniforms
     sleeveColor.value.set(clothColor(undefined, headColor))
-    sleeveInk.value = this.ink
+    sleeveInk.value.copy(sleeveColor.value).lerp(this.ink, 0.6)
     this.worn = group
     this.fitEyewear()
     this.figure.add(group)
@@ -1343,15 +1386,19 @@ export class PixelModel {
       this.fitEyewear()
     }
     const o = Math.round(open * 6) / 6
+    const room: Room = this.made ?? {}
+    const key = roomKey(room)
     if (o === 1) {
-      this.faceMap.value = openFace(vals, this.facePx)
+      this.faceMap.value = openFace(vals, this.facePx, room)
       return
     }
     const { ctx, map } = (this.face ??= faceTexture(this.facePx))
     this.faceMap.value = map
-    if (this.painted.vals === vals && this.painted.open === o) return
-    this.painted = { vals, open: o }
-    paintFace(ctx, vals, Math.max(0.08, o))
+    const { painted } = this
+    if (painted.vals === vals && painted.open === o && painted.key === key)
+      return
+    this.painted = { vals, open: o, key }
+    paintFace(ctx, vals, Math.max(0.08, o), room)
     map.needsUpdate = true
   }
 
