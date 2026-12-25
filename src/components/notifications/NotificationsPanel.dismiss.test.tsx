@@ -125,6 +125,36 @@ describe("V2 notification dismiss action", () => {
     expect(document.body).toHaveFocus()
   })
 
+  it("drops a queued All dismissal when the shared panel switches to Needs you", async () => {
+    const [needsOnly, setNeedsOnly] = createSignal(false)
+    for (const title of ["Alert", "Question"]) {
+      upsertNotification({
+        id: "srv:" + title,
+        serverId: title,
+        kind: "system",
+        actionable: title === "Question",
+        title,
+        body: "",
+        timestamp: Date.now(),
+      })
+    }
+    render(() => (
+      <div role="tabpanel" tabindex={0}>
+        <NotificationList
+          needsOnly={needsOnly()}
+          onDismiss={(entry) => removeNotification(entry.id)}
+        />
+      </div>
+    ))
+    dismissFocused("Alert")
+    setNeedsOnly(true)
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByText("Question")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Dismiss:/ })).toBeNull()
+    expect(document.body).toHaveFocus()
+  })
+
   it("abandons queued focus when the notification scope changes", async () => {
     renderHistory()
     dismissFocused("First")
