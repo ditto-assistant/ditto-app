@@ -1623,8 +1623,22 @@ body.platform-native .settings-apps-content {
    it never covers scrolled transcript text, bubbles near the composer or
    their action buttons. Phones always did this; web now matches
    (DITTO-3713). */
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+.chat-feed-container:has(
+    > :where(.chat-feed-surface-stack)
+      > :where(.chat-card-stage)
+      > :where(.chat-transcript-layer)
+      > *
+      > .chat-jump-latest
+  )
+  .pixel-companion-clip,
+.chat-feed-container:has(
+    > :where(.chat-feed-surface-stack)
+      > :where(.chat-card-stage)
+      > :where(.chat-transcript-layer)
+      > *
+      > .chat-jump-latest
+  )
+  .pixel-companion-ledge {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
