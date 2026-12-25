@@ -34,6 +34,7 @@ import {
   requestThreadView,
 } from "@/hooks/useHomeScreen"
 import {
+  settingsHeadingForTab,
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
@@ -2002,7 +2003,13 @@ function settingsMatchRank(
   term: string,
   t: ReturnType<typeof useT>
 ): number {
+  // The general tab is called Profile, but its Settings page is Account.
+  // Match the visible heading ahead of “Merge or delete account”.
+  const heading =
+    item.id === "general" ? settingsHeadingForTab(item.id) : undefined
   const primaryFields = [
+    heading,
+    heading ? t(heading) : undefined,
     item.label,
     t(item.label),
     item.pageTitle,

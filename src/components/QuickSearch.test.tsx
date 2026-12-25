@@ -322,7 +322,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: mockSetSettingsSurfaceTab,
 }))
 
-vi.mock("@/components/modals/Settings/settingsNav", () => ({
+vi.mock("@/components/modals/Settings/settingsNav", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/modals/Settings/settingsNav")
+  >()),
   settingsNavItems: () => [
     { id: "preferences", label: "Preferences", icon: null },
     { id: "models", label: "Models", icon: null },
@@ -1968,6 +1971,44 @@ describe("QuickSearch keyboard navigation", () => {
         expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("apps")
         expect(mockSetActiveThreadId).not.toHaveBeenCalled()
       }
+    }
+  )
+
+  it.each(["Account", "Profile"])(
+    "finds the Account page first for %s",
+    async (term) => {
+      const registry = await vi.importActual<
+        typeof import("@/components/modals/Settings/settingsNav")
+      >("@/components/modals/Settings/settingsNav")
+      for (const {
+        id,
+        label,
+        pageTitle,
+        aliases,
+      } of registry.settingsNavItems()) {
+        if (id === "general" || id === "danger")
+          mockExtraSettingsItems.push({
+            id,
+            label,
+            pageTitle,
+            aliases,
+            icon: null,
+          })
+      }
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["settings"]} />
+      ))
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: term } })
+      flush()
+      expect(input).toHaveAttribute(
+        "aria-activedescendant",
+        "quick-search-settings-general"
+      )
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("general")
     }
   )
 
