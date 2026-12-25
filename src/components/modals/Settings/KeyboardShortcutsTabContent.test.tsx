@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   isMac: false,
   isSafari: false,
   success: vi.fn(),
+  error: vi.fn(),
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -22,7 +23,7 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/lib/toast", () => ({
-  toast: { success: mocks.success },
+  toast: { success: mocks.success, error: mocks.error },
 }))
 
 vi.mock("@/i18n", () => ({
@@ -41,6 +42,7 @@ describe("KeyboardShortcutsTabContent", () => {
     mocks.isMac = false
     mocks.isSafari = false
     mocks.success.mockReset()
+    mocks.error.mockReset()
   })
 
   it("records a custom shortcut and offers a reset", () => {
@@ -86,6 +88,42 @@ describe("KeyboardShortcutsTabContent", () => {
     expect(
       screen.queryByText("Already used by New chat. Try another.")
     ).toBeNull()
+  })
+
+  it("keeps both shortcuts when another action uses the reset target", () => {
+    render(() => <KeyboardShortcutsTabContent />)
+    const record = (label: string, key: string) => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: new RegExp("Change " + label + " shortcut"),
+        })
+      )
+      flush()
+      fireEvent.keyDown(document, {
+        key,
+        code: "Key" + key.toUpperCase(),
+        altKey: true,
+      })
+      flush()
+    }
+    record("New chat", "j")
+    record("Quick search", "n")
+    mocks.success.mockClear()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset New chat shortcut" })
+    )
+    flush()
+    expect(keyboardShortcut("new-chat")).toBe("Alt+[KeyJ]")
+    expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyN]")
+    expect(mocks.error).toHaveBeenCalledWith(
+      "Already used by Quick search. Try another."
+    )
+    expect(mocks.success).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset all" }))
+    flush()
+    expect(keyboardShortcut("new-chat")).toBe("Alt+N")
+    expect(keyboardShortcut("quick-search")).toBe("Mod+K")
   })
 
   it("shows Apple modifier symbols without an OS explanation banner", () => {
