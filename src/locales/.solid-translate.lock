@@ -84313,6 +84313,54 @@
     "View Discord events as messages": {
       "hash": "23e9b6c3c20ed706",
       "source": "View Discord events as messages"
+    },
+    "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": {
+      "source": "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.",
+      "hash": "b50fb11eed14768a"
+    },
+    "Download only the changed parts": {
+      "source": "Download only the changed parts",
+      "hash": "754bc072c8c727d7"
+    },
+    "Know what cloud computers cost": {
+      "source": "Know what cloud computers cost",
+      "hash": "3a1eb404e0a7d845"
+    },
+    "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.": {
+      "source": "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.",
+      "hash": "2941c586fab0270c"
+    },
+    "See the hourly price before choosing": {
+      "source": "See the hourly price before choosing",
+      "hash": "1fda68c6e433c25f"
+    },
+    "Smaller Mac app updates": {
+      "source": "Smaller Mac app updates",
+      "hash": "9d307b270d0a58ee"
+    },
+    "Clearer instruction editing": {
+      "hash": "6f17f1d1b19c3106",
+      "source": "Clearer instruction editing"
+    },
+    "If you change Instructions & style and then restore the last saved settings, Ditto recognizes that there’s nothing left to save.": {
+      "hash": "995ef498ff731dec",
+      "source": "If you change Instructions & style and then restore the last saved settings, Ditto recognizes that there’s nothing left to save."
+    },
+    "Keep long chats responsive": {
+      "hash": "e00a6e68567fdefb",
+      "source": "Keep long chats responsive"
+    },
+    "Long conversations now stay more responsive as you type and receive replies, even when they contain many messages.": {
+      "hash": "be54dc9d8ad62b88",
+      "source": "Long conversations now stay more responsive as you type and receive replies, even when they contain many messages."
+    },
+    "Skip saving edits you undo": {
+      "hash": "a22e2fb4642b25bc",
+      "source": "Skip saving edits you undo"
+    },
+    "Type and stream replies smoothly": {
+      "hash": "321a4a4114e71b63",
+      "source": "Type and stream replies smoothly"
     }
   }
 }
