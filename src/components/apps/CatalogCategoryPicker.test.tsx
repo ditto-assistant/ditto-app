@@ -12,6 +12,41 @@ import { createHotkey } from "@/lib/hotkeys"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 afterEach(cleanup)
 describe("full catalog category picker", () => {
+  it.each([
+    { key: "ArrowDown", isComposing: true },
+    { key: "ArrowUp", keyCode: 229 },
+  ])("keeps focus in search during composition ($key)", async (init) => {
+    const change = vi.fn()
+    render(() => (
+      <CatalogCategoryPicker
+        value=""
+        options={[
+          { value: "", label: "All categories" },
+          { value: "sales", label: "Sales" },
+        ]}
+        onChange={change}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /App category/ }))
+    const search = await screen.findByRole("searchbox", {
+      name: "Find category",
+    })
+    await waitFor(() => expect(search).toHaveFocus())
+    fireEvent.input(search, { target: { value: "Sal" } })
+    flush()
+    const composing = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    fireEvent(search, composing)
+    expect.soft(composing.defaultPrevented).toBe(false)
+    expect.soft(search).toHaveFocus()
+    expect(change).not.toHaveBeenCalled()
+    fireEvent.keyDown(search, { key: init.key })
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveFocus()
+  })
+
   it("searches every canonical category and returns focus after choosing one", async () => {
     const change = vi.fn()
     const options = [

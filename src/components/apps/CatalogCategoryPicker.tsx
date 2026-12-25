@@ -115,6 +115,7 @@ export default function CatalogCategoryPicker(props: {
             class="min-h-11 shrink-0"
             onInput={(event) => setSearch(event.currentTarget.value)}
             onKeyDown={(event) => {
+              if (event.isComposing || event.keyCode === 229) return
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault()
                 move(undefined, event.key === "ArrowDown" ? 1 : -1)
