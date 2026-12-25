@@ -145,28 +145,6 @@ function spot(turn: number, y: number, out: number, up: number, r: number) {
   return g.translate(out * Math.sin(a), -y, out * Math.cos(a))
 }
 
-/** A soft feather for a gill: plump lobes in pairs along a middle one. */
-function feather(base: Point, tip: Point, k: number) {
-  const lobes = [ball([0, -17], [3.8, 18, 3])]
-  for (const s of SIDES)
-    for (const [up, long] of [
-      [8, 7],
-      [16.5, 7.6],
-      [25, 6],
-    ])
-      lobes.push(ball([s * 5, -up - 3], [4, long, 3.4], s * 42))
-  const from = at(base)
-  return mergeGeometries(lobes)
-    .scale(k, k, k)
-    .applyQuaternion(
-      new THREE.Quaternion().setFromUnitVectors(
-        UP,
-        at(tip).sub(from).normalize()
-      )
-    )
-    .translate(from.x, from.y, from.z)
-}
-
 /** Locks of hair laid over the head, all in one shade. */
 const locks = (
   list: [Point, [number, number, number], number?][],
@@ -468,13 +446,21 @@ const HEADS: Head[] = [
       SIDES.flatMap((s): HeadExtra[] =>
         (
           [
-            [26, 25, 34, -4, 0.8],
-            [35, 31, 54, 12, 0.98],
-            [41, 42, 64, 40, 0.8],
+            [27, 25, 37, 4],
+            [33, 28, 48, 9],
+            [37, 34, 53, 19],
           ] as const
         ).map(
-          ([x, y, tx, ty, k]): HeadExtra => ({
-            geo: feather([s * x, y, -4], [s * tx, ty, -7], k),
+          ([x, y, tx, ty]): HeadExtra => ({
+            geo: bar(
+              [
+                [s * x, y, -3],
+                [s * ((x + tx) / 2 + 1), (y + ty) / 2 + 1.5, -4],
+                [s * tx, ty, -5],
+              ],
+              5.4,
+              3.4
+            ),
             color: "light",
             when: { hat: aside(s, [30, 28], [35, 30], 6), ...BEHIND_BAND },
           })
