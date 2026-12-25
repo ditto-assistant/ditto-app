@@ -805,6 +805,20 @@ function paintFace(
     ctx.fill(new Path2D(f.mouthFill))
     line(f.mouthFill, 2.4)
   }
+  // Sunglasses, heart eyes and tears. Some faces have no other eyes.
+  reset()
+  ctx.globalAlpha = 1
+  for (const { d, fill, edge, sw } of vals.fxFace) {
+    const shape = new Path2D(d)
+    if (fill !== "none") {
+      ctx.fillStyle = fill
+      ctx.fill(shape)
+    }
+    if (edge === "none" || !Number(sw)) continue
+    ctx.strokeStyle = edge
+    ctx.lineWidth = Number(sw)
+    ctx.stroke(shape)
+  }
 }
 
 function faceTexture(px: number) {
