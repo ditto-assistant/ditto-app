@@ -21115,5 +21115,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Dock the live view beside your chat": "ライブビューをチャットの横にドッキング",
+  "Keep your live computer close by": "ライブコンピューターをすぐそばに置く",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "ライブコンピューターを、サムネイル、ステータス、再び開くか操作を返すためのコントロール付きで、入力欄の上の帯に最小化します。ビューを開くと、画面の広い端末ではチャットの横に、狭い端末ではチャットの上にドッキングでき、スマートフォンでは全画面表示できます。"
 }

@@ -21115,5 +21115,8 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Dock the live view beside your chat": "Fixe a visualização em tempo real ao lado do seu chat",
+  "Keep your live computer close by": "Mantenha seu computador em tempo real por perto",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "Minimize um computador em tempo real para uma faixa acima do campo de composição, com uma miniatura, o status e controles para reabri-lo ou devolver o controle. Abra a visualização para fixá-la ao lado do chat em telas largas, acima do chat em telas mais estreitas ou em tela cheia no celular."
 }

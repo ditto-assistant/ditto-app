@@ -84469,6 +84469,18 @@
     "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model.": {
       "hash": "81da5c71784d2cba",
       "source": "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model."
+    },
+    "Dock the live view beside your chat": {
+      "source": "Dock the live view beside your chat",
+      "hash": "3915a32e6838ef5a"
+    },
+    "Keep your live computer close by": {
+      "source": "Keep your live computer close by",
+      "hash": "8a38ff936c9f6962"
+    },
+    "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": {
+      "source": "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.",
+      "hash": "44bd9792809c5578"
     }
   }
 }

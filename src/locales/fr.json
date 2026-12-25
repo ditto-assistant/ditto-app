@@ -21115,5 +21115,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Dock the live view beside your chat": "Ancrez la vue en direct à côté de votre conversation",
+  "Keep your live computer close by": "Gardez votre ordinateur en direct à portée de main",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "Réduisez un ordinateur en direct à une barre au-dessus de la zone de rédaction, avec une miniature, son état et des commandes pour le rouvrir ou rendre le contrôle. Ouvrez la vue pour l’ancrer à côté de la conversation sur les écrans larges, au-dessus de la conversation sur les écrans plus étroits ou en plein écran sur votre téléphone."
 }

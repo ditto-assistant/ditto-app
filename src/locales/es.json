@@ -21115,5 +21115,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Dock the live view beside your chat": "Acopla la vista en directo junto a tu chat",
+  "Keep your live computer close by": "Mantén tu computadora en directo a mano",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "Minimiza una computadora en directo a una franja sobre el área de redacción, con una miniatura, el estado y controles para volver a abrirla o devolver el control. Abre la vista para acoplarla junto al chat en pantallas anchas, encima del chat en pantallas más estrechas o a pantalla completa en tu teléfono."
 }

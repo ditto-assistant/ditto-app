@@ -21115,5 +21115,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Dock the live view beside your chat": "将实时视图停靠在聊天旁边",
+  "Keep your live computer close by": "让实时电脑始终触手可及",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "将实时电脑最小化为输入框上方的一条栏，其中包含缩略图、状态，以及重新打开或交还控制权的控件。在宽屏上打开视图，可将其停靠在聊天旁边；在较窄的屏幕上停靠在聊天上方；在手机上则以全屏显示。"
 }
