@@ -139,7 +139,7 @@
   "{{connected}} of {{total}} services": "{{connected}} services sur {{total}}",
   "{{control}} for {{name}}": "{{control}} pour {{name}}",
   "{{cost}} covered by Ditto": "{{cost}} couvert par Ditto",
-  "{{count}} earlier": "{{count}} précédentes",
+  "{{count}} more": "{{count}} de plus",
   "{{count}} (no cap)": "{{count}} (sans limite)",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} exécutions",
   "{{count}} accounts": "{{count}} comptes",

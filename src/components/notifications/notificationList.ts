@@ -896,7 +896,7 @@ function upsertNotificationImpl(entry: Notification): void {
     return next
   })
   persistLocalHistory()
-  if (entry.groupKey) {
+  if (entry.groupKey && !entry.read) {
     // The newer entry replaces the ones still waiting to be shown.
     const earlier = new Set(groupedNotifications(entry).map((old) => old.id))
     if (latestPeekQueue().some((id) => earlier.has(id))) {
@@ -953,53 +953,67 @@ function removeNotificationImpl(id: string): void {
 const newestFirst = (a: Notification, b: Notification): number =>
   b.timestamp - a.timestamp
 
-/** Whether an entry can stand behind a newer one. An open decision never can. */
+/**
+ * Whether an entry can share a row with the rest of its group. A decision that
+ * is open, or that a socket frame has not settled yet, never can.
+ */
 const isGroupable = (entry: Notification): boolean =>
-  !!entry.groupKey && !!entry.serverId && !needsYou(entry)
+  !!entry.groupKey &&
+  !!entry.serverId &&
+  !needsYou(entry) &&
+  !(
+    entry.serverKind === "workflow_needs_you" &&
+    entry.actionable === undefined &&
+    !entry.done
+  )
 
 /**
  * The bell and history contain durable notifications only. Transient
  * receipts exist exclusively in the peek queue, including while visible.
  *
- * A workflow that runs every hour is one row, its newest run. `earlier` is
- * how many loaded entries each row stands for.
+ * A workflow that runs every hour is one row: its newest unread run, or its
+ * newest when all are read. `others` is how many more loaded entries each row
+ * stands for.
  */
 const groupedList = createMemo(() => {
-  const rows: Notification[] = []
-  const earlier = new Map<string, number>()
-  const leaders = new Map<string, string>()
-  for (const entry of [...entries().values()].sort(newestFirst)) {
-    if (entry.feedback?.retention === "transient") continue
-    if (isGroupable(entry)) {
-      const leader = leaders.get(entry.groupKey!)
-      if (leader) {
-        earlier.set(leader, (earlier.get(leader) ?? 0) + 1)
-        continue
-      }
-      leaders.set(entry.groupKey!, entry.id)
-    }
-    rows.push(entry)
+  const all = [...entries().values()]
+    .filter((entry) => entry.feedback?.retention !== "transient")
+    .sort(newestFirst)
+  const groups = new Map<string, Notification[]>()
+  for (const entry of all) {
+    if (!isGroupable(entry)) continue
+    const group = groups.get(entry.groupKey!)
+    if (group) group.push(entry)
+    else groups.set(entry.groupKey!, [entry])
   }
-  return { rows, earlier }
+  const others = new Map<string, number>()
+  const hidden = new Set<string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const lead =
+      group.find((entry) => isNotificationUnread(entry.id)) ?? group[0]
+    others.set(lead.id, group.length - 1)
+    for (const entry of group) if (entry !== lead) hidden.add(entry.id)
+  }
+  return { rows: all.filter((entry) => !hidden.has(entry.id)), others }
 })
 
 export const notificationList = createMemo<Notification[]>(
   () => groupedList().rows
 )
 
-/** How many earlier entries the list shows as this one. */
-export function earlierInGroup(id: string): number {
-  return groupedList().earlier.get(id) ?? 0
+/** How many more entries the list shows as this one. */
+export function othersInGroup(id: string): number {
+  return groupedList().others.get(id) ?? 0
 }
 
-/** The older entries this one stands for. */
+/** The other entries of this one's group. */
 export function groupedNotifications(entry: Notification): Notification[] {
   if (!isGroupable(entry)) return []
   return [...latestEntries().values()].filter(
     (other) =>
       other.id !== entry.id &&
       other.groupKey === entry.groupKey &&
-      other.timestamp <= entry.timestamp &&
       isGroupable(other)
   )
 }
@@ -1264,6 +1278,20 @@ export function ingestSocketNotification(
       return
     const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
     const workflowFailed = isWorkflowFailure(data)
+    // As the server does: a quiet run never hides a result that popped up and
+    // was not read yet.
+    const behindUnread =
+      !!data.quiet &&
+      serverKind === "workflow_run_finished" &&
+      [...latestEntries().values()].some(
+        (other) =>
+          !!data.groupKey &&
+          other.groupKey === data.groupKey &&
+          other.serverKind === serverKind &&
+          other.presentation !== "inbox" &&
+          !other.read &&
+          !latestSeenIds().has(other.id)
+      )
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: kindFromServerKind(serverKind),
@@ -1290,6 +1318,7 @@ export function ingestSocketNotification(
       actionable: workflowFailed ? false : undefined,
       // The person asked not to be interrupted for this one.
       presentation: data.quiet ? "inbox" : undefined,
+      read: behindUnread || undefined,
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity

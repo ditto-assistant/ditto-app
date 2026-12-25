@@ -775,12 +775,12 @@ export function dismissInboxNotification(rendered: Notification): void {
   // dismissal unless a newer row now protects a live decision.
   const current = getNotification(id)
   if (current && !canDismissNotification(current)) return
-  // One row can stand for a workflow's earlier runs. Dismissing it dismisses
-  // them too, or the next one down would take its place.
-  const earlier = groupedNotifications(rendered)
-  for (const entry of [rendered, ...earlier]) removeNotification(entry.id)
+  // One row can stand for several of a workflow's runs. Dismissing it
+  // dismisses them all, or the next one would take its place.
+  const others = groupedNotifications(rendered)
+  for (const entry of [rendered, ...others]) removeNotification(entry.id)
   void Promise.all(
-    [serverId, ...earlier.map((entry) => entry.serverId!)].map((dismissId) =>
+    [serverId, ...others.map((entry) => entry.serverId!)].map((dismissId) =>
       dismissNotification(dismissId)
     )
   )

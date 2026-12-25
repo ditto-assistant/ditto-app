@@ -44,7 +44,7 @@ import { toast } from "@/lib/toast"
 import {
   canDismissNotification,
   dismissNotificationPeek,
-  earlierInGroup,
+  othersInGroup,
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
@@ -1086,10 +1086,10 @@ export const NotificationList: Component<{
                     >
                       <span>{t(msg("No action needed"))}</span>
                     </Show>
-                    <Show when={earlierInGroup(entry().id) > 0}>
+                    <Show when={othersInGroup(entry().id) > 0}>
                       <span>
-                        {t(msg("{{count}} earlier"), {
-                          count: earlierInGroup(entry().id),
+                        {t(msg("{{count}} more"), {
+                          count: othersInGroup(entry().id),
                         })}
                       </span>
                     </Show>

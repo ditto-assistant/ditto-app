@@ -2,7 +2,7 @@ import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   canDismissNotification,
-  earlierInGroup,
+  othersInGroup,
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
@@ -1134,13 +1134,18 @@ describe("notificationPreviewText (DITTO-1792)", () => {
       })
     runFrame("a", 1)
     expect(notificationPeek()?.id).toBe("srv:a")
-    // Quiet: listed and unread, but it does not pop up, and it takes the
-    // place of the older entry that was on screen.
+    // Quiet, while the last one is unread: that one stays the row.
     runFrame("b", 2, { quiet: true })
-    expect(notificationList().map((row) => row.id)).toEqual(["srv:b"])
-    expect(earlierInGroup("srv:b")).toBe(1)
+    expect(notificationList().map((row) => row.id)).toEqual(["srv:a"])
+    expect(othersInGroup("srv:a")).toBe(1)
+    expect(notificationPeek()?.id).toBe("srv:a")
     expect(unreadNotificationCount()).toBe(1)
-    expect(notificationPeekQueue()).toEqual([])
+    // Once it is read, a quiet run is the row, unread, without popping up.
+    markNotificationSeen("srv:a")
+    runFrame("c", 3, { quiet: true })
+    expect(notificationList().map((row) => row.id)).toEqual(["srv:c"])
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationPeekQueue()).not.toContain("srv:c")
 
     replaceServerNotifications([
       {

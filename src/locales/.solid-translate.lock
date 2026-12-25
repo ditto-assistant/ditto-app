@@ -550,9 +550,9 @@
       "hash": "4dd4bd26fda65221",
       "source": "{{a}} and {{b}} can run in parallel but both write \"{{key}}\" — give each a distinct output key."
     },
-    "{{count}} earlier": {
-      "hash": "a9df8f87788991b4",
-      "source": "{{count}} earlier"
+    "{{count}} more": {
+      "hash": "e3d6d4345ad8bde8",
+      "source": "{{count}} more"
     },
     "{{count}} (no cap)": {
       "hash": "2fcb4f8b1af524a4",

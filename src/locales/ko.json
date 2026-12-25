@@ -139,7 +139,7 @@
   "{{connected}} of {{total}} services": "{{total}}개 서비스 중 {{connected}}개 연결됨",
   "{{control}} for {{name}}": "{{name}}: {{control}}",
   "{{cost}} covered by Ditto": "Ditto가 부담하는 {{cost}}",
-  "{{count}} earlier": "이전 {{count}}개",
+  "{{count}} more": "{{count}}개 더",
   "{{count}} (no cap)": "{{count}} (제한 없음)",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} 실행",
   "{{count}} accounts": "{{count}}개 계정",

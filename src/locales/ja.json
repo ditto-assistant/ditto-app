@@ -139,7 +139,7 @@
   "{{connected}} of {{total}} services": "{{total}} サービス中 {{connected}} サービス",
   "{{control}} for {{name}}": "{{name}}：{{control}}",
   "{{cost}} covered by Ditto": "Dittoが負担する{{cost}}",
-  "{{count}} earlier": "以前の{{count}}件",
+  "{{count}} more": "ほか{{count}}件",
   "{{count}} (no cap)": "{{count}} (上限なし)",
   "{{count}} / {{max}} runs": "{{count}} / {{max}} 回実行",
   "{{count}} accounts": "{{count}} アカウント",
