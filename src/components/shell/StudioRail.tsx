@@ -604,6 +604,7 @@ function RailAgents(props: {
       </For>
       <Show when={directory.isError()}>
         <RailItem
+          directoryRetry
           label={`${t(msg("Couldn’t load your agents."))} ${t(msg("Try again"))}`}
           onClick={(event) =>
             void retryAgentDirectory(event, directory.retry, () =>
@@ -647,6 +648,7 @@ type RailBadge = {
  */
 function RailItem(props: {
   label: string
+  directoryRetry?: boolean
   /** The accessible name, when it differs from the tooltip's text. */
   ariaLabel?: string
   current?: boolean
@@ -665,6 +667,7 @@ function RailItem(props: {
       <TooltipTrigger
         type="button"
         class={`studio-rail__item ${props.class ?? ""}`}
+        data-agent-directory-retry={props.directoryRetry ? "" : undefined}
         aria-label={name()}
         aria-current={props.current ? "page" : undefined}
         onClick={props.onClick}

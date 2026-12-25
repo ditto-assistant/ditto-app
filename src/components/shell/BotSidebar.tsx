@@ -1488,6 +1488,7 @@ export default function BotSidebar(props: {
                 <T>Couldn’t load your agents.</T>{" "}
                 <button
                   type="button"
+                  data-agent-directory-retry=""
                   onClick={(event) =>
                     void retryAgentDirectory(event, directory.retry, () =>
                       JSON.stringify([kgID(), navigationState()])

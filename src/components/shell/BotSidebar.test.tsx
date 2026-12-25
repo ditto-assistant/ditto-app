@@ -62,7 +62,7 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
 
 const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
-  pending: false,
+  pending: false as boolean | (() => boolean),
   error: (): boolean => false,
   hasMore: false,
   fetching: (() => false) as () => boolean,
@@ -191,7 +191,8 @@ vi.mock("@/hooks/useChatSections", () => ({
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
     agents: () => mocks.agents(),
-    isPending: () => mocks.pending,
+    isPending: () =>
+      typeof mocks.pending === "function" ? mocks.pending() : mocks.pending,
     isError: () => mocks.error(),
     isFetching: () => mocks.fetching(),
     hasNextPage: () => mocks.hasMore,
@@ -2271,6 +2272,31 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
   })
+
+  it.each([false, true])(
+    "refocuses Retry when the first directory page fails again (mobile=%s)",
+    async (mobile) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.error = failed
+      mocks.pending = () => !failed()
+      mocks.agents = () => []
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      render(() => <BotSidebar mobile={mobile} />)
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      setFailed(false)
+      flush()
+      expect(retry).not.toBeInTheDocument()
+      setFailed(true)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+    }
+  )
 
   it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
     "handles focus after directory retry (%s)",

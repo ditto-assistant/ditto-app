@@ -1,4 +1,12 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
@@ -6,6 +14,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
@@ -81,10 +90,18 @@ export default function MobileHomeSearch(props: {
   const threads = useThreads()
   const navigation = useShellNavigation()
   const pane = useAgentPaneDirectory()
+  const { directory } = pane
   const [query, setQuery] = createSignal("")
   const [filter, setFilter] = createSignal<MobileHomeSearchFilter>("all")
   let sheetRef: HTMLDivElement | undefined
   let inputRef: HTMLInputElement | undefined
+
+  const retryDirectory = async (event: MouseEvent) => {
+    const keyboard =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    await directory.retry()
+    if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+  }
 
   onSettled(() => {
     if (!sheetRef) return
@@ -322,16 +339,32 @@ export default function MobileHomeSearch(props: {
             )}
           </For>
         </ul>
-        <Show when={results().length === 0}>
-          <p class="mobile-home-search__empty" role="status">
-            <Show
-              when={filter() === "unread" && !query().trim()}
-              fallback={<T>No agents or apps match.</T>}
-            >
-              <T>You're all caught up.</T>
-            </Show>
-          </p>
-        </Show>
+        <Switch>
+          <Match when={directory.isError()}>
+            <div class="mobile-home-search__empty" role="status">
+              <T>Couldn’t load your agents.</T>{" "}
+              <button
+                type="button"
+                class="min-h-11 min-w-11 px-2 underline"
+                onClick={retryDirectory}
+              >
+                <T>Try again</T>
+              </button>
+            </div>
+          </Match>
+          <Match when={results().length === 0}>
+            <p class="mobile-home-search__empty" role="status">
+              <Switch fallback={<T>No agents or apps match.</T>}>
+                <Match when={directory.isPending() || directory.isFetching()}>
+                  <T>Loading agents…</T>
+                </Match>
+                <Match when={filter() === "unread" && !query().trim()}>
+                  <T>You're all caught up.</T>
+                </Match>
+              </Switch>
+            </p>
+          </Match>
+        </Switch>
         <Show when={query().trim()}>
           <button
             type="button"

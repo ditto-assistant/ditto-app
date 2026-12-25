@@ -59,6 +59,9 @@ export async function retryAgentDirectory(
     )
       return null
     return (
+      // A retry without cached rows replaces the button while pending. A
+      // second failure mounts a fresh Retry before the directory settles.
+      pane.querySelector<HTMLElement>("[data-agent-directory-retry]") ??
       pane.querySelector<HTMLElement>(
         ".bot-row__open, .studio-rail__agent:not(.studio-rail__ditto)"
       ) ??

@@ -343,6 +343,27 @@ describe("StudioRail", () => {
     expect(new Set(faces())).toEqual(before)
   })
 
+  it("refocuses Retry when the first directory page fails again", async () => {
+    const [failed, setFailed] = createSignal(true)
+    mocks.directoryError = failed
+    setAgents([])
+    const page = Promise.withResolvers<void>()
+    mocks.retry.mockReturnValueOnce(page.promise)
+    renderRail()
+    const retry = screen.getByRole("button", { name: /Try again/ })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    setFailed(false)
+    flush()
+    expect(retry).not.toBeInTheDocument()
+    setFailed(true)
+    flush()
+    page.resolve()
+    await page.promise
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("button", { name: /Try again/ })).toHaveFocus()
+  })
+
   it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
     "handles focus after directory retry (%s)",
     async (scenario) => {
