@@ -32,6 +32,7 @@ import {
 } from "@/lib/shell"
 import { isDesktopApp } from "@/lib/platform"
 import { prepareTool, type Tool } from "./prepareTool"
+import type { InlineMenu } from "./inlineMenu"
 import { BrandIcon, type IconName } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import { destinationIcon } from "./MobileNavigation"
@@ -69,7 +70,7 @@ export default function Launcher(props: {
   /** Opens the tools inside this element, in the page's flow, instead of in a
       menu floating over the chat. The open sidebar passes the slot above
       Ditto; the folded rail has no room for one. */
-  inline?: { host: () => HTMLElement | undefined }
+  inline?: InlineMenu
   /** After an app's or client's chats open in the pane: the folded rail
       unfolds it, since the pane is where they show. */
   onDrill?: () => void
@@ -255,7 +256,12 @@ export default function Launcher(props: {
       </Group>
     </>
   )
-  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [floatingOpen, setFloatingOpen] = createSignal(false)
+  const menuOpen = () => props.inline?.open() ?? floatingOpen()
+  const setMenuOpen = (open: boolean) => {
+    if (props.inline) props.inline.setOpen(open)
+    else setFloatingOpen(open)
+  }
   const changeOpen = (open: boolean) => {
     setMenuOpen(open)
     if (!open) return

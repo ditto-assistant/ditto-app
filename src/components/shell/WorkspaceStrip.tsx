@@ -10,6 +10,10 @@ import {
 } from "@/components/graphSwitcherGraphs"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
+  type InlineMenu,
+  inlineMenuContent,
+} from "@/components/shell/inlineMenu"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -68,6 +72,8 @@ interface WorkspaceStripProps {
   iconOnly?: boolean
   /** Where the menu opens (the folded rail opens it to the right). */
   placement?: "bottom-start" | "right-start"
+  /** Opens the menu inside the sidebar instead of floating it. */
+  inline?: InlineMenu
   /** Called after navigating away (e.g. creating a Space or opening templates). */
   onNavigate?: () => void
 }
@@ -80,6 +86,7 @@ interface WorkspaceStripProps {
 export function SidebarSpaceSwitcher(props: {
   iconOnly?: boolean
   placement?: "bottom-start" | "right-start"
+  inline?: InlineMenu
   onNavigate?: () => void
 }) {
   return (
@@ -92,6 +99,7 @@ export function SidebarSpaceSwitcher(props: {
         compact
         iconOnly={props.iconOnly}
         placement={props.placement}
+        inline={props.inline}
         onNavigate={props.onNavigate}
       />
     </Loading>
@@ -107,7 +115,12 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
   // Controlled so the phone sheet's close button can dismiss the menu.
-  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [floatingOpen, setFloatingOpen] = createSignal(false)
+  const menuOpen = () => props.inline?.open() ?? floatingOpen()
+  const setMenuOpen = (open: boolean) => {
+    if (props.inline) props.inline.setOpen(open)
+    else setFloatingOpen(open)
+  }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -239,7 +252,12 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          class="workspace-menu floating-menu portal-scope"
+          {...inlineMenuContent(props.inline)}
+          class={
+            props.inline
+              ? "workspace-menu studio-inline-menu"
+              : "workspace-menu floating-menu portal-scope"
+          }
           onCloseAutoFocus={(event: Event) => {
             // Suppress the menu's close-focus return while handing focus to the
             // New Space dialog so the trigger does not steal focus back.

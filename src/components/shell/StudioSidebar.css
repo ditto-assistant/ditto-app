@@ -239,6 +239,63 @@
   gap: 6px;
 }
 
+/* Menus that open inside the sidebar (Tools, the spaces, the account): part of
+   the pane, so they have no surface or shadow of their own. */
+.studio-inline-menu-host {
+  flex: none;
+}
+
+.studio-inline-menu-host:empty {
+  display: none;
+}
+
+/* A dropdown positions itself with inline styles; here it stays in the flow. */
+.studio-inline-menu-host > [data-popper-positioner] {
+  position: static !important;
+  width: auto !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.studio-inline-menu.studio-inline-menu {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(400px, 45dvh);
+  overscroll-behavior: contain;
+  padding: 0 0 8px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--app-line);
+  background: transparent;
+  box-shadow: none;
+}
+
+.studio-inline-menu-host.is-above .studio-inline-menu {
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--app-line);
+  border-bottom: 0;
+}
+
+/* The menu does not follow the pointer while the person types elsewhere. */
+.studio-inline-menu
+  :is([role="menuitem"], [role="menuitemradio"]):not([data-disabled]):hover {
+  background: var(--app-control-hover);
+}
+
+.studio-panel-head .workspace-trigger[aria-expanded="true"],
+.studio-pane-account .studio-account[aria-expanded="true"] {
+  background: var(--app-studio-hover, var(--app-raised));
+}
+
+.studio-pane-account .studio-account > .brand-icon {
+  transition: rotate var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+/* The chevron points to where the menu opens, and back once it is open. */
+.studio-pane-account .studio-account[aria-expanded="false"] > .brand-icon {
+  rotate: 180deg;
+}
+
 .studio-pane-account {
   display: flex;
   align-items: center;

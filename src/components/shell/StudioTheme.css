@@ -83,6 +83,14 @@ html
   outline: 2px solid var(--app-action);
   outline-offset: 3px;
 }
+/* Search is the whole header bar, so its input draws no box of its own. */
+html
+  .product-shell.studio-shell
+  .quick-search
+  .quick-search-field
+  input:focus-visible {
+  outline: 0;
+}
 html
   .product-shell.studio-shell
   :is(.directory-search, .directory-search-input) {

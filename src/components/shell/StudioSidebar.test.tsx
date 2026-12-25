@@ -662,6 +662,31 @@ describe("Studio sidebar: the agents pane", () => {
     expect(within(pane).queryByRole("group", { name: "Tools" })).toBeNull()
     expect(trigger).toHaveFocus()
   })
+  it("opens the account menu inside the pane, keeps it open on an outside press, and swaps it for Tools", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    const account = within(pane).getByRole("button", {
+      name: "Account menu for Rowan Ellis",
+    })
+    await openMenu(account)
+    const menu = await within(pane).findByRole("menu")
+    expect(
+      menu.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.pointerDown(document.body, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    expect(within(pane).getByRole("menu")).toBeVisible()
+
+    // One inline menu at a time.
+    await fireEvent.click(within(pane).getByRole("button", { name: "Tools" }))
+    flush()
+    expect(within(pane).getByRole("group", { name: "Tools" })).toBeVisible()
+    await vi.waitFor(() => expect(within(pane).queryByRole("menu")).toBeNull())
+  })
   it("heads the agents with the space, but keeps the Friends title on Friends", () => {
     render(() => <StudioSidebar />)
     let head = document.querySelector<HTMLElement>(".studio-panel-head")!

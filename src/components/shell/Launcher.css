@@ -75,10 +75,6 @@
 
 /* Inside the open sidebar: part of the pane, so it has no surface or shadow of
    its own, and a short window scrolls it rather than losing the agents. */
-.studio-panel-tools {
-  flex: none;
-}
-
 .launcher--inline {
   max-height: min(400px, 45dvh);
   overflow-y: auto;
