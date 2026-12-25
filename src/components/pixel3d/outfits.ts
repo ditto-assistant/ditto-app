@@ -23,6 +23,8 @@ export type Garment = {
   color?: string
   /** Small details have no outline, which would swallow them. */
   outlined: boolean
+  /** Comes off when the face has sunglasses of its own. */
+  eyewear: boolean
 }
 export type Outfit = {
   garments: Garment[]
@@ -39,6 +41,7 @@ export type Outfit = {
 const GOLD = "#f5c451"
 const CREAM = "#fff3c4"
 const WHITE = "#f8fafc"
+const BLACK = "#17171d"
 const NAVY = "#3a4a72"
 const PURPLE = "#7d5fdc"
 const PINK = "#f489b8"
@@ -55,9 +58,11 @@ class Tailor {
   cups = false
   overEars = false
   sleeves = false
+  /** Whether what is being added goes over the eyes. */
+  eyewear = false
 
   add(geometry: THREE.BufferGeometry, color?: string, outlined = true) {
-    const key = `${color ?? ""}|${outlined ? 1 : 0}`
+    const key = `${color ?? ""}|${outlined ? 1 : 0}|${this.eyewear ? 1 : 0}`
     const plain = geometry.index ? geometry.toNonIndexed() : geometry
     if (plain !== geometry) geometry.dispose()
     plain.deleteAttribute("uv")
@@ -74,12 +79,17 @@ class Tailor {
   done(): Outfit {
     let top = 0
     const garments = [...this.cloth].map(([key, pieces]) => {
-      const [color, outlined] = key.split("|")
+      const [color, outlined, eyewear] = key.split("|")
       const geometry = mergeGeometries(pieces)
       for (const piece of pieces) piece.dispose()
       geometry.computeBoundingBox()
       top = Math.max(top, geometry.boundingBox!.max.y)
-      return { geometry, color: color || undefined, outlined: outlined === "1" }
+      return {
+        geometry,
+        color: color || undefined,
+        outlined: outlined === "1",
+        eyewear: eyewear === "1",
+      }
     })
     return {
       garments,
@@ -201,36 +211,41 @@ function skin(fit: HeadFit, from: number, phi: number, gap: number) {
   return v3(x + (r + gap) * Math.sin(a), y, (r + gap) * Math.cos(a))
 }
 
-/** Round glasses: a rim for each eye, a bridge, and arms along the sides. */
-function glasses(tailor: Tailor, fit: HeadFit) {
+/** Where glasses sit at eye height, `gap` in front of the face. */
+function atEyes(fit: HeadFit) {
   const y = fit.ground - EYES.y
   const { x: middle, r } = fit.at(y)
-  const R = 11.6
   const surface = (x: number, gap: number) =>
     Math.sqrt(Math.max(0, (r + gap) ** 2 - (x - middle) ** 2))
+  const turn = (x: number) =>
+    THREE.MathUtils.radToDeg(Math.asin((x - middle) / (r + 3)))
+  /** The arm of the glasses, from the rim back along the side of the head. */
+  const temple = (side: number, from: number, down: number, gap: number) => {
+    const phi = THREE.MathUtils.radToDeg(
+      Math.asin(Math.min(1, (side * (side * from - middle)) / (r + 2)))
+    )
+    return [0, 0.35, 0.7, 1].map((k) =>
+      skin(fit, down, side * (phi + (76 - phi) * k), gap)
+    )
+  }
+  return { y, surface, turn, temple }
+}
+
+/** Round glasses: a rim for each eye, a bridge, and arms along the sides. */
+function glasses(tailor: Tailor, fit: HeadFit) {
+  tailor.eyewear = true
+  const { y, surface, turn, temple } = atEyes(fit)
   for (const side of [-1, 1]) {
     const x = side * EYES.x
-    const turn = THREE.MathUtils.radToDeg(Math.asin((x - middle) / (r + 3)))
     tailor.detail(
       place(
-        new THREE.TorusGeometry(R, 1.7, 12, 48),
+        new THREE.TorusGeometry(11.6, 1.7, 12, 48),
         [x, y, surface(x, 3)],
-        [0, turn, 0]
+        [0, turn(x), 0]
       ),
       GOLD
     )
-    const edge = 26
-    const phi = THREE.MathUtils.radToDeg(
-      Math.asin(Math.min(1, (side * (side * edge - middle)) / (r + 2)))
-    )
-    wire(
-      tailor,
-      [0, 0.35, 0.7, 1].map((k) =>
-        skin(fit, EYES.y - 2, side * (phi + (76 - phi) * k), 1.2)
-      ),
-      1.4,
-      GOLD
-    )
+    wire(tailor, temple(side, 26, EYES.y - 2, 1.2), 1.4, GOLD)
   }
   wire(
     tailor,
@@ -238,6 +253,49 @@ function glasses(tailor: Tailor, fit: HeadFit) {
     1.4,
     GOLD
   )
+  tailor.eyewear = false
+}
+
+/** A square with rounded corners, wider at the top like a lens. */
+function lens<T extends THREE.Path>(path: T, w: number, h: number, r: number) {
+  const low = w - 1.2
+  path.moveTo(-w + r, h)
+  path.lineTo(w - r, h)
+  path.quadraticCurveTo(w, h, w, h - r)
+  path.lineTo(low, -h + r)
+  path.quadraticCurveTo(low, -h, low - r, -h)
+  path.lineTo(-low + r, -h)
+  path.quadraticCurveTo(-low, -h, -low, -h + r)
+  path.lineTo(-w, h - r)
+  path.quadraticCurveTo(-w, h, -w + r, h)
+  return path
+}
+
+/** Thick black frames, held together at the nose with tape. */
+function tapedGlasses(tailor: Tailor, fit: HeadFit) {
+  tailor.eyewear = true
+  const { y, surface, turn, temple } = atEyes(fit)
+  for (const side of [-1, 1]) {
+    const x = side * (EYES.x + 0.8)
+    const rim = lens(new THREE.Shape(), 12.3, 11.6, 4.4)
+    rim.holes.push(lens(new THREE.Path(), 10.7, 10, 3.4))
+    tailor.detail(
+      place(cutout(rim, 3.4, 0.8), [x, y, surface(x, 3.6)], [0, turn(x), 0]),
+      BLACK
+    )
+    wire(tailor, temple(side, 27, EYES.y - 5, 1.6), 1.7, BLACK)
+  }
+  tailor.detail(place(box(6, 3.4, 3, 1.2), [0, y + 3, surface(0, 3.8)]), BLACK)
+  // Wound round a few times, not very neatly.
+  for (const [up, tilt] of [
+    [4.2, 7],
+    [1.6, -9],
+  ])
+    tailor.detail(
+      place(box(5.6, 4, 5, 1.1), [0, y + up, surface(0, 4)], [0, 0, tilt]),
+      WHITE
+    )
+  tailor.eyewear = false
 }
 
 /** The band and the two cups of headphones. */
@@ -300,7 +358,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     headphones(tailor, fit, { color: WHITE, band: 3.4, cup: [11, 26] })
   },
   readers(tailor, fit) {
-    glasses(tailor, fit)
+    tapedGlasses(tailor, fit)
     pencil(tailor, fit)
   },
   scholar(tailor, fit) {
@@ -343,10 +401,10 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
       place(plump(wide, 19, wide * 0.92, 2.3), [cap.x + 4, top - 5, -2], tilt),
       PURPLE
     )
-    tailor.add(place(rod(1.8, 5), [cap.x + 5.5, top + 6, -2], tilt), PURPLE)
+    tailor.detail(place(rod(1.8, 5), [cap.x + 5.5, top + 6, -2], tilt), PURPLE)
   },
   hardhat(tailor, fit) {
-    const cap = dome(fit, HAT, 4)
+    const cap = dome(fit, HAT - 2.5, 4)
     tailor.add(cap.geometry, GOLD)
     const { x, r, seat, tall } = cap
     // The brim is longer in front, over the eyes.
@@ -412,17 +470,18 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     apron(tailor, fit)
   },
   bowtie(tailor, fit) {
-    const at = skin(fit, NECK, 0, 3)
+    // Low enough to leave room for an open mouth.
+    const at = skin(fit, NECK + 4, 0, 4)
     const bow = new THREE.Shape()
     bow.moveTo(-2, 0)
-    bow.lineTo(-14, 7)
-    bow.quadraticCurveTo(-17, 0, -14, -7)
+    bow.lineTo(-12.5, 6)
+    bow.quadraticCurveTo(-15, 0, -12.5, -6)
     bow.lineTo(0, -1.5)
-    bow.lineTo(14, -7)
-    bow.quadraticCurveTo(17, 0, 14, 7)
+    bow.lineTo(12.5, -6)
+    bow.quadraticCurveTo(15, 0, 12.5, 6)
     bow.lineTo(0, 1.5)
     tailor.add(place(cutout(bow, 7, 1.8), [at.x, at.y, at.z]), PINK)
-    tailor.add(place(plump(8, 9, 9), [at.x, at.y, at.z + 1]), "#ffd3e6")
+    tailor.add(place(plump(7, 8, 9), [at.x, at.y, at.z + 1]), "#ffd3e6")
   },
   tie(tailor, fit) {
     collar(tailor, fit)
