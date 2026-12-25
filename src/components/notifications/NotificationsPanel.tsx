@@ -44,7 +44,6 @@ import { toast } from "@/lib/toast"
 import {
   canDismissNotification,
   dismissNotificationPeek,
-  othersInGroup,
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
@@ -60,6 +59,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  othersInGroup,
   removeNotification,
   runNotificationAction,
   runNotificationTask,

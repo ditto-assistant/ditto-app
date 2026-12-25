@@ -2,7 +2,6 @@ import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   canDismissNotification,
-  othersInGroup,
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
@@ -14,6 +13,7 @@ import {
   notificationPeekQueue as notificationPeekQueueSignal,
   notificationPeek as notificationPeekSignal,
   notificationPreviewText,
+  othersInGroup,
   removeNotification,
   replaceNotificationIdentity,
   replaceServerNotifications,
