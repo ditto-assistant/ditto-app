@@ -46,6 +46,7 @@ import {
   largeSpaceHistoryPage,
   largeSpaceMemoryById,
 } from "./scenarios/largeSpace"
+import { agentTeamFixture, isAgentTeamScenario } from "./scenarios/agentTeam"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
@@ -3942,6 +3943,28 @@ if (
     for (const main of mains.sessions)
       simulatorConversationsBySession.set(main.id, [])
   }
+}
+
+// ?scenario=agent-team-*: only the made-up company's agents, plus Main Ditto
+// (scenarios/agentTeam.ts).
+if (isAgentTeamScenario()) {
+  const { rows, conversations } = agentTeamFixture()
+  const main = simulatorChatAgentRows.filter((row) => row.id === "main")
+  const mainSession = simulatorSessions.filter((row) => row.id === "main")
+  simulatorChatAgentRows.splice(
+    0,
+    Infinity,
+    ...main,
+    ...rows.map((row) => row.agent)
+  )
+  simulatorSessions.splice(
+    0,
+    Infinity,
+    ...mainSession,
+    ...rows.map((row) => row.session)
+  )
+  for (const [id, turns] of conversations)
+    simulatorConversationsBySession.set(id, turns)
 }
 
 // ?scenario=empty: a real signup has no agents and no threads, Main included.

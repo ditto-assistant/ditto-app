@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Assistants</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:wght@400;600&display=block" />
+    <style>
+      /* Local stand-ins for the Claude and ChatGPT chat windows. Everyone and
+         every number in them is made up. */
+      * { box-sizing: border-box; margin: 0; }
+      body { padding: 24px; background: #fff; width: 648px; }
+      .chat { width: 600px; border-radius: 26px; padding: 26px 30px 32px; font-size: 21px; line-height: 1.45; }
+      .name { font-weight: 600; font-size: 20px; margin-bottom: 22px; }
+      .me { margin-left: auto; width: fit-content; max-width: 460px; padding: 12px 20px; border-radius: 22px; }
+      .tool { display: flex; align-items: center; gap: 12px; padding: 10px 0; font-size: 18px; }
+      .tool b { font-weight: 600; }
+      .tools { margin: 22px 0 14px; }
+      .tick { width: 20px; height: 20px; flex: none; }
+      li { margin: 6px 0 0 -14px; }
+      #claude { background: #faf9f5; color: #1f1e1d; font-family: "Inter", system-ui, sans-serif; }
+      #claude .answer { font-family: "Source Serif 4", Georgia, serif; font-size: 23px; }
+      #claude .me { background: #efece3; }
+      #claude .tool { color: #5d5a54; }
+      #chatgpt { background: #fff; color: #0d0d0d; font-family: "Inter", system-ui, sans-serif; }
+      #chatgpt .me { background: #f1f1f1; }
+      #chatgpt .tool { color: #5d5d5d; }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <symbol id="t" viewBox="0 0 20 20">
+        <path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+    </svg>
+    <div class="chat" id="claude">
+      <p class="name">Claude</p>
+      <p class="me">What's due next for Harbor Bakery?</p>
+      <div class="tools">
+        <p class="tool" data-part="space"><svg class="tick"><use href="#t" /></svg><span>Ditto: searched <b>Harbor Bakery</b></span></p>
+        <p class="tool" data-part="agent"><svg class="tick"><use href="#t" /></svg><span>Ditto: messaged <b>Matter lead</b></span></p>
+      </div>
+      <p class="answer" data-part="answer">The lease renewal notice, on <b>January 15</b>. Matter lead has a draft ready for your review.</p>
+    </div>
+    <br />
+    <div class="chat" id="chatgpt">
+      <p class="name">ChatGPT</p>
+      <p class="me">What's blocking the launch?</p>
+      <div class="tools">
+        <p class="tool" data-part="jira"><svg class="tick"><use href="#t" /></svg><span>Ditto: searched <b>Jira</b></span></p>
+        <p class="tool" data-part="slack"><svg class="tick"><use href="#t" /></svg><span>Ditto: searched <b>Slack</b></span></p>
+        <p class="tool" data-part="memory"><svg class="tick"><use href="#t" /></svg><span>Ditto: searched <b>memories</b></span></p>
+      </div>
+      <div class="answer" data-part="answer">
+        <p>One bug. The checkout fix is still in review, and QA needs a day after that.</p>
+        <p style="margin-top: 12px">You promised customers a day's notice, so <b>Thursday</b> is the safe date.</p>
+      </div>
+    </div>
+  </body>
+</html>

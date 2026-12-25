@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>One team of agents</title>
+    <link rel="stylesheet" href="/brand/themes.css" />
+    <link rel="stylesheet" href="/engine/film.css" />
+    <style>
+      .grid {
+        position: absolute;
+        inset: 0;
+        background: url("/brand/wavegrids/ditto-wavegrid-tide-dark.png") center / cover;
+      }
+      .center {
+        left: 0;
+        right: 0;
+        text-align: center;
+      }
+      .label {
+        position: absolute;
+        font-size: 48px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="film">
+      <section data-scene="meet" data-beats="6" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 class="center" style="top: 130px; font-size: 136px" data-at="-0.4">Meet my team of agents.</h1>
+        <div data-lift="claude" data-width="560" data-tilt="-3" data-at="-0.4" style="left: 330px; top: 400px"></div>
+        <div data-lift="chatgpt" data-width="640" data-tilt="3" data-at="-0.3" style="left: 970px; top: 410px"></div>
+        <div data-lift="bug-triage" data-width="780" data-at="0.7" style="left: 130px; top: 790px"></div>
+        <div data-lift="sales-ops" data-width="780" data-at="1.0" style="left: 1010px; top: 790px"></div>
+      </section>
+
+      <section data-scene="connect" data-beats="8" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <div class="grid"></div>
+        <h1 style="left: 120px; top: 270px">Slack.<br />Jira.<br />Your own<br />tools.</h1>
+        <div data-lift="slack" data-width="820" data-tilt="-2" data-at="0.5" style="left: 960px; top: 160px"></div>
+        <div data-lift="jira" data-width="820" data-tilt="1.5" data-at="0.9" style="left: 960px; top: 430px"></div>
+        <div data-lift="server" data-width="820" data-tilt="-1" data-at="1.9" style="left: 960px; top: 700px"></div>
+        <i data-event="success" data-at="1.9"></i>
+      </section>
+
+      <section data-scene="law" data-beats="10" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px">Law firm?<br />A Space<br />per client.</h1>
+        <div data-lift="template" data-width="900" data-tilt="-1.5" data-at="0.4" style="left: 900px; top: 110px"></div>
+        <div data-lift="create" data-width="820" data-pad="40" data-tilt="1.5" data-at="1.8" style="left: 900px; top: 430px"></div>
+        <i data-cursor="create.create" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="clients" data-beats="5" data-in="wipe" data-ditto-theme="tide" data-ditto-mode="light" style="background: #1f5f6b; color: #f2f7f7">
+        <h1 style="left: 120px; top: 330px">Same agents.<br />Separate<br />memory.</h1>
+        <div data-lift="harbor-bakery" data-width="720" data-tilt="-2" data-at="0.3" style="left: 1050px; top: 190px"></div>
+        <div data-lift="okafor-estate" data-width="720" data-tilt="1.5" data-at="0.6" style="left: 1050px; top: 450px"></div>
+        <div data-lift="brightline-dental" data-width="720" data-tilt="-1" data-at="0.9" style="left: 1050px; top: 710px"></div>
+      </section>
+
+      <section data-scene="claude" data-beats="6" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 390px">Ask from<br />Claude.</h1>
+        <div data-lift="ask-claude" data-width="1000" data-tilt="-1.5" data-at="0.3" data-bands="space,agent,answer" style="left: 800px; top: 230px"></div>
+        <i data-event="answer" data-at="1.6"></i>
+      </section>
+
+      <section data-scene="answer" data-beats="6" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <div class="grid"></div>
+        <h1 style="left: 120px; top: 330px">That client’s<br />agent<br />answers.</h1>
+        <div data-lift="answer" data-width="730" data-tilt="2" data-at="0.3" style="left: 1060px; top: 60px"></div>
+        <i data-event="message" data-at="0.4"></i>
+      </section>
+
+      <section data-scene="software" data-beats="9" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 class="center" style="top: 110px">Software company? One team.</h1>
+        <p class="label" data-rise data-at="0.15" style="left: 190px; top: 350px">Dev</p>
+        <p class="label" data-rise data-at="2.0" style="left: 1030px; top: 350px">GTM</p>
+        <div data-lift="bug-triage" data-width="700" data-at="0.2" style="left: 190px; top: 450px"></div>
+        <div data-lift="code-review" data-width="700" data-at="0.4" style="left: 190px; top: 635px"></div>
+        <div data-lift="release-notes" data-width="700" data-at="0.6" style="left: 190px; top: 820px"></div>
+        <div data-lift="launch-lead" data-width="700" data-at="2.1" style="left: 1030px; top: 450px"></div>
+        <div data-lift="sales-ops" data-width="700" data-at="2.3" style="left: 1030px; top: 635px"></div>
+        <div data-lift="customer-success" data-width="700" data-at="2.5" style="left: 1030px; top: 820px"></div>
+      </section>
+
+      <section data-scene="chatgpt" data-beats="10" data-in="wipe" data-ditto-theme="tide" data-ditto-mode="dark">
+        <div class="grid"></div>
+        <h1 style="left: 120px; top: 330px">Ask<br />ChatGPT<br />what’s stuck.</h1>
+        <div data-lift="ask-chatgpt" data-width="860" data-tilt="1.5" data-at="0.3" data-bands="jira,slack,memory,answer" style="left: 970px; top: 170px"></div>
+        <i data-event="answer" data-at="2.6"></i>
+      </section>
+
+      <section data-scene="handoff" data-beats="6" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px">Then put<br />an agent<br />on it.</h1>
+        <div data-lift="handoff" data-width="710" data-tilt="-2" data-at="0.3" style="left: 1060px; top: 60px"></div>
+        <i data-event="success" data-at="0.5"></i>
+      </section>
+
+      <section data-scene="end" data-beats="8" data-in="fade" data-ditto-theme="tide" data-ditto-mode="light">
+        <img data-rise data-at="0.1" src="/icons/round/ditto-icon-512x512.png" alt="" style="position: absolute; left: 850px; top: 190px; width: 220px; border-radius: 50px" />
+        <h1 class="center" data-at="0.25" style="top: 440px; font-size: 168px">HeyDitto</h1>
+        <p class="center" data-rise data-at="0.6" style="top: 660px; font-size: 56px; font-weight: 600">Make a free account at heyditto.ai</p>
+      </section>
+    </main>
+  </body>
+</html>

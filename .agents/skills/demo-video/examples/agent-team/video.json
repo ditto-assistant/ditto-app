@@ -1,0 +1,57 @@
+{
+  "slug": "agent-team",
+  "output": "HeyDitto-One-Team-Of-Agents.mp4",
+  "film": {
+    "bpm": 105.3,
+    "mounts": {
+      "/brand/": "../../../../../public/assets/brand-kit",
+      "/icons/": "../../../../../public/icons"
+    }
+  },
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.42,
+    "similarity": 0.8,
+    "style": 0.15,
+    "speed": 1.04
+  },
+  "vo": {
+    "meet": "ChatGPT and Claude, meet my team of agents.",
+    "connect": "My Ditto has Slack, Jira, and my company's own tools.",
+    "law": "Say you run a law firm. Every client gets a Space, from one template.",
+    "clients": "Same agents. Separate memory.",
+    "claude": "Ask from Claude.",
+    "answer": "That client's agent answers.",
+    "software": "Or you run a software company. Dev and go-to-market, on one team.",
+    "chatgpt": "Ask ChatGPT what's blocking the launch. It checks Jira, Slack, and your memories.",
+    "handoff": "Then it hands the work to your launch agent.",
+    "end": "Hey Ditto. Make a free account at heyditto dot A I."
+  },
+  "captions": {
+    "end": "HeyDitto. Make a free account at heyditto.ai."
+  },
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -11,
+    "duckDb": -9,
+    "voiceEq": true,
+    "offset": 0.469,
+    "fadeIn": 0.02,
+    "fadeOut": 1.8
+  },
+  "sfx": { "palette": "soft", "gainDb": -5, "types": { "key": { "enabled": false } } },
+  "scenes": [
+    { "name": "meet", "vo": "meet", "voOffset": 0.3 },
+    { "name": "connect", "vo": "connect", "voOffset": 0.3 },
+    { "name": "law", "vo": "law", "voOffset": 0.3 },
+    { "name": "clients", "vo": "clients", "voOffset": 0.35 },
+    { "name": "claude", "vo": "claude", "voOffset": 0.35 },
+    { "name": "answer", "vo": "answer", "voOffset": 0.35 },
+    { "name": "software", "vo": "software", "voOffset": 0.3 },
+    { "name": "chatgpt", "vo": "chatgpt", "voOffset": 0.3 },
+    { "name": "handoff", "vo": "handoff", "voOffset": 0.35 },
+    { "name": "end", "vo": "end", "voOffset": 0.4 }
+  ]
+}

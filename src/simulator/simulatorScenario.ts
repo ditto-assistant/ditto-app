@@ -97,6 +97,10 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * @heydittoai/novelty-search and asks her Ditto about episode 100
  * (see scenarios/noveltySearch.ts).
  *
+ * `?scenario=agent-team-law` and `?scenario=agent-team-software` are a law firm
+ * with a Space per client and a software company with dev and go-to-market
+ * agents, for the "One team of agents" film (see scenarios/agentTeam.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -127,6 +131,8 @@ export type SimulatorScenario =
   | "publish-a-link"
   | "personality-read"
   | "novelty-search"
+  | "agent-team-law"
+  | "agent-team-software"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -154,6 +160,8 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "publish-a-link",
   "personality-read",
   "novelty-search",
+  "agent-team-law",
+  "agent-team-software",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

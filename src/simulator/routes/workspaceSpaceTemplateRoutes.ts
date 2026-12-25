@@ -7,6 +7,7 @@
  * into. Put "sk-" in a template's name or description to see the secret
  * refusal.
  */
+import { isAgentTeamLaw } from "../scenarios/agentTeam"
 import { isShareMemoryScenario } from "../scenarios/shareMemory"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 import { newApp } from "./workspaceGraphRoutes"
@@ -267,7 +268,81 @@ const plainContent = (): SimTemplateContent => ({
   connectorRequirements: [],
 })
 
-const seedTemplates = (): SimTemplate[] => [
+/** The law firm's template: every client Space starts from it. */
+const newClientContent = (): SimTemplateContent => {
+  const agent = (key: string, name: string, title: string) => ({
+    key,
+    name,
+    model: "auto",
+    toolAccess: "limited" as const,
+    toolCount: 5,
+    approvalToolCount: 1,
+    noteCount: 2,
+    safetyRuleCount: 2,
+    instructions: [{ title }],
+  })
+  const doc = (key: string, path: string, title: string, excerpt: string) => ({
+    key,
+    path,
+    title,
+    type: "markdown" as const,
+    bytes: 3100,
+    agentName: "Matter lead",
+    excerpt,
+  })
+  return {
+    agents: [
+      agent("agent-1", "Matter lead", "How we run a matter"),
+      agent("agent-2", "Contract review", "Clauses to flag"),
+      agent("agent-3", "Deadline tracker", "Court and notice dates"),
+      agent("agent-4", "Client updates", "House tone"),
+    ],
+    docs: [
+      doc(
+        "doc-1",
+        "intake.md",
+        "Intake checklist",
+        "Conflict check, engagement letter, key dates."
+      ),
+      doc(
+        "doc-2",
+        "review.md",
+        "Contract review guide",
+        "Flag renewal, liability and termination clauses first."
+      ),
+    ],
+    workflows: [
+      {
+        key: "wf-1",
+        name: "Weekly client update",
+        description: "Drafts the client's update for a lawyer to review.",
+        stepCount: 3,
+      },
+    ],
+    schedules: [],
+    connectorRequirements: [],
+  }
+}
+
+const seedTemplates = (): SimTemplate[] =>
+  isAgentTeamLaw()
+    ? [
+        {
+          id: "sim-template-new-client",
+          sourceAppID: "sim-law-client-template",
+          name: "New client",
+          description: "Four agents, the intake checklist and a weekly update.",
+          visibility: "company",
+          companyId: "sim-company",
+          latestVersion: 4,
+          retired: false,
+          updatedAt: "2026-12-14T09:00:00.000Z",
+          content: newClientContent(),
+        },
+      ]
+    : defaultTemplates()
+
+const defaultTemplates = (): SimTemplate[] => [
   {
     id: "sim-template-research",
     sourceAppID: "sim-research",

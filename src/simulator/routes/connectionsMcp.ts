@@ -11,6 +11,7 @@
 import { normalizeMcpServerURL } from "@/components/apps/officialMcpApps"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 import type { BrandedConnector } from "@/lib/brandedConnectorSchema"
+import { agentTeamMcpServer, isAgentTeamScenario } from "../scenarios/agentTeam"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 
@@ -311,6 +312,9 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
     DEFAULT_TOOLS
   )
 }
+
+// ?scenario=agent-team-*: the company's own server is already connected.
+if (isAgentTeamScenario()) createSimulatorMcpServer(agentTeamMcpServer())
 
 export const mcpServerRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/branded-connectors", () => ({

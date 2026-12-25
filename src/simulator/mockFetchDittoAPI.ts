@@ -176,6 +176,11 @@ import {
 } from "./scenarios/shareMemory"
 import { isNoveltySearchScenario } from "./scenarios/noveltySearch"
 import {
+  agentTeamCompanyName,
+  agentTeamJiraApp,
+  isAgentTeamScenario,
+} from "./scenarios/agentTeam"
+import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
   wideCsvContent,
@@ -2438,66 +2443,83 @@ type SimulatorConnection = {
 
 let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
   ? []
-  : [
-      {
-        id: "sim-connection-slack",
-        provider: "slack",
-        name: "riverastudio",
-        displayName: "Rivera Studio",
-        // Seeded in the NEEDS-ATTENTION state so the notification path has
-        // something to render; Settings -> Apps shows the matching label.
-        status: "error",
-        graphId: "app_slack_simulator",
-        agentId: "sim-agent-slack",
-        messageCount: 4821,
-        lastSyncedAt: simulatorTimestamp,
-        lastError: "Slack token expired. Reconnect to resume syncing.",
-        logoKey: "slack",
-        // The read-only branch of the native connector chat composer: canSend
-        // false renders the disabled bar carrying this hint, and sendMode
-        // "read_only" keeps the header status honest.
-        capabilities: {
-          canSend: false,
-          sendHint: "Reconnect Slack to enable sending",
-          sendMode: "read_only",
+  : isAgentTeamScenario()
+    ? [
+        {
+          id: "sim-connection-slack",
+          provider: "slack",
+          name: "team",
+          displayName: agentTeamCompanyName(),
+          status: "active",
+          graphId: "app_slack_simulator",
+          agentId: "sim-agent-slack",
+          messageCount: 4821,
+          lastSyncedAt: simulatorTimestamp,
+          lastError: "",
+          logoKey: "slack",
+          capabilities: { canSend: false, sendHint: "", sendMode: "read_only" },
         },
-      },
-      {
-        id: "sim-connection-telegram",
-        provider: "telegram",
-        name: "+15550100",
-        displayName: "Telegram (personal)",
-        status: "error",
-        graphId: "app_telegram_simulator",
-        agentId: "sim-agent-telegram",
-        messageCount: 1290,
-        lastSyncedAt: simulatorTimestamp,
-        lastError: "Session expired. Reconnect to keep syncing.",
-        logoKey: "telegram",
-        // Sends post from the user's own Telegram account.
-        capabilities: { canSend: true, sendHint: "", sendMode: "user" },
-      },
-      {
-        id: "sim-connection-discord",
-        provider: "discord",
-        name: "ditto-hq",
-        displayName: "Ditto HQ",
-        status: "active",
-        graphId: "app_discord_simulator",
-        agentId: "sim-agent-discord",
-        messageCount: 2210,
-        lastSyncedAt: simulatorTimestamp,
-        lastError: "",
-        logoKey: "discord",
-        // Discord sends go out through a bot webhook that posts as the user —
-        // the header status line labels that mechanism honestly.
-        capabilities: {
-          canSend: true,
-          sendHint: "Posts as you via a bot webhook",
-          sendMode: "webhook",
+      ]
+    : [
+        {
+          id: "sim-connection-slack",
+          provider: "slack",
+          name: "riverastudio",
+          displayName: "Rivera Studio",
+          // Seeded in the NEEDS-ATTENTION state so the notification path has
+          // something to render; Settings -> Apps shows the matching label.
+          status: "error",
+          graphId: "app_slack_simulator",
+          agentId: "sim-agent-slack",
+          messageCount: 4821,
+          lastSyncedAt: simulatorTimestamp,
+          lastError: "Slack token expired. Reconnect to resume syncing.",
+          logoKey: "slack",
+          // The read-only branch of the native connector chat composer: canSend
+          // false renders the disabled bar carrying this hint, and sendMode
+          // "read_only" keeps the header status honest.
+          capabilities: {
+            canSend: false,
+            sendHint: "Reconnect Slack to enable sending",
+            sendMode: "read_only",
+          },
         },
-      },
-    ]
+        {
+          id: "sim-connection-telegram",
+          provider: "telegram",
+          name: "+15550100",
+          displayName: "Telegram (personal)",
+          status: "error",
+          graphId: "app_telegram_simulator",
+          agentId: "sim-agent-telegram",
+          messageCount: 1290,
+          lastSyncedAt: simulatorTimestamp,
+          lastError: "Session expired. Reconnect to keep syncing.",
+          logoKey: "telegram",
+          // Sends post from the user's own Telegram account.
+          capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+        },
+        {
+          id: "sim-connection-discord",
+          provider: "discord",
+          name: "ditto-hq",
+          displayName: "Ditto HQ",
+          status: "active",
+          graphId: "app_discord_simulator",
+          agentId: "sim-agent-discord",
+          messageCount: 2210,
+          lastSyncedAt: simulatorTimestamp,
+          lastError: "",
+          logoKey: "discord",
+          // Discord sends go out through a bot webhook that posts as the user —
+          // the header status line labels that mechanism honestly.
+          capabilities: {
+            canSend: true,
+            sendHint: "Posts as you via a bot webhook",
+            sendMode: "webhook",
+          },
+        },
+      ]
 // workflow-questions (the demo video account): every app is healthy, so the
 // bell holds only what the video is about.
 if (largeSpaceAccountScenario() === "workflow-questions")
@@ -7593,7 +7615,12 @@ const handleSimulatorRequest = (
                 connectionStatus: "available" as const,
               }
         )
-      : established
+      : isAgentTeamScenario()
+        ? [
+            agentTeamJiraApp(),
+            ...established.filter((app) => app.slug === "gmail"),
+          ]
+        : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
     const filtered = catalog.map(withSimulatorComposioAliases).filter(
       (app) =>
