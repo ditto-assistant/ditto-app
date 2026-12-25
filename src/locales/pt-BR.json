@@ -6590,7 +6590,6 @@
   "Do not restore a prompt after its reply finishes": "Não restaure um prompt depois que a resposta dele terminar",
   "Do you want me to scan your inbox?": "Quer que eu analise sua caixa de entrada?",
   "Dock browser inside Ditto": "Encaixar o navegador dentro do Ditto",
-  "Dock the live view beside your chat": "Fixe a visualização em tempo real ao lado do seu chat",
   "Docked Ditto Browser": "Navegador do Ditto encaixado",
   "Docs": "Documentos",
   "Docs & tool reference": "Documentos e referência de ferramentas",
@@ -9748,7 +9747,6 @@
   "Keep your installed app up to date": "Mantenha o aplicativo instalado atualizado",
   "Keep your latest words in view": "Mantenha suas palavras mais recentes visíveis",
   "Keep your Library sort order": "Manter a ordem de classificação da sua Biblioteca",
-  "Keep your live computer close by": "Mantenha seu computador em tempo real por perto",
   "Keep your main conversation together": "Mantenha sua conversa principal em um só lugar",
   "Keep your message draft focused": "Mantenha o foco no rascunho da sua mensagem",
   "Keep your message when you’re offline": "Mantenha sua mensagem quando estiver offline",
@@ -10995,7 +10993,6 @@
   "Microsoft account linked.": "Conta da Microsoft vinculada.",
   "Midnight": "Meia-noite",
   "Minimize": "Minimizar",
-  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "Minimize um computador em tempo real para uma faixa acima do campo de composição, com uma miniatura, o status e controles para reabri-lo ou devolver o controle. Abra a visualização para fixá-la ao lado do chat em telas largas, acima do chat em telas mais estreitas ou em tela cheia no celular.",
   "Minimize chat": "Minimizar chat",
   "Minimize live view": "Minimizar a visualização ao vivo",
   "Minimum {0} · Refresh by {1}": "Mínimo {0} · Atualizar até {1}",
@@ -16102,7 +16099,7 @@
   "Shared across this app's connections. Review spending and revoke access in Settings → Apps.": "Compartilhado entre as conexões deste app. Revise os gastos e revogue o acesso em Configurações → Apps.",
   "Shared agent": "Agente compartilhado",
   "Shared agent with {{who}}": "Agente compartilhado com {{who}}",
-  "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser.": "Os artefatos compartilhados agora usam uma aba compacta em vez de um banner grande. Em navegadores dentro do app, artefatos longos rolam dentro da página para que você possa lê-los sem perder seu lugar no navegador.",
+  "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser.": "Os artefatos compartilhados agora usam uma aba compacta em vez de um banner grande. Em navegadores integrados ao app, artefatos longos rolam dentro da página para que você possa lê-los sem perder seu lugar no navegador.",
   "Shared by {{name}}": "Compartilhado por {{name}}",
   "Shared by {0}": "Compartilhado por {0}",
   "Shared by @{{handle}}": "Compartilhado por @{{handle}}",
@@ -21117,5 +21114,8 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Dock the live view beside your chat": "Fixe a visualização em tempo real ao lado do seu chat",
+  "Keep your live computer close by": "Mantenha seu computador em tempo real por perto",
+  "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": "Minimize um computador em tempo real para uma faixa acima do campo de composição, com uma miniatura, o status e controles para reabri-lo ou devolver o controle. Abra a visualização para fixá-la ao lado do chat em telas largas, acima do chat em telas mais estreitas ou em tela cheia no celular."
 }
