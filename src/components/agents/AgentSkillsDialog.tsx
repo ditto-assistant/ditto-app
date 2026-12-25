@@ -30,6 +30,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { T } from "@/i18n"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -52,6 +53,7 @@ export function AgentSkillsDialog(props: {
     view: null,
   })
   const [selected, setSelected] = createSignal(-1)
+  let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
   const [source, setSource] = createSignal("")
@@ -219,6 +221,8 @@ export function AgentSkillsDialog(props: {
     }
   }
   const requestClose = async () => {
+    // A submitted save cannot be discarded while it is in flight.
+    if (save.isPending) return
     if ((await discardAllowed()) && sameScope()) props.onClose()
   }
   const reload = async () => {
@@ -249,6 +253,7 @@ export function AgentSkillsDialog(props: {
       onOpenChange={(open) => !open && requestClose()}
     >
       <DialogContent
+        hideCloseButton={save.isPending}
         class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
         data-testid="agent-skills-dialog"
       >
@@ -291,7 +296,13 @@ export function AgentSkillsDialog(props: {
             <h3 class="font-semibold">
               <T>Agent skills</T>
             </h3>
-            <div class="flex flex-wrap gap-2" aria-label="Saved skills">
+            <div
+              ref={(el) => {
+                skillList = el
+              }}
+              class="flex flex-wrap gap-2"
+              aria-label="Saved skills"
+            >
               <For each={draft.view?.skills}>
                 {(skill, index) => (
                   <Button
@@ -369,13 +380,25 @@ export function AgentSkillsDialog(props: {
                 </label>
                 <Button
                   variant="outline"
-                  onClick={() => {
+                  onClick={(event) => {
                     const index = selected()
+                    const focused =
+                      document.activeElement === event.currentTarget
                     setDraft((draft) => {
                       draft.view!.skills.splice(index, 1)
                     })
                     setSelected(-1)
                     setDirty(true)
+                    setMessage("")
+                    // Prefer the next skill, then the previous, or New skill if empty.
+                    if (focused)
+                      scheduleRestoreFocusIfDropped(() => {
+                        const buttons = skillList?.querySelectorAll("button")
+                        if (!buttons) return
+                        return buttons[
+                          Math.max(0, Math.min(index, buttons.length - 2))
+                        ]
+                      })
                   }}
                 >
                   <T>Remove skill</T>
@@ -463,7 +486,11 @@ export function AgentSkillsDialog(props: {
           >
             <T>Reload saved skills</T>
           </Button>
-          <Button variant="outline" onClick={requestClose}>
+          <Button
+            variant="outline"
+            disabled={save.isPending}
+            onClick={requestClose}
+          >
             <T>Close</T>
           </Button>
           <Button
