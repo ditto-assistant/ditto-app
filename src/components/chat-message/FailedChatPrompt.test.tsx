@@ -18,6 +18,11 @@ import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { onErrorFeedbackRequest } from "@/lib/errors/errorFeedback"
 import FailedChatPrompt from "./FailedChatPrompt"
 
+const retried = vi.hoisted(() => ({ again: false }))
+vi.mock("@/lib/retryFailedTurn", () => ({
+  failedAgainAfterRetry: () => retried.again,
+}))
+
 const toast = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -71,6 +76,7 @@ vi.mock("@/hooks/useUser", async (importOriginal) => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  retried.again = false
   resetNotificationsForTest()
   resetErrorInboxForTest()
 })
@@ -164,6 +170,22 @@ describe("FailedChatPrompt", () => {
     ))
     expect(screen.getByText("Response failed")).toBeInTheDocument()
     expect(screen.queryByText("Not sent")).not.toBeInTheDocument()
+  })
+
+  it("says a repeated failure may not be temporary and still offers Retry", () => {
+    retried.again = true
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.getByText(/It failed again/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
   })
 
   it("offers a provider-key recovery for 401 without rendering the raw provider payload", () => {
@@ -443,7 +465,7 @@ describe("FailedChatPrompt", () => {
     // output on rows written before the backend sanitized it) never renders.
     expect(
       screen.getByText(
-        "Your message is saved. Try again, or send feedback if it keeps happening."
+        "This may be temporary. Your message is saved, so you can try again."
       )
     ).toBeInTheDocument()
     expect(

@@ -29230,6 +29230,18 @@
       "hash": "b54cab7679179bcf",
       "source": "Your memories are saved. Their topics will appear here when they are ready. This view checks for updates automatically."
     },
+    "This may be temporary. Your message is saved, so you can try again.": {
+      "hash": "d8c6d46d98d5d89c",
+      "source": "This may be temporary. Your message is saved, so you can try again."
+    },
+    "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved.": {
+      "hash": "2ec3f93d24e4923a",
+      "source": "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+    },
+    "This message no longer needs a retry.": {
+      "hash": "79cdbe6dfab88c64",
+      "source": "This message no longer needs a retry."
+    },
     "Your message is saved. Try again, or send feedback if it keeps happening.": {
       "hash": "87687ffd55013154",
       "source": "Your message is saved. Try again, or send feedback if it keeps happening."

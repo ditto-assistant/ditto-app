@@ -31,6 +31,7 @@ import {
 } from "@/lib/errors"
 import { orgSpendLimitsURL } from "@/lib/orgSpendLimits"
 import { openProviderKeys } from "@/lib/providerKeys"
+import { failedAgainAfterRetry } from "@/lib/retryFailedTurn"
 import { formatChatTimestamp } from "@/lib/time"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
@@ -140,6 +141,13 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       },
       t
     )
+  )
+  // A plain retry did not clear it, so stop suggesting that waiting will.
+  const failedAgain = createMemo(
+    () =>
+      failure().retryable &&
+      failure().reportable &&
+      failedAgainAfterRetry(props.message)
   )
   // A failed card stays in the thread until it is retried or dismissed, so it
   // can be reported weeks later. The report carries when the turn failed, not
@@ -283,7 +291,13 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                         ),
                         { provider: providerName() }
                       )
-                    : failure().message}
+                    : failedAgain()
+                      ? t(
+                          msg(
+                            "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+                          )
+                        )
+                      : failure().message}
               </p>
             </CardContent>
 

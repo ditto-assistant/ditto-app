@@ -323,7 +323,7 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
-import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -1162,32 +1162,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!topic || !messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    // Retry re-runs the same turn in place. Reset its live row (keeping the
-    // prompt) so the new attempt streams into it, not after the previous
-    // attempt's error text. Done before sending: the `queued` frame can remove
-    // the failed card before the ack resolves, and while the turn is still
-    // failed the timeline hides this row anyway.
-    const promptText = row.content.replaceAll("\u200b", "").trim()
-    conversationHistory.restartCommandMessage(
-      promptText ? [{ type: "text", content: promptText }] : [],
-      activeThreadId() ?? null,
-      graph.kgID,
-      messageID
-    )
-    const result = await retryChatQueueMessage({
+    await retryFailedTurn({
+      event: row,
       client: chatSocket.client(),
+      queryClient,
+      conversation: conversationHistory,
       topic,
       agentID,
+      sessionID: activeThreadId() ?? null,
       graphID: graph.kgID,
-      messageID,
-      allowRestFallback: true,
     })
-    if (result.event) {
-      queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(graph.kgID, agentID),
-        (state) => applyQueueMessageEvent(state, agentID, result.event!)
-      )
-    }
   }
 
   // Persistent card selection is account + graph scoped, while action receipts
