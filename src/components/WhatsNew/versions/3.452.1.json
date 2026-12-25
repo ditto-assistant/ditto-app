@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep long chats responsive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Type and stream replies smoothly",
+          "description": "Long conversations now stay more responsive as you type and receive replies, even when they contain many messages."
+        }
+      ]
+    },
+    {
+      "title": "Clearer instruction editing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Skip saving edits you undo",
+          "description": "If you change Instructions & style and then restore the last saved settings, Ditto recognizes that there’s nothing left to save."
+        }
+      ]
+    }
+  ]
+}

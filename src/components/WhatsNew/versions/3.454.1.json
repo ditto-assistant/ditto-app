@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up computer approval with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer guidance for approval codes",
+          "description": "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted."
+        }
+      ]
+    }
+  ]
+}

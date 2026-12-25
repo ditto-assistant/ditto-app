@@ -8,7 +8,7 @@ const styles = readFileSync(
 )
 
 const cornerRule = () => {
-  const start = styles.indexOf(".shell-stage:has(")
+  const start = styles.indexOf(".shell-stage:where(")
   expect(start).toBeGreaterThan(-1)
   return styles.slice(start, styles.indexOf("{", start))
 }

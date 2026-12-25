@@ -20248,7 +20248,9 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 @media (max-width: 1023px) {
   html
     .product-shell
-    .chat-feed-container:has(.connector-composer)
+    .chat-feed-container:where(
+      :not(:has(> .chat-feed-surface-stack > .chat-card-stage))
+    ):has(.connector-composer)
     .mobile-command-region {
     border-top: 0;
     border-radius: 0;

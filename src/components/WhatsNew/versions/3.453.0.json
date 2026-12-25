@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Clearer model choices in Ditto Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand model availability",
+          "description": "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model."
+        }
+      ]
+    },
+    {
+      "title": "Browse shared artifacts with less clutter",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Navigate shared artifacts more easily",
+          "description": "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser."
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,18 @@
   var pausedNotice = stage
     .closest(".artifact-view")
     .querySelector("[data-artifact-links-paused]")
+  // A click inside the frame only reaches this document as lost focus.
+  var info = stage
+    .closest(".artifact-view")
+    .querySelector(".artifact-info > details")
+  window.addEventListener("blur", function () {
+    info.open = false
+  })
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || !info.open) return
+    info.open = false
+    info.querySelector("summary").focus()
+  })
   var paused = false
   var confirmed = false
   var restoreFrameFocus = false

@@ -76,6 +76,11 @@ const setBrowserMinimized = (next: boolean) => {
   browserAutoExpanded = false
   setBrowserMinimizedSignal(next)
 }
+/**
+ * Whether the person is driving the live computer, or watching Ditto drive it.
+ * Watching keeps stray clicks out of Ditto's work.
+ */
+const [browserUserControl, setBrowserUserControl] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
@@ -309,7 +314,11 @@ const requestLocalComputerLiveView = (target: RequestedLocalComputer) => {
   setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
-const requestBrowser = (session?: BrowserSession) => {
+const requestBrowser = (
+  session?: BrowserSession,
+  options: { control?: boolean } = {}
+) => {
+  setBrowserUserControl(options.control === true)
   setRequestedLocalComputer(undefined)
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
@@ -326,6 +335,7 @@ const closeBrowser = () => {
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setRequestedLocalComputer(undefined)
+  setBrowserUserControl(false)
   setBrowserAutoOpenSuppressed(true)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
@@ -333,6 +343,10 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
   const alreadyOpen = browserOpen()
   const typing = isUserActivelyTyping()
+  // Control belongs to the session it was taken on, not to the next one.
+  if (session?.id !== requestedBrowserSession()?.id) {
+    setBrowserUserControl(false)
+  }
   applyRequestedBrowserSession(session, true)
   if (!isUserPresent()) {
     // Nobody is watching: show that the agent is on the computer without
@@ -888,6 +902,8 @@ export {
   browserOpen,
   browserMinimized,
   setBrowserMinimized,
+  browserUserControl,
+  setBrowserUserControl,
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
