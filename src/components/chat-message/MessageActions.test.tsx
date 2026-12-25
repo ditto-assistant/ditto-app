@@ -246,6 +246,26 @@ describe("MessageActions - More menu", () => {
     expect(within(dialog).getByText("Total tokens")).toBeInTheDocument()
   })
 
+  it("explains high token use from an info button, not in the feed", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} highInputTokens={84_000} />
+    ))
+    expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Why long chats cost more" })
+    )
+    const note = await screen.findByRole("dialog")
+    expect(note).toHaveTextContent(
+      `This reply used ${(84_000).toLocaleString()} input tokens. Long chats can cost more`
+    )
+  })
+
+  it("has no info button when token use is ordinary", () => {
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    expect(screen.queryByTestId("message-usage-hint")).toBeNull()
+  })
+
   it("says in More how Ditto tuned an Auto reply", async () => {
     render(() => (
       <MessageActions
