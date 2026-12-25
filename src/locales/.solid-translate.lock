@@ -4094,14 +4094,6 @@
       "hash": "d20a4476a0a85978",
       "source": "Generating…"
     },
-    "Get a {{label}} API key": {
-      "hash": "c5424ddbe538c056",
-      "source": "Get a {{label}} API key"
-    },
-    "Get a {{label}} API key (opens docs)": {
-      "hash": "c33a8df1ba7835a6",
-      "source": "Get a {{label}} API key (opens docs)"
-    },
     "GitHub App installation failed: {{error}}": {
       "hash": "bb342ab300c44f7b",
       "source": "GitHub App installation failed: {{error}}"
@@ -9058,6 +9050,10 @@
       "hash": "8a3d184bbfd08659",
       "source": "Your Prompt"
     },
+    "Your provider keys don't run any {{provider}} models.": {
+      "hash": "3cb810f4a69fe0f4",
+      "source": "Your provider keys don't run any {{provider}} models."
+    },
     "Your public files live under this handle.": {
       "hash": "69beb5ea45132066",
       "source": "Your public files live under this handle."
@@ -10341,6 +10337,10 @@
     "No tool-capable models match your search.": {
       "hash": "0567b869443c8b84",
       "source": "No tool-capable models match your search."
+    },
+    "No tool-capable {{provider}} models are available right now.": {
+      "hash": "8a6390401f31abb4",
+      "source": "No tool-capable {{provider}} models are available right now."
     },
     "No tools available": {
       "hash": "0ec9813e343bb4e3",
@@ -45025,6 +45025,14 @@
     "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections.": {
       "source": "For accounts with app suggestions, Home recommends apps based on your memories and the work you do with Ditto, helping you discover relevant connections.",
       "hash": "a9277b1fcf989fbf"
+    },
+    "Get an API key for {{label}}": {
+      "hash": "edaac2a310e2aea8",
+      "source": "Get an API key for {{label}}"
+    },
+    "Get an API key for {{label}} (opens docs)": {
+      "hash": "3ab374c5fcb41a40",
+      "source": "Get an API key for {{label}} (opens docs)"
     },
     "Get answers grounded in your memories": {
       "source": "Get answers grounded in your memories",
@@ -83761,6 +83769,10 @@
     "Paste files into the composer": {
       "source": "Paste files into the composer",
       "hash": "9708ad485a81ccfc"
+    },
+    "Picking a model needs Pro or your own provider key. Add a key to pick the models it runs, or upgrade to Pro to pick any model.": {
+      "hash": "29a846d3818db55b",
+      "source": "Picking a model needs Pro or your own provider key. Add a key to pick the models it runs, or upgrade to Pro to pick any model."
     },
     "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.": {
       "source": "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them.",
