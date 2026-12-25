@@ -1121,7 +1121,10 @@ export class PixelModel {
   private softSkin(color: string) {
     let skin = this.softSkins.get(color)
     if (!skin) {
-      skin = this.toon(false, { value: new THREE.Color(tone(color, 0.55)) })
+      // Black only catches a little light, or its edges look grey.
+      const black = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.05
+      const rim = new THREE.Color(tone(color, black ? 0.12 : 0.55))
+      skin = this.toon(false, { value: rim })
       skin.color.set(color)
       this.softSkins.set(color, skin)
     }
