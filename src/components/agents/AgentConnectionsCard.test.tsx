@@ -401,6 +401,42 @@ describe("Apps connected to your memory: chat apps (DITTO-2804)", () => {
 describe("connection edit ownership", () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it.each(["keyboard", "moved", "pointer"])(
+    "restores dropped focus only after a successful keyboard save (%s)",
+    async (action) => {
+      const { setGrants } = setup()
+      setGrants({
+        data: {
+          grants: [
+            { ...grant, scope: "mcp:read" },
+            { ...grant, scope: "mcp:read", id: "second", name: "Work laptop" },
+          ],
+        },
+      })
+      const saved = Promise.withResolvers<void>()
+      mocks.update.mockReturnValueOnce(saved.promise)
+      render(() => <AgentConnectionsCard />)
+      const edit = () =>
+        screen.getByRole("button", { name: "Edit Work laptop" })
+      await fireEvent.click(edit(), { detail: 1 })
+      const save = screen.getByRole("button", { name: "Save" })
+      save.focus()
+      await fireEvent.click(save, { detail: action === "pointer" ? 1 : 0 })
+      const first = screen.getByRole("button", { name: "Edit Claude Desktop" })
+      if (action === "moved") first.focus()
+      await new Promise(requestAnimationFrame)
+      expect(save).toBeInTheDocument()
+      saved.resolve()
+      await saved.promise
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(save).not.toBeInTheDocument()
+      if (action === "keyboard") expect(edit()).toHaveFocus()
+      if (action === "moved") expect(first).toHaveFocus()
+      if (action === "pointer") expect(edit()).not.toHaveFocus()
+    }
+  )
+
   it.each(["switch", "reopen", "continue"])(
     "preserves the new draft after a late save (%s)",
     async (action) => {

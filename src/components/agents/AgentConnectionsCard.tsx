@@ -277,7 +277,7 @@ const AgentConnectionsCard: Component = () => {
     setEditNewAgentName("")
   }
 
-  const saveEdit = async (row: ConnectionRow) => {
+  const saveEdit = async (event: MouseEvent, row: ConnectionRow) => {
     if (!row.grant) return
     // Creating the agent can outlive this editor, even when reopening the same row.
     const revision = editRevision
@@ -311,6 +311,7 @@ const AgentConnectionsCard: Component = () => {
       if (selection === NEW_AGENT_ID) setEditAgent(agentId)
       return
     }
+    handOffFocus(event, row)
     setEditing(null)
   }
 
@@ -519,7 +520,7 @@ const AgentConnectionsCard: Component = () => {
                       <div class="flex gap-2">
                         <Button
                           size="sm"
-                          onClick={() => void saveEdit(row)}
+                          onClick={(event) => void saveEdit(event, row)}
                           disabled={
                             updateGrant.isPending || createAgent.isPending
                           }
