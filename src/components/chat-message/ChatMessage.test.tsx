@@ -1272,40 +1272,6 @@ describe("compact conversation metadata", () => {
     ).not.toBe(0)
   })
 
-  it.each([
-    [32_000, true, true],
-    [31_999, true, false],
-    [80_000, false, false],
-  ] as const)(
-    "shows a cost hint for %i input tokens, latest=%s",
-    (inputTokens, latest, visible) => {
-      render(() => (
-        <ChatMessage
-          outputParts={[
-            { type: "text", content: "Here are the results." },
-            {
-              type: "token_usage",
-              content: JSON.stringify({
-                inputTokens,
-                outputTokens: 50,
-                model: "test",
-                agentTurns: 3,
-                costCredits: 100,
-                billed: true,
-                costAvailable: true,
-              }),
-            },
-          ]}
-          timestamp={new Date()}
-          isUser={false}
-          isLatestMessagePair={latest}
-          menuProps={{ id: "search-answer" }}
-        />
-      ))
-      expect(!!screen.queryByText(/Long chats can cost more/)).toBe(visible)
-    }
-  )
-
   it("shows remembered sources without an inline verification pill", () => {
     render(() => (
       <ChatMessage

@@ -800,14 +800,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     (hasContent() || props.isOptimistic || showUnknownResponse())
   const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
   const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
-  // Usage totals include repeated input across tool calls. Show what the
-  // last reply used without treating it as a quote for the next message.
-  const highInputUsage = createMemo(() => {
-    if (!props.isLatestMessagePair || isStreaming() || !usageInMenu()) return
-    const usage = responseUsage()
-    if (usage && (usage.billed || usage.byok) && usage.inputTokens >= 32_000)
-      return usage.inputTokens
-  })
   // The agent has started on the reply: anything beyond the memories Ditto
   // recalled for it and its usage.
   const agentStarted = createMemo(() =>
@@ -1525,19 +1517,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               />
                             )}
                           </Show>
-                        </Show>
-                        <Show when={highInputUsage()}>
-                          {(tokens) => (
-                            <p class="not-prose mt-2 text-xs leading-relaxed text-muted-foreground">
-                              <T>
-                                This reply used{" "}
-                                <Var>{tokens().toLocaleString()}</Var> input
-                                tokens. Long chats can cost more because earlier
-                                messages and tool results may be sent again.
-                                Start a new chat to leave this history behind.
-                              </T>
-                            </p>
-                          )}
                         </Show>
                       </div>
                     </CardContent>
