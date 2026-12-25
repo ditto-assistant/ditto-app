@@ -1320,6 +1320,11 @@ export default function BotSidebar(props: {
                       />
                       <span class="home-pin__caption">
                         <span class="home-pin__name">{agentName(agent())}</span>
+                        <Show when={isWorking(agent())}>
+                          <span class="sr-only">
+                            {" · " + t(msg("Working"))}
+                          </span>
+                        </Show>
                         <NeedsYou agent={agent()} />
                         <UnreadCount agent={agent()} />
                       </span>
@@ -1753,6 +1758,12 @@ export default function BotSidebar(props: {
                                   }
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
+                                  mood={
+                                    activeChatEmote(
+                                      agent().kgId || null,
+                                      mainThreadOf(agent())
+                                    )?.mood
+                                  }
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">

@@ -9,6 +9,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
@@ -139,6 +140,7 @@ class FakeIntersectionObserver {
 
 let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
+  resetChatEmotes()
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
   mocks.hasNextPage = false
@@ -184,6 +186,44 @@ afterEach(() => {
 })
 
 describe("StudioRail", () => {
+  it("keeps Main and custom agent moods live and scoped in the collapsed rail", () => {
+    setAgents([
+      agent({ id: "main:space-qa", kind: "main", name: "", kgId: "space-qa" }),
+      agent({
+        id: "romanee",
+        kind: "chat",
+        name: "Romanee",
+        kgId: "space-qa",
+        mainThreadId: "thread-romanee",
+      }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    expect(faces()).toEqual(["calm", "calm"])
+
+    applyChatEmoteEvent("main:space-qa", "another-space", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee-side", "space-qa", {
+      mood: "celebrate",
+    })
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+
+    // Main has no explicit thread id; use its Space-scoped canonical fallback.
+    applyChatEmoteEvent("main:space-qa", "space-qa", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "sleepy" })
+    flush()
+    expect(faces()).toEqual(["joy", "sleepy"])
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy"])
+    resetChatEmotes()
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+  })
+
   it("lists Ditto, the chat apps and the agents as named, badged icons", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })

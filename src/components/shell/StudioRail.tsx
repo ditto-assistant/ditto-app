@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
+import { activeChatEmote } from "@/lib/chatEmote"
 import {
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
@@ -487,6 +488,9 @@ function RailAgents(props: {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
+              mood={
+                activeChatEmote(main().kgId || null, mainThreadOf(main()))?.mood
+              }
             />
           </RailItem>
         )}
@@ -594,6 +598,10 @@ function RailAgents(props: {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
+              mood={
+                activeChatEmote(agent().kgId || null, mainThreadOf(agent()))
+                  ?.mood
+              }
             />
           </RailItem>
         )}
