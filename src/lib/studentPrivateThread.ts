@@ -10,6 +10,32 @@ const [activeStudentSpaceKgID, setActiveStudentSpaceKgID] = createSignal<
 >(null)
 const [privateCacheVersion, setPrivateCacheVersion] = createSignal(0)
 
+// Pause only the automatic redirect from the route where the student chose
+// an agent. Finishing an older request must not release a newer selection.
+const [selection, setSelection] = createSignal<{
+  kgID: string
+  thread: string | null | undefined
+} | null>(null)
+
+export function beginStudentThreadSelection(
+  kgID: string,
+  thread: string | null | undefined
+) {
+  const pending = { kgID, thread }
+  setSelection(pending)
+  return () => {
+    setSelection((current) => (current === pending ? null : current))
+  }
+}
+
+export function studentThreadSelectionPending(
+  kgID: string | undefined,
+  thread: string | null | undefined
+) {
+  const current = selection()
+  return !!current && current.kgID === kgID && current.thread === thread
+}
+
 export function syncActiveStudentSpaceKgID(kgID: string | null): void {
   setActiveStudentSpaceKgID(kgID)
 }
@@ -250,6 +276,7 @@ export function invalidateStudentPrivateThreadQueries(
  * the same student Space never disables the shared-thread guard.
  */
 export function clearStudentPrivateThreadCache(): void {
+  setSelection(null)
   resolvedPrivateThreads.clear()
   inFlightPrivateThreads.clear()
   setPrivateCacheVersion((v) => v + 1)

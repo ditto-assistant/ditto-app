@@ -36,6 +36,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
 import {
   activeGraphIsStudent,
+  beginStudentThreadSelection,
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
@@ -694,7 +695,15 @@ export default function BotSidebar(props: {
   let atClick = ""
   // A private thread can finish loading long after the scheduled open runs.
   let openGeneration = 0
+  let finishSelection: (() => void) | undefined
+  let disposed = false
   const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
+    finishSelection?.()
+    // The redirect can settle before the scheduled open, especially on mobile.
+    const kg = isStudent() && kgID()
+    finishSelection = kg
+      ? beginStudentThreadSelection(kg, threads.activeThreadId())
+      : undefined
     openGeneration++
     pendingOpen = open
     atClick = navigationState()
@@ -721,6 +730,7 @@ export default function BotSidebar(props: {
           // clears.
           queueMicrotask(() => clearPendingPixelStage(token))
         } else {
+          finishSelection?.()
           clearPendingPixelStage(token)
           const active = agents().find(isActive)
           announceSidebarBurrowIfSwitching(
@@ -735,6 +745,7 @@ export default function BotSidebar(props: {
   // Any other open from this pane supersedes a pending agent open;
   // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
+    finishSelection?.()
     openGeneration++
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
@@ -745,6 +756,8 @@ export default function BotSidebar(props: {
     clearPendingPixelStage(token)
   }
   onCleanup(() => {
+    disposed = true
+    finishSelection?.()
     openGeneration++
     cancelPendingOpen?.()
     if (pendingStageToken !== undefined) {
@@ -813,6 +826,7 @@ export default function BotSidebar(props: {
         if (existing) {
           threads.registerThreadMetadata(existing, [agent])
           surfaces.openThread(existing.id)
+          finishSelection?.()
           props.onNavigate?.()
           if (switchingAgent && focusComposerOnAgentSwitch()) {
             compose?.focusMainInput()
@@ -821,32 +835,35 @@ export default function BotSidebar(props: {
         }
         if (currentKg) {
           const generation = openGeneration
-          void ensureStudentPrivateThread(currentKg, agent.id).then((res) => {
-            if (
-              generation !== openGeneration ||
-              navigationState() !== atClick ||
-              !isStudent() ||
-              kgID() !== currentKg
-            )
-              return
-            if (!res.ok) {
-              notifyError(res.err, t, {
-                operation: t(msg("Couldn't open this chat")),
-                where: "Sidebar",
-              })
-              return
-            }
-            threads.registerThreadMetadata(res.ok, [agent])
-            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
-            surfaces.openThread(res.ok.id)
-            props.onNavigate?.()
-            if (switchingAgent && focusComposerOnAgentSwitch()) {
-              compose?.focusMainInput()
-            }
-          })
+          const finish = finishSelection
+          void ensureStudentPrivateThread(currentKg, agent.id)
+            .then((res) => {
+              if (disposed || !isStudent() || kgID() !== currentKg) return
+              if (!res.ok) {
+                notifyError(res.err, t, {
+                  operation: t(msg("Couldn't open this chat")),
+                  where: "Sidebar",
+                })
+                return
+              }
+              if (
+                generation !== openGeneration ||
+                navigationState() !== atClick
+              )
+                return
+              threads.registerThreadMetadata(res.ok, [agent])
+              invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+              surfaces.openThread(res.ok.id)
+              props.onNavigate?.()
+              if (switchingAgent && focusComposerOnAgentSwitch()) {
+                compose?.focusMainInput()
+              }
+            })
+            .finally(finish)
           return
         }
       }
+      finishSelection?.()
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [

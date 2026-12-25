@@ -10,7 +10,10 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { clearStudentPrivateThreadCache } from "@/lib/studentPrivateThread"
+import {
+  clearStudentPrivateThreadCache,
+  ensureStudentPrivateThread,
+} from "@/lib/studentPrivateThread"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioSidebar from "./StudioSidebar"
@@ -408,6 +411,52 @@ describe("Student Space UI and private thread routing", () => {
       expect(mocks.notifyError).toHaveBeenCalled()
     })
     expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("keeps a rail selection ahead of an earlier coach redirect", async () => {
+    const coach = Promise.withResolvers<{ ok: Session }>()
+    const choice = Promise.withResolvers<{ ok: Session }>()
+    mocks.agents.push({
+      ...coachAgent,
+      id: "other",
+      name: "Tutor",
+      mainThreadId: "other-main",
+    })
+    mocks.openThread.mockImplementation((id) => {
+      mocks.activeThreadId = id
+    })
+    mocks.createChatAgentThread
+      .mockReturnValueOnce(coach.promise)
+      .mockReturnValueOnce(choice.promise)
+    renderHook(() => useStudentSpaceThreadRedirect())
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Tutor" }))
+    expect(mocks.createChatAgentThread).toHaveBeenCalledTimes(2)
+    coach.resolve({ ok: privateCoachSession })
+    // Await the same deduplicated request as the redirect.
+    await ensureStudentPrivateThread(mocks.kgID, coachAgent.id)
+    flush()
+    choice.resolve({
+      ok: { ...privateCoachSession, id: "private-other", agentId: "other" },
+    })
+    await waitFor(() => expect(mocks.openThread).toHaveBeenCalled())
+    flush()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-other")
   })
 
   it("auto-redirects a student landing on a shared main thread to their private thread", async () => {

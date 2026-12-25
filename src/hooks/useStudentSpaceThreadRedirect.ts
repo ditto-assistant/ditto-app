@@ -13,6 +13,7 @@ import {
   invalidateStudentPrivateThreadQueries,
   pickStudentTargetAgent,
   shouldRedirectStudentThread,
+  studentThreadSelectionPending,
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 
@@ -49,8 +50,13 @@ export function useStudentSpaceThreadRedirect(): void {
       agents: threads.sidebarAgents(),
       sessions: threads.sessions(),
       uid: auth.user()?.uid,
+      selecting: studentThreadSelectionPending(
+        activeGraph().kgID,
+        threads.activeThreadId()
+      ),
     }),
-    ({ graph, surface, activeThreadId, agents, sessions, uid }) => {
+    ({ graph, surface, activeThreadId, agents, sessions, uid, selecting }) => {
+      const seq = ++redirectSeq
       if (!uid || !graph.ready || !graph.kgID || !activeGraphIsStudent(graph)) {
         return
       }
@@ -58,7 +64,7 @@ export function useStudentSpaceThreadRedirect(): void {
         untrack(() => surfaces.openPrimary("chats"))
         return
       }
-      if (surface !== "chat" && surface !== "new-chat") {
+      if (selecting || (surface !== "chat" && surface !== "new-chat")) {
         return
       }
       if (
@@ -89,7 +95,6 @@ export function useStudentSpaceThreadRedirect(): void {
         return
       }
 
-      const seq = ++redirectSeq
       const kgID = graph.kgID
       const expectedThread = activeThreadId
       void ensureStudentPrivateThread(kgID, targetAgent.id).then((res) => {
@@ -97,6 +102,7 @@ export function useStudentSpaceThreadRedirect(): void {
         const currentGraph = untrack(activeGraph)
         const currentThread = untrack(threads.activeThreadId)
         if (
+          studentThreadSelectionPending(kgID, expectedThread) ||
           !currentGraph.ready ||
           currentGraph.kgID !== kgID ||
           !activeGraphIsStudent(currentGraph) ||

@@ -18,6 +18,7 @@ import {
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
 import {
+  beginStudentThreadSelection,
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
@@ -212,7 +213,11 @@ function RailAgents(props: {
 
   // A private thread can finish loading after a newer selection or unmount.
   let openGeneration = 0
+  let finishSelection: (() => void) | undefined
+  let disposed = false
   onCleanup(() => {
+    disposed = true
+    finishSelection?.()
     openGeneration++
   })
   const studentScopeKg = (agent: ChatAgent): string | undefined =>
@@ -247,6 +252,7 @@ function RailAgents(props: {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    finishSelection?.()
     const generation = ++openGeneration
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     if (isStudent()) {
@@ -264,26 +270,29 @@ function RailAgents(props: {
       if (kg) {
         const surface = mainSurface()
         const thread = threads.activeThreadId()
-        void ensureStudentPrivateThread(kg, agent.id).then((res) => {
-          if (
-            generation !== openGeneration ||
-            mainSurface() !== surface ||
-            threads.activeThreadId() !== thread ||
-            !isStudent() ||
-            studentScopeKg(agent) !== kg
-          )
-            return
-          if (!res.ok) {
-            notifyError(res.err, t, {
-              operation: t(msg("Couldn't open this chat")),
-              where: "Sidebar",
-            })
-            return
-          }
-          threads.registerThreadMetadata(res.ok, [agent])
-          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
-          surfaces.openThread(res.ok.id)
-        })
+        const finish = beginStudentThreadSelection(kg, thread)
+        finishSelection = finish
+        void ensureStudentPrivateThread(kg, agent.id)
+          .then((res) => {
+            if (disposed || !isStudent() || studentScopeKg(agent) !== kg) return
+            if (!res.ok) {
+              notifyError(res.err, t, {
+                operation: t(msg("Couldn't open this chat")),
+                where: "Sidebar",
+              })
+              return
+            }
+            if (
+              generation !== openGeneration ||
+              mainSurface() !== surface ||
+              threads.activeThreadId() !== thread
+            )
+              return
+            threads.registerThreadMetadata(res.ok, [agent])
+            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+            surfaces.openThread(res.ok.id)
+          })
+          .finally(finish)
         return
       }
     }

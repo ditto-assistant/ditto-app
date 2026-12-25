@@ -66,7 +66,12 @@ vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
   ensureStudentPrivateThread: vi.fn(),
 }))
 
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
+}))
 const mocks = vi.hoisted(() => ({
+  notifyError: vi.fn(),
   agents: (() => []) as () => ChatAgent[],
   pending: false,
   error: false,
@@ -3055,6 +3060,37 @@ describe("BotSidebar", () => {
     )
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("reports a failed private thread after navigating within the same Space", async () => {
+    const first = Promise.withResolvers<{ err: Error }>()
+    vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    mocks.activeThreadId = "recent"
+    const err = new Error("Could not open private chat")
+    first.resolve({ err })
+    await first.promise
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      err,
+      expect.anything(),
+      expect.objectContaining({ where: "Sidebar" })
+    )
+    expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
   it("ignores a late private thread after a newer agent click", async () => {
