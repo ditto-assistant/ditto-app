@@ -873,7 +873,7 @@ async function assertSimulatorAppSmoke(page) {
     } else {
       await page.getByRole("button", { name: "Tools" }).first().click()
       await page
-        .getByRole("menuitem", { name: `${label} on this Mac`, exact: true })
+        .getByRole("button", { name: `${label} on this Mac`, exact: true })
         .first()
         .click()
     }

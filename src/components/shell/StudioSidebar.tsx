@@ -280,6 +280,7 @@ function StudioDesktopSidebar(props: {
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const courseShowing = useCourseHomeShowing()
+  const [toolsHost, setToolsHost] = createSignal<HTMLElement>()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -347,8 +348,13 @@ function StudioDesktopSidebar(props: {
           >
             <BrandIcon name="search" />
           </button>
-          <Launcher onNavigate={props.onNavigate} />
+          <Launcher
+            inline={{ host: toolsHost }}
+            onNavigate={props.onNavigate}
+          />
         </header>
+        {/* Tools opens here, above Ditto, and moves the pane down. */}
+        <div ref={setToolsHost} class="studio-panel-tools" />
         <Show
           when={
             isStudent() &&
