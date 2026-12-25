@@ -70,10 +70,14 @@ async function buildEngine() {
     execFileSync("tar", ["-xzf", archive, "-C", unpack, "cmux-cua"])
     // The upstream cmux-branded name activates host-specific identity checks.
     // This independently launched helper owns Ditto's bundle and TCC identity.
-    fs.copyFileSync(
+    // The archive is universal; ship only the slice this app can run.
+    execFileSync("/usr/bin/lipo", [
       path.join(unpack, "cmux-cua"),
-      path.join(contents, "MacOS", "DittoComputerUse")
-    )
+      "-thin",
+      process.arch === "arm64" ? "arm64" : "x86_64",
+      "-output",
+      path.join(contents, "MacOS", "DittoComputerUse"),
+    ])
   } finally {
     fs.rmSync(unpack, { recursive: true, force: true })
   }
