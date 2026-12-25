@@ -27,9 +27,9 @@ describe("Pixel heads", () => {
 
   it("makes way for hats without hiding a shape's ears", () => {
     // These have nothing else that would clash with a hat.
-    for (const shape of ["mushroom", "sprout", "pineapple"] as const)
+    for (const shape of ["alien", "mushroom", "sprout", "pineapple"] as const)
       expect(extrasFor(pathOf(shape)).every((e) => e.crown)).toBe(true)
-    for (const shape of ["bunny", "bear", "alien"] as const)
+    for (const shape of ["bunny", "bear"] as const)
       expect(extrasFor(pathOf(shape)).every((e) => e.ear)).toBe(true)
   })
 
