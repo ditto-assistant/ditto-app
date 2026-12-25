@@ -70,6 +70,11 @@ const page = z.object({
   asOf: z.string().optional(),
 })
 type Row = z.infer<typeof row>
+/** Run requests together. Wait for all, so none outlives the device lock. */
+async function together<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
+  await Promise.allSettled([a, b])
+  return [await a, await b]
+}
 function advance(seen: Set<string>, next: string) {
   if (next && seen.has(next)) throw new Error("Stalled")
   seen.add(next)
@@ -85,9 +90,46 @@ type Ctx = {
   current: () => boolean
 }
 const model = "openai/gpt-4.1-mini"
+/** Rows held in memory, unsaved, while many pages are being copied. */
+const MIN_BATCH_ROWS = 1024
+const MAX_BATCH_ROWS = 4096
 /** How many excerpts leave the device when the owner allows server ordering. */
 const CANDIDATES = 20
 const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
+
+/** What recall may search in one record, or null for any other record. */
+const versionOf = (m: LocalMemory) => m.updatedAt + ":" + m.deviceId
+function recallSource(m: LocalMemory): RecallSource | null {
+  const { id } = m
+  const version = versionOf(m)
+  if (id.startsWith("about-you:v1:")) {
+    const f = MemoryFactSchema.parse(m.value)
+    return { id, version, text: [f.topic, f.entity, f.value].join(" ") }
+  }
+  if (id.startsWith(prefix)) {
+    const v = row.parse(m.value)
+    if (id !== prefix + v.id) throw new Error("Inconsistent record")
+    return {
+      id,
+      version,
+      text: [v.title, v.description, v.prompt, v.response]
+        .filter(Boolean)
+        .join("\n"),
+    }
+  }
+  if (id.startsWith(turnPrefix)) {
+    const turn = exchange.safeParse(m.value)
+    if (turn.success)
+      return {
+        id,
+        version,
+        text: turn.data.question + "\n" + turn.data.answer,
+      }
+  }
+  return null
+}
+/** Records are replaced, never edited, so each one is checked only once. */
+const checked = new WeakMap<LocalMemory, RecallSource | null>()
 
 /**
  * Everything recall may search: saved facts, copied memories and earlier chat
@@ -102,33 +144,12 @@ export function recallSources(
   const sources: RecallSource[] = []
   for (const m of records) {
     if (m.namespaceId !== ns || m.deleted || skip.has(m.id)) continue
-    const version = m.updatedAt + ":" + m.deviceId
-    if (m.id.startsWith("about-you:v1:")) {
-      const f = MemoryFactSchema.parse(m.value)
-      sources.push({
-        id: m.id,
-        version,
-        text: [f.topic, f.entity, f.value].join(" "),
-      })
-    } else if (m.id.startsWith(prefix)) {
-      const v = row.parse(m.value)
-      if (m.id !== prefix + v.id) throw new Error("Inconsistent record")
-      sources.push({
-        id: m.id,
-        version,
-        text: [v.title, v.description, v.prompt, v.response]
-          .filter(Boolean)
-          .join("\n"),
-      })
-    } else if (m.id.startsWith(turnPrefix)) {
-      const turn = exchange.safeParse(m.value)
-      if (turn.success)
-        sources.push({
-          id: m.id,
-          version,
-          text: turn.data.question + "\n" + turn.data.answer,
-        })
+    let source = checked.get(m)
+    if (source === undefined) {
+      source = recallSource(m)
+      checked.set(m, source)
     }
+    if (source) sources.push(source)
   }
   return sources
 }
@@ -224,13 +245,40 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
     await pushMemories({ ...ctx, kgId, ops, now: () => now })
   }
+  /**
+   * Collects rows from several pages before each push, because every push
+   * seals the whole vault on this device again. As the vault grows, so do the
+   * batches, and an interrupted copy repeats no more than it had saved.
+   */
+  const batches = (records: LocalMemory[]) => {
+    let waiting: LogicalOp[] = []
+    let saved = records.length
+    const flush = async () => {
+      const ops = waiting
+      waiting = []
+      await push(ops, records)
+      saved += ops.length
+    }
+    return {
+      flush,
+      async add(ops: LogicalOp[]) {
+        waiting.push(...ops)
+        if (
+          waiting.length >=
+          Math.min(MAX_BATCH_ROWS, Math.max(MIN_BATCH_ROWS, saved))
+        )
+          await flush()
+      },
+    }
+  }
   const canonicalRow = (value: unknown) => JSON.stringify(row.parse(value))
 
   async function migrate(progress: (n: number) => void) {
-    return withDeviceLock(ctx.uid, async () => {
+    await withDeviceLock(ctx.uid, async () => {
       const records = await sync()
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
+      const batch = batches(records)
       const asOf = await list("", async (rows) => {
         const ops: LogicalOp[] = []
         for (const r of rows) {
@@ -242,9 +290,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
             ops.push({ id, value: r })
         }
-        await push(ops, records)
+        await batch.add(ops)
         progress(expected.size)
       })
+      await batch.flush()
       // Until the switch the cloud is the original, so a row it dropped after
       // an interrupted attempt is dropped here too.
       await push(
@@ -287,6 +336,9 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       check()
       if (!result.enabled) throw new Error("Activation paused")
     })
+    // The conversation opens next, and its first question needs every memory
+    // read. Start now, while the owner is still here.
+    void warmUp()
   }
 
   /**
@@ -294,14 +346,18 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
    * what they added or changed since the last copy into the vault. Call with
    * the device lock held.
    */
-  async function copyChanges(full: boolean, progress?: (n: number) => void) {
-    const records = await sync()
+  async function copyChanges(
+    records: LocalMemory[],
+    full: boolean,
+    progress?: (n: number) => void
+  ) {
     const known = new Map(records.map((r) => [r.id, r]))
     const listed = new Set<string>()
     const since = full
       ? ""
       : ((await ctx.store.loadState(ctx.uid)).recallCopiedAt ?? "")
     let copied = 0
+    const batch = batches(records)
     const asOf = await list(since, async (rows) => {
       const ops: LogicalOp[] = []
       for (const r of rows) {
@@ -313,10 +369,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
           ops.push({ id, value: r })
       }
-      await push(ops, records)
+      await batch.add(ops)
       copied += ops.length
       progress?.(listed.size)
     })
+    await batch.flush()
     const missing = imported(records).filter((r) => !listed.has(r.id))
     // Every listing ends with all current facts. One that is gone was replaced
     // by a newer fact, so the old one must not be recalled any more.
@@ -342,8 +399,9 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   /** Copy everything new or changed, and report what the cloud no longer has. */
   async function refresh(progress?: (n: number) => void) {
     return withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      return copyChanges(true, progress)
+      const [on, records] = await together(read(), sync())
+      if (!on) throw new Error("Migration required")
+      return copyChanges(records, true, progress)
     })
   }
   /** Remove copied memories from every trusted device. */
@@ -357,9 +415,27 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           .map((r) => ({ id: r.id, value: null, deleted: true })),
         records
       )
+      await ctx.store.writeVectors?.(ctx.uid, null)
     })
   }
-  const search = createRecallIndex()
+  const { search, prepare } = createRecallIndex({
+    load: async () => (await ctx.store.readVectors?.(ctx.uid)) ?? null,
+    // A memory may have been removed, here or in another tab, while its vector
+    // was worked out. Under the lock nothing changes between check and write.
+    save: (pack) =>
+      withDeviceLock(ctx.uid, async () => {
+        if (!ctx.store.writeVectors) return
+        const current = new Map<string, string>()
+        for (const m of await ctx.store.readMemories(ctx.uid))
+          if (m.namespaceId === ns && !m.deleted)
+            current.set(m.id, versionOf(m))
+        check()
+        await ctx.store.writeVectors(
+          ctx.uid,
+          pack((id, version) => current.get(id) === version)
+        )
+      }),
+  })
   /** Whether this device may send excerpts to the server to be ordered. */
   async function serverOrder(allow?: boolean) {
     return withDeviceLock(ctx.uid, async () => {
@@ -392,20 +468,41 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     }
     return found.slice(0, LIMIT)
   }
-  async function history(thread = "main") {
-    return withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      try {
-        await copyChanges(false)
-      } catch (error) {
-        // The conversation is still readable. The next open copies again.
+  /**
+   * The conversation as this device has it. New cloud memories are copied
+   * after it is returned, with the device lock still held, so a question asked
+   * meanwhile waits for them.
+   */
+  function history(thread = "main") {
+    return new Promise<Turn[]>((resolve, reject) => {
+      withDeviceLock(ctx.uid, async () => {
+        const [on, rows] = await together(read(), sync())
+        if (!on) throw new Error("Migration required")
+        const turns = allTurns(rows, ns)
         check()
-        console.warn("Sovereign Memory: copy postponed", errorName(error))
-      }
-      const rows = await sync()
-      check()
-      return transcript(rows, ns, thread)
+        resolve(inThread(turns, thread))
+        try {
+          await copyChanges(rows, false)
+          // The model is on this device once a question has been asked.
+          if (turns.length) void warmUp()
+        } catch (error) {
+          // The conversation is still readable. The next open copies again.
+          console.warn("Sovereign Memory: copy postponed", errorName(error))
+        }
+      }).catch(reject)
     })
+  }
+  /** Get the search ready while the owner reads and types. */
+  async function warmUp() {
+    try {
+      const { loadEmbedder } = await import("./modelLoader")
+      const embed = await loadEmbedder()
+      check()
+      const rows = await ctx.store.readMemories(ctx.uid)
+      await prepare(recallSources(rows, ns), embed, check)
+    } catch (error) {
+      console.warn("Sovereign Memory: search not ready yet", errorName(error))
+    }
   }
   /** The best passages for each query, best first, for a scheduled search. */
   async function find(queries: string[]) {
@@ -422,6 +519,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       return [...texts]
     })
   }
+  /**
+   * `onAnswer` gets the answer as soon as it arrives. The turn is saved when
+   * the returned promise resolves, not before.
+   */
   async function ask(
     question: string,
     thread = "main",
@@ -447,9 +548,12 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       await ctx.store.saveState(ctx.uid, state)
       guard()
     }
+    // Asked now to save a round trip, and required before anything is sent.
+    const policy = getSovereignHybridPolicy(model)
+    policy.catch(() => {})
     const prepared = await withDeviceLock(ctx.uid, async () => {
-      if (!(await read())) throw new Error("Migration required")
-      const rows = await sync()
+      const [on, rows] = await together(read(), sync())
+      if (!on) throw new Error("Migration required")
       guard()
       const turns = transcript(rows, ns, thread)
       // Reconcile only unacknowledged local writes or the exact signed remote
@@ -495,7 +599,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     guard()
     if (prepared.saved) return prepared.saved
     const request = prepared.request
-    await getSovereignHybridPolicy(model)
+    await policy
     guard()
     // Ask again right before sending: the owner may have just turned it off.
     request.passages =
@@ -513,6 +617,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
     guard()
     if ("approval" in result) throw new ApprovalRequired(result.approval.query)
+    onAnswer?.(result.answer)
     return withDeviceLock(ctx.uid, async () => {
       const rows = await sync()
       guard()
@@ -543,7 +648,6 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       if (!saved.some((turn) => turn.id === id))
         throw new Error("Sync unavailable")
       if (!remoteOperation) await acknowledge(id)
-      onAnswer?.(result.answer)
       return saved
     })
   }

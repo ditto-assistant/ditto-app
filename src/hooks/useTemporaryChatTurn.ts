@@ -119,9 +119,11 @@ const CARRIED_DOCUMENT_TYPES = new Set<string>([
   "text/markdown",
   "text/csv",
   "application/json",
+  "text/vtt",
+  "application/x-subrip",
 ])
 
-/** Markdown and CSV attached in earlier, finished turns of this chat. */
+/** Text documents attached in earlier, finished turns of this chat. */
 export function temporaryChatCarriedDocuments(
   messages: readonly TemporaryChatMessage[]
 ): PromptV2Content[] {
@@ -181,7 +183,14 @@ function uploadPart(
   upload: TemporaryUpload,
   kind: "image" | "file"
 ): PromptV2Content {
-  if (kind === "image") return { type: "image", content: upload.url }
+  if (kind === "image")
+    return {
+      type: "image",
+      content: upload.url,
+      ...(upload.originalFilename && {
+        originalFilename: upload.originalFilename,
+      }),
+    }
   return {
     type: upload.contentType as PromptContentType,
     content: upload.url,

@@ -1,9 +1,17 @@
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
+  type FileNotification,
   getNotificationPreferences,
+  getUnreadNotificationCount,
   type InboxRow,
   InboxRowSchema,
   listNotifications,
@@ -20,6 +28,7 @@ import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
+import { getActiveAuth } from "@/lib/firebase"
 import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
@@ -391,6 +400,89 @@ const [inboxStatus, setInboxStatus] = createSignal<
 >("ready")
 export { inboxStatus }
 
+const INBOX_PAGE_SIZE = 50
+/** Pages the inbox query reads. Grows only while the full view is open. */
+let inboxPages = 1
+const [hasOlderNotifications, setHasOlderNotifications] = createSignal(false)
+const [olderNotificationsStatus, setOlderNotificationsStatus] = createSignal<
+  "idle" | "loading" | "error"
+>("idle")
+export { hasOlderNotifications, olderNotificationsStatus }
+
+type InboxSnapshot = {
+  items: InboxRow[]
+  nextBefore: string
+  olderUnread: number
+  requestedAt: number
+}
+
+/**
+ * Read every loaded page again, so a poll keeps the older pages and still
+ * drops rows dismissed on another device.
+ */
+async function fetchInbox(uid: string): Promise<InboxSnapshot> {
+  // `requestedAt` lets the store keep rows that reached it (a socket frame,
+  // a just-filed error) after this request left, which this list cannot
+  // contain yet (DITTO-3823).
+  const requestedAt = Date.now()
+  const pages = inboxPages
+  const rows = new Map<string, InboxRow>()
+  let nextBefore = ""
+  for (let page = 0; page < pages; page += 1) {
+    const list = await listNotifications(INBOX_PAGE_SIZE, nextBefore)
+    for (const row of list.items) {
+      // Page one also carries older rows that still need a decision. Keep that
+      // copy: only it says the decision is open.
+      if (!rows.has(row.id)) rows.set(row.id, row)
+    }
+    nextBefore = list.nextBefore
+    if (!nextBefore) break
+  }
+  const items = [...rows.values()]
+  let olderUnread = 0
+  if (nextBefore) {
+    const loadedUnread = items.filter(
+      (row) => !row.read && !row.readAt && !row.id.startsWith("pending:")
+    ).length
+    try {
+      const { count } = await getUnreadNotificationCount()
+      olderUnread = Math.max(0, count - loadedUnread)
+    } catch (error) {
+      // The list is still good. Keep the last known remainder instead of
+      // making the badge drop and come back.
+      console.error("Failed to count unread notifications:", error)
+      olderUnread =
+        queryClient.getQueryData<InboxSnapshot>([...notificationInboxKey, uid])
+          ?.olderUnread ?? 0
+    }
+  }
+  return { items, nextBefore, olderUnread, requestedAt }
+}
+
+/** Load the next page of older notifications into the list. */
+export async function loadOlderNotifications(): Promise<void> {
+  if (untrack(olderNotificationsStatus) === "loading") return
+  setOlderNotificationsStatus("loading")
+  inboxPages += 1
+  try {
+    await queryClient.refetchQueries(
+      { queryKey: notificationInboxKey, type: "active" },
+      { throwOnError: true }
+    )
+    setOlderNotificationsStatus("idle")
+  } catch (error) {
+    console.error("Failed to load older notifications:", error)
+    inboxPages = Math.max(1, inboxPages - 1)
+    setOlderNotificationsStatus("error")
+  }
+}
+
+/** Closing the full view goes back to polling the newest page only. */
+export function forgetOlderNotifications(): void {
+  inboxPages = 1
+  setOlderNotificationsStatus("idle")
+}
+
 /**
  * Loads the durable feed into the notification store and installs the
  * read-sync the store calls when entries are marked seen.
@@ -406,13 +498,7 @@ export function useNotificationInbox() {
 
   const query = useQuery(() => ({
     queryKey: [...notificationInboxKey, authUser()?.uid ?? ""],
-    // `requestedAt` lets the store keep rows that reached it (a socket frame,
-    // a just-filed error) after this request left, which this list cannot
-    // contain yet (DITTO-3823).
-    queryFn: async () => {
-      const requestedAt = Date.now()
-      return { ...(await listNotifications(50)), requestedAt }
-    },
+    queryFn: () => fetchInbox(authUser()?.uid ?? ""),
     enabled: !!authUser()?.uid,
     // Decisions can expire or be answered elsewhere without another alert.
     staleTime: 0,
@@ -450,10 +536,16 @@ export function useNotificationInbox() {
   )
 
   const markRead = useMutation(() => ({
-    mutationFn: async (serverIds: string[]) => {
+    mutationFn: async ({
+      serverIds,
+      everything,
+    }: {
+      serverIds: string[]
+      everything: boolean
+    }) => {
       // read-all is one request instead of N; worth the branch because opening
       // the bell on a busy account otherwise fires a dozen POSTs at once.
-      if (serverIds.length > 5) {
+      if (everything || serverIds.length > 5) {
         await markAllRead()
         return
       }
@@ -506,9 +598,12 @@ export function useNotificationInbox() {
         setNotificationReadSync(null)
         return
       }
-      setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
+      setNotificationReadSync((serverIds, options) =>
+        markRead.mutate({ serverIds, everything: !!options?.everything })
+      )
       return () => {
         setNotificationReadSync(null)
+        forgetOlderNotifications()
       }
     }
   )
@@ -548,6 +643,8 @@ export function useNotificationInbox() {
       }
     },
     ({ success, uid, inboxData, decidableData }) => {
+      // Another account, or signed out: the last one's history is not ours.
+      if (!inboxData) setHasOlderNotifications(false)
       if (!success) return
       // Invalidating either query can re-run this effect with the same settled
       // snapshot. Reapplying that old list would erase a socket row and its peek
@@ -578,8 +675,12 @@ export function useNotificationInbox() {
         inboxEntries(rows, uid, decidableData, t),
         // A snapshot persisted before requestedAt existed is of unknown age:
         // treat it as older than anything that arrived since (0).
-        { requestedAt: inboxData?.requestedAt ?? 0 }
+        {
+          requestedAt: inboxData?.requestedAt ?? 0,
+          olderUnread: inboxData?.olderUnread ?? 0,
+        }
       )
+      setHasOlderNotifications(!!inboxData?.nextBefore)
     }
   )
 
@@ -595,7 +696,14 @@ export function useNotificationInbox() {
  * the write closes that window.
  */
 export function refreshNotificationInbox(): void {
-  void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+  void refetchNotificationInbox()
+}
+
+/** `refreshNotificationInbox`, resolving once the mounted inbox has refetched. */
+function refetchNotificationInbox(): Promise<void> {
+  const inbox = queryClient.invalidateQueries({
+    queryKey: notificationInboxKey,
+  })
   // The open-approvals set too: a decision does not change the notification
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
@@ -604,6 +712,42 @@ export function refreshNotificationInbox(): void {
   // and the agent that parked a call is the one that was just active, so the
   // directory's first page is enough.
   void refreshAgentDirectoryHeads(queryClient)
+  return inbox
+}
+
+/**
+ * Refresh the inbox and return one row from `uid`'s page in the realtime
+ * frame's shape, or undefined when that page does not hold it. A redacted
+ * device push carries only the row's id, so this is where its sender and text
+ * come from. Only the receiving account's page is read: account switching
+ * keeps the other accounts' pages in the cache.
+ */
+export async function refreshInboxNotification(
+  id: string,
+  uid: string
+): Promise<FileNotification | undefined> {
+  const queryKey = [...notificationInboxKey, uid]
+  const findRow = (page: { items?: InboxRow[] } | undefined) =>
+    page?.items?.find((item) => item.id === id)
+
+  await refetchNotificationInbox().catch(() => undefined)
+  let row = findRow(queryClient.getQueryData(queryKey))
+  // Invalidating only refetches a page something is watching. At a cold start
+  // the push can beat the inbox to its first subscription, so ask for the page
+  // directly. The request carries the signed-in account's token, so never make
+  // it under another account's key.
+  if (!row && getActiveAuth().currentUser?.uid === uid) {
+    row = findRow(
+      await queryClient
+        .fetchQuery({
+          queryKey,
+          queryFn: () => fetchInbox(uid),
+          staleTime: 0,
+        })
+        .catch(() => undefined)
+    )
+  }
+  return row ? normalizeInboxRow(row) : undefined
 }
 
 /**

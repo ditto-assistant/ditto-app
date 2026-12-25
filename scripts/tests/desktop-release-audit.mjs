@@ -111,7 +111,7 @@ for (const [snippet, reason] of [
     "select the staged snapshot node_modules explicitly so electron-builder does not drop @heyditto/cli and @lydell/node-pty",
   ],
   [
-    'config.asarUnpack = ["node_modules/**"]',
+    'config.asarUnpack = [\n  "node_modules/**",',
     "unpack staged node_modules beside app.asar",
   ],
 ])

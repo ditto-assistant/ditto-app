@@ -277,6 +277,31 @@ describe("ComposerRichEditor", () => {
     expect(field!.value).toBe("copied label")
   })
 
+  it("inserts the text of copied cells that come with a picture of them", () => {
+    let field: ComposerTextElement | undefined
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+      />
+    ))
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    const flavors: Record<string, string> = {
+      "text/plain": "Name Qty",
+      "text/html": "<table><tr><td>Name</td><td>Qty</td></tr></table>",
+    }
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        files: [new File(["x"], "image.png", { type: "image/png" })],
+        items: [],
+        getData: (type: string) => flavors[type] ?? "",
+      },
+    })
+    field!.dispatchEvent(event)
+    expect(field!.value).toBe("Name Qty")
+  })
+
   it("scrolls to newest dictated and end-typed text, pauses on user scroll-up, and leaves short prompts untouched", () => {
     let field: ComposerTextElement | undefined
     const scrollFollow = createComposerScrollFollow()

@@ -1,4 +1,5 @@
 import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
+import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
 import { flush } from "solid-js"
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => true,
@@ -97,6 +98,7 @@ import {
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -127,6 +129,7 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
+  threadsFolded: false,
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
   returnFromSettings: vi.fn(),
@@ -139,6 +142,7 @@ const mocks = vi.hoisted(() => ({
     artifactId: string
     agentId: string
     artifact: null
+    inChatDetails?: boolean
   } | null,
   closeFilePreview: vi.fn(),
   openFiles: vi.fn(),
@@ -480,7 +484,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => false,
+  useFeature: (flag: string) => () =>
+    flag === "fold_threads" && mocks.threadsFolded,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
@@ -698,6 +703,47 @@ describe("Shell desktop sidebar", () => {
     vi.clearAllMocks()
     mocks.openPrimary.mockReset()
   })
+
+  it.each([
+    { threadsFolded: false, stage: undefined, canOpen: true },
+    { threadsFolded: true, stage: undefined, canOpen: false },
+    { threadsFolded: false, stage: "chat", canOpen: false },
+    { threadsFolded: false, stage: "connect", canOpen: true },
+  ])(
+    "routes desktop New Chat through the shell with $threadsFolded folded and stage $stage",
+    ({ threadsFolded, stage, canOpen }) => {
+      let command: ((value: "new-chat" | "settings") => void) | undefined
+      const stageKey = "ditto:onboarding-stage:user-1"
+      if (stage) window.localStorage.setItem(stageKey, stage)
+      mocks.threadsFolded = threadsFolded
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        onCommand: (listener: typeof command) => {
+          command = listener
+          return () => {
+            command = undefined
+          }
+        },
+      })
+      try {
+        const view = render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+        flush()
+
+        expect(command).toBeDefined()
+        command?.("new-chat")
+        command?.("settings")
+
+        expect(mocks.openNewChat).toHaveBeenCalledTimes(canOpen ? 1 : 0)
+        expect(mocks.openSettings).toHaveBeenCalledOnce()
+        view.unmount()
+        expect(command).toBeUndefined()
+      } finally {
+        vi.unstubAllGlobals()
+        mocks.threadsFolded = false
+        window.localStorage.removeItem(stageKey)
+      }
+    }
+  )
 
   it("finishes an active desktop edge drag when switching to mobile and can resize again", async () => {
     const storageKey = "ditto.v2.desktopSidebarWidth"
@@ -1339,6 +1385,68 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("builds the chat hidden behind the phone home only after home lists its agents", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      const main = document.getElementById("main-content")
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+
+      setMobileHomeListed(true)
+      flush()
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      const chat = await screen.findByText("Chat canvas")
+      expect(document.getElementById("main-content")).toBe(main)
+
+      // Leaving home shows the chat that is already there.
+      announceSurfaceNavigation()
+      flush()
+      expect(screen.getByText("Chat canvas")).toBe(chat)
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("builds the chat at once when the phone home is left before it lists agents", () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      announceSurfaceNavigation()
+      flush()
+      expect(screen.getByText("Chat canvas")).toBeInTheDocument()
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("builds the chat behind the phone home even if the agents never load", () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    setMobileHomeListed(false)
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    vi.useFakeTimers()
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.queryByText("Chat canvas")).toBeNull()
+      vi.advanceTimersByTime(1500)
+      flush()
+      expect(screen.getByText("Chat canvas")).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("returns to the mobile Agents home screen on hardware/browser Back instead of cycling through chats", async () => {
     setIsDesktop(false)
     setMainSurface("chat")
@@ -1878,6 +1986,43 @@ describe("Shell desktop sidebar", () => {
     expect(mocks.closeFilePreview).toHaveBeenCalledOnce()
   })
 
+  it("names a chat attachment's preview and returns focus to the attachment on Escape", async () => {
+    mocks.mainSurface = "chat"
+    render(() => {
+      const { viewArtifact } = useArtifactViewer()
+      return (
+        <Shell
+          chatFeed={
+            <button
+              type="button"
+              onClick={() => {
+                mocks.previewTarget = {
+                  artifactId: "note.md",
+                  agentId: "agent-1",
+                  artifact: null,
+                  inChatDetails: true,
+                }
+                viewArtifact("note.md", "agent-1")
+              }}
+            >
+              Open note
+            </button>
+          }
+        />
+      )
+    })
+    const attachment = screen.getByRole("button", { name: "Open note" })
+    attachment.focus()
+    await fireEvent.click(attachment)
+    const pane = await screen.findByRole("region", { name: "File preview" })
+    const close = await within(pane).findByRole("button", {
+      name: "Back to files",
+    })
+    close.focus()
+    await fireEvent.keyDown(close, { key: "Escape" })
+    await waitFor(() => expect(document.activeElement).toBe(attachment))
+  })
+
   it("keeps the file preview over the same chat when the viewport narrows", async () => {
     mocks.mainSurface = "chat"
     mocks.previewTarget = {
@@ -2306,6 +2451,18 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
+  it("leaves focus alone at startup, when no details were open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    const trigger = screen.getByRole("button", { name: /, chat details$/ })
+    // The return of focus is queued as a microtask.
+    await Promise.resolve()
+    expect(trigger).not.toHaveFocus()
+    expect(document.body).toHaveFocus()
+  })
+
   it.each([true, false])(
     "dismisses header details with Escape and restores the trigger on desktop=%s",
     async (desktop) => {
@@ -2433,6 +2590,67 @@ describe("Shell desktop sidebar", () => {
       else document.documentElement.dataset.interfaceInput = previousInput
     }
   })
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "keeps chat details open through clipboard fallback on desktop=%s copied=%s",
+    async (desktop, copied) => {
+      const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+        navigator,
+        "clipboard"
+      )
+      const execDescriptor = Object.getOwnPropertyDescriptor(
+        document,
+        "execCommand"
+      )
+      let copiedText = ""
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: undefined,
+      })
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: () => {
+          copiedText = (document.activeElement as HTMLTextAreaElement).value
+          return copied
+        },
+      })
+      try {
+        mocks.mainSurface = "chat"
+        setIsDesktop(desktop)
+        render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+        await fireEvent.click(
+          screen.getByRole("button", { name: /, chat details$/ })
+        )
+        const pane = await screen.findByRole("region", { name: "Chat details" })
+        pane.focus()
+        const { copyTextToClipboard } = await import("@/lib/clipboard")
+        expect(await copyTextToClipboard("file contents fixture")).toBe(copied)
+        flush()
+        expect(copiedText).toBe("file contents fixture")
+        expect(rightSidebarOpen()).toBe(true)
+        expect(pane).toHaveFocus()
+        expect(
+          document.querySelector('textarea[readonly][contenteditable="true"]')
+        ).toBeNull()
+        const composer = screen.getByRole("textbox", { name: "Draft" })
+        composer.focus()
+        await waitFor(() => expect(rightSidebarOpen()).toBe(false))
+        expect(composer).toHaveFocus()
+      } finally {
+        if (clipboardDescriptor)
+          Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+        else Reflect.deleteProperty(navigator, "clipboard")
+        if (execDescriptor)
+          Object.defineProperty(document, "execCommand", execDescriptor)
+        else delete (document as Partial<Document>).execCommand
+      }
+    }
+  )
 
   it.each(["pointer", "focus"] as const)(
     "dismisses header details when %s moves to the conversation without stealing focus",
@@ -3035,8 +3253,13 @@ describe("Shell desktop sidebar", () => {
       const trigger = within(header).getByRole("button", {
         name: /, chat details$/,
       })
-      // The title is the inspector's control; there is no separate info icon.
+      // The title is the inspector's control; its info icon is a hint inside
+      // it, not a button of its own.
       expect(header.querySelectorAll(".header-title-pill")).toHaveLength(1)
+      expect(trigger.querySelector(".header-title-info")).toHaveAttribute(
+        "aria-hidden",
+        "true"
+      )
       expect(header.querySelector(".studio-context-toggle")).toBeNull()
       expect(header.querySelector(".v2-studio-contact")).toBeNull()
       expect(trigger).toHaveAttribute("aria-expanded", "false")

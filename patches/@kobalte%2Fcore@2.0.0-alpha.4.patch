@@ -151,7 +151,7 @@ diff --git a/dist/menu-sub-trigger/BX4woq38.js b/dist/menu-sub-trigger/BX4woq38.
  import { createHideOutside } from "@solid-primitives/interaction";
  import { createPreventScroll } from "@solid-primitives/scroll";
  //#region src/menubar/menubar-context.tsx
-@@ -619,23 +619,57 @@
+@@ -619,23 +619,59 @@
  	const isRootModalContent = () => {
  		return context.parentMenuContext() == null && optionalMenubarContext === void 0 && rootContext.isModal();
  	};
@@ -200,6 +200,8 @@ diff --git a/dist/menu-sub-trigger/BX4woq38.js b/dist/menu-sub-trigger/BX4woq38.
  		onInitialFocus: (event) => {
 -			if (optionalMenubarContext === void 0) mergedProps.onOpenAutoFocus?.(event);
 +			if (optionalMenubarContext === void 0) runOpenAutoFocus(event);
++			const content = ref();
++			if (content && document.activeElement !== content && content.contains(document.activeElement)) event.preventDefault();
  		},
  		onFinalFocus: mergedProps.onCloseAutoFocus
  	});
@@ -223,7 +225,7 @@ diff --git a/dist/menu-sub-trigger/AffBpP9S.jsx b/dist/menu-sub-trigger/AffBpP9S
  import { createHideOutside } from "@solid-primitives/interaction";
  import { createPreventScroll } from "@solid-primitives/scroll";
  //#region src/menubar/menubar-context.tsx
-@@ -522,23 +522,57 @@
+@@ -522,23 +522,59 @@
  	const isRootModalContent = () => {
  		return context.parentMenuContext() == null && optionalMenubarContext === void 0 && rootContext.isModal();
  	};
@@ -272,6 +274,8 @@ diff --git a/dist/menu-sub-trigger/AffBpP9S.jsx b/dist/menu-sub-trigger/AffBpP9S
  		onInitialFocus: (event) => {
 -			if (optionalMenubarContext === void 0) mergedProps.onOpenAutoFocus?.(event);
 +			if (optionalMenubarContext === void 0) runOpenAutoFocus(event);
++			const content = ref();
++			if (content && document.activeElement !== content && content.contains(document.activeElement)) event.preventDefault();
  		},
  		onFinalFocus: mergedProps.onCloseAutoFocus
  	});

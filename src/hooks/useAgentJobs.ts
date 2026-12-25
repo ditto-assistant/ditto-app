@@ -24,8 +24,17 @@ import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isTerminalPollError } from "@/types/errors"
 
-/** List agent jobs for the authenticated user, with optional status filter. */
-export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
+/**
+ * List agent jobs for the authenticated user, with optional status filter.
+ *
+ * `enabled` holds the request back while nothing shows the result. `poll: false`
+ * is for a caller that shows nothing until it is asked: it loads once, shares
+ * the cache with the visible lists, and refetches when it needs a fresh answer.
+ */
+export function useAgentJobsList(
+  status?: () => AgentJobStatus | undefined,
+  options: { enabled?: () => boolean; poll?: boolean } = {}
+) {
   // The active graph ("" = main). Scopes the list to the active workspace and,
   // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
   //
@@ -49,13 +58,16 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    enabled: () => activeKgID() !== undefined,
+    enabled: () => (options.enabled?.() ?? true) && activeKgID() !== undefined,
     // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
     // healthy, so back the cadence WAY off when connected (30s safety net) and
     // keep the tighter 15s poll only when the socket is degraded/unavailable.
     // `chatSocketConnected` defaults to false, so a disconnected session (or an
     // isolated test render) keeps the original 15s cadence — no regression.
-    refetchInterval: () => (chatSocketConnected() ? 30_000 : 15_000),
+    refetchInterval:
+      options.poll === false
+        ? false
+        : () => (chatSocketConnected() ? 30_000 : 15_000),
     // Was 0: every mount refetched. The app shell can remount several consumers
     // of this list (sidebar badge in ChatFeed / DesktopLayout / MenuPanel) in a
     // burst, and staleTime:0 made each remount fire its own network refetch —
@@ -215,13 +227,21 @@ export function useAgentJobArtifactsInfinite(
   })
 }
 
-/** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
-export function useRunningJobCount() {
+/**
+ * Lightweight hook returning the count of running agent jobs (for a badge).
+ * `enabled` is whether that badge can be on screen at all: the header mounts it
+ * everywhere, but only some devices draw the count.
+ */
+export function useRunningJobCount(enabled: () => boolean = () => true) {
   // Count running AND pending jobs: with background dispatch a freshly
   // approved/created job sits briefly in `pending` before flipping to
   // `running`, and the sidebar badge should reflect it immediately.
-  const running = useAgentJobsList(() => "running" as AgentJobStatus)
-  const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
+  const running = useAgentJobsList(() => "running" as AgentJobStatus, {
+    enabled,
+  })
+  const pending = useAgentJobsList(() => "pending" as AgentJobStatus, {
+    enabled,
+  })
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const cachedTotal = (status: AgentJobStatus, query: typeof running) => {
@@ -292,8 +312,16 @@ export function useAgentJobEvents(
       // a full reload could rehydrate page-local slices and lose early DOCX
       // activity. InfiniteData persists the ordered pages as one atomic value.
       queryKey: agentJobEventsQueryKey(id, kgID ?? "", userID),
-      queryFn: ({ pageParam }) =>
-        listAgentJobEvents(userID as string, id as string, pageParam, kgID),
+      queryFn: async ({ client, queryKey, pageParam }) =>
+        (isRunning()
+          ? settledEventsPage(client.getQueryData(queryKey), pageParam)
+          : undefined) ??
+        (await listAgentJobEvents(
+          userID as string,
+          id as string,
+          pageParam,
+          kgID
+        )),
       initialPageParam: 0,
       getNextPageParam: (lastPage, _allPages, lastPageParam) => {
         if (lastPage.events.length < AGENT_JOB_EVENTS_PAGE_SIZE)
@@ -363,6 +391,23 @@ export function agentJobEventsQueryKey(
 }
 
 const AGENT_JOB_EVENTS_PAGE_SIZE = 100
+
+/**
+ * The cached page at `since`, when a poll need not download it again. Refetching
+ * an infinite query replays every page, but events are only ever appended, so
+ * full pages stop changing. The last two pages are always refetched: the newest
+ * may still grow, and an event can commit just after one with a higher id. The
+ * refetch when the job stops replays the whole history.
+ */
+function settledEventsPage(
+  data: { pages: AgentJobEventsResponse[]; pageParams: number[] } | undefined,
+  since: number
+): AgentJobEventsResponse | undefined {
+  const index = data?.pageParams.indexOf(since) ?? -1
+  if (!data || index < 0 || index >= data.pages.length - 2) return undefined
+  const page = data.pages[index]
+  return page.events.length === AGENT_JOB_EVENTS_PAGE_SIZE ? page : undefined
+}
 
 export function agentJobEventsURL(
   userId: string,

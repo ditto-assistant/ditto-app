@@ -26,6 +26,7 @@ import type {
   Keybag,
   MpcEnrollRequest,
   MpcEnrollResult,
+  PullResponse,
   RosterEntryWire,
   SovereignTransport,
 } from "@/api/sovereignMemory"
@@ -105,7 +106,7 @@ export const ROOT_VERSION = 1
 /** `sovereignsync.MaxPushBatch`. */
 const MAX_PUSH_BATCH = 16
 /** Plaintext budget per snapshot envelope, well under the 1 MiB bucket. */
-const SNAPSHOT_CHUNK_BYTES = 256 * 1024
+const SNAPSHOT_CHUNK_BYTES = 255 * 1024
 
 export type VaultErrorCode =
   | "keybag_mismatch"
@@ -567,8 +568,7 @@ export function mergeMemories(
   current: readonly LocalMemory[],
   incoming: readonly LocalMemory[]
 ): LocalMemory[] {
-  const key = (memory: LocalMemory) =>
-    JSON.stringify([memory.namespaceId, memory.id])
+  const key = (memory: LocalMemory) => memory.namespaceId + "\0" + memory.id
   const byId = new Map(current.map((memory) => [key(memory), memory]))
   for (const memory of incoming) {
     const existing = byId.get(key(memory))
@@ -705,7 +705,7 @@ function chunkOps(ops: readonly LogicalOp[]): LogicalOp[][] {
   let current: LogicalOp[] = []
   let size = 0
   for (const op of ops) {
-    const opSize = utf8(JSON.stringify(op)).length
+    const opSize = utf8(JSON.stringify(op)).length + 1 // and a comma
     if (current.length > 0 && size + opSize > SNAPSHOT_CHUNK_BYTES) {
       chunks.push(current)
       current = []
@@ -826,6 +826,17 @@ export async function pullAndMerge(input: {
   epochKeys?: Map<string, Map<number, Bytes>>
 }): Promise<PullResult> {
   const device = await requireDevice(input.store, input.uid)
+  const state = await input.store.loadState(input.uid)
+  // Ask for what is new together with the keybag, to save a round trip. It is
+  // opened only after the roster is verified below. Not while a push is
+  // pending: that goes first, so that this pull returns it.
+  const early = new Map<string, Promise<PullResponse>>()
+  if (!input.epochKeys && !state.pendingDelta)
+    for (const ns of Object.keys(state.epochs)) {
+      const page = input.transport.pull(ns, state.cursors[ns] ?? 0)
+      page.catch(() => {})
+      early.set(ns, page)
+    }
   const keybag = input.keybag ?? (await input.transport.keybag())
   const roster = await verifyRoster(
     keybag.roster,
@@ -835,7 +846,6 @@ export async function pullAndMerge(input: {
   const self = roster.devices.get(device.deviceId)
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
-  const state = await input.store.loadState(input.uid)
   if (state.pendingJoin === device.deviceId) delete state.pendingJoin
   recordRevocationWatermarks(state, roster)
 
@@ -904,7 +914,8 @@ export async function pullAndMerge(input: {
       const newest = Math.max(...perNs.keys())
       let after = state.cursors[ns] ?? 0
       for (;;) {
-        const page = await input.transport.pull(ns, after)
+        const page = await (early.get(ns) ?? input.transport.pull(ns, after))
+        early.delete(ns)
         if (page.envelopes.length === 0) break
         if (page.nextCursor <= after)
           throw new SyncError("ERR_SYNC_CURSOR_STALLED")
@@ -949,8 +960,14 @@ export async function pullAndMerge(input: {
       }
       // Checkpoint each namespace: a later namespace failing must not send
       // this one back to its old cursor (and re-decrypt its history).
-      const local = await input.store.readMemories(input.uid)
-      await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
+      // Usually nothing is new, or only this device's own last push came back.
+      // Writing seals the whole vault again, so do it only for a change.
+      if (incoming.length) {
+        const local = await input.store.readMemories(input.uid)
+        const next = mergeMemories(local, incoming)
+        if (next.some((memory, index) => memory !== local[index]))
+          await input.store.writeMemories(input.uid, next)
+      }
       state.cursors[ns] = after
       state.receivers = Object.fromEntries(receivers)
       await input.store.saveState(input.uid, state)

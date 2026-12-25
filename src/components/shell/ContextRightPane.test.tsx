@@ -25,6 +25,7 @@ type PreviewTarget = {
   artifactId: string
   agentId: string
   artifact: null
+  inChatDetails?: boolean
 } | null
 const mocks = vi.hoisted(() => ({
   showList: vi.fn(),
@@ -69,7 +70,23 @@ vi.mock("./CloudComputerRow", () => ({ default: () => null }))
 vi.mock("./ThreadSubagents", () => ({ default: () => null }))
 vi.mock("./ChatSearchMedia", () => ({
   default: (props: { threadId: string }) => (
-    <section aria-label="Search this chat" data-thread={props.threadId} />
+    <>
+      <section aria-label="Search this chat" data-thread={props.threadId} />
+      <section aria-label="Conversation context">
+        <input aria-label="Retained context control" />
+        <button
+          onClick={() =>
+            mocks.setPreviewTarget({
+              artifactId: "conversation-file",
+              agentId: "main",
+              artifact: null,
+            })
+          }
+        >
+          Open conversation file
+        </button>
+      </section>
+    </>
   ),
 }))
 vi.mock("./ConversationContext", () => ({
@@ -77,22 +94,6 @@ vi.mock("./ConversationContext", () => ({
     <details>
       <summary>Memories used 1</summary>
     </details>
-  ),
-  default: () => (
-    <section aria-label="Conversation context">
-      <input aria-label="Retained context control" />
-      <button
-        onClick={() =>
-          mocks.setPreviewTarget({
-            artifactId: "conversation-file",
-            agentId: "main",
-            artifact: null,
-          })
-        }
-      >
-        Open conversation file
-      </button>
-    </section>
   ),
 }))
 vi.mock("./useActiveChatContact", () => ({
@@ -153,7 +154,8 @@ describe("ContextRightPane", () => {
     vi.clearAllMocks()
     const [preview, setPreview] = createSignal<PreviewTarget>(null)
     mocks.previewTarget = preview
-    mocks.setPreviewTarget = setPreview
+    mocks.setPreviewTarget = (target) =>
+      setPreview(target && { ...target, inChatDetails: true })
     mocks.contact = () => undefined
     mocks.showList.mockImplementation(() => {
       setPreview(null)
@@ -211,6 +213,22 @@ describe("ContextRightPane", () => {
     expect(screen.getByRole("region", { name: "Chat details overview" })).toBe(
       overview
     )
+  })
+
+  it("shows the chat overview with a Library preview still selected", async () => {
+    mocks.previewTarget = () => ({
+      artifactId: "library-file",
+      agentId: "main",
+      artifact: null,
+    })
+    render(() => <ContextRightPane headerDrawer />)
+    expect(
+      await screen.findByRole("region", { name: "Conversation context" })
+    ).toBeVisible()
+    expect(screen.queryByRole("region", { name: "File preview" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Expand chat details" })
+    ).toBeVisible()
   })
 
   it.each(["contact", "agent-tasks"] as const)(

@@ -8,11 +8,12 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createMemo, createSignal, Loading } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleSettingsTabItems } from "./settingsNav"
 import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
+import { preloadSettingsPage, settingsPageTabs } from "./settingsPages"
 import type { JSX } from "@solidjs/web"
 
 // The Workflows item's suggestion count has its own tests; it reads the
@@ -158,7 +159,12 @@ vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
 }))
 
 vi.mock("@/components/sovereign/VaultSecrets", () => ({
-  VaultSecrets: (props: { children: JSX.Element }) => <>{props.children}</>,
+  VaultSecrets: (props: { children: JSX.Element; onSecurity: () => void }) => (
+    <>
+      {props.children}
+      <button onClick={props.onSecurity}>Set up your vault</button>
+    </>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
@@ -338,6 +344,11 @@ vi.mock("@/simulator/useSimulatorGate", () => ({
     isSimulator: false,
   }),
 }))
+
+// The app loads pages while idle, so by the time one is opened it is ready.
+beforeAll(async () => {
+  await Promise.all(settingsPageTabs.map(preloadSettingsPage))
+})
 
 describe("SettingsSurfaceContent", () => {
   beforeEach(() => {
@@ -705,6 +716,27 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Secrets settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("moves focus to the Encryption tab when Secrets opens vault setup", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("secrets")
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    const setup = screen.getByRole("button", { name: "Set up your vault" })
+    setup.focus()
+    await fireEvent.click(setup)
+
+    expect(setup).not.toBeInTheDocument()
+    const encryption = screen.getByRole("tab", { name: "Encryption" })
+    expect(encryption).toHaveAttribute("aria-selected", "true")
+    expect(encryption).toHaveFocus()
   })
 
   it("renders the Keyboard tab content when the keyboard tab is active", () => {

@@ -46,7 +46,7 @@ function MakeWorkflowItem(props: { disabled: boolean; onSelect: () => void }) {
   const enabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
   return (
     <Show when={enabled()}>
-      <DropdownMenuItem disabled={props.disabled} onClick={props.onSelect}>
+      <DropdownMenuItem disabled={props.disabled} onSelect={props.onSelect}>
         <T>Make a workflow from this chat</T>
       </DropdownMenuItem>
     </Show>
@@ -169,6 +169,12 @@ export default function ThreadRowMenu(props: {
     }
   }
 
+  // Kobalte selects on keydown. Prevent the browser's following click from
+  // activating the editor control that receives focus during that same press.
+  const preventDialogKeyClick = (event: KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") event.preventDefault()
+  }
+
   const title = () => props.session.title?.trim() || t(msg("this chat"))
 
   const unarchive = async (restorePinned: boolean): Promise<void> => {
@@ -235,10 +241,10 @@ export default function ThreadRowMenu(props: {
             if (props.keepFocusOnClose?.()) event.preventDefault()
           }}
         >
-          <DropdownMenuItem onClick={rename}>
+          <DropdownMenuItem onSelect={rename} onKeyDown={preventDialogKeyClick}>
             <T>Rename</T>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void togglePinned()}>
+          <DropdownMenuItem onSelect={() => void togglePinned()}>
             <Show when={props.session.pinned} fallback={<T>Pin</T>}>
               <T>Unpin</T>
             </Show>
@@ -253,14 +259,14 @@ export default function ThreadRowMenu(props: {
             fallback={
               <DropdownMenuItem
                 disabled={archiving()}
-                onClick={() => void archive()}
+                onSelect={() => void archive()}
               >
                 <T>Archive</T>
               </DropdownMenuItem>
             }
           >
             <DropdownMenuItem
-              onClick={() => void unarchive(Boolean(props.session.pinned))}
+              onSelect={() => void unarchive(Boolean(props.session.pinned))}
             >
               <T>Unarchive</T>
             </DropdownMenuItem>

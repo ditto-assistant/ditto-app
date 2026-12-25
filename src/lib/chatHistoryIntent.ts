@@ -1,5 +1,5 @@
 import type { PassportVendorID } from "@/api/passport"
-import { NOTE_EXTENSIONS } from "./zipFolder"
+import { NOTE_EXTENSIONS } from "@/lib/noteExtensions"
 import { extractPastedJSON, pastedJSONCandidates } from "./extractPastedJSON"
 
 export interface HistoryImportIntent {

@@ -4149,6 +4149,135 @@ describe("AppCatalog", () => {
     }
   })
 
+  it.each([
+    [
+      "the server still flags it (Confluence is never tracked locally)",
+      { needsReconnect: true },
+      undefined,
+    ],
+    [
+      "it kept its label after the attempt expired",
+      { label: "Work" },
+      undefined,
+    ],
+    [
+      "this browser started the reconnect",
+      {},
+      JSON.stringify(["ca-confluence-saved"]),
+    ],
+  ])(
+    "never deletes a saved account whose reconnect was abandoned when %s (DITTO-4062)",
+    async (_evidence, fields, savedIds) => {
+      if (savedIds)
+        localStorage.setItem("apps:saved-composio:app-catalog-user", savedIds)
+      mocks.disconnect.mockResolvedValue({ success: true })
+      mocks.catalogApps = [
+        {
+          ...apps[3],
+          slug: "confluence",
+          name: "Confluence",
+          connectionStatus: "needs_attention",
+          connections: [
+            {
+              id: "ca-confluence-saved",
+              status: "INITIATED",
+              alias: "confluence",
+              ...fields,
+            },
+          ],
+        },
+      ]
+      const completeSpy = vi
+        .spyOn(composioApi, "completeComposioConnection")
+        .mockResolvedValue({
+          ok: {
+            connectedAccountId: "ca-confluence-saved",
+            status: "pending",
+            reused: false,
+          },
+        })
+      try {
+        render(() => <AppCatalog connectionDirectory />)
+        fireEvent.click(
+          screen.getByRole("button", { name: "Review Confluence connection" })
+        )
+        flush()
+        const dialog = screen.getByRole("dialog")
+        expect(
+          within(dialog).queryByRole("button", { name: /sign-in/i })
+        ).not.toBeInTheDocument()
+        expect(
+          within(dialog).getByRole("button", { name: "Reconnect Confluence" })
+        ).toBeEnabled()
+
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: /^Disconnect / })
+        )
+        flush()
+        expect(mocks.confirm).toHaveBeenCalledTimes(1)
+        expect(completeSpy).not.toHaveBeenCalled()
+        expect(mocks.disconnect).not.toHaveBeenCalled()
+      } finally {
+        completeSpy.mockRestore()
+      }
+    }
+  )
+
+  it("still cancels a labelled first sign-in without asking", async () => {
+    localStorage.setItem(
+      "apps:pending-composio:app-catalog-user",
+      JSON.stringify([
+        {
+          slug: "googledocs",
+          id: "ca-docs-pending",
+          started: Date.now(),
+          authorizing: false,
+        },
+      ])
+    )
+    mocks.disconnect.mockResolvedValue({ success: true })
+    mocks.catalogApps = [
+      {
+        ...apps[3],
+        slug: "googledocs",
+        name: "Google Docs",
+        connectionStatus: "connecting",
+        connections: [
+          {
+            id: "ca-docs-pending",
+            status: "INITIATED",
+            alias: "Work",
+            label: "Work",
+          },
+        ],
+      },
+    ]
+    const completeSpy = vi
+      .spyOn(composioApi, "completeComposioConnection")
+      .mockResolvedValue({
+        ok: {
+          connectedAccountId: "ca-docs-pending",
+          status: "pending",
+          reused: false,
+        },
+      })
+    try {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Open Google Docs" }))
+      flush()
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Cancel Work sign-in",
+        })
+      )
+      flush()
+      await waitFor(() => expect(mocks.disconnect).toHaveBeenCalledTimes(1))
+      expect(mocks.confirm).not.toHaveBeenCalled()
+    } finally {
+      completeSpy.mockRestore()
+    }
+  })
+
   it("closes the previous popup and releases its authorization when a second connect supersedes it", async () => {
     const firstPopup = {
       closed: false,

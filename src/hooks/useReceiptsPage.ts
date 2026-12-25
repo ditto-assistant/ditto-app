@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { hashKey, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { type Accessor, createMemo } from "solid-js"
 import {
   fetchReceiptsPage,
   type ReceiptPageAnchor,
@@ -8,6 +8,7 @@ import {
 } from "@/api/receipts"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 /** Key segments that scope a result set: the name, filters and page size. */
 const SCOPE_SEGMENTS = 5
@@ -65,33 +66,54 @@ export interface ReceiptsPageArgs {
  * One page of Settings → Receipts. Pages after the first are anchored to the
  * last receipt the previous page showed (see fetchReceiptsPage), and the
  * anchor is part of the key so a page keeps the rows it was opened with.
+ *
+ * Paging keeps the current rows on screen (dimmed) until the next page
+ * arrives, so the table and the focused pager button never unmount. Only pages
+ * of the same result set are kept: another account's or another filter's rows
+ * must never stand in.
  */
 export function useReceiptsPage(args: Accessor<ReceiptsPageArgs>) {
   const { user } = useAuth()
-  return useQuery<ReceiptsPage, Error, ReceiptsPage, readonly unknown[]>(() => {
-    const current = args()
-    const queryUser = user()
-    const uid = queryUser?.uid
-    const queryKey = receiptsPageKey(current, uid)
-    return {
-      queryKey,
-      enabled: !!uid,
-      staleTime: 30_000,
-      // Paging keeps the current rows on screen (dimmed) until the next page
-      // arrives, so the table and pager never collapse under the pointer.
-      // Only pages of the same result set are kept: another account's or
-      // another filter's rows must never stand in.
-      placeholderData: (previous, previousQuery) =>
-        samePagingPlaceholder(queryKey, previous, previousQuery),
-      queryFn: ({ signal }) =>
-        fetchReceiptsPage(
-          (path) =>
-            fetchDittoAPIOrThrow(path, ReceiptsResponseSchema, {
-              signal,
-              user: queryUser ?? undefined,
-            }),
-          current
-        ),
+  const queryClient = useQueryClient()
+
+  const key = createMemo(() => receiptsPageKey(args(), user()?.uid))
+
+  // solid-query v6 gives a placeholderData function no previous page, so the
+  // page being left is remembered here.
+  let requestedKey: readonly unknown[] | undefined
+  let lastPage: { queryKey: readonly unknown[]; data: ReceiptsPage } | undefined
+  const keptPage = createMemo(() => {
+    const queryKey = key()
+    if (requestedKey && hashKey(requestedKey) !== hashKey(queryKey)) {
+      const data = queryClient.getQueryData<ReceiptsPage>(requestedKey)
+      if (data) lastPage = { queryKey: requestedKey, data }
     }
+    requestedKey = queryKey
+    return samePagingPlaceholder(queryKey, lastPage?.data, lastPage)
   })
+
+  const query = useQuery<ReceiptsPage, Error, ReceiptsPage, readonly unknown[]>(
+    () => {
+      const current = args()
+      const queryUser = user()
+      return {
+        queryKey: key(),
+        enabled: !!queryUser?.uid,
+        staleTime: 30_000,
+        placeholderData: keptPage(),
+        queryFn: ({ signal }) =>
+          fetchReceiptsPage(
+            (path) =>
+              fetchDittoAPIOrThrow(path, ReceiptsResponseSchema, {
+                signal,
+                user: queryUser ?? undefined,
+              }),
+            current
+          ),
+      }
+    }
+  )
+  // Read from the cache: a reader of `query.data` that is showing the kept
+  // page throws when the fetch behind it fails.
+  return withCachedQueryData(query, key, { placeholderData: keptPage })
 }

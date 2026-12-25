@@ -147,6 +147,20 @@ vi.mock("@/hooks/useLibraryItems", () => ({
   }),
 }))
 
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
+
 // The Library Folders tab reads the graph list for its Memories card.
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
@@ -371,6 +385,9 @@ function DirectoryHarness() {
           ? `${directory.previewTarget()?.artifactId}/${directory.previewTarget()?.agentId}`
           : "none"}
       </span>
+      <span data-testid="preview-placement">
+        {directory.previewTarget()?.inChatDetails ? "chat details" : "library"}
+      </span>
       <span data-testid="storage-detail">{directory.storageDetail()}</span>
       <span data-testid="storage-status">{directory.storageStatus()}</span>
       <span data-testid="agent-filter-label">
@@ -535,6 +552,48 @@ describe("FilesDirectory", () => {
       )
     }
   )
+
+  it.each([
+    ["notes.txt", "text/plain"],
+    ["readme.md", "text/markdown"],
+    ["photo.png", "image/png"],
+  ])("confirms an upload of %s by its own name", async (name, type) => {
+    mocks.createArtifact.mockResolvedValueOnce({ ...artifact, title: name })
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [new File(["example"], name, { type })] },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(`Uploaded ${name}`)
+    )
+  })
+
+  it("confirms several uploads once and counts only the files that uploaded", async () => {
+    mocks.createArtifact
+      .mockResolvedValueOnce(artifact)
+      .mockRejectedValueOnce(new Error("Upload failed"))
+      .mockResolvedValueOnce(artifact)
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: ["a.txt", "b.txt", "c.txt"].map(
+          (name) => new File(["example"], name, { type: "text/plain" })
+        ),
+      },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Uploaded 2 files")
+    )
+    expect(toast.error).toHaveBeenCalledOnce()
+  })
 
   it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
@@ -1169,13 +1228,243 @@ describe("FilesDirectory", () => {
     directory.setQuery("zzqqxx")
     flush()
     expect(screen.queryByRole("group", { name: "File folders" })).toBeNull()
-    expect(screen.getByText("No matching folders")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "No matching folders" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     flush()
     expect(directory.query()).toBe("")
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toBeInTheDocument()
+  })
+
+  describe("Library search results and focus (DITTO-4346, DITTO-4347)", () => {
+    const setup = () => {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <Library onOpenMemories={vi.fn()} />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("all")
+      flush()
+      return directory
+    }
+    const field = () =>
+      screen.getByRole("searchbox", { name: "Search library" })
+    // A keyboard press reaches the button as a click with no pointer count.
+    const pressKey = (element: HTMLElement) => {
+      element.focus()
+      fireEvent.click(element, { detail: 0 })
+      flush()
+    }
+
+    it("announces the settled match count and stays silent unfiltered", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        const status = screen.getByTestId("library-result-count")
+        expect(status).toHaveAttribute("role", "status")
+        expect(status.closest("[aria-busy]")).toBeNull()
+        expect(status).toBeEmptyDOMElement()
+
+        const search = (term: string) => {
+          directory.setQuery(term)
+          flush()
+          // Nothing is said for a prefix the server hasn't answered yet.
+          expect(status).toBeEmptyDOMElement()
+          vi.advanceTimersByTime(250)
+          flush()
+        }
+        search("brief")
+        expect(status).toHaveTextContent(/^1 result$/)
+        search("m")
+        expect(status).toHaveTextContent(/^3 results$/)
+        search("zzq")
+        expect(status).toHaveTextContent(/^No matching files$/)
+        expect(screen.getByTestId("library-result-count")).toBe(status)
+
+        directory.setQuery("")
+        flush()
+        expect(status).toBeEmptyDOMElement()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("says the count is a minimum while more matches can load", () => {
+      vi.useFakeTimers()
+      try {
+        mocks.feed.remaining = [{ items: [] }]
+        mocks.feed.bump()
+        const directory = setup()
+        directory.setQuery("brief")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        expect(screen.getByTestId("library-result-count")).toHaveTextContent(
+          /^1\+ results$/
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("announces matching folders on the Folders tab", () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const status = screen.getByTestId("library-folder-count")
+      expect(status).toBeEmptyDOMElement()
+      directory.setQuery("aud")
+      flush()
+      expect(status).toHaveTextContent(/^1 result$/)
+      directory.setQuery("zzqqxx")
+      flush()
+      expect(status).toHaveTextContent(/^No matching folders$/)
+      expect(screen.getByTestId("library-result-count")).toBeEmptyDOMElement()
+
+      pressKey(screen.getByRole("button", { name: "Clear search" }))
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the clear button", () => {
+      const directory = setup()
+      directory.setQuery("brief")
+      flush()
+      const clear = screen.getByRole("button", { name: "Clear library search" })
+      clear.focus()
+      fireEvent.click(clear, { detail: 1 })
+      flush()
+      expect(directory.query()).toBe("")
+      expect(clear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
+
+    it("returns focus to the search field from the empty state's Clear filters", () => {
+      vi.useFakeTimers()
+      try {
+        const directory = setup()
+        directory.setQuery("zzq")
+        flush()
+        vi.advanceTimersByTime(250)
+        flush()
+        const clear = screen.getByRole("button", { name: "Clear filters" })
+        pressKey(clear)
+        expect(directory.query()).toBe("")
+        expect(clear.isConnected).toBe(false)
+        expect(field()).toHaveFocus()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
+      const directory = setup()
+      directory.toggleTypeFilter("document")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const chips = () =>
+        screen.getAllByRole("button", { name: /^Remove filter / })
+      const [first, second] = chips()
+      pressKey(first)
+      expect(chips()).toEqual([second])
+      expect(second).toHaveFocus()
+      pressKey(second)
+      expect(field()).toHaveFocus()
+    })
+
+    const star = (name: string) =>
+      screen.getByRole("button", { name: `Favorite ${name}` })
+
+    it("keeps the star's label fixed while its pressed state changes (DITTO-4348)", () => {
+      const directory = setup()
+      const [entry] = directory.libraryEntries()
+      const button = star(entry.name)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      pressKey(button)
+      expect(star(entry.name)).toBe(button)
+      expect(button).toHaveAttribute("aria-pressed", "true")
+      // The row stays on the All tab, so focus does too.
+      expect(button).toHaveFocus()
+      pressKey(button)
+      expect(button).toHaveAttribute("aria-pressed", "false")
+      expect(button).toHaveFocus()
+    })
+
+    it.each([
+      ["star", 0],
+      ["star", 1],
+      ["menu", 0],
+    ] as const)(
+      "moves focus to a neighbor, then to the Favorites tab, when the %s removes a favorite (click count %i, DITTO-4348)",
+      async (control, detail) => {
+        const directory = setup()
+        for (const entry of directory.libraryEntries()) {
+          directory.toggleEntryFavorite(entry)
+          flush()
+        }
+        directory.selectCategory("favorites")
+        flush()
+        const [first, second, third] = directory
+          .libraryEntries()
+          .map((entry) => entry.name)
+        expect(third).toBeTruthy()
+        expect(directory.libraryEntries()).toHaveLength(3)
+
+        const remove = async (name: string) => {
+          if (control === "star") {
+            star(name).focus()
+            fireEvent.click(star(name), { detail })
+          } else {
+            const trigger = screen.getByRole("button", {
+              name: `File actions for ${name}`,
+            })
+            trigger.focus()
+            fireEvent.keyDown(trigger, { key: "Enter" })
+            flush()
+            const item = await screen.findByRole("menuitem", {
+              name: "Remove from Favorites",
+            })
+            fireEvent.click(item)
+          }
+          flush()
+          expect(
+            directory.libraryEntries().map((entry) => entry.name)
+          ).not.toContain(name)
+        }
+
+        await remove(second)
+        await waitFor(() => expect(star(third)).toHaveFocus())
+        await remove(third)
+        await waitFor(() => expect(star(first)).toHaveFocus())
+        await remove(first)
+        expect(screen.getByText("No favorites yet")).toBeInTheDocument()
+        await waitFor(() =>
+          expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+        )
+      }
+    )
+
+    it("returns focus to the search field from a folder's Clear filters", () => {
+      const directory = setup()
+      directory.selectCategory("docs")
+      flush()
+      directory.selectSourceFilter("generated")
+      flush()
+      const toolbarClear = document.querySelector<HTMLElement>(
+        ".file-toolbar-clear"
+      )!
+      pressKey(toolbarClear)
+      expect(toolbarClear.isConnected).toBe(false)
+      expect(field()).toHaveFocus()
+    })
   })
 
   it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
@@ -1746,6 +2035,7 @@ describe("FilesDirectory", () => {
   })
 
   it("keeps a desktop pane request on the current chat surface", async () => {
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "chat" })
     setRightSidebarOpen(true)
     flush()
     render(() => (
@@ -1760,6 +2050,9 @@ describe("FilesDirectory", () => {
 
     expect(screen.getByTestId("preview-target")).toHaveTextContent(
       "artifact-from-chat/agent-3"
+    )
+    expect(screen.getByTestId("preview-placement")).toHaveTextContent(
+      "chat details"
     )
     expect(mocks.openFiles).not.toHaveBeenCalled()
   })
@@ -2423,6 +2716,7 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("preview-target")).toHaveTextContent(
       "image-2/agent-9"
     )
+    expect(screen.getByTestId("preview-placement")).toHaveTextContent("library")
     setFilesRouteState({
       category: "projects",
       artifactId: null,

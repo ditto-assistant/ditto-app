@@ -7,8 +7,8 @@ import { useAuth } from "@/hooks/useAuth"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
-import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
+import { GOOGLE_CONNECTED_STEPS } from "./inboxFirstSteps"
 
 import { notifyError } from "@/lib/errors"
 
@@ -28,7 +28,9 @@ export function connectedStarterCopy(
 
 /** Save the connector decision and move to Main. A verified connection
  * leaves individual service grants to Google. */
-export default function InboxFirstSetup() {
+export default function InboxFirstSetup(props: {
+  exposureRef?: (el: HTMLDivElement) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const steps = useSetupSteps()
@@ -69,7 +71,11 @@ export default function InboxFirstSetup() {
 
   return (
     <>
-      <div class="ditto-welcome__group" data-testid="setup-inbox">
+      <div
+        class="ditto-welcome__group"
+        data-testid="setup-inbox"
+        ref={(el) => props.exposureRef?.(el)}
+      >
         <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
         <div
           class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
@@ -86,13 +92,7 @@ export default function InboxFirstSetup() {
             <div class="ditto-welcome__attachment">
               <GoogleSetupPicker
                 onSkip={() => finish({ inbox: "skipped" })}
-                onComplete={() =>
-                  finish({
-                    [SETUP_APPS_STEP]: "completed",
-                    inbox: "completed",
-                    "inbox-googlesuper": "completed",
-                  })
-                }
+                onComplete={() => finish(GOOGLE_CONNECTED_STEPS)}
               />
             </div>
           </Show>

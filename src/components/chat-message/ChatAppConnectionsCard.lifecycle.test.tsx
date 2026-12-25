@@ -450,3 +450,42 @@ it("stops POST /complete polling when the OAuth popup is abandoned and across fu
   await vi.advanceTimersByTimeAsync(15_000)
   expect(mocks.complete).not.toHaveBeenCalled()
 })
+
+it("offers Reconnect for a saved account whose reconnect this browser is not following (DITTO-4062)", async () => {
+  const pending = (label: string) => ({
+    ok: {
+      apps: [
+        {
+          ...catalogApp("connecting"),
+          connections: [
+            { id: "ca-saved", status: "INITIATED", alias: "", label },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  })
+  mocks.list.mockResolvedValue(pending("Work"))
+  mocks.reconnect.mockResolvedValue({
+    ok: {
+      redirectUrl: "https://provider.example/authorize",
+      connectedAccountId: "ca-saved",
+    },
+  })
+  mount()
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reconnect Airtable" })
+  )
+  await waitFor(() => expect(mocks.reconnect).toHaveBeenCalled())
+  expect(JSON.stringify(mocks.reconnect.mock.calls[0])).toContain("ca-saved")
+  expect(mocks.connect).not.toHaveBeenCalled()
+
+  // An unfinished first sign-in still reads Connecting.
+  cleanup()
+  localStorage.clear()
+  client.clear()
+  mocks.list.mockResolvedValue(pending(""))
+  mount()
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+})

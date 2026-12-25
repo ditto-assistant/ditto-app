@@ -5,10 +5,19 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { TranslationProvider } from "solid-translate"
 import { createMemo, createSignal, flush, Loading } from "solid-js"
 import { SettingsSurfaceContent } from "@/components/modals/Settings/Settings"
+import { preloadSettingsPage } from "@/components/modals/Settings/settingsPages"
 import AccountSurface from "./AccountSurface"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 
@@ -112,6 +121,7 @@ vi.mock("@/lib/untrackedQueryData", async (original) => ({
   useQueryCacheRevision: () => () => mocks.cacheRevisionRead?.() ?? 0,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
 // Settings now lists Workflows (DITTO-2472); its suggestion count has its own
@@ -403,6 +413,13 @@ function renderAccountLanding() {
     </TranslationProvider>
   ))
 }
+
+// The app loads pages while idle, so by the time one is opened it is ready.
+beforeAll(async () => {
+  await Promise.all(
+    (["general", "preferences"] as const).map(preloadSettingsPage)
+  )
+})
 
 describe("AccountSurface", () => {
   it.each([true, false])(

@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 export const SlackInstallSettingsSchema = z.object({
   responseMode: z.enum(["mention", "all"]).optional(),
@@ -59,8 +60,7 @@ export async function getSlackAuthURL(
     `${getAPIBaseURL()}/api/v2/users/${userId}/slack/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   return res.json()
 }
@@ -80,8 +80,7 @@ export async function exchangeSlackCode(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to exchange code: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return SlackInstallSchema.parse(data)
@@ -96,8 +95,7 @@ export async function getSlackStatus(userId: string): Promise<SlackStatus> {
     `${getAPIBaseURL()}/api/v2/users/${userId}/slack/status`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get Slack status: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return SlackStatusSchema.parse(data)
@@ -117,8 +115,7 @@ export async function updateSlackInstall(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update Slack install: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return SlackInstallSchema.parse(data)
@@ -133,8 +130,7 @@ export async function deleteSlackInstall(
     { method: "DELETE" }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to remove Slack install: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
@@ -158,8 +154,7 @@ export async function peekIdentityLink(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to inspect account link: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   return (await res.json()) as IdentityLinkContext
 }
@@ -174,7 +169,6 @@ export async function consumeIdentityLink(token: string): Promise<void> {
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to link account: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }

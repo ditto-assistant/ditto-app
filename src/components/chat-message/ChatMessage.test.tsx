@@ -490,6 +490,31 @@ describe("ChatMessage", () => {
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
+  it("never shows an agent-saved memory as the viewer's own message (DITTO-4349)", () => {
+    render(() => (
+      <ChatMessage
+        content="A file was shared with you."
+        timestamp={new Date("2026-12-14T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="notification"
+        userAvatarSrc="https://example.com/profile.png"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByAltText("User Avatar")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("img", { name: "User message" })
+    ).not.toBeInTheDocument()
+    const mark = screen.getByRole("img", {
+      name: "Saved to memory by notification",
+    })
+    const row = mark.closest(".chat-message-row")
+    expect(row).toHaveClass("items-start")
+    expect(row).not.toHaveClass("items-end")
+  })
+
   it("uses recorded MCP branding without a rollout flag", () => {
     render(() => (
       <ChatMessage
@@ -1246,6 +1271,40 @@ describe("compact conversation metadata", () => {
         Node.DOCUMENT_POSITION_FOLLOWING
     ).not.toBe(0)
   })
+
+  it.each([
+    [32_000, true, true],
+    [31_999, true, false],
+    [80_000, false, false],
+  ] as const)(
+    "shows a cost hint for %i input tokens, latest=%s",
+    (inputTokens, latest, visible) => {
+      render(() => (
+        <ChatMessage
+          outputParts={[
+            { type: "text", content: "Here are the results." },
+            {
+              type: "token_usage",
+              content: JSON.stringify({
+                inputTokens,
+                outputTokens: 50,
+                model: "test",
+                agentTurns: 3,
+                costCredits: 100,
+                billed: true,
+                costAvailable: true,
+              }),
+            },
+          ]}
+          timestamp={new Date()}
+          isUser={false}
+          isLatestMessagePair={latest}
+          menuProps={{ id: "search-answer" }}
+        />
+      ))
+      expect(!!screen.queryByText(/Long chats can cost more/)).toBe(visible)
+    }
+  )
 
   it("shows remembered sources without an inline verification pill", () => {
     render(() => (

@@ -158,6 +158,19 @@ import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
 import type { JSX } from "@solidjs/web"
 
+// Components, not elements: the connector list is rebuilt each time a status
+// check settles, and an element in it would be a new icon in every row.
+const BittensorDiscordIcon = () => (
+  <AppRowIcon icon={<Radio class="h-4 w-4 text-cyan-500" />} />
+)
+const GoogleWorkspaceIcon = () => <AppRowIcon icon={<GoogleWorkspaceGlyph />} />
+const YouTubeIcon = () => <AppRowIcon icon={<YouTubeGlyph />} />
+const PlaidLocalIcon = () => <AppRowIcon icon={<Lock class="h-4 w-4" />} />
+const XIcon = () => <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />
+const InstagramIcon = () => (
+  <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />
+)
+
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
@@ -657,7 +670,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       name: "Bittensor Subnet Discord",
       description: bittensorDiscordSummary(),
       categories: ["Communication", "Developer tools"],
-      icon: <AppRowIcon icon={<Radio class="h-4 w-4 text-cyan-500" />} />,
+      icon: BittensorDiscordIcon,
       connected: bittensorDiscordActiveCount() > 0,
       status: bittensorDiscordStatus(),
       onManage: () => setOpenAppId(BITTENSOR_DISCORD_APP_ID),
@@ -681,7 +694,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name: t(msg("Google Workspace")),
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
-        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        icon: GoogleWorkspaceIcon,
         connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
@@ -697,7 +710,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           )
         ),
         categories: ["Social media"],
-        icon: <AppRowIcon icon={<YouTubeGlyph />} />,
+        icon: YouTubeIcon,
         connected: youtubeAccounts().length > 0,
         status: youtubeStatus(),
         onManage: () => setOpenAppId("youtube-analytics"),
@@ -712,7 +725,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name: t(msg("Google Workspace (legacy)")),
         description: googleSummary(),
         categories: ["Productivity", "Communication"],
-        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        icon: GoogleWorkspaceIcon,
         connected: googleAccounts().length > 0,
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
@@ -737,7 +750,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 )
               ),
         categories: ["Productivity"],
-        icon: <ObsidianGlyph />,
+        icon: ObsidianGlyph,
         connected: conns.length > 0,
         status: hasError
           ? "attention"
@@ -778,7 +791,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                   )
                 ),
         categories: ["Finance"],
-        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        icon: PlaidLocalIcon,
         connected: Boolean(plaid?.connected) || orphanTeardown,
         status:
           orphanTeardown || loadFailed || plaid?.lastSyncErrorCode
@@ -812,7 +825,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 )
               ),
         categories: ["Communication"],
-        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        icon: XIcon,
         connected: Boolean(xState?.connected),
         status: xState?.connected ? "connected" : "available",
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
@@ -848,7 +861,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                   )
                 ),
         categories: ["Communication"],
-        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        icon: InstagramIcon,
         connected: Boolean(igState?.connected),
         status:
           pausedScheduled || loadFailed
@@ -2088,10 +2101,11 @@ const SlackInstallRow: Component<{
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
     setDraft(next)
-    updateInstall.mutate({
-      installId: props.install.id,
-      patch: { settings: next },
-    })
+    void updateInstall
+      .mutate({ installId: props.install.id, patch: { settings: next } })
+      // A refused change was not stored. Left in the draft, it would be sent
+      // again with every later edit and refuse those too. The hook shows why.
+      .catch(() => setDraft(snapshot(props.install.settings ?? {})))
   }
 
   const memorySavesEnabled = createMemo(

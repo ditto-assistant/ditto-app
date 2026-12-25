@@ -43,6 +43,10 @@ import RemoteSessionAccessDialog from "@/components/RemoteSessionAccessDialog"
 import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import {
+  countRepeatedNames,
+  moveFocusAfterAttachmentRemoval,
+} from "@/lib/attachmentRemoval"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
@@ -676,7 +680,32 @@ export default function RemoteControlComposer(
   }
 
   const addFiles = files.add
-  const removeAttachment = files.remove
+  const removeAttachment = (event: MouseEvent, key: string) => {
+    moveFocusAfterAttachmentRemoval(event, () => textarea)
+    files.remove(key)
+  }
+  // Unique even when two files share a name.
+  const removeLabels = createMemo(() => {
+    const items = [
+      ...attachments().map((a) => ({ key: a.key, name: a.file.name })),
+      ...files.missing().map((item) => ({ key: item.key, name: item.name })),
+    ]
+    const names = countRepeatedNames(items.map((item) => item.name))
+    return new Map(
+      items.map((item, i) => {
+        const { name, n, total } = names[i]!
+        return [
+          item.key,
+          t(msg("Remove {{name}}"), {
+            name:
+              total > 1
+                ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+                : name,
+          }),
+        ]
+      })
+    )
+  })
 
   const send = async (mode: PromptDeliveryMode = "queue") => {
     if (!canSend(mode)) return
@@ -1773,7 +1802,11 @@ export default function RemoteControlComposer(
       </Show>
 
       <Show when={files.count() > 0}>
-        <ul class="mb-2 flex flex-wrap gap-1.5" aria-label="Attachments">
+        <ul
+          class="mb-2 flex flex-wrap gap-1.5"
+          aria-label="Attachments"
+          data-attachment-tray=""
+        >
           <For each={attachments()} keyed={(attachment) => attachment.key}>
             {(a) => (
               <li class="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
@@ -1803,10 +1836,9 @@ export default function RemoteControlComposer(
                 <button
                   type="button"
                   class="rounded-full p-0.5 hover:bg-muted"
-                  aria-label={t(msg("Remove {{name}}"), {
-                    name: a().file.name,
-                  })}
-                  onClick={() => removeAttachment(a().key)}
+                  aria-label={removeLabels().get(a().key)}
+                  data-attachment-remove=""
+                  onClick={(e) => removeAttachment(e, a().key)}
                 >
                   <X class="h-3 w-3" />
                 </button>
@@ -1823,8 +1855,9 @@ export default function RemoteControlComposer(
                 <button
                   type="button"
                   class="rounded-full p-0.5 hover:bg-muted"
-                  aria-label={t(msg("Remove {{name}}"), { name: item.name })}
-                  onClick={() => removeAttachment(item.key)}
+                  aria-label={removeLabels().get(item.key)}
+                  data-attachment-remove=""
+                  onClick={(e) => removeAttachment(e, item.key)}
                 >
                   <X class="h-3 w-3" />
                 </button>

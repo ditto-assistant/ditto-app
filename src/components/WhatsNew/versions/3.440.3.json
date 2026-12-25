@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep attachments with the right conversation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unsent files with their chat",
+          "description": "Attachments now stay with the conversation where you added them, even while Ditto checks a Word document or a new agent, Space, or thread loads. This keeps files with the right conversation and includes them when you send."
+        }
+      ]
+    }
+  ]
+}

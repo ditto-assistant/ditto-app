@@ -110,6 +110,42 @@ it("keeps earlier messages and sends follow-ups directly, retaining the draft on
     "What state?",
     "main",
     "Austin TX",
+    expect.any(Function),
     expect.any(Function)
   )
+})
+it("shows the answer before it is saved, and keeps it if saving fails", async () => {
+  const session = fixture()
+  let fail = (_error: Error) => {}
+  session.ask.mockImplementationOnce(((
+    _question: string,
+    _thread: string,
+    _approved: string | undefined,
+    _active: () => boolean,
+    onAnswer: (answer: string) => void
+  ) => {
+    onAnswer("Texas")
+    return new Promise((_, reject) => {
+      fail = reject
+    })
+  }) as unknown as typeof session.ask)
+  render(() => <SovereignConversation session={session} lock={vi.fn()} />)
+  flush()
+  await screen.findByText("Austin")
+  const input = screen.getByTestId("chat-composer-textarea")
+  const paste = new Event("paste", { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, "clipboardData", {
+    value: {
+      files: [],
+      getData: (type: string) => (type === "text/plain" ? "What state?" : ""),
+    },
+  })
+  input.dispatchEvent(paste)
+  flush()
+  fireEvent.click(screen.getByText("Send"))
+  await screen.findByText("Texas")
+  expect(screen.queryByText("Thinking…")).toBeNull()
+  fail(new Error("Unavailable"))
+  await screen.findByText(/Chat paused/)
+  expect(screen.getByText("Texas")).toBeTruthy()
 })

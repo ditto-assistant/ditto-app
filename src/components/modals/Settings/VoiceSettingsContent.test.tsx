@@ -1,6 +1,6 @@
 import { createStore, flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import VoiceSettingsContent from "./VoiceSettingsContent"
 
@@ -76,11 +76,15 @@ vi.mock("@/api/voicePreview", () => ({
   requestVoicePreview: mocks.requestVoicePreview,
 }))
 
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  mocks.supported = true
+  mocks.requestVoicePreview.mockReset()
+  mocks.audio.mockReset()
+  reconciledVoices = undefined
+})
+
 describe("VoiceSettingsContent", () => {
-  beforeEach(() => {
-    mocks.supported = true
-    reconciledVoices = undefined
-  })
   it("keeps the current voice visible and filters the grouped voice list", () => {
     render(() => <VoiceSettingsContent />)
 
@@ -188,6 +192,67 @@ describe("VoiceSettingsContent", () => {
     vi.unstubAllGlobals()
     mocks.requestVoicePreview.mockReset()
   })
+
+  it.each([
+    ["no search", ""],
+    ["a matching search", "leda"],
+  ])(
+    "keeps a playing preview through an empty voice refresh with %s",
+    async (_, search) => {
+      const [data, setData] = createStore({
+        voices: [
+          {
+            name: "en-US-Chirp3-HD-Leda",
+            ssmlGender: "FEMALE",
+            languageCodes: ["en-US"],
+            naturalSampleRateHertz: 24000,
+          },
+        ],
+      })
+      reconciledVoices = () => data
+      mocks.requestVoicePreview.mockResolvedValue({
+        audioUrl: "https://example.test/preview",
+      })
+      const pause = vi.fn()
+      mocks.audio.mockImplementation(function () {
+        return {
+          addEventListener: vi.fn(),
+          pause,
+          play: vi.fn().mockResolvedValue(undefined),
+          src: "https://example.test/preview",
+        }
+      })
+      vi.stubGlobal("Audio", mocks.audio)
+      const view = render(() => <VoiceSettingsContent />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Preview Leda voice" })
+      )
+      await waitFor(() => expect(mocks.audio).toHaveBeenCalledOnce())
+      flush()
+
+      fireEvent.input(
+        screen.getByRole("searchbox", { name: "Search voices" }),
+        {
+          target: { value: search },
+        }
+      )
+      flush()
+      expect(pause).not.toHaveBeenCalled()
+
+      setData((draft) => {
+        draft.voices = []
+      })
+      flush()
+      expect(
+        screen.queryByRole("button", { name: /Leda voice/ })
+      ).not.toBeInTheDocument()
+      expect(pause).not.toHaveBeenCalled()
+
+      view.unmount()
+      expect(pause).toHaveBeenCalledOnce()
+    }
+  )
 })
 
 it("matches a male gender search without including female voices", () => {

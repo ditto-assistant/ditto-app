@@ -25,9 +25,12 @@ const LEGACY_PENDING_RELEASE_NOTES_KEY = "whats-new-pending-version"
 export default function UpdateNotification() {
   const t = useT()
   const { user } = useAuth()
-  const [updateState, setUpdateState] = createSignal<UpdateServiceState>({
-    ...getUpdateState(),
-  })
+  const [updateState, setUpdateState] = createSignal<UpdateServiceState>(
+    { ...getUpdateState() },
+    // External update events can be dispatched synchronously while a lazy
+    // error fallback is created. Keep this event-ingress write permitted.
+    { ownedWrite: true }
+  )
 
   // Clear any legacy pending release-notes marker left by older builds.
   try {

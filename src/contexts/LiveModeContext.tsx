@@ -42,7 +42,11 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { getPlatformString, isNativePlatform } from "@/lib/platform"
+import {
+  getPlatformString,
+  isDesktopApp,
+  isNativePlatform,
+} from "@/lib/platform"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
   createLiveAudioSession,
@@ -2288,6 +2292,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (!isCurrentStart()) return
         const microphoneError = classifyMicrophoneError(error, {
           isNative: isNativePlatform(),
+          isDesktop: isDesktopApp(),
+          t,
         })
         const toastOptions = microphoneError.canOpenSettings
           ? {
@@ -2704,6 +2710,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function cameraAvailable(): boolean {
     return (
+      !isDesktopApp() &&
       isActive() &&
       mode() === "live" &&
       (state() === "listening" ||

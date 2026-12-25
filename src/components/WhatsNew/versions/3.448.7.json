@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer file actions in Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See file-specific messages",
+          "description": "Library messages for deleting, renaming, saving, creating, and loading now refer to files, so the wording matches the action you took."
+        }
+      ]
+    }
+  ]
+}

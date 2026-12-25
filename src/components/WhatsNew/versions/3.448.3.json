@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep to-do actions in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Fit card buttons in narrow board columns",
+          "description": "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use."
+        }
+      ]
+    }
+  ]
+}

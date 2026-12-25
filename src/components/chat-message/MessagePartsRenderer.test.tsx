@@ -8,6 +8,7 @@ import {
   fireEvent,
   render as renderWithoutClient,
   screen,
+  waitFor,
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -23,6 +24,7 @@ import {
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
 import type { ChatProgressState } from "@/lib/chatProgress"
+import type { AudioMimeType } from "@/types/content"
 import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -80,6 +82,12 @@ const render: typeof renderWithoutClient = (ui, options) =>
       </QueryClientProvider>
     ),
   })
+
+const wordDownloadMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/artifactFileDownload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/artifactFileDownload")>()),
+  saveRemoteFile: wordDownloadMock,
+}))
 
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
@@ -222,6 +230,7 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
@@ -3430,6 +3439,96 @@ describe("MessagePartsRenderer tool call statuses", () => {
 })
 
 describe("MessagePartsRenderer attachments", () => {
+  const wordPart: ContentV2 = {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    content: "https://storage.example/word?signature=fixture",
+    originalFilename: "Quarterly report.docx",
+  }
+
+  it("opens a saved Word attachment in the artifact viewer", () => {
+    mockViewArtifact.mockClear()
+    mockHandleImageClick.mockClear()
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ ...wordPart, artifactId: "word-artifact" }]}
+        keyPrefix="word-artifact"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Open Word document: Quarterly report.docx",
+      })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("word-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+  })
+
+  it("downloads an unenriched Word attachment once while pending", async () => {
+    let finish!: () => void
+    wordDownloadMock.mockReset().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
+    mockHandleImageClick.mockClear()
+    render(() => (
+      <MessagePartsRenderer parts={[wordPart]} keyPrefix="word-download" />
+    ))
+    const button = screen.getByRole("button", {
+      name: "Download Word document: Quarterly report.docx",
+    })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    flush()
+    expect(button).toBeDisabled()
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalled())
+    expect(wordDownloadMock).toHaveBeenCalledExactlyOnceWith(
+      wordPart.content,
+      wordPart.originalFilename
+    )
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
+    finish()
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
+  it("reports a failed Word download and allows retry", async () => {
+    const error = new TypeError("private transport detail")
+    wordDownloadMock
+      .mockReset()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue(undefined)
+    saveAsWorkflowMock.notifyError.mockClear()
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ ...wordPart, originalFilename: undefined }]}
+        keyPrefix="word-retry"
+      />
+    ))
+    const button = screen.getByRole("button", {
+      name: "Download Word document: document.docx",
+    })
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(saveAsWorkflowMock.notifyError).toHaveBeenCalledWith(
+        error,
+        expect.any(Function),
+        expect.objectContaining({
+          operation: "Couldn't download the file",
+          onRetry: expect.any(Function),
+        })
+      )
+    )
+    expect(screen.queryByText(error.message)).not.toBeInTheDocument()
+    fireEvent.click(button)
+    await waitFor(() => expect(wordDownloadMock).toHaveBeenCalledTimes(2))
+    expect(wordDownloadMock).toHaveBeenLastCalledWith(
+      wordPart.content,
+      "document.docx"
+    )
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
   it.each([
     ["text/markdown", "Markdown file", "pasted.md"],
     ["text/csv", "CSV file", "data.csv"],
@@ -3500,6 +3599,46 @@ describe("MessagePartsRenderer attachments", () => {
     setTestFlags({})
   })
 
+  describe("supported audio attachments", () => {
+    const filenames: Record<AudioMimeType, string> = {
+      "audio/aac": "voice.aac",
+      "audio/flac": "recording.flac",
+      "audio/m4a": "iphone-recording.m4a",
+      "audio/mp3": "voice.mp3",
+      "audio/mp4": "voice.mp4",
+      "audio/mpeg": "voice.mpeg",
+      "audio/mpga": "voice.mpga",
+      "audio/ogg": "voice.ogg",
+      "audio/opus": "voice.opus",
+      "audio/pcm": "voice.pcm",
+      "audio/wav": "voice.wav",
+      "audio/webm": "voice.webm",
+      "audio/x-aac": "legacy.aac",
+      "audio/x-m4a": "legacy.m4a",
+      "audio/x-wav": "legacy.wav",
+    }
+
+    it.each(Object.entries(filenames))(
+      "keeps a stored %s attachment visible with its original filename and URL",
+      (type, filename) => {
+        const url = "https://storage.example/download?id=audio&signature=test"
+        const part = ContentV2Schema.parse({
+          type,
+          content: url,
+          originalFilename: filename,
+        })
+        const { container } = render(() => (
+          <MessagePartsRenderer parts={[part]} keyPrefix="supported-audio" />
+        ))
+        expect(screen.getByText(filename)).toBeInTheDocument()
+        const audio = container.querySelector("audio")
+        expect(audio).toHaveAttribute("src", url)
+        expect(audio).toHaveAttribute("preload", "metadata")
+        expect(within(audio!.parentElement!).getByRole("button")).toBeEnabled()
+      }
+    )
+  })
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {
@@ -3538,6 +3677,58 @@ describe("MessagePartsRenderer attachments", () => {
     fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
     flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
+  })
+
+  it("makes a plain single image focusable and preserves its lightbox action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="single"
+        parts={[{ type: "image", content: "/plain.png", alt: "Plain image" }]}
+      />
+    ))
+    const opener = screen.getByRole("button", {
+      name: "Open image: Plain image",
+    })
+    opener.focus()
+    expect(opener).toHaveFocus()
+    fireEvent.click(opener)
+    expect(mockHandleImageClick).toHaveBeenCalledWith("/plain.png")
+    expect(mockViewArtifact).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ originalFilename: "green.png" }, "Open image: green.png", "green.png"],
+    [{}, "Open image attachment", "Image"],
+  ])("names a sent picture without alt text (%o)", (part, label, alt) => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="in"
+        parts={[{ type: "image", content: "/sent.png", ...part }]}
+      />
+    ))
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument()
+    expect(screen.getByAltText(alt)).toBeInTheDocument()
+  })
+
+  it("keeps an artifact-backed single image on the file preview route", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="saved"
+        parts={[
+          {
+            type: "image",
+            content: "/saved.png",
+            alt: "Saved image",
+            artifactId: "saved-artifact",
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open image: Saved image" })
+    )
+    expect(mockViewArtifact).toHaveBeenCalledWith("saved-artifact")
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
   })
 
   it("reserves a fixed frame for single image attachments", () => {
@@ -7521,4 +7712,139 @@ describe("MessagePartsRenderer consumer chat never shows raw tool envelopes (FB-
       })
     }
   }
+})
+
+describe("audio attachment playback recovery", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const setupAudio = () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="audio-recovery"
+        parts={[
+          {
+            type: "audio/wav",
+            content: "/sample.wav",
+            originalFilename: "sample.wav",
+          },
+        ]}
+      />
+    ))
+    const audio = container.querySelector("audio")!
+    let paused = true
+    Object.defineProperty(audio, "paused", {
+      configurable: true,
+      get: () => paused,
+    })
+    const play = vi.spyOn(audio, "play").mockImplementation(async () => {
+      paused = false
+    })
+    const pause = vi.spyOn(audio, "pause").mockImplementation(() => {
+      paused = true
+      fireEvent.pause(audio)
+    })
+    const load = vi
+      .spyOn(audio, "load")
+      .mockImplementation(() => fireEvent.emptied(audio))
+    const button = within(audio.parentElement!).getByRole("button")
+    return {
+      audio,
+      button,
+      play,
+      pause,
+      load,
+      setPaused: (value: boolean) => {
+        paused = value
+      },
+    }
+  }
+
+  it("follows media events rather than showing Pause just because play was requested", async () => {
+    const { audio, button, play, setPaused } = setupAudio()
+    fireEvent.click(button)
+    await Promise.resolve()
+    flush()
+    expect(play).toHaveBeenCalledOnce()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    fireEvent.play(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Pause audio: sample.wav")
+    setPaused(true)
+    fireEvent.pause(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    fireEvent.play(audio)
+    fireEvent.ended(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+  })
+
+  it("reports rejected playback and reloads a failed resource when retried", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const { audio, button, play, load } = setupAudio()
+    let mediaError: MediaError | null = null
+    Object.defineProperty(audio, "error", {
+      configurable: true,
+      get: () => mediaError,
+    })
+    play.mockImplementationOnce(() => {
+      mediaError = { code: 4, message: "Source unavailable" } as MediaError
+      const failed = Promise.reject(
+        new DOMException("Source unavailable", "NotSupportedError")
+      )
+      // Keep the red control's unhandled rejection from escaping the test runner.
+      void failed.catch(() => {})
+      return failed
+    })
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not play this audio"
+    )
+    expect(button).toHaveAccessibleName("Retry audio: sample.wav")
+    expect(audio.paused).toBe(true)
+    load.mockImplementation(() => {
+      mediaError = null
+      fireEvent.emptied(audio)
+    })
+    fireEvent.click(button)
+    await Promise.resolve()
+    fireEvent.play(audio)
+    flush()
+    expect(load).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(button).toHaveAccessibleName("Pause audio: sample.wav")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    fireEvent.error(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Retry audio: sample.wav")
+    // Media errors can leave `paused` false: retry must still reload immediately.
+    fireEvent.click(button)
+    await Promise.resolve()
+    flush()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(play).toHaveBeenCalledTimes(3)
+  })
+
+  it("does not report a pending play cancelled by an intentional pause as a failure", async () => {
+    const { audio, button, play, pause, setPaused } = setupAudio()
+    let cancel!: (error: DOMException) => void
+    const pending = new Promise<void>((_resolve, reject) => {
+      cancel = reject
+    })
+    void pending.catch(() => {})
+    play.mockImplementationOnce(() => {
+      setPaused(false)
+      return pending
+    })
+    fireEvent.click(button)
+    fireEvent.play(audio)
+    flush()
+    fireEvent.click(button)
+    cancel(new DOMException("Playback cancelled", "AbortError"))
+    await Promise.resolve()
+    flush()
+    expect(pause).toHaveBeenCalledOnce()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
 })

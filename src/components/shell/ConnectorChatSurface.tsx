@@ -488,8 +488,9 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
 /**
  * Provider media with a direct public URL can render normally. Media behind a
  * relative Ditto URL is fetched with Firebase auth and converted to a
- * short-lived local blob URL. Images/video/audio load near the viewport; files
- * wait for a click so opening a long thread never downloads every file.
+ * short-lived local blob URL. Images load near the viewport. Video, audio and
+ * files wait for a click, because the whole file has to arrive before any of it
+ * can be used, and scrolling past one must not download it.
  *
  * A URL that resolves but does not decode is handled too. A chat app can hand
  * out a link only a browser carrying that app's own session can open, and the
@@ -632,6 +633,9 @@ export const ConnectorAttachmentView: Component<{
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
   const isLocalGoogleMedia = () => isLocalGoogleMediaURL(props.attachment.url)
   const requiresAsyncFetch = () => isAuthenticated() || isLocalGoogleMedia()
+  const loadsOnPlay = () =>
+    (props.attachment.type === "video" || props.attachment.type === "audio") &&
+    requiresAsyncFetch()
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
   // function's dependencies notify unless the tracked signal is memoized. A
   // memo deduplicates identical (type, url) pairs so transcript reconciliation
@@ -847,6 +851,20 @@ export const ConnectorAttachmentView: Component<{
     return pending
   }
 
+  const play = async (): Promise<void> => {
+    const href = await load()
+    if (!href) return
+    flush()
+    // The player replaces the play button. Keep keyboard focus on it, unless
+    // focus moved elsewhere during the download.
+    if (document.activeElement && document.activeElement !== document.body) {
+      return
+    }
+    root()
+      ?.querySelector<HTMLMediaElement>("video, audio")
+      ?.focus({ preventScroll: true })
+  }
+
   const openFile = async () => {
     if (!isPDF()) return download()
     if (canFetchViaLocalDiscord(props.attachment.url)) {
@@ -908,10 +926,9 @@ export const ConnectorAttachmentView: Component<{
     const type = key.slice(0, separator)
     const url = key.slice(separator + 1)
     if (type === "file") return
-    if (
-      (!url.startsWith("/api/") && !isLocalGoogleMediaURL(url)) ||
-      typeof IntersectionObserver === "undefined"
-    ) {
+    const needsFetch = url.startsWith("/api/") || isLocalGoogleMediaURL(url)
+    if (needsFetch && type !== "image") return
+    if (!needsFetch || typeof IntersectionObserver === "undefined") {
       untrack(() => {
         void load(true)
       })
@@ -919,7 +936,7 @@ export const ConnectorAttachmentView: Component<{
   })
 
   const observeTarget = createMemo(() =>
-    props.attachment.type !== "file" &&
+    props.attachment.type === "image" &&
     requiresAsyncFetch() &&
     state() === "idle" &&
     typeof IntersectionObserver !== "undefined"
@@ -1010,6 +1027,7 @@ export const ConnectorAttachmentView: Component<{
             src={localURL()}
             controls
             playsinline
+            autoplay={loadsOnPlay()}
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Video attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -1020,6 +1038,7 @@ export const ConnectorAttachmentView: Component<{
             class="connector-attachment-audio"
             src={localURL()}
             controls
+            autoplay={loadsOnPlay()}
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Audio attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -1081,6 +1100,33 @@ export const ConnectorAttachmentView: Component<{
           >
             <AttachmentIcon type={props.attachment.type} />
             <span>{t(msg("Attachment unavailable · Try again"))}</span>
+          </button>
+        </Match>
+        <Match when={loadsOnPlay()}>
+          <button
+            type="button"
+            class="connector-attachment-state is-play"
+            aria-busy={state() === "loading" ? "true" : "false"}
+            aria-label={
+              props.attachment.type === "video"
+                ? t(msg("Play video: {{name}}"), { name: label() })
+                : t(msg("Play audio: {{name}}"), { name: label() })
+            }
+            onClick={() => void play()}
+          >
+            <Show
+              when={state() === "loading"}
+              fallback={<Play size={14} aria-hidden="true" />}
+            >
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+            </Show>
+            <span>
+              {state() === "loading"
+                ? t(msg("Loading attachment…"))
+                : fileSizeLabel()
+                  ? `${label()} · ${fileSizeLabel()}`
+                  : label()}
+            </span>
           </button>
         </Match>
         <Match when={true}>
