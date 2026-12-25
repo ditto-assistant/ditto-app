@@ -275,7 +275,12 @@ export function AgentToolPicker(props: {
   }
 
   const setMode = (mode: AgentToolMode) => {
-    if (mode === "custom" && props.mode === "all") {
+    // All tools leaves the editor's limited selection intact for switching back.
+    if (
+      mode === "custom" &&
+      props.mode === "all" &&
+      props.selected.length === 0
+    ) {
       props.onSelectedChange(available().map((tool) => tool.name))
     }
     if (mode === "all") {
