@@ -23,10 +23,13 @@ const DEG = Math.PI / 180
 const OUTLINE = 1.9
 /** Far enough back that the body's outline never crosses the top of a leg. */
 const BEHIND_LIMBS = 16
-/** Just enough that an arm's line ends cleanly where it meets the body. */
-const BEHIND_BODY = 4
-/** Clothes are lined around the outside, and not where their parts meet. */
-const BEHIND_CLOTHES = 5
+/** Arms are lined around the outside only, with no marks across the body. */
+const BEHIND_BODY = 30
+/**
+ * Clothes are lined around the outside only. Any less, and the line comes and
+ * goes where cloth lies close to the body, which leaves ragged marks.
+ */
+const BEHIND_CLOTHES = 16
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
 type TubeSpec = {

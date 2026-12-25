@@ -324,6 +324,9 @@ const SEND = {
   flip: [4.1, 4.55],
 } as const
 
+/** Far enough back that the phone's outline never cuts into the body. */
+const BEHIND_PHONE = 24
+
 /** Held up beside the face in one paw, the screen turned in toward the eyes. */
 const HELD = { x: 55, y: 47, z: 28, turn: 0.5, roll: -0.12 }
 
@@ -355,7 +358,7 @@ const phone =
       group.add(g)
       return { g, badge }
     })
-    group.add(body)
+    group.add(m.joinParts(body, BEHIND_PHONE))
     const kit = { id: "phone", icons: made.map(({ g }) => g) }
     body.updateMatrix()
     const on = (x: number, y: number, z = -2.6) =>
