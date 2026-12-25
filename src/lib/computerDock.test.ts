@@ -16,13 +16,13 @@ describe("placeComputer", () => {
 
   it("stacks above the chat when side by side would squeeze both", () => {
     const at = placeComputer({ width: 820, height: 940 })
-    expect(at).toEqual({ kind: "top", height: 617 })
+    expect(at).toEqual({ kind: "top", height: 612 })
   })
 
   it("caps a stacked view so the chat keeps 320px", () => {
     expect(placeComputer({ width: 820, height: 700 })).toEqual({
       kind: "top",
-      height: 380,
+      height: 372,
     })
   })
 

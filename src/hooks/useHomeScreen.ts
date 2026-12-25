@@ -343,6 +343,10 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
   const alreadyOpen = browserOpen()
   const typing = isUserActivelyTyping()
+  // Control belongs to the session it was taken on, not to the next one.
+  if (session?.id !== requestedBrowserSession()?.id) {
+    setBrowserUserControl(false)
+  }
   applyRequestedBrowserSession(session, true)
   if (!isUserPresent()) {
     // Nobody is watching: show that the agent is on the computer without

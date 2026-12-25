@@ -3690,7 +3690,19 @@ html[data-browser-chat] .chat-empty-hero-chips {
   grid-row: 2;
   margin-top: var(--computer-dock-height, 0px);
 }
-.studio-shell.product-shell .shell-stage[data-computer-dock="top"] {
+/* Same steps as the clear-bar rule above, so this outranks it. */
+.studio-shell.product-shell
+  .shell-stage[data-computer-dock="top"]:has(
+    > :where(.main-content)
+      > :where(.shell-main-layer)
+      > *
+      > *
+      > :where(.chat-feed-container)
+      > :where(.chat-feed-surface-stack)
+      > :where(.chat-card-stage)
+      > .chat-transcript-layer.is-active
+      > .messages-container:first-child
+  ) {
   --chat-header-underlap: 0px;
 }
 /* 64px strip plus the gap above the message box. */

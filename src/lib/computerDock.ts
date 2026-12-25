@@ -49,7 +49,7 @@ export function placeComputer(
       ),
     }
   }
-  const room = stage.height - CHAT_MIN_HEIGHT
+  const room = stage.height - CHAT_MIN_HEIGHT - COMPUTER_GAP
   if (stage.width >= STACK_MIN_WIDTH && room >= STACK_MIN_HEIGHT) {
     const natural = (stage.width * 10) / 16 + CHROME_HEIGHT
     return { kind: "top", height: Math.round(Math.min(natural, room)) }
