@@ -21,6 +21,7 @@ class DittoWearApp : Application() {
             baseUrl = BuildConfig.API_BASE,
             token = auth::token,
             audio = WatchCallAudio(this),
+            actions = CallActions(client::agents, client::ask),
             scope = scope,
             clock = SystemClock::elapsedRealtime,
             // Keeps unclear speech from being heard as another language.

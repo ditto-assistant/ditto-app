@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -63,6 +65,7 @@ class LiveCall(
     baseUrl: String,
     private val token: suspend (forceRefresh: Boolean) -> String?,
     private val audio: CallAudio,
+    private val actions: CallActions,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
     private val language: () -> String = { "" },
@@ -88,6 +91,7 @@ class LiveCall(
     private var socket: WebSocket? = null
     private var connecting: Job? = null
     private var following: Job? = null
+    private var acting = SupervisorJob()
     private var established = false
     private var resumeToken = ""
     private var attempts = 0
@@ -161,6 +165,9 @@ class LiveCall(
     private fun finish(problem: Problem?) {
         connecting?.cancel()
         following?.cancel()
+        // Nothing more is sent for a call that is over.
+        acting.cancel()
+        acting = SupervisorJob()
         socket?.cancel()
         socket = null
         audio.stop()
@@ -248,6 +255,7 @@ class LiveCall(
                 attempts = 0
                 _state.update { it?.copy(startedAt = it.startedAt ?: clock()) }
                 setPhase(CallPhase.LISTENING)
+                shareContext()
                 message.optString("audioRecoveryId").takeIf { it.isNotEmpty() }?.let {
                     recovering(it, message.optString("recoveryStatus"))
                 }
@@ -292,16 +300,19 @@ class LiveCall(
                     )
                 }
             }
-            // These steer the phone's or the Mac's screen, which a watch doesn't have.
+            // These control a Mac, which a watch can't do.
             "client_tool_call" -> send(
                 JSONObject().put("type", "client_tool_result").put("id", message.optString("id"))
                     .put("ok", false).put("error", "Not available on a watch."),
             )
-            "client_action" -> send(
-                JSONObject().put("type", "client_action_result").put("id", message.optString("id"))
-                    .put("ok", false).put("summary", "Not available on a watch.")
-                    .put("error", "unsupported").put("reply", JSONObject.NULL),
-            )
+            "client_action" -> {
+                val on = _state.value?.to ?: return
+                // The result belongs to the connection that asked.
+                val asker = socket
+                scope.launch(acting) {
+                    asker?.send(actions.run(on, message.optString("id"), message.optJSONObject("action")).toString())
+                }
+            }
             "session_ended" -> finish(null)
             "resume_unavailable" -> finish(Problem.INTERRUPTED)
             "error" -> {
@@ -310,6 +321,16 @@ class LiveCall(
                 finish(if (code in ReplyReader.CREDIT_CODES) Problem.CREDITS else Problem.GENERIC)
             }
         }
+    }
+
+    /** Tells the server who "it" and "this agent" are. */
+    private fun shareContext() {
+        val agent = _state.value?.to?.agent ?: return
+        send(
+            JSONObject().put("type", "client_context").put("route", "/watch").put("surface", "watch")
+                .put("activeAgentId", agent.id).put("activeThreadId", agent.threadId)
+                .put("destinations", JSONArray()),
+        )
     }
 
     private fun recovering(id: String, status: String) {

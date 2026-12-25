@@ -55,7 +55,9 @@ keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep S
   chosen in the Ditto app.
 - **Live:** `LiveCall` opens the same `/api/v2/realtime/ws` session as Live Mode
   in the app. `CallService` keeps it running when the wrist drops. If the watch
-  has no echo cancellation, the microphone waits while Ditto speaks.
+  has no echo cancellation, the microphone waits while Ditto speaks. When the
+  agent on the call wants to message another agent, the server asks the client to
+  do it, which `CallActions` handles.
 - `HomeViewModel` loads Spaces and agents. `PixelLook` picks each agent's Pixel
   with the same rules as `PixelAvatar.tsx`; `PixelCases.kt` holds answers from
   that file, so change both together.

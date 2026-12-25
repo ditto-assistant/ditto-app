@@ -4,7 +4,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -63,11 +67,19 @@ class LiveCallTest {
     private val audio = FakeAudio()
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(main)
+    private val gtm = Agent("a1", "thread-1", "GTM", Agent.Main.look)
+    private val asked = LinkedBlockingQueue<Triple<Target, String, String>>()
+    private val answers = ArrayDeque<Flow<Reply>>()
     private val tokens = mutableListOf<Boolean>()
     private val call = LiveCall(
         server.url("/").toString(),
         token = { force -> tokens += force; "token" },
         audio = audio,
+        actions = CallActions(
+            agents = { listOf(Agent.Main, gtm) },
+            ask = { to, text, id -> asked += Triple(to, text, id); answers.removeFirst() },
+            replyCapMs = 200,
+        ),
         scope = scope,
         clock = { 42 },
         language = { "en" },
@@ -96,6 +108,9 @@ class LiveCallTest {
         val socket = side.socket()
         socket.start()
         waitFor { it?.phase == CallPhase.LISTENING }
+        val context = side.next()
+        assertEquals("client_context", context.getString("type"))
+        assertEquals(to.agent.id, context.getString("activeAgentId"))
         return side to socket
     }
 
@@ -210,5 +225,55 @@ class LiveCallTest {
         assertTrue(audio.muted && call.state.value!!.muted)
         on { call.toggleMute() }
         assertFalse(audio.muted || call.state.value!!.muted)
+    }
+
+    private fun WebSocket.prompt(agentId: String?) = send(
+        """{"type":"client_action","id":"c1","action":{"kind":"prompt_agent","agentId":${agentId?.let { "\"$it\"" }},"text":"How are the leads?","awaitReply":true}}""",
+    )
+
+    @Test fun `messages another agent and hands back its answer`() {
+        val (side, socket) = connected()
+        answers += flowOf(Reply("Three"), Reply("Three new leads", "p"))
+        socket.prompt("a1")
+        val result = side.next()
+        assertEquals(Triple(Target(agent = gtm), "How are the leads?", "wear-live-c1"), asked.poll())
+        assertEquals("client_action_result", result.getString("type"))
+        assertEquals("c1", result.getString("id"))
+        assertTrue(result.getBoolean("ok"))
+        assertEquals("Three new leads", result.getString("reply"))
+    }
+
+    @Test fun `a message without an agent goes to the one on the call`() {
+        val (side, socket) = connected(Target(agent = gtm))
+        answers += flowOf(Reply("ok"))
+        socket.prompt(null)
+        side.next()
+        assertEquals(gtm, asked.poll()!!.first.agent)
+    }
+
+    @Test fun `a slow agent keeps working after the watch stops waiting`() {
+        val (side, socket) = connected()
+        answers += flow { awaitCancellation() }
+        socket.prompt("a1")
+        val result = side.next()
+        assertTrue(result.getBoolean("ok"))
+        assertTrue(result.isNull("reply"))
+    }
+
+    @Test fun `says when a message was not sent`() {
+        val (side, socket) = connected()
+        socket.prompt("gone")
+        assertEquals("unknown_agent", side.next().getString("error"))
+        answers += flow { throw DittoException(Problem.OFFLINE) }
+        socket.prompt("a1")
+        val result = side.next()
+        assertFalse(result.getBoolean("ok"))
+        assertEquals("send_failed", result.getString("error"))
+    }
+
+    @Test fun `refuses to open app screens`() {
+        val (side, socket) = connected()
+        socket.send("""{"type":"client_action","id":"c1","action":{"kind":"navigate","destination":"settings"}}""")
+        assertEquals("unsupported", side.next().getString("error"))
     }
 }
