@@ -1502,190 +1502,195 @@ export default function BrowserSurface() {
           </>
         }
       >
-        <Show when={minimized()}>{strip()}</Show>
-        <Show
-          when={!minimized() && !maximized() && placement().kind === "side"}
-        >
-          <div
-            class="absolute inset-y-0 left-0 z-20 w-2 cursor-col-resize touch-none outline-none hover:bg-foreground/10 focus-visible:bg-ring"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t(msg("Resize live computer"))}
-            aria-valuemin={COMPUTER_DOCK_MIN_WIDTH}
-            aria-valuemax={clampComputerDockWidth(Infinity, stageWidth())}
-            aria-valuenow={sideWidth()}
-            tabindex="0"
-            onPointerDown={beginResize}
-            onPointerMove={moveResize}
-            onPointerUp={endResize}
-            onPointerCancel={endResize}
-            onKeyDown={nudgeResize}
-          />
-        </Show>
-        {/* The bar has to stay visible because the live view is a cross-origin
+        {/* Moving a frame in the page reloads it, and the view's ticket is
+            spent by then. These wrappers (no box of their own) are always
+            here, so what comes and goes in them never moves the live view. */}
+        <div class="contents">
+          <Show when={minimized()}>{strip()}</Show>
+          <Show
+            when={!minimized() && !maximized() && placement().kind === "side"}
+          >
+            <div
+              class="absolute inset-y-0 left-0 z-20 w-2 cursor-col-resize touch-none outline-none hover:bg-foreground/10 focus-visible:bg-ring"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t(msg("Resize live computer"))}
+              aria-valuemin={COMPUTER_DOCK_MIN_WIDTH}
+              aria-valuemax={clampComputerDockWidth(Infinity, stageWidth())}
+              aria-valuenow={sideWidth()}
+              tabindex="0"
+              onPointerDown={beginResize}
+              onPointerMove={moveResize}
+              onPointerUp={endResize}
+              onPointerCancel={endResize}
+              onKeyDown={nudgeResize}
+            />
+          </Show>
+          {/* The bar has to stay visible because the live view is a cross-origin
             iframe, so the page never sees a hover over it. */}
-        <Show when={!minimized()}>
-          <div class="flex h-13 shrink-0 select-none items-center gap-1 pl-4 pr-2">
-            <Show
-              when={showTabStrip()}
-              fallback={
-                <div class="flex min-w-0 flex-1 items-center gap-2">
-                  <Show
-                    when={isDesktop()}
-                    fallback={
+          <Show when={!minimized()}>
+            <div class="flex h-13 shrink-0 select-none items-center gap-1 pl-4 pr-2">
+              <Show
+                when={showTabStrip()}
+                fallback={
+                  <div class="flex min-w-0 flex-1 items-center gap-2">
+                    <Show
+                      when={isDesktop()}
+                      fallback={
+                        <Show
+                          when={localComputersEnabled()}
+                          fallback={
+                            <Show when={localComputer()}>
+                              {(req) => (
+                                <>
+                                  <span
+                                    class={desktopStatusDotClass()}
+                                    aria-hidden="true"
+                                  />
+                                  <span class="truncate text-xs font-medium text-foreground/90">
+                                    {req().computerName || "Local Mac"}
+                                  </span>
+                                </>
+                              )}
+                            </Show>
+                          }
+                        >
+                          <ComputerHeaderPicker
+                            streamStatusDotClass={desktopStatusDotClass()}
+                          />
+                        </Show>
+                      }
+                    >
                       <Show
                         when={localComputersEnabled()}
                         fallback={
-                          <Show when={localComputer()}>
-                            {(req) => (
-                              <>
-                                <span
-                                  class={desktopStatusDotClass()}
-                                  aria-hidden="true"
-                                />
-                                <span class="truncate text-xs font-medium text-foreground/90">
-                                  {req().computerName || "Local Mac"}
-                                </span>
-                              </>
-                            )}
-                          </Show>
+                          <>
+                            <span
+                              class={desktopStatusDotClass()}
+                              aria-hidden="true"
+                            />
+                            <span class="truncate text-xs font-medium text-foreground/90">
+                              Live computer
+                            </span>
+                          </>
                         }
                       >
                         <ComputerHeaderPicker
                           streamStatusDotClass={desktopStatusDotClass()}
                         />
                       </Show>
-                    }
-                  >
-                    <Show
-                      when={localComputersEnabled()}
-                      fallback={
-                        <>
-                          <span
-                            class={desktopStatusDotClass()}
-                            aria-hidden="true"
-                          />
-                          <span class="truncate text-xs font-medium text-foreground/90">
-                            Live computer
-                          </span>
-                        </>
-                      }
-                    >
-                      <ComputerHeaderPicker
-                        streamStatusDotClass={desktopStatusDotClass()}
-                      />
-                    </Show>
-                    <Show when={activeEgress()?.mode === "desktop"}>
-                      <span
-                        class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
-                        data-testid="browser-egress-badge"
-                        title="Web traffic is routing through your Ditto Desktop network"
+                      <Show when={activeEgress()?.mode === "desktop"}>
+                        <span
+                          class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                          data-testid="browser-egress-badge"
+                          title="Web traffic is routing through your Ditto Desktop network"
+                        >
+                          Via Desktop
+                        </span>
+                      </Show>
+                      <Show
+                        when={
+                          activeEgress()?.mode === "cloud" &&
+                          activeEgress()?.fallback
+                        }
                       >
-                        Via Desktop
-                      </span>
+                        <span
+                          class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          data-testid="browser-egress-badge"
+                          title="Ditto Desktop disconnected; using standard cloud egress"
+                        >
+                          Cloud egress
+                        </span>
+                      </Show>
+                      <Show when={desktopHeaderLabel()}>
+                        <span class="truncate text-xs text-muted-foreground">
+                          {desktopHeaderLabel()}
+                        </span>
+                      </Show>
                     </Show>
-                    <Show
-                      when={
-                        activeEgress()?.mode === "cloud" &&
-                        activeEgress()?.fallback
-                      }
-                    >
-                      <span
-                        class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                        data-testid="browser-egress-badge"
-                        title="Ditto Desktop disconnected; using standard cloud egress"
+                  </div>
+                }
+              >
+                <div
+                  class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                  aria-label="Browser tabs"
+                  role="tablist"
+                >
+                  <For each={tabs()}>
+                    {(tab) => (
+                      <button
+                        type="button"
+                        id={`browser-tab-${tab.id}`}
+                        role="tab"
+                        aria-selected={
+                          tab.id === selectedTabID() ? "true" : "false"
+                        }
+                        aria-controls="remote-browser-panel"
+                        class={[
+                          "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none",
+                          {
+                            "bg-muted text-foreground":
+                              tab.id === selectedTabID(),
+                            "text-muted-foreground": tab.id !== selectedTabID(),
+                          },
+                        ]}
+                        disabled={switchingTab()}
+                        onClick={() => switchToTab(tab.id)}
+                        title={tab.url}
                       >
-                        Cloud egress
-                      </span>
-                    </Show>
-                    <Show when={desktopHeaderLabel()}>
-                      <span class="truncate text-xs text-muted-foreground">
-                        {desktopHeaderLabel()}
-                      </span>
-                    </Show>
-                  </Show>
+                        {tab.title || tab.url}
+                      </button>
+                    )}
+                  </For>
                 </div>
-              }
-            >
-              <div
-                class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-                aria-label="Browser tabs"
-                role="tablist"
-              >
-                <For each={tabs()}>
-                  {(tab) => (
-                    <button
-                      type="button"
-                      id={`browser-tab-${tab.id}`}
-                      role="tab"
-                      aria-selected={
-                        tab.id === selectedTabID() ? "true" : "false"
-                      }
-                      aria-controls="remote-browser-panel"
-                      class={[
-                        "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none",
-                        {
-                          "bg-muted text-foreground":
-                            tab.id === selectedTabID(),
-                          "text-muted-foreground": tab.id !== selectedTabID(),
-                        },
-                      ]}
-                      disabled={switchingTab()}
-                      onClick={() => switchToTab(tab.id)}
-                      title={tab.url}
-                    >
-                      {tab.title || tab.url}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Show>
-            <div class="flex shrink-0 items-center gap-1 text-muted-foreground">
-              <Button
-                variant="secondary"
-                size="sm"
-                class="h-11 gap-1.5 rounded-full px-3.5 text-sm font-semibold sm:h-9"
-                aria-label={t(msg("Minimize live view"))}
-                onClick={() => setMinimized(true)}
-              >
-                <ChevronDown size={16} aria-hidden="true" />
-                {t(msg("Minimize"))}
-              </Button>
-              <Show when={placement().kind !== "full"}>
+              </Show>
+              <div class="flex shrink-0 items-center gap-1 text-muted-foreground">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="h-11 gap-1.5 rounded-full px-3.5 text-sm font-semibold sm:h-9"
+                  aria-label={t(msg("Minimize live view"))}
+                  onClick={() => setMinimized(true)}
+                >
+                  <ChevronDown size={16} aria-hidden="true" />
+                  {t(msg("Minimize"))}
+                </Button>
+                <Show when={placement().kind !== "full"}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-9 rounded-full text-current"
+                    aria-label={
+                      maximized()
+                        ? t(msg("Exit full screen"))
+                        : t(msg("Full screen"))
+                    }
+                    title={
+                      maximized()
+                        ? t(msg("Exit full screen"))
+                        : t(msg("Full screen"))
+                    }
+                    onClick={() => setMaximized((value) => !value)}
+                  >
+                    <Show when={maximized()} fallback={<Maximize2 size={15} />}>
+                      <Minimize2 size={15} />
+                    </Show>
+                  </Button>
+                </Show>
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-9 rounded-full text-current"
-                  aria-label={
-                    maximized()
-                      ? t(msg("Exit full screen"))
-                      : t(msg("Full screen"))
-                  }
-                  title={
-                    maximized()
-                      ? t(msg("Exit full screen"))
-                      : t(msg("Full screen"))
-                  }
-                  onClick={() => setMaximized((value) => !value)}
+                  class="size-11 rounded-full text-current sm:size-9"
+                  aria-label={t(msg("Close live view"))}
+                  title={t(msg("Close live view"))}
+                  onClick={closeBrowser}
                 >
-                  <Show when={maximized()} fallback={<Maximize2 size={15} />}>
-                    <Minimize2 size={15} />
-                  </Show>
+                  <X size={16} />
                 </Button>
-              </Show>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="size-11 rounded-full text-current sm:size-9"
-                aria-label={t(msg("Close live view"))}
-                title={t(msg("Close live view"))}
-                onClick={closeBrowser}
-              >
-                <X size={16} />
-              </Button>
+              </div>
             </div>
-          </div>
-        </Show>
+          </Show>
+        </div>
 
         <Show when={localComputer()} keyed>
           {(req) => (
@@ -1711,125 +1716,128 @@ export default function BrowserSurface() {
           )}
         </Show>
 
-        <Show
-          when={
-            !minimized() &&
-            !localComputer() &&
-            (streamState() === "recovering" || streamState() === "reconnecting")
-          }
-        >
-          <div
-            class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
-            role="status"
+        <div class="contents">
+          <Show
+            when={
+              !minimized() &&
+              !localComputer() &&
+              (streamState() === "recovering" ||
+                streamState() === "reconnecting")
+            }
           >
-            <Loader2 size={13} class="shrink-0 animate-spin" />
-            <span>
-              {streamState() === "recovering"
-                ? "Switching to a healthy computer… Your session is safe."
-                : "Reconnecting to live computer… Your session is safe."}
-            </span>
-          </div>
-        </Show>
-
-        <Show
-          when={
-            !minimized() &&
-            !localComputer() &&
-            wakingDesktop() &&
-            !startingComputer()
-          }
-        >
-          <div
-            class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
-            <Loader2 size={13} class="shrink-0 animate-spin" />
-            <span>Starting up the desktop… Your session is safe.</span>
-          </div>
-        </Show>
-
-        <Show
-          when={
-            !minimized() &&
-            !localComputer() &&
-            disconnected() &&
-            !connectionError()
-          }
-        >
-          <div
-            class="flex shrink-0 items-center justify-between gap-3 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
-            <span class="flex min-w-0 items-center gap-2">
-              <Show
-                when={offline() || exhausted()}
-                fallback={<Loader2 size={13} class="shrink-0 animate-spin" />}
-              >
-                <span
-                  class="size-2 shrink-0 rounded-full bg-amber-500"
-                  aria-hidden="true"
-                />
-              </Show>
-              <span>
-                {offline()
-                  ? "You’re offline. The live view reconnects when you’re back online."
-                  : exhausted()
-                    ? "Live view interrupted. Reconnect to try again."
-                    : "Live view interrupted. Reconnecting automatically… Your session is saved."}
-              </span>
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-7 shrink-0"
-              disabled={offline()}
-              onClick={retry}
+            <div
+              class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+              role="status"
             >
-              Reconnect now
-            </Button>
-          </div>
-        </Show>
-
-        <Show when={!minimized() && !localComputer() && connectionError()}>
-          <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-            <Monitor size={28} class="text-muted-foreground" />
-            <div>
-              <div class="font-medium">
-                {isDesktop()
-                  ? "Couldn’t open the remote computer"
-                  : "Couldn’t open the remote browser"}
-              </div>
-              <div class="mt-1 text-sm text-muted-foreground">
-                {offline()
-                  ? "You’re offline. Your saved session is safe; it reconnects when you’re back online."
-                  : exhausted()
-                    ? "Automatic retries paused. Your saved session is safe."
-                    : "Your saved session is safe. Retrying automatically…"}
-              </div>
+              <Loader2 size={13} class="shrink-0 animate-spin" />
+              <span>
+                {streamState() === "recovering"
+                  ? "Switching to a healthy computer… Your session is safe."
+                  : "Reconnecting to live computer… Your session is safe."}
+              </span>
             </div>
-            <Button onClick={retry} disabled={offline()}>
-              Try again now
-            </Button>
-          </div>
-        </Show>
+          </Show>
 
-        <Show when={startingComputer()}>
-          <div
-            class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
-            role="status"
-            aria-live="polite"
+          <Show
+            when={
+              !minimized() &&
+              !localComputer() &&
+              wakingDesktop() &&
+              !startingComputer()
+            }
           >
-            <Loader2 size={28} class="animate-spin text-muted-foreground" />
-            <div>
-              <div class="font-medium">{startingTitle()}</div>
-              <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-                {startingSeconds()}s · {startingDetail()}
+            <div
+              class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 size={13} class="shrink-0 animate-spin" />
+              <span>Starting up the desktop… Your session is safe.</span>
+            </div>
+          </Show>
+
+          <Show
+            when={
+              !minimized() &&
+              !localComputer() &&
+              disconnected() &&
+              !connectionError()
+            }
+          >
+            <div
+              class="flex shrink-0 items-center justify-between gap-3 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="flex min-w-0 items-center gap-2">
+                <Show
+                  when={offline() || exhausted()}
+                  fallback={<Loader2 size={13} class="shrink-0 animate-spin" />}
+                >
+                  <span
+                    class="size-2 shrink-0 rounded-full bg-amber-500"
+                    aria-hidden="true"
+                  />
+                </Show>
+                <span>
+                  {offline()
+                    ? "You’re offline. The live view reconnects when you’re back online."
+                    : exhausted()
+                      ? "Live view interrupted. Reconnect to try again."
+                      : "Live view interrupted. Reconnecting automatically… Your session is saved."}
+                </span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-7 shrink-0"
+                disabled={offline()}
+                onClick={retry}
+              >
+                Reconnect now
+              </Button>
+            </div>
+          </Show>
+
+          <Show when={!minimized() && !localComputer() && connectionError()}>
+            <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <Monitor size={28} class="text-muted-foreground" />
+              <div>
+                <div class="font-medium">
+                  {isDesktop()
+                    ? "Couldn’t open the remote computer"
+                    : "Couldn’t open the remote browser"}
+                </div>
+                <div class="mt-1 text-sm text-muted-foreground">
+                  {offline()
+                    ? "You’re offline. Your saved session is safe; it reconnects when you’re back online."
+                    : exhausted()
+                      ? "Automatic retries paused. Your saved session is safe."
+                      : "Your saved session is safe. Retrying automatically…"}
+                </div>
+              </div>
+              <Button onClick={retry} disabled={offline()}>
+                Try again now
+              </Button>
+            </div>
+          </Show>
+
+          <Show when={startingComputer()}>
+            <div
+              class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 size={28} class="animate-spin text-muted-foreground" />
+              <div>
+                <div class="font-medium">{startingTitle()}</div>
+                <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+                  {startingSeconds()}s · {startingDetail()}
+                </div>
               </div>
             </div>
-          </div>
-        </Show>
+          </Show>
+        </div>
 
         <Show when={!localComputer() ? viewSession() : undefined} keyed>
           {(value) => (
@@ -1891,111 +1899,113 @@ export default function BrowserSurface() {
           )}
         </Show>
 
-        <Show
-          when={
-            !minimized() &&
-            !localComputer() &&
-            viewSession() &&
-            !connectionError()
-          }
-        >
-          <div
-            class="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:pl-4"
-            data-testid="live-view-control-bar"
+        <div class="contents">
+          <Show
+            when={
+              !minimized() &&
+              !localComputer() &&
+              viewSession() &&
+              !connectionError()
+            }
           >
-            <span class="flex min-w-32 flex-1 items-center gap-2 text-sm font-semibold">
-              <span
-                class={[
-                  "size-2 shrink-0 rounded-full",
-                  userControl()
-                    ? "bg-amber-400"
-                    : working()
-                      ? "bg-[var(--app-attention)]"
-                      : "bg-muted-foreground",
-                ]}
-                aria-hidden="true"
-              />
-              <span aria-live="polite">
-                {userControl()
-                  ? t(msg("You have control"))
-                  : working()
-                    ? t(msg("Ditto is working"))
-                    : t(msg("Watching live"))}
-              </span>
-            </span>
-            <Show
-              when={userControl()}
-              fallback={
-                <Button
-                  size="sm"
-                  class="h-11 gap-1.5 rounded-full px-4 text-sm font-semibold max-sm:w-full sm:h-10"
-                  onClick={takeControl}
-                >
-                  <Hand size={16} aria-hidden="true" />
-                  {t(msg("Take control"))}
-                </Button>
-              }
+            <div
+              class="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:pl-4"
+              data-testid="live-view-control-bar"
             >
-              <div class="flex items-center gap-1 max-sm:order-last max-sm:w-full max-sm:*:flex-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  class="h-11 gap-1.5 rounded-full px-3 text-sm sm:h-10"
-                  aria-label="Paste from clipboard into remote browser"
-                  title="Paste from clipboard"
-                  onClick={pasteClipboard}
-                >
-                  <ClipboardPaste size={15} aria-hidden="true" />
-                  Paste
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  class="h-11 gap-1.5 rounded-full px-3 text-sm sm:h-10"
-                  aria-label="Copy selected remote browser text"
-                  title="Copy selected text"
-                  onClick={copySelection}
-                >
-                  <Clipboard size={15} aria-hidden="true" />
-                  Copy
-                </Button>
-                <Show when={isDesktop()}>
+              <span class="flex min-w-32 flex-1 items-center gap-2 text-sm font-semibold">
+                <span
+                  class={[
+                    "size-2 shrink-0 rounded-full",
+                    userControl()
+                      ? "bg-amber-400"
+                      : working()
+                        ? "bg-[var(--app-attention)]"
+                        : "bg-muted-foreground",
+                  ]}
+                  aria-hidden="true"
+                />
+                <span aria-live="polite">
+                  {userControl()
+                    ? t(msg("You have control"))
+                    : working()
+                      ? t(msg("Ditto is working"))
+                      : t(msg("Watching live"))}
+                </span>
+              </span>
+              <Show
+                when={userControl()}
+                fallback={
+                  <Button
+                    size="sm"
+                    class="h-11 gap-1.5 rounded-full px-4 text-sm font-semibold max-sm:w-full sm:h-10"
+                    onClick={takeControl}
+                  >
+                    <Hand size={16} aria-hidden="true" />
+                    {t(msg("Take control"))}
+                  </Button>
+                }
+              >
+                <div class="flex items-center gap-1 max-sm:order-last max-sm:w-full max-sm:*:flex-1">
                   <Button
                     variant="secondary"
                     size="sm"
                     class="h-11 gap-1.5 rounded-full px-3 text-sm sm:h-10"
-                    aria-label="Open Ditto Vault"
-                    title="Save or manage website logins in Ditto Vault"
-                    onClick={() => {
-                      setBrowserMinimized(true)
-                      requestSettings("secrets")
-                    }}
+                    aria-label="Paste from clipboard into remote browser"
+                    title="Paste from clipboard"
+                    onClick={pasteClipboard}
                   >
-                    <KeyRound size={15} aria-hidden="true" />
-                    Vault
+                    <ClipboardPaste size={15} aria-hidden="true" />
+                    Paste
                   </Button>
-                </Show>
-              </div>
-              <Button
-                size="sm"
-                class="h-11 gap-1.5 rounded-full bg-amber-400 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-300 sm:h-10"
-                aria-label={
-                  isDesktop()
-                    ? "Save session and hand control back to Ditto"
-                    : "Hand control back to Ditto"
-                }
-                aria-busy={handingBack() ? "true" : undefined}
-                disabled={handingBack()}
-                onClick={handBack}
-              >
-                <Show when={handingBack()} fallback={<Check size={15} />}>
-                  <Loader2 size={15} class="animate-spin" />
-                </Show>
-                {handingBack() ? t(msg("Saving…")) : t(msg("Hand back"))}
-              </Button>
-            </Show>
-          </div>
-        </Show>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="h-11 gap-1.5 rounded-full px-3 text-sm sm:h-10"
+                    aria-label="Copy selected remote browser text"
+                    title="Copy selected text"
+                    onClick={copySelection}
+                  >
+                    <Clipboard size={15} aria-hidden="true" />
+                    Copy
+                  </Button>
+                  <Show when={isDesktop()}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      class="h-11 gap-1.5 rounded-full px-3 text-sm sm:h-10"
+                      aria-label="Open Ditto Vault"
+                      title="Save or manage website logins in Ditto Vault"
+                      onClick={() => {
+                        setBrowserMinimized(true)
+                        requestSettings("secrets")
+                      }}
+                    >
+                      <KeyRound size={15} aria-hidden="true" />
+                      Vault
+                    </Button>
+                  </Show>
+                </div>
+                <Button
+                  size="sm"
+                  class="h-11 gap-1.5 rounded-full bg-amber-400 px-4 text-sm font-semibold text-amber-950 hover:bg-amber-300 sm:h-10"
+                  aria-label={
+                    isDesktop()
+                      ? "Save session and hand control back to Ditto"
+                      : "Hand control back to Ditto"
+                  }
+                  aria-busy={handingBack() ? "true" : undefined}
+                  disabled={handingBack()}
+                  onClick={handBack}
+                >
+                  <Show when={handingBack()} fallback={<Check size={15} />}>
+                    <Loader2 size={15} class="animate-spin" />
+                  </Show>
+                  {handingBack() ? t(msg("Saving…")) : t(msg("Hand back"))}
+                </Button>
+              </Show>
+            </div>
+          </Show>
+        </div>
       </Show>
     </section>
   )

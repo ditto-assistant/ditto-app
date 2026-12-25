@@ -461,6 +461,38 @@ describe("BrowserSurface connection failures", () => {
     expect(createBrowserSession).toHaveBeenCalledTimes(1)
   })
 
+  // The same element is not enough: a browser reloads a frame that is moved in
+  // the page, and the reload finds the single-use ticket already spent.
+  it("never moves the live frame when the chrome around it changes", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view?ticket=single-use",
+      page: { url: "about:blank", title: "" },
+    })
+    render(() => <BrowserSurface />)
+    const iframe = await screen.findByTitle("Remote browser control")
+    const moves = new MutationObserver(() => {})
+    moves.observe(document.body, { childList: true, subtree: true })
+    const timesMoved = () =>
+      moves
+        .takeRecords()
+        .flatMap((record) => [...record.removedNodes])
+        .filter((node) => node.contains(iframe)).length
+
+    for (const name of [
+      "Minimize live view",
+      /^Open live view/,
+      "Full screen",
+      "Exit full screen",
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      expect(screen.getByTitle("Remote browser control")).toBe(iframe)
+      expect(timesMoved(), `moved by ${name}`).toBe(0)
+    }
+    moves.disconnect()
+  })
+
   it("contains request errors and permits reconnect without crashing chat", async () => {
     vi.mocked(createBrowserSession)
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
