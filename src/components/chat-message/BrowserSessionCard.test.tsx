@@ -1,11 +1,12 @@
 /// <reference lib="dom" />
 import { createSignal, flush, Show } from "solid-js"
-import { render, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/hooks/useHomeScreen", () => ({ requestBrowser: vi.fn() }))
 
 import { BrowserSessionCard } from "./BrowserSessionCard"
+import { requestBrowser } from "@/hooks/useHomeScreen"
 
 const desktop = (id: string, title = "x.com", url = "https://x.com/login") => ({
   id,
@@ -155,5 +156,19 @@ describe("BrowserSessionCard: one card per live session (FB-112)", () => {
     await waitFor(() => expect(visible(container)).toHaveLength(1))
     expect(visible(container)[0].textContent).toContain("X")
     expect(cards(container)[0].getAttribute("data-superseded")).toBe("true")
+  })
+})
+
+describe("BrowserSessionCard: watching and taking control", () => {
+  it("opens the same computer to watch or to control", () => {
+    const session = desktop("ditto-c-abc")
+    render(() => <BrowserSessionCard session={session} />)
+    fireEvent.click(screen.getByRole("button", { name: "Watch live" }))
+    expect(vi.mocked(requestBrowser).mock.lastCall).toEqual([session])
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }))
+    expect(vi.mocked(requestBrowser).mock.lastCall).toEqual([
+      session,
+      { control: true },
+    ])
   })
 })
