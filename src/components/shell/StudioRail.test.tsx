@@ -23,6 +23,7 @@ import {
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
   agents: (() => []) as () => ChatAgent[],
+  graph: "" as string | undefined,
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
   sessions: [] as { id: string; metadata?: { provider?: string } }[],
@@ -36,6 +37,11 @@ const mocks = vi.hoisted(() => ({
   openNewAgent: vi.fn(),
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+}))
+
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => mocks.graph,
 }))
 
 vi.mock("./agentPane", async (importOriginal) => {
@@ -140,6 +146,7 @@ class FakeIntersectionObserver {
 
 let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
+  mocks.graph = ""
   resetChatEmotes()
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
@@ -186,6 +193,46 @@ afterEach(() => {
 })
 
 describe("StudioRail", () => {
+  it("scopes missing graph IDs to the active Space without overriding explicit IDs", () => {
+    mocks.graph = "work"
+    setAgents([
+      agent({ id: "main", kind: "main", name: "" }),
+      agent({ id: "ops", kind: "chat", name: "Ops", mainThreadId: "ops-main" }),
+      agent({ id: "custom", kind: "chat", name: "Custom", kgId: "other" }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    applyChatEmoteEvent("main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("custom", "work", { mood: "sleepy" })
+    flush()
+    expect.soft(faces()).toEqual(["calm", "calm", "calm"])
+    applyChatEmoteEvent("main:work", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("custom", "other", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy", "joy"])
+  })
+
+  it.each([
+    ["", "joy"],
+    [undefined, "calm"],
+  ] as const)(
+    "reads Personal Main only for a resolved Personal scope (%s)",
+    (scope, expected) => {
+      mocks.graph = scope
+      setAgents([agent({ id: "main", kind: "main", name: "" })])
+      applyChatEmoteEvent("main", "", { mood: "celebrate" })
+      const { container } = renderRail()
+      expect(
+        container.querySelector(".studio-rail__agent .pixel-avatar")
+      ).toHaveAttribute("data-pixel-face", expected)
+    }
+  )
+
   it("keeps Main and custom agent moods live and scoped in the collapsed rail", () => {
     setAgents([
       agent({ id: "main:space-qa", kind: "main", name: "", kgId: "space-qa" }),

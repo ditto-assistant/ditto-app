@@ -443,6 +443,29 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("uses the active Space for a directory agent missing its graph ID", () => {
+    mocks.graphState = {
+      alias: "work",
+      kgID: "work",
+      status: "resolved",
+      label: "Work",
+      canWrite: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("ops")]
+    const { container } = render(() => <BotSidebar />)
+    const face = () =>
+      container
+        .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+        ?.getAttribute("data-pixel-face")
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    flush()
+    expect.soft(face()).toBe("calm")
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    flush()
+    expect(face()).toBe("joy")
+  })
+
   it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
     // A few hundred rows built in one task held the composer dead for
     // seconds on a heavy account's first load (DITTO-2237).

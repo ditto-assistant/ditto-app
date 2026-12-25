@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/tooltip"
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
-import { activeChatEmote } from "@/lib/chatEmote"
 import {
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
@@ -26,6 +25,7 @@ import {
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -56,6 +56,7 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
+  agentAvatarMood,
   APP_LABELS,
   isMainAgentActiveThread,
   isOtherAppsContainer,
@@ -183,6 +184,7 @@ function RailAgents(props: {
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  const kgID = useActiveGraphKgID()
   // The pane's rule, so the rail marks the same app as selected.
   const activeApp = useActiveAppProvider()
   const activeAIAppId = useActiveAIAppId()
@@ -488,9 +490,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
-              mood={
-                activeChatEmote(main().kgId || null, mainThreadOf(main()))?.mood
-              }
+              mood={agentAvatarMood(main(), kgID())}
             />
           </RailItem>
         )}
@@ -598,10 +598,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
-              mood={
-                activeChatEmote(agent().kgId || null, mainThreadOf(agent()))
-                  ?.mood
-              }
+              mood={agentAvatarMood(agent(), kgID())}
             />
           </RailItem>
         )}

@@ -59,7 +59,6 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote } from "@/lib/chatEmote"
 import {
   announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
@@ -105,6 +104,7 @@ import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import "@/desktop/discord-channel-pins.css"
 import "./DiscordDirectory.css"
 import {
+  agentAvatarMood,
   APP_LABELS,
   createAgentMembership,
   isMainAgentActiveThread,
@@ -1311,12 +1311,7 @@ export default function BotSidebar(props: {
                         agent={agent()}
                         size={84}
                         working={isWorking(agent())}
-                        mood={
-                          activeChatEmote(
-                            agent().kgId || null,
-                            mainThreadOf(agent())
-                          )?.mood
-                        }
+                        mood={agentAvatarMood(agent(), kgID())}
                       />
                       <span class="home-pin__caption">
                         <span class="home-pin__name">{agentName(agent())}</span>
@@ -1396,12 +1391,7 @@ export default function BotSidebar(props: {
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
-                        mood={
-                          activeChatEmote(
-                            main().kgId || null,
-                            mainThreadOf(main())
-                          )?.mood
-                        }
+                        mood={agentAvatarMood(main(), kgID())}
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
@@ -1758,12 +1748,7 @@ export default function BotSidebar(props: {
                                   }
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
-                                  mood={
-                                    activeChatEmote(
-                                      agent().kgId || null,
-                                      mainThreadOf(agent())
-                                    )?.mood
-                                  }
+                                  mood={agentAvatarMood(agent(), kgID())}
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
