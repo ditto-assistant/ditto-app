@@ -546,7 +546,7 @@ body.artifact-page {
   overflow-wrap: anywhere;
 }
 /* The account menu opens in place: this panel already floats and scrolls. */
-.artifact-info-account details > div {
+.artifact-page .artifact-info-account details > div {
   position: static;
   width: 100%;
   max-width: none;
@@ -580,6 +580,32 @@ body.artifact-page {
   }
   .artifact-page details > div {
     max-height: min(22rem, 55dvh);
+  }
+}
+
+/* In-app browsers: the page scrolls and the frame stays pinned while its
+   content follows. The empty range after it is the content left to scroll. */
+body.artifact-page[data-artifact-scroll="page"] {
+  height: auto;
+  overflow: visible;
+}
+[data-artifact-scroll="page"] .artifact-view {
+  display: block;
+  flex: none;
+}
+/* Artifacts can move the page, so they must not be able to scroll the
+   attribution out of view. */
+[data-artifact-scroll="page"] .artifact-info {
+  position: fixed;
+}
+[data-artifact-scroll="page"] .artifact-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+@supports (height: 100dvh) {
+  [data-artifact-scroll="page"] .artifact-stage {
+    height: 100dvh;
   }
 }
 .trial-question {
