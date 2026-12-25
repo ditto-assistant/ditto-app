@@ -2,6 +2,14 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{low}} to {{high}} an hour while it runs": {
+      "hash": "5e3c0c9ec2a600b1",
+      "source": "{{low}} to {{high}} an hour while it runs"
+    },
+    "{{price}} an hour while it runs": {
+      "hash": "c4cb6fe5ee62ec77",
+      "source": "{{price}} an hour while it runs"
+    },
     "Hide summary": {
       "hash": "4cf94a81638f765d",
       "source": "Hide summary"

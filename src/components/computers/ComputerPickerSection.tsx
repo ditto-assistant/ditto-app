@@ -19,6 +19,7 @@ import {
 } from "solid-js"
 import type { Computer } from "@/api/computers"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { CloudComputerPrice } from "@/components/computers/CloudComputerPrice"
 import { ComputerSettingsDialog } from "@/components/computers/ComputerSettingsDialog"
 import {
   computerPresenceMeta,
@@ -378,6 +379,11 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                         >
                           {sub()}
                         </span>
+                        <Show when={computer.kind === "cloud"}>
+                          <CloudComputerPrice
+                            kgId={props.kgId ?? activeKgId()}
+                          />
+                        </Show>
                       </span>
                     </button>
 
