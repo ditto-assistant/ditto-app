@@ -25,17 +25,19 @@ cd android
 
 ## Google sign-in needs a registered certificate
 
-Google refuses sign-in unless the certificate that signed the build is
-registered for `ai.omniaura.ditto` in Firebase. A debug build is signed with your
-machine's own key. Print its SHA-1, then compare it with `certificate_hash` in
+Google refuses sign-in unless the package name and signing certificate are
+registered together in Firebase. A debug build is signed with your machine's own
+key, so print its SHA-1 and look for it among the `certificate_hash` values in
 `../app/google-services.json`:
 
 ```bash
 keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA1
 ```
 
-If it differs, add it in the Firebase console under **Project settings > Your
-apps > ai.omniaura.ditto > Add fingerprint**.
+- Listed under another package, such as `com.heyditto.assistant`: build a test
+  copy with `-PDITTO_WEAR_APP_ID=com.heyditto.assistant`.
+- Not listed: add it in the Firebase console under **Project settings > Your
+  apps > ai.omniaura.ditto > Add fingerprint**.
 
 ## How it works
 

@@ -7,9 +7,16 @@ plugins {
 // Firebase settings come from the phone app's google-services.json, so the two
 // apps can never point at different projects.
 def firebase = new groovy.json.JsonSlurper().parse(file('../app/google-services.json'))
+//
+// Google only signs in a package + certificate pair registered in Firebase.
+// DITTO_WEAR_APP_ID builds a test copy under another registered package, for a
+// machine whose debug key is registered there. Releases must keep the default:
+// Play pairs the phone and watch apps by package name and key.
+def appId = findProperty('DITTO_WEAR_APP_ID') ?: 'ai.omniaura.ditto'
 def firebaseClient = firebase.client.find {
-    it.client_info.android_client_info.package_name == 'ai.omniaura.ditto'
+    it.client_info.android_client_info.package_name == appId
 }
+if (!firebaseClient) throw new GradleException("${appId} is not in ../app/google-services.json")
 def webClientId = firebaseClient.oauth_client.find { it.client_type == 3 }.client_id
 
 // Same version source and formula as ../app/build.gradle. Play serves the phone
@@ -27,8 +34,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        // Must match the phone app: Play pairs the two by package name and key.
-        applicationId = 'ai.omniaura.ditto'
+        applicationId = appId
         minSdk = 30
         targetSdk = 36
         versionCode = (1000000000L + major * 1000000L + minor * 1000L + patch) as int
