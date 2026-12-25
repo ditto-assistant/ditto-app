@@ -146,6 +146,7 @@ import {
 import {
   discardDraft,
   type DraftScope,
+  draftStorageKey,
   readLocalDraft,
   saveDraft,
 } from "@/lib/composerDrafts"
@@ -1820,13 +1821,20 @@ export default function FilePreview(props: {
         }
       : null
   }
-  const setAssistantPrompt = (value: string) => {
-    setAssistantPromptValue(value)
-    const scope = assistantDraftScope()
-    if (!scope) return
-    if (value) saveDraft(scope, { prompt: value, updatedAt: Date.now() })
-    else discardDraft(scope)
-  }
+  const assistantPromptWriter =
+    (scope: DraftScope | null) =>
+    (value: string): void => {
+      if (scope) {
+        if (value) saveDraft(scope, { prompt: value, updatedAt: Date.now() })
+        else discardDraft(scope)
+      }
+      const current = assistantDraftScope()
+      const onScreen =
+        scope && current
+          ? draftStorageKey(scope) === draftStorageKey(current)
+          : scope === current
+      if (onScreen) setAssistantPromptValue(value)
+    }
   const restoreAssistantPrompt = () => {
     if (assistantPrompt()) return
     const scope = assistantDraftScope()
@@ -3301,44 +3309,54 @@ export default function FilePreview(props: {
         </Loading>
       </Show>
       <Show when={assistantOpen()}>
-        <DocumentAssistantSheet
-          title={title()}
-          instruction={assistantPrompt()}
-          onInstructionChange={setAssistantPrompt}
-          selectionText={assistantSelection()}
-          imageHydrationToken={artifactImageHydrationToken()}
-          resolveArtifactImageURL={resolveArtifactImageURL}
-          loadArtifactImageURL={loadArtifactImageURL}
-          busy={documentAssistant.busy()}
-          error={documentAssistant.error() ?? ""}
-          failedInstructions={documentAssistant.failedInstructions()}
-          failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
-          onDiscardFailedInstruction={
-            documentAssistant.discardFailedInstruction
-          }
-          messages={documentAssistant
-            .messages()
-            .filter((message) => !message.outcome)}
-          clarification={assistantClarification()}
-          variants={assistantVariants()}
-          selectedVariantId={assistantVariantId()}
-          reviewError={assistantReviewError()}
-          reviewNotice={assistantReviewNotice()}
-          applied={!!assistantApplied()}
-          canUndo={assistantCanUndo()}
-          requestDisabled={assistantRequestDisabled()}
-          onSelectVariant={setAssistantVariantId}
-          onSubmit={submitAssistant}
-          onApply={applyAssistantVariant}
-          onDiscard={() => {
-            clearAssistantReview()
-            documentAssistant.recordOutcome("discarded")
-            documentAssistant.dismissResult()
-          }}
-          onUndo={undoAssistant}
-          onStop={documentAssistant.stop}
-          onClose={closeAssistant}
-        />
+        {(_open) => {
+          // Bound to the file this sheet opened for: a send that fails after
+          // the person moved to another file puts its text back here, not
+          // under the file now on screen.
+          const writeInstruction = assistantPromptWriter(
+            untrack(assistantDraftScope)
+          )
+          return (
+            <DocumentAssistantSheet
+              title={title()}
+              instruction={assistantPrompt()}
+              onInstructionChange={writeInstruction}
+              selectionText={assistantSelection()}
+              imageHydrationToken={artifactImageHydrationToken()}
+              resolveArtifactImageURL={resolveArtifactImageURL}
+              loadArtifactImageURL={loadArtifactImageURL}
+              busy={documentAssistant.busy()}
+              error={documentAssistant.error() ?? ""}
+              failedInstructions={documentAssistant.failedInstructions()}
+              failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
+              onDiscardFailedInstruction={
+                documentAssistant.discardFailedInstruction
+              }
+              messages={documentAssistant
+                .messages()
+                .filter((message) => !message.outcome)}
+              clarification={assistantClarification()}
+              variants={assistantVariants()}
+              selectedVariantId={assistantVariantId()}
+              reviewError={assistantReviewError()}
+              reviewNotice={assistantReviewNotice()}
+              applied={!!assistantApplied()}
+              canUndo={assistantCanUndo()}
+              requestDisabled={assistantRequestDisabled()}
+              onSelectVariant={setAssistantVariantId}
+              onSubmit={submitAssistant}
+              onApply={applyAssistantVariant}
+              onDiscard={() => {
+                clearAssistantReview()
+                documentAssistant.recordOutcome("discarded")
+                documentAssistant.dismissResult()
+              }}
+              onUndo={undoAssistant}
+              onStop={documentAssistant.stop}
+              onClose={closeAssistant}
+            />
+          )
+        }}
       </Show>
 
       <Show when={shareOpen() && artifact()}>
