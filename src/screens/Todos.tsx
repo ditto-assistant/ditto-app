@@ -1164,7 +1164,11 @@ function TodoCard(props: {
         <Show when={props.writable}>
           <div
             hidden={!expanded()}
-            class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2"
+            class={
+              expanded()
+                ? "mt-3 flex flex-wrap items-center gap-1 border-t pt-2"
+                : "hidden"
+            }
           >
             <IssueEditor
               item={props.item}
