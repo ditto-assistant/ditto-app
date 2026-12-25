@@ -626,3 +626,51 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Shared Boat VM load variance**: `bx_s4xmpabm` was shared with concurrent Go compilation (`load average` ranged from `1.67` to `6.17` during the session), requiring a back-to-back paired A/B check to avoid mistaking a host load dip for a code win.
+
+---
+
+## Run 13 (2026-12-25)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`ditto-build-1`, `large`, 8 vCPU / 16 GB, AMD EPYC), Chromium headless via Playwright 1.66.1 (`chromium-1260`), Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe script**: `scripts/tests/android-pwa-perf-probe.ts`
+
+### Baseline Numbers (3-run medians, load avg 1.59)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 465.71 (range 383.94 to 472.80) |                   2 | 121 (range 101 to 132) |                    n/a |                                                n/a |
+| Agent switching                    | 333.18 (range 329.78 to 335.29) |                   2 | 167 (range 159 to 176) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 484.28 (range 449.85 to 509.92) |                   2 | 266 (range 254 to 288) |                    n/a |                                                n/a |
+| Scroll in long thread (6 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |   94 (range 87 to 103) | 4.9 (range 2.2 to 5.0) | key-to-paint p50 22.8 ms, p95 71.9 ms, max 82.9 ms |
+
+### Hotspot Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle)
+
+- **Target**: `threadOpen` (`sim-history-long`, `484.28 ms` median click-to-visible, `2` long tasks, max `266 ms`, total `453 ms`).
+- **CDP profile finding**: During `threadOpen` (`495.6 ms` profiled run), `RecalcStyleCount=21` (`103.0 ms`), `LayoutCount=16` (`11.1 ms`), and the top non-devtools application frames were `publishComposerGrowth` (`34.6 ms`), `readChatScroll` (`26.9 ms`), and `watchScroller` in `src/lib/chat/farRows.ts` (`14.6 ms` self time).
+- **Root cause**: `watchScroller(scroller)` in `src/lib/chat/farRows.ts` ran synchronously when the first chat message row mounted (`skipRowWhenFar`) and immediately read `let width = scroller.clientWidth`, forcing a synchronous style recalculation and layout right in the middle of mounting the message list before remaining rows finished rendering.
+
+### Experiment 13 (Kept)
+
+- **Change**: In `src/lib/chat/farRows.ts`, initialize `let width: number | null = null` in `watchScroller` and capture the initial width inside the `ResizeObserver` callback (`entries?.[0]?.contentRect?.width ?? scroller.clientWidth`), returning without releasing skipped rows on that first observation. Added a unit test in `src/lib/chat/farRows.test.ts` verifying `skipRowWhenFar` performs zero synchronous `scroller.clientWidth` reads on mount.
+- **Re-measure (3-run medians, same `bx_sanh3zg3` sandbox, load avg 2.53 to 2.76)**:
+  - New-agent button: click-to-visible `465.71 ms` -> `343.90 ms` (range `310.87` to `375.06 ms`, `-26.2%`, non-overlapping), long task max `121 ms` -> `102 ms` (`-15.7%`), long task total `231 ms` -> `181 ms` (`-21.6%`).
+  - Agent switching: click-to-visible `333.18 ms` -> `302.09 ms` (range `301.88` to `319.67 ms`, `-9.3%`, non-overlapping), long tasks `2` -> `1`, long task max `167 ms` -> `166 ms`, long task total `220 ms` -> `166 ms` (`-24.5%`).
+  - Thread open (`sim-history-long`): click-to-visible `484.28 ms` -> `444.74 ms` (range `369.78` to `445.12 ms`, `-8.2%`, non-overlapping), long tasks `2` -> `2`, long task max `266 ms` -> `266 ms`, long task total `453 ms` -> `409 ms` (`-9.7%`).
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `22.8 ms` -> `21.8 ms`, p95 `71.9 ms` -> `64.8 ms` (`-9.9%`), max `82.9 ms` -> `76.2 ms` (`-8.1%`), input delay p95 `4.9 ms` -> `1.8 ms` (`-63.3%`), long task max `94 ms` -> `73 ms` (`-22.3%`).
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/lib/chat/farRows.test.ts` (8/8 passed)
+  - `bun run format:check` (passed)
+  - `bun run lint` (`0` warnings, `0` errors)
+  - `bun run typecheck` (passed)
+- **Decision**: **Kept**. Non-overlapping improvements across `newAgentButton` (`-26.2%`), `agentSwitching` (`-9.3%`), and `threadOpen` (`-8.2%`) plus lower `composerTyping` p95 (`-9.9%`) and input delay p95 (`-63.3%`), with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Desktop hidden-views audit (`scripts/tests/simulator-hidden-views-audit.ts`)**: Investigate why `window.__dittoSimulator.openCode()` timed out waiting for `[data-main-surface="code"]` (likely a renamed surface attribute or Code tab selector drift) and re-baseline desktop view-switch lag.
+  2. **Mobile `threadOpen` `readChatScroll` (`26.9 ms`)**: Profile whether `ChatScroller`'s double `queueMicrotask(flushOpen)` can avoid a redundant layout read when `toLatest` runs on initial mount.
+
+### Limitations / Not Measured in Run 13
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Desktop hidden-views audit**: `scripts/tests/simulator-hidden-views-audit.ts` timed out waiting for `[data-main-surface="code"]` after `window.__dittoSimulator.openCode()`, so desktop view-switch numbers were not refreshed in this run.

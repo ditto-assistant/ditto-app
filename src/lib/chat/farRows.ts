@@ -96,15 +96,22 @@ function update(watch: Watch, entries: IntersectionObserverEntry[]) {
 }
 
 function watchScroller(scroller: Element): Watch {
-  let width = scroller.clientWidth
+  // Defer reading scroller.clientWidth until the first ResizeObserver callback
+  // so mounting the first message row does not force a synchronous layout.
+  let width: number | null = null
   const watch: Watch = {
     near: new IntersectionObserver((entries) => update(watch, entries), {
       root: scroller,
       rootMargin: `${FAR_ROW_MARGIN_PX}px 0px`,
     }),
-    width: new ResizeObserver(() => {
-      if (scroller.clientWidth === width) return
-      width = scroller.clientWidth
+    width: new ResizeObserver((entries) => {
+      const nextWidth = entries?.[0]?.contentRect?.width ?? scroller.clientWidth
+      if (width === null) {
+        width = nextWidth
+        return
+      }
+      if (nextWidth === width) return
+      width = nextWidth
       for (const row of [...watch.skipped.keys()]) release(watch, row)
       clearTimeout(watch.timer)
       watch.timer = setTimeout(
