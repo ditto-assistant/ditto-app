@@ -84481,6 +84481,30 @@
     "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.": {
       "source": "Minimize a live computer to a strip above the composer, with a thumbnail, status, and controls to reopen it or hand control back. Open the view to dock it beside chat on wide screens, above chat on narrower screens, or full-screen on your phone.",
       "hash": "44bd9792809c5578"
+    },
+    "Get clearer guidance for approval codes": {
+      "source": "Get clearer guidance for approval codes",
+      "hash": "5f5ef1d95435fc28"
+    },
+    "Set up computer approval with confidence": {
+      "source": "Set up computer approval with confidence",
+      "hash": "2e2146d80de7b8c9"
+    },
+    "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted.": {
+      "source": "The computer approval setting now explains where to find your code and why Ditto can't approve an entry. Codes pasted with spaces or dashes are still accepted.",
+      "hash": "d9eb6e6094aff03c"
+    },
+    "Keep computer actions within their cards": {
+      "hash": "c886e7172bbdf900",
+      "source": "Keep computer actions within their cards"
+    },
+    "On narrow screens, computer actions now move below the computer details and wrap within the card, so buttons like Revoke stay easy to reach.": {
+      "hash": "89dff65fea687316",
+      "source": "On narrow screens, computer actions now move below the computer details and wrap within the card, so buttons like Revoke stay easy to reach."
+    },
+    "Use computer settings on a phone": {
+      "hash": "fbc8b30bb5622059",
+      "source": "Use computer settings on a phone"
     }
   }
 }
