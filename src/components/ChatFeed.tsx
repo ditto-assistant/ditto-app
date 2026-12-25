@@ -4530,6 +4530,7 @@ const TurnRow: Component<TurnRowProps> = (props) => {
   }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let rowRef!: HTMLDivElement
+  // onSettled runs the returned cleanup when the row goes away.
   onSettled(() => skipRowWhenFar(rowRef))
   return (
     <div

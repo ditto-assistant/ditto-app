@@ -9,6 +9,8 @@ const observers: {
   rows: Set<Element>
 }[] = []
 
+let resize = () => {}
+
 function feed(count: number) {
   const scroller = document.createElement("div")
   scroller.className = "chat-scroll-view"
@@ -42,6 +44,22 @@ beforeEach(() => {
       }
       unobserve(row: Element) {
         this.entry.rows.delete(row)
+      }
+      disconnect() {
+        this.entry.rows.clear()
+      }
+    }
+  )
+  resize = () => {}
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resize = callback
+      }
+      observe() {}
+      disconnect() {
+        resize = () => {}
       }
     }
   )
@@ -96,6 +114,43 @@ describe("skipRowWhenFar", () => {
     stop()
     expect(observers[0].rows.size).toBe(0)
     expect(skipped(rows[0])).toBe("")
+  })
+
+  it("measures a skipped row again when its content changes", async () => {
+    const { rows } = feed(1)
+    const stop = skipRowWhenFar(rows[0])
+    const { callback } = observers[0]
+    const far = [{ target: rows[0], isIntersecting: false }]
+    callback(far)
+    rows[0].append("more")
+    rows[0].style.height = "300px"
+    await Promise.resolve()
+    expect(skipped(rows[0])).toBe("")
+    callback(far)
+    expect(size(rows[0])).toBe("auto 300px")
+    stop()
+    rows[0].append("after cleanup")
+    await Promise.resolve()
+    expect(observers[0].rows.size).toBe(0)
+  })
+
+  it("frees skipped rows when the chat's width changes", () => {
+    vi.useFakeTimers()
+    const { scroller, rows } = feed(1)
+    let width = 800
+    Object.defineProperty(scroller, "clientWidth", { get: () => width })
+    skipRowWhenFar(rows[0])
+    const far = [{ target: rows[0], isIntersecting: false }]
+    observers[0].callback(far)
+    resize()
+    expect(skipped(rows[0])).toBe("auto")
+    width = 500
+    resize()
+    expect(skipped(rows[0])).toBe("")
+    observers[0].rows.clear()
+    vi.runAllTimers()
+    expect(observers[0].rows.has(rows[0])).toBe(true)
+    vi.useRealTimers()
   })
 
   it("does nothing outside a chat scroller or without browser support", () => {

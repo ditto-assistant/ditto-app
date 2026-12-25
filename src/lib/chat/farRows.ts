@@ -13,6 +13,10 @@
  *   had, so the feed's geometry does not change.
  * - A row near the viewport carries nothing. `content-visibility` also clips
  *   and contains a box, which would cut off menus and shadows in view.
+ *
+ * A skipped row does not lay itself out, so its held height goes stale when
+ * its content or the chat's width changes. Either one frees the row and
+ * measures it again.
  */
 
 /** Rows closer than this to the scroller are always rendered normally. */
@@ -22,11 +26,24 @@ const SCROLLER_SELECTOR = ".chat-scroll-view"
 /** The live turn and the reserved latest turn must keep sizing themselves. */
 const LIVE_ROW_SELECTOR = "[data-latest-turn], [data-streaming]"
 
-const observers = new WeakMap<Element, IntersectionObserver>()
+/** How long the chat's width must hold still before rows are skipped again. */
+const RESIZE_QUIET_MS = 200
+
+type Watch = {
+  near: IntersectionObserver
+  width: ResizeObserver
+  rows: Set<HTMLElement>
+  /** Rows skipped now, each with the observer that follows its content. */
+  skipped: Map<HTMLElement, MutationObserver>
+  timer?: ReturnType<typeof setTimeout>
+}
+
+const watches = new WeakMap<Element, Watch>()
 
 function supported() {
   return (
     typeof IntersectionObserver !== "undefined" &&
+    typeof ResizeObserver !== "undefined" &&
     typeof CSS !== "undefined" &&
     typeof CSS.supports === "function" &&
     CSS.supports("content-visibility", "auto") &&
@@ -34,20 +51,28 @@ function supported() {
   )
 }
 
-function release(row: HTMLElement) {
+function release(watch: Watch, row: HTMLElement) {
+  watch.skipped.get(row)?.disconnect()
+  if (!watch.skipped.delete(row)) return
   row.style.removeProperty("content-visibility")
   row.style.removeProperty("contain-intrinsic-block-size")
 }
 
-function update(entries: IntersectionObserverEntry[]) {
+/** Observing again reports the row's place afresh, after its next layout. */
+function measureAgain(watch: Watch, row: HTMLElement) {
+  watch.near.unobserve(row)
+  watch.near.observe(row)
+}
+
+function update(watch: Watch, entries: IntersectionObserverEntry[]) {
   const far: { row: HTMLElement; height: number }[] = []
   for (const entry of entries) {
     const row = entry.target as HTMLElement
     if (entry.isIntersecting || row.matches(LIVE_ROW_SELECTOR)) {
-      release(row)
+      release(watch, row)
       continue
     }
-    if (row.style.getPropertyValue("content-visibility")) continue
+    if (watch.skipped.has(row)) continue
     // Not the entry's rectangle: that one is scaled by any ancestor transform.
     const height = Number.parseFloat(getComputedStyle(row).height)
     // A row in a closed group, or a feed that is hidden, has no height yet.
@@ -57,25 +82,59 @@ function update(entries: IntersectionObserverEntry[]) {
   for (const { row, height } of far) {
     row.style.setProperty("contain-intrinsic-block-size", `auto ${height}px`)
     row.style.setProperty("content-visibility", "auto")
+    const content = new MutationObserver(() => {
+      release(watch, row)
+      measureAgain(watch, row)
+    })
+    content.observe(row, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    })
+    watch.skipped.set(row, content)
   }
+}
+
+function watchScroller(scroller: Element): Watch {
+  let width = scroller.clientWidth
+  const watch: Watch = {
+    near: new IntersectionObserver((entries) => update(watch, entries), {
+      root: scroller,
+      rootMargin: `${FAR_ROW_MARGIN_PX}px 0px`,
+    }),
+    width: new ResizeObserver(() => {
+      if (scroller.clientWidth === width) return
+      width = scroller.clientWidth
+      for (const row of [...watch.skipped.keys()]) release(watch, row)
+      clearTimeout(watch.timer)
+      watch.timer = setTimeout(
+        () => watch.rows.forEach((row) => measureAgain(watch, row)),
+        RESIZE_QUIET_MS
+      )
+    }),
+    rows: new Set(),
+    skipped: new Map(),
+  }
+  watch.width.observe(scroller)
+  return watch
 }
 
 /** Watch one mounted row. Returns its cleanup. */
 export function skipRowWhenFar(row: HTMLElement): () => void {
   const scroller = row.closest(SCROLLER_SELECTOR)
   if (!scroller || !supported()) return () => {}
-  let observer = observers.get(scroller)
-  if (!observer) {
-    observer = new IntersectionObserver(update, {
-      root: scroller,
-      rootMargin: `${FAR_ROW_MARGIN_PX}px 0px`,
-    })
-    observers.set(scroller, observer)
-  }
-  const watching = observer
-  watching.observe(row)
+  const watch = watches.get(scroller) ?? watchScroller(scroller)
+  watches.set(scroller, watch)
+  watch.rows.add(row)
+  watch.near.observe(row)
   return () => {
-    watching.unobserve(row)
-    release(row)
+    watch.near.unobserve(row)
+    release(watch, row)
+    watch.rows.delete(row)
+    if (watch.rows.size > 0) return
+    clearTimeout(watch.timer)
+    watch.near.disconnect()
+    watch.width.disconnect()
+    watches.delete(scroller)
   }
 }
