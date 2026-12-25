@@ -75,6 +75,7 @@ import {
   isOutOfCreditsErrorCode,
   isProviderKeyFundsErrorCode,
   notifyError,
+  sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -87,6 +88,7 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  activeThreadChatTopic,
   activeThreadChatTopicForGraph,
   chatEventInvalidations,
   chatQueueKey,
@@ -122,6 +124,11 @@ import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
+import {
+  failedAgainAfterRetry,
+  isTurnStillFailed,
+  retryFailedTurn,
+} from "@/lib/retryFailedTurn"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
@@ -220,7 +227,8 @@ export function surfaceFailedMessageEvent(
   event: ChatSocketEvent,
   uid: string,
   failedMessageToasts: Set<string>,
-  t: TranslateFn
+  t: TranslateFn,
+  retryTurn?: (event: ChatSocketEvent) => Promise<void | false>
 ): void {
   if (!shouldToastFailedMessage(event, uid)) return
   const messageID = event.messageID || event.id || event.clientMessageID
@@ -304,10 +312,54 @@ export function surfaceFailedMessageEvent(
     )
     return
   }
-  const primary =
-    failure.action && failure.action !== "retry" && failure.action !== "wait"
-      ? errorPrimaryAction(failure, t, { where: "Chat" })
-      : undefined
+  // The copy says to try again, so the notice has to offer it: the person may
+  // be in another chat, away from the failed card and its Retry button.
+  // A failure with its own fix (a plan, a key) keeps that fix below.
+  const retryIsTheFix =
+    !failure.action || failure.action === "retry" || failure.action === "wait"
+  if (retryTurn && event.retryable && failure.retryable && retryIsTheFix) {
+    const retryLabel = t(msg("Try again"))
+    const feedbackLabel = t(msg("Send feedback"))
+    const failedAt = new Date(event.failedAt ?? "")
+    const retry = () => retryTurn(event)
+    const sendFeedback = () => {
+      toggleNotificationsPopover(false)
+      sendErrorFeedback(failure, t, "Chat", failedAt)
+    }
+    const notice = failedAgainAfterRetry(event)
+      ? {
+          ...failure,
+          message: t(
+            msg(
+              "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+            )
+          ),
+        }
+      : failure
+    // One entry, no separate toast: filing it already shows it. A second notice
+    // would still offer "Try again" after the first one was used.
+    fileErrorNotification(notice, {
+      where: "Chat",
+      occurrence: dedupKey,
+      actions: [
+        { id: "retry", label: retryLabel, role: "primary" },
+        ...(notice.reportable
+          ? [
+              {
+                id: "send_feedback",
+                label: feedbackLabel,
+                role: "secondary" as const,
+              },
+            ]
+          : []),
+      ],
+      runtime: { actions: { retry, send_feedback: sendFeedback } },
+    })
+    return
+  }
+  const primary = !retryIsTheFix
+    ? errorPrimaryAction(failure, t, { where: "Chat" })
+    : undefined
   toast.error(title, {
     description: failure.message,
     duration: 10_000,
@@ -671,7 +723,43 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t)
+    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t, (failed) =>
+      retryFromNotice(failed, uid)
+    )
+  }
+
+  /** "Try again" on a failure notice, for a turn in any chat. */
+  async function retryFromNotice(
+    event: ChatSocketEvent,
+    uid: string
+  ): Promise<void | false> {
+    const agentID = event.agentID || event.threadID || MAIN_SESSION_ID
+    const sessionID = agentID === MAIN_SESSION_ID ? null : agentID
+    const graphID = event.graphID ?? ""
+    if (!isTurnStillFailed(queryClient, event, graphID, agentID)) {
+      toast.info(t(msg("This message no longer needs a retry.")))
+      return
+    }
+    try {
+      await retryFailedTurn({
+        event,
+        client: currentClient,
+        queryClient,
+        conversation,
+        topic: activeThreadChatTopic(graphID, uid, sessionID),
+        agentID,
+        sessionID,
+        graphID,
+      })
+      toast.success(t(msg("Message queued")))
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't retry this message")),
+        where: "Chat › failure notice",
+      })
+      // Keeps the notice, so its button still works.
+      return false
+    }
   }
 
   function teardownClient() {
