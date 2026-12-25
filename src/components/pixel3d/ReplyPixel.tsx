@@ -97,7 +97,8 @@ export default function ReplyPixel(props: {
     const emote = activeChatEmote(props.graphId, props.sessionId)
     if (emote?.phase === "draft")
       return props.latest && !props.streaming ? emote.mood : undefined
-    return moody() ? emote?.mood : undefined
+    // The mood belongs to the thread, so an older reply must not borrow it.
+    return props.latest && moody() ? emote?.mood : undefined
   }
   const activity = () => {
     if (props.waiting) return "question"
