@@ -898,7 +898,11 @@ function upsertNotificationImpl(entry: Notification): void {
   persistLocalHistory()
   if (entry.groupKey && !entry.read) {
     // The newer entry replaces the ones still waiting to be shown.
-    const earlier = new Set(groupedNotifications(entry).map((old) => old.id))
+    const earlier = new Set(
+      groupedNotifications(entry)
+        .filter((old) => old.timestamp <= entry.timestamp)
+        .map((old) => old.id)
+    )
     if (latestPeekQueue().some((id) => earlier.has(id))) {
       const previousPeek = latestPeekQueue()[0]
       setPeekQueue((queue) => queue.filter((id) => !earlier.has(id)))
