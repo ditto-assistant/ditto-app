@@ -471,36 +471,28 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
   },
   hardhat(tailor, fit) {
     tailor.band = true
-    const cap = dome(fit, HAT - 2.5, 4)
-    tailor.add(cap.geometry, GOLD)
-    const { x, r, seat, tall } = cap
-    // The brim is longer in front, over the eyes.
-    const brim = plump((r + 9) * 2, 5, (r + 9) * 2, 2.6)
-    const points = brim.getAttribute("position")
-    for (let i = 0; i < points.count; i++) {
-      const z = points.getZ(i)
-      if (z > 0) points.setZ(i, z * 1.1)
-    }
-    brim.computeVertexNormals()
-    tailor.add(place(brim, [x, seat + 1, 0]), GOLD)
-    for (const [side, size] of [
-      [-10, 0.93],
-      [0, 1],
-      [10, 0.93],
-    ]) {
-      const ridge = Array.from({ length: 17 }, (_, i) => {
-        const a = (0.1 + (i / 16) * 0.8) * Math.PI
-        return v3(
-          x + side,
-          seat + (tall + 0.6) * size * Math.sin(a),
-          (r + 4.4) *
-            size *
-            Math.sign(Math.cos(a)) *
-            Math.abs(Math.cos(a)) ** 0.8
-        )
-      })
-      wire(tailor, ridge, 2, "#ffe08a")
-    }
+    const seat = fit.ground - (HAT - 3.5)
+    const { x, r } = fit.at(seat)
+    // Never tiny, and always tall enough to look like a shell and not a lid.
+    const R = Math.max(r + 4, 32)
+    const tall = Math.max(fit.crown - seat + 6, R * 0.72)
+    const shell = hardShell(R, tall)
+    const shape = Array.from({ length: 25 }, (_, i): [number, number] => {
+      const out = R * Math.cos(((i / 24) * Math.PI) / 2) ** 0.6
+      return [out, shell(out)]
+    })
+    tailor.add(place(lathe([[0, 0], ...shape]), [x, seat, 0]), GOLD)
+    // One broad ridge over the middle and a slimmer one on each side.
+    for (const [side, wide, high] of [
+      [0, 5.2, 3.2],
+      [-0.4 * R, 2.7, 2.2],
+      [0.4 * R, 2.7, 2.2],
+    ])
+      tailor.detail(
+        place(ridge(shell, R, side, wide, high), [x, seat, 0]),
+        "#ffdd75"
+      )
+    tailor.add(place(peak(R), [x, seat + 0.6, 0]), GOLD)
   },
   toque(tailor, fit) {
     tailor.band = true
@@ -583,6 +575,83 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
       tailor.detail(place(ball(2.5), [end.x, end.y, end.z]), WHITE)
     }
   },
+}
+
+/** The height of a hard hat's shell, by how far out from its middle. */
+const hardShell = (R: number, tall: number) => (out: number) =>
+  tall * Math.sqrt(Math.max(0, 1 - Math.min(1, out / R) ** (2 / 0.6)))
+
+/** A grid of points made into a surface. `round` rolls it up into a tube. */
+function grid(rows: THREE.Vector3[][], round = false) {
+  const across = rows[0].length
+  const index: number[] = []
+  for (let i = 0; i + 1 < rows.length; i++)
+    for (let j = 0; j < (round ? across : across - 1); j++) {
+      const [a, b] = [i * across + j, i * across + ((j + 1) % across)]
+      if (round) index.push(a, a + across, b, b, a + across, b + across)
+      else index.push(a, b, a + across, b, b + across, a + across)
+    }
+  const geometry = new THREE.BufferGeometry().setFromPoints(rows.flat())
+  geometry.setIndex(index)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** A raised band that runs over a hard hat from front to back. */
+function ridge(
+  shell: (out: number) => number,
+  R: number,
+  side: number,
+  wide: number,
+  high: number
+) {
+  const LONG = 48
+  const ACROSS = 12
+  const at = (px: number, a: number) => {
+    const reach = Math.sqrt(R * R - px * px)
+    const z = reach * Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.6
+    return v3(px, shell(Math.hypot(px, z)), z)
+  }
+  const rows = Array.from({ length: LONG + 1 }, (_, i) => {
+    const t = i / LONG
+    const a = (0.1 + 0.8 * t) * Math.PI
+    // Narrows and sinks in at both ends.
+    const end = Math.min(1, Math.min(t, 1 - t) * 9)
+    const half = wide * (0.62 + 0.38 * Math.sqrt(end))
+    return Array.from({ length: ACROSS + 1 }, (_, j) => {
+      const u = (j / ACROSS) * 2 - 1
+      const p = at(side + u * half, a)
+      const along = at(side + u * half, a + 0.01).sub(
+        at(side + u * half, a - 0.01)
+      )
+      const over = at(side + u * half + 0.05, a).sub(
+        at(side + u * half - 0.05, a)
+      )
+      const out = along.cross(over).normalize()
+      if (out.dot(p) < 0) out.negate()
+      const lift = (high + 1) * Math.sqrt(end) * (1 - u ** 6) - 1
+      return p.addScaledVector(out, lift)
+    })
+  })
+  return grid(rows)
+}
+
+/** The rim of a hard hat: a thin lip all round and a short peak in front. */
+function peak(R: number) {
+  const rows = Array.from({ length: 97 }, (_, i) => {
+    const a = (i / 96) * 2 * Math.PI
+    const front = THREE.MathUtils.smoothstep(Math.cos(a), 0.05, 0.95)
+    const wide = 2.6 + 10.5 * front
+    return Array.from({ length: 16 }, (_, j) => {
+      const b = (j / 16) * 2 * Math.PI
+      const out = (Math.cos(b) + 1) / 2
+      const far = R - 2 + (wide + 2) * out
+      const thick = 2.4
+      const y = thick * Math.sin(b) - 2.6 * front * out ** 2
+      return v3(far * Math.sin(a), y, far * Math.cos(a))
+    })
+  })
+  return grid(rows, true)
 }
 
 /** Cloth laid on the front of the body. `edge` gives its outline, going round. */

@@ -773,7 +773,7 @@ const EYE_X = [46, 74]
 /** How high hearts sit in the lenses. */
 const HEART_Y = 53.5
 /** The highest brows under a hat, and the lowest mouth over a collar. */
-const BROWS = 33
+const BROWS = 34.5
 const CHIN_AT = 77
 
 /** Paints the production face, without its blush. `open` squeezes the eyes shut for a blink. */
