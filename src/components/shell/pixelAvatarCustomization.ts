@@ -40,6 +40,10 @@ export const PIXEL_SHAPES = [
   "deer",
   "sheep",
   "pineapple",
+  "fringe",
+  "curls",
+  "mohawk",
+  "ponytail",
 ] as const
 
 export type PixelShape = (typeof PIXEL_SHAPES)[number]

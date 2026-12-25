@@ -84,6 +84,10 @@ export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
   deer: "Deer",
   sheep: "Sheep",
   pineapple: "Pineapple",
+  fringe: "Fringe",
+  curls: "Curls",
+  mohawk: "Mohawk",
+  ponytail: "Ponytail",
 }
 
 interface PaletteSpec {

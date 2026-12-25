@@ -16,6 +16,8 @@ export type HeadFit = {
   at: (height: number) => { x: number; r: number }
   /** Where the ground is in the 2D artwork. */
   ground: number
+  /** How much higher a hat sits than usual, with hair or a cap under it. */
+  lift?: number
 }
 export type Garment = {
   geometry: THREE.BufferGeometry
@@ -32,8 +34,10 @@ export type Outfit = {
   top: number
   /** Has cups over the ears, where a raised arm would go. */
   cups?: boolean
-  /** Goes over the top of the head, where a horn or a leaf would be. */
+  /** Goes over the top of the head. */
   hat?: boolean
+  /** The top of a hat, where a horn or a leaf can stand instead. */
+  peak?: THREE.Vector3
   /** Goes over the eyes. */
   glasses?: boolean
   /** Comes down to the brows. */
@@ -64,6 +68,7 @@ class Tailor {
   private readonly cloth = new Map<string, THREE.BufferGeometry[]>()
   cups = false
   hat = false
+  peak?: THREE.Vector3
   sleeves = false
   band = false
   collar = false
@@ -105,6 +110,7 @@ class Tailor {
       top,
       cups: this.cups,
       hat: this.hat,
+      peak: this.peak,
       glasses: garments.some((g) => g.eyewear),
       band: this.band,
       collar: this.collar,
@@ -156,27 +162,17 @@ const SMALLEST = 29
  * that is still narrow there, so it isn't tiny.
  */
 function seatOf(fit: HeadFit, from: number) {
-  let seat = fit.ground - from
+  let seat = fit.ground - from + (fit.lift ?? 0)
   for (let i = 0; i < 12 && fit.at(seat).r < 27; i++) seat -= 0.5
   return seat
 }
 
-/** A cap over the crown, fuller than any head that goes in it. */
-function dome(tailor: Tailor, fit: HeadFit, from: number, gap: number) {
+/** Where a hat goes: its middle, its opening and how tall the head is in it. */
+function opening(tailor: Tailor, fit: HeadFit, from: number) {
   tailor.hat = true
   const seat = seatOf(fit, from)
-  const { x, r: head } = fit.at(seat)
-  const r = Math.max(head, SMALLEST)
-  const tall = Math.max(fit.crown - seat, 9) + gap
-  const points: [number, number][] = [[0, 0]]
-  for (let i = 0; i <= 18; i++) {
-    const a = ((i / 18) * Math.PI) / 2
-    points.push([
-      Math.max(0, (r + gap) * Math.cos(a) ** 0.8),
-      tall * Math.sin(a),
-    ])
-  }
-  return { geometry: place(lathe(points), [x, seat, 0]), seat, x, r, tall }
+  const { x, r } = fit.at(seat)
+  return { seat, x, r: Math.max(r, SMALLEST), high: fit.crown - seat }
 }
 
 /** Cloth that follows the body between two heights, `gap` away from it. */
@@ -212,7 +208,23 @@ function wrap(
     }
   }
   const ends = [low, high].map((y) => fit.at(Math.min(y, fit.crown - 0.4)).x)
-  const last = ROWS * AROUND
+  let last = ROWS * AROUND
+  // Over a pointed head the cloth ends in a round tip, not a flat one.
+  const [tipY, tipR] = [place[last * 3 + 1], place[last * 3 + 2]]
+  if (high > fit.crown - 1 && tipR > 1)
+    for (let i = 1; i <= 7; i++) {
+      const b = (i / 7.2) * (Math.PI / 2)
+      for (let j = 0; j < AROUND; j++) {
+        const a = (j / AROUND) * 2 * Math.PI
+        const out = tipR * Math.cos(b)
+        add(
+          ends[1] + out * Math.sin(a),
+          tipY + 0.9 * tipR * Math.sin(b),
+          out * Math.cos(a)
+        )
+      }
+      last += AROUND
+    }
   const bottom = place.length / 3
   add(ends[0], place[1], 0)
   add(ends[1], place[last * 3 + 1], 0)
@@ -389,20 +401,26 @@ function headphones(
   const y = fit.ground - EARS
   const { x, r } = fit.at(y)
   const wide = r + 2.5
-  const tall = fit.crown - y + band + 1.5
+  // On a head with a point, the band goes round behind the point.
+  let blunt = fit.crown
+  while (fit.at(blunt).r < 17) blunt -= 0.5
+  const pointed = fit.crown - blunt > 7
+  const top = pointed ? blunt + 3 : fit.crown
+  const tall = top - y + band + 1.5
   const points = Array.from({ length: 25 }, (_, i) => {
     const a = (i / 24) * Math.PI
     const high = Math.sin(a) ** 0.86
     // Follows a head that leans or comes to a point, so the band isn't left
     // floating beside it.
-    const body = fit.at(y + (fit.crown - 0.4 - y) * high)
+    const body = fit.at(y + (top - 0.4 - y) * high)
     const round = wide * Math.abs(Math.cos(a))
-    const out = round - Math.max(0, round - body.r - band - 2) * 0.7
+    const out =
+      round - Math.max(0, round - body.r - band - 1.4) * (pointed ? 0.3 : 0.85)
     return v3(
-      x + (body.x - x) * 0.7 - Math.sign(Math.cos(a)) * out,
+      x + (body.x - x) * 0.85 - Math.sign(Math.cos(a)) * out,
       y + tall * high,
       // Leaning back a little, away from the brows.
-      -4 * Math.sin(a)
+      -(pointed ? 17 + band : 4) * Math.sin(a) ** (pointed ? 2 : 1)
     )
   })
   tailor.add(cord(points, band), color)
@@ -443,22 +461,42 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     pencil(tailor, fit)
   },
   scholar(tailor, fit) {
-    const cap = dome(tailor, fit, HAT - 3, 2.5)
-    tailor.add(cap.geometry, NAVY)
-    const y = cap.seat + cap.tall + 1
+    const { x, seat, r, high } = opening(tailor, fit, HAT - 3)
+    const R = r + 2
+    const tall = Math.max(high + 2.5, 13)
+    // Narrows toward the top, so the tipped board clears it all round.
+    tailor.add(
+      place(
+        lathe([
+          [0, 0],
+          [R - 0.6, 0],
+          [R, 1],
+          [R - 0.2, tall * 0.42],
+          [R * 0.88, tall * 0.7],
+          [R * 0.62, tall * 0.93],
+          [R * 0.4, tall + 1],
+          [R * 0.3, tall + 3.4],
+          [0, tall + 3.4],
+        ]),
+        [x, seat, 0]
+      ),
+      NAVY
+    )
+    const y = seat + tall + 5
+    tailor.peak = v3(x, y + 1, 0)
     // Tipped toward us, so the board reads as a diamond.
     const board = (geometry: THREE.BufferGeometry) =>
-      place(geometry, [cap.x, y, 0], [15, 0, 0])
-    tailor.add(board(place(box(50, 4, 50, 1.4), [0, 0, 0], [0, 45, 0])), NAVY)
-    tailor.detail(board(place(ball(2.6), [0, 2.6, 0])), GOLD)
-    const corner = board(place(ball(1.4), [27, 2.8, 5]))
+      place(geometry, [x, y, 0], [11, 0, 0])
+    tailor.add(board(place(box(52, 3.6, 52, 1.4), [0, 0, 0], [0, 45, 0])), NAVY)
+    tailor.detail(board(place(ball(2.6), [0, 2.4, 0])), GOLD)
+    const corner = board(place(ball(1.4), [28, 2.6, 5]))
     corner.computeBoundingSphere()
     const { center } = corner.boundingSphere!
     tailor.detail(corner, GOLD)
     wire(
       tailor,
       [
-        v3(cap.x, y + 2.6, 0.7),
+        v3(x, y + 2.4, 0.5),
         center.clone(),
         center.clone().add(v3(5, -5, 2)),
         center.clone().add(v3(5.5, -15, 2)),
@@ -473,22 +511,47 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     glasses(tailor, fit)
   },
   beret(tailor, fit) {
-    const cap = dome(tailor, fit, HAT - 4, 2)
-    tailor.add(cap.geometry, PURPLE)
-    const top = cap.seat + cap.tall
-    const wide = cap.r * 2 + 18
-    // Taller on a pointed head, so the band under it stays a band.
-    const high = Math.max(19, cap.tall + 5)
-    const tilt: [number, number, number] = [6, 0, -9]
-    tailor.add(
-      place(
-        plump(wide, high, wide * 0.92, 2.3),
-        [cap.x + 4, top + 4.5 - high / 2, -2],
-        tilt
-      ),
+    const { x, seat, r, high } = opening(tailor, fit, HAT - 4)
+    const R = r + 2
+    const wide = R + 8
+    const tall = Math.max(high + 5, 17)
+    // One soft piece, gathered in at the band.
+    const cloth = lathe(
+      new THREE.SplineCurve(
+        [
+          [R - 1.5, 0],
+          [R, 1.4],
+          [R + 1, 3.4],
+          [wide - 1.5, 6],
+          [wide, 9.4],
+          [wide - 4, tall * 0.74],
+          [wide * 0.62, tall * 0.95],
+          [wide * 0.25, tall],
+          [0.01, tall],
+        ].map(([out, y]) => new THREE.Vector2(out, y))
+      )
+        .getPoints(48)
+        .map((p): [number, number] => [Math.max(0, p.x), p.y])
+    )
+    // It slouches over one ear and stands up a little on the other side.
+    const slouch = (px: number, py: number) => {
+      const loose = THREE.MathUtils.smoothstep(py, 1.5, 8)
+      const over = px / wide
+      return loose * (over > 0 ? -6 * over ** 1.7 : 2.5 * over ** 2)
+    }
+    const points = cloth.getAttribute("position")
+    for (let i = 0; i < points.count; i++) {
+      const [px, py] = [points.getX(i), points.getY(i)]
+      const loose = THREE.MathUtils.smoothstep(py, 1.5, 8)
+      points.setXYZ(i, px + 4 * loose, py + slouch(px, py), points.getZ(i))
+    }
+    cloth.computeVertexNormals()
+    tailor.add(place(cloth, [x, seat, 0]), PURPLE)
+    tailor.peak = v3(x + 3, seat + tall - 1.5, 0)
+    tailor.detail(
+      place(rod(1.8, 4.6), [x + 4, seat + tall + 1.6, 0], [4, 0, -10]),
       PURPLE
     )
-    tailor.detail(place(rod(1.8, 5), [cap.x + 5.5, top + 6, -2], tilt), PURPLE)
   },
   hardhat(tailor, fit) {
     tailor.band = true
@@ -506,50 +569,67 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.add(place(lathe([[0, 0], ...shape]), [x, seat, 0]), GOLD)
     // One broad ridge over the middle and a slimmer one on each side.
     for (const [side, wide, high] of [
-      [0, 5.2, 3.2],
-      [-0.4 * R, 2.7, 2.2],
-      [0.4 * R, 2.7, 2.2],
+      [0, 5.6, 2.3],
+      [-0.42 * R, 2.6, 1.3],
+      [0.42 * R, 2.6, 1.3],
     ])
       tailor.detail(
         place(ridge(shell, R, side, wide, high), [x, seat, 0]),
-        "#ffdd75"
+        "#fbd063"
       )
     tailor.add(place(peak(R), [x, seat + 0.6, 0]), GOLD)
+    tailor.peak = v3(x, seat + tall, 0)
   },
   toque(tailor, fit) {
-    tailor.hat = true
     tailor.band = true
     tailor.collar = true
-    const seat = seatOf(fit, HAT - 2)
-    const { x, r } = fit.at(seat)
-    const R = Math.max(r, SMALLEST) + 2.5
-    const rise = Math.max(13, fit.crown - seat + 1)
+    const { x, seat, r, high } = opening(tailor, fit, HAT - 2)
+    const R = r + 2.5
+    // The head can go up into the puff, so the band stays a band.
+    const rise = Math.max(10, high - 15)
     tailor.add(
       place(
         lathe([
           [0, 0],
           [R - 1, 0],
           [R, 1.2],
-          [R, rise - 1],
-          [R - 1, rise],
-          [0, rise],
+          [R, rise + 2],
+          [0, rise + 2],
         ]),
         [x, seat, 0]
       ),
       WHITE
     )
-    // Gathered cloth, puffing out over the band.
-    const puff = plump(R * 2 + 15, 24, R * 2 + 15, 2.4)
+    // Soft cloth, gathered at the band and billowing over it.
+    const puff = lathe(
+      new THREE.SplineCurve(
+        [
+          [R - 2, -1],
+          [R + 3.5, 1.6],
+          [R + 8, 7],
+          [R + 9, 14],
+          [R + 4.5, 21],
+          [R - 7, 26.4],
+          [R * 0.4, 28.6],
+          [0.01, 29],
+        ].map(([out, y]) => new THREE.Vector2(out, y))
+      )
+        .getPoints(56)
+        .map((p): [number, number] => [Math.max(0, p.x), p.y])
+    )
     const points = puff.getAttribute("position")
     for (let i = 0; i < points.count; i++) {
-      const px = points.getX(i)
-      const pz = points.getZ(i)
-      const fold = 1 + 0.06 * Math.cos(9 * Math.atan2(px, pz))
-      points.setX(i, px * fold)
-      points.setZ(i, pz * fold)
+      const [px, py, pz] = [points.getX(i), points.getY(i), points.getZ(i)]
+      const fold =
+        1 +
+        0.016 *
+          THREE.MathUtils.smoothstep(py, 1, 13) *
+          Math.cos(7 * Math.atan2(px, pz))
+      points.setXYZ(i, px * fold, py, pz * fold)
     }
     puff.computeVertexNormals()
-    tailor.add(place(puff, [x, seat + rise + 7, 0]), WHITE)
+    tailor.add(place(puff, [x, seat + rise, 0]), WHITE)
+    tailor.peak = v3(x, seat + rise + 28, 0)
     apron(tailor, fit)
   },
   bowtie(tailor, fit) {
@@ -591,11 +671,36 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     const front = (y: number) => 31 - 19 * up(y)
     tailor.add(wrap(fit, low - 4, fit.crown - 0.4, gap, front))
     tailor.add(wrap(fit, 8, low, 2.6))
+    // A thick rolled edge around the face.
+    const edge: THREE.Vector3[] = []
+    const ROWS = 40
+    for (let i = 0; i <= ROWS; i++) {
+      const y = low - 3 + ((fit.crown - 0.4 - low + 3) * i) / ROWS
+      const { x, r } = fit.at(y)
+      const out = r + gap(y)
+      if (out > front(y))
+        edge.push(v3(x + Math.sqrt(out ** 2 - front(y) ** 2), y, front(y)))
+    }
+    const left = edge.map(({ x, y, z }) => v3(2 * fit.at(y).x - x, y, z))
+    tailor.detail(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([...edge, ...left.reverse()], true),
+        150,
+        2.6,
+        12,
+        true
+      )
+    )
     for (const side of [-1, 1]) {
-      const top = skin(fit, 86, side * 15, 5)
-      const end = skin(fit, 94, side * 17, 8)
-      wire(tailor, [top, top.clone().lerp(end, 0.5), end], 1.5, WHITE)
-      tailor.detail(place(ball(2.5), [end.x, end.y, end.z]), WHITE)
+      const top = skin(fit, 81, side * 17, 5)
+      const mid = skin(fit, 89, side * 19, 8.5)
+      const end = mid.clone().add(v3(side * 0.6, -8, -0.4))
+      wire(tailor, [top, mid, end], 1.3, WHITE)
+      // A knot near the end.
+      tailor.detail(
+        place(plump(4.4, 4, 4.4), [end.x, end.y + 1.6, end.z]),
+        WHITE
+      )
     }
   },
 }
@@ -663,14 +768,14 @@ function ridge(
 function peak(R: number) {
   const rows = Array.from({ length: 97 }, (_, i) => {
     const a = (i / 96) * 2 * Math.PI
-    const front = THREE.MathUtils.smoothstep(Math.cos(a), 0.05, 0.95)
-    const wide = 2.6 + 10.5 * front
+    const front = THREE.MathUtils.smoothstep(Math.cos(a), 0.2, 0.9)
+    const wide = 2.2 + 15 * front
     return Array.from({ length: 16 }, (_, j) => {
       const b = (j / 16) * 2 * Math.PI
       const out = (Math.cos(b) + 1) / 2
       const far = R - 2 + (wide + 2) * out
       const thick = 2.4
-      const y = thick * Math.sin(b) - 2.6 * front * out ** 2
+      const y = thick * Math.sin(b) - 4.6 * front * out ** 2
       return v3(far * Math.sin(a), y, far * Math.cos(a))
     })
   })
@@ -751,7 +856,7 @@ function* triples(list: number[]) {
 
 /** A pencil tucked in at the side of the head, lying along it. */
 function pencil(tailor: Tailor, fit: HeadFit) {
-  const [from, phi] = [35, 60]
+  const [from, phi] = [34.5, 60]
   const at = skin(fit, from, phi, 0)
   const back = skin(fit, from, phi + 2, 0)
     .sub(at)
@@ -761,9 +866,9 @@ function pencil(tailor: Tailor, fit: HeadFit) {
     .normalize()
   const out = back.clone().cross(up).normalize()
   if (out.z < 0) out.negate()
-  const along = back.multiplyScalar(0.62).add(up).normalize()
+  const along = back.add(up.multiplyScalar(0.5)).normalize()
   const turn = new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), along)
-  at.addScaledVector(out, 2.2)
+  at.addScaledVector(out, 2.6)
   const add = (
     geometry: THREE.BufferGeometry,
     where: number,
@@ -797,7 +902,7 @@ function apron(tailor: Tailor, fit: HeadFit) {
   const cloth = hanging(fit, 84)
   // The strap stops behind the bib, whose edge it would show through.
   tailor.add(wrap(cloth, y - 0.5, y + 3, 1.2, cloth.at(y).r * 0.93), WHITE)
-  const [wide, top, low, round] = [30, 82.5, 98, 6]
+  const [wide, top, low, round] = [44, 81.5, 100, 7]
   const edge: [number, number][] = [
     [-wide + 6, top],
     [wide - 6, top],
@@ -857,11 +962,18 @@ function collar(tailor: Tailor, fit: HeadFit) {
     )
 }
 
+const HATS = new Set(["hardhat", "beret", "scholar", "toque"])
+
 /** Undefined for nothing to wear. */
-export function makeOutfit(name: string, fit: HeadFit): Outfit | undefined {
+export function makeOutfit(
+  name: string,
+  fit: HeadFit,
+  /** The head with what is on it, which is what a hat goes over. */
+  padded = fit
+): Outfit | undefined {
   const make = MAKERS[name]
   if (!make) return undefined
   const tailor = new Tailor()
-  make(tailor, fit)
+  make(tailor, HATS.has(name) ? padded : fit)
   return tailor.done()
 }

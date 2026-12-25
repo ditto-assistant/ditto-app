@@ -1,10 +1,11 @@
+import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import {
   PIXEL_AUTO_SHAPES,
   PIXEL_SHAPES,
 } from "@/components/shell/pixelAvatarCustomization"
-import { extrasFor, reachOf } from "./heads"
+import { extrasFor, riding } from "./heads"
 
 const added = PIXEL_SHAPES.slice(PIXEL_AUTO_SHAPES.length)
 const pathOf = (shape: (typeof PIXEL_SHAPES)[number]) =>
@@ -25,28 +26,35 @@ describe("Pixel heads", () => {
       expect(extrasFor(pathOf(shape)), shape).toEqual([])
   })
 
-  it("makes way for hats without losing a shape's ears", () => {
-    // These have nothing else that would clash with a hat.
-    for (const shape of ["alien", "mushroom", "sprout", "pineapple"] as const)
-      expect(extrasFor(pathOf(shape)).every((e) => e.crown)).toBe(true)
-    for (const shape of ["bunny", "bear"] as const)
-      expect(extrasFor(pathOf(shape)).every((e) => e.aside)).toBe(true)
+  it("keeps what makes a shape itself under a hat", () => {
+    // Something of it always shows: on the hat, beside it or below it.
+    for (const shape of added)
+      expect(
+        extrasFor(pathOf(shape)).some((e) => e.when?.hat !== "hide"),
+        shape
+      ).toBe(true)
+    // These grow on top, so they go on top of the hat.
+    for (const shape of ["alien", "sprout", "pineapple", "unicorn"] as const)
+      expect(riding(pathOf(shape)), shape).toBeGreaterThan(0)
+    expect(riding(pathOf("bunny"))).toBe(0)
   })
 
   it("moves ears out from under a hat, the same on both sides", () => {
-    for (const shape of ["bunny", "bear", "dragon"] as const) {
-      const bare = reachOf(pathOf(shape), 24)
-      const [left, right] = reachOf(pathOf(shape), 24, true)
-      expect(left, shape).toBeCloseTo(right, 0)
-      expect(left, shape).toBeGreaterThan(bare[0])
+    const farOut = (shape: (typeof added)[number], hat: boolean) => {
+      const box = new THREE.Box3()
+      for (const { geo, when } of extrasFor(pathOf(shape))) {
+        const shift = hat && when?.hat
+        if (typeof shift === "string") continue
+        const g = shift ? geo.clone().applyMatrix4(shift) : geo
+        g.computeBoundingBox()
+        box.union(g.boundingBox!)
+      }
+      return box
     }
-  })
-
-  it("knows how far a head sticks out on each side", () => {
-    // Antennae lean out to both sides, near the top.
-    const [left, right] = reachOf(pathOf("alien"), 4)
-    expect(left).toBeCloseTo(right, 0)
-    expect(left).toBeGreaterThan(30)
-    expect(reachOf(pathOf("round"), 4)).toEqual([0, 0])
+    for (const shape of ["bunny", "bear", "deer"] as const) {
+      const { min, max } = farOut(shape, true)
+      expect(max.x, shape).toBeCloseTo(-min.x, 0)
+      expect(max.x, shape).toBeGreaterThan(farOut(shape, false).max.x)
+    }
   })
 })
