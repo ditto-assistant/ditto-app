@@ -6516,6 +6516,14 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && /^\/api\/v5\/computers\/price(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { minHourMicroUsd: 0, maxHourMicroUsd: 0 },
+    }
+  }
+
   if (path === "/api/v5/computers/selection" && method === "PUT") {
     const body = (options.body ?? {}) as {
       threadId?: string
