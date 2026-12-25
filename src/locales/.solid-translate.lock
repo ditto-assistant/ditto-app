@@ -84509,6 +84509,18 @@
     "Use computer settings on a phone": {
       "hash": "fbc8b30bb5622059",
       "source": "Use computer settings on a phone"
+    },
+    "Clarify handle visibility before publishing": {
+      "hash": "ec33d9910e2008f0",
+      "source": "Clarify handle visibility before publishing"
+    },
+    "Know what visitors can see": {
+      "hash": "ab7217c17a6a0635",
+      "source": "Know what visitors can see"
+    },
+    "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain.": {
+      "hash": "f43340758896597d",
+      "source": "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain."
     }
   }
 }
