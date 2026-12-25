@@ -1,6 +1,13 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Laptop, ShieldAlert } from "lucide-solid"
-import { createSignal, For, lazy, Loading, Show } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import {
   approveHostEnrollment,
@@ -20,6 +27,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
@@ -78,6 +86,20 @@ function presenceBadgeVariant(
   }
 }
 
+/** The code without separators, so a pasted "123 456" or "123-456" works. */
+function compactCode(value: string): string {
+  return value.replace(/[\s-]/g, "")
+}
+
+function isCompleteCode(code: string): boolean {
+  return /^\d{6}$/.test(code)
+}
+
+/** True once more typing can't turn the code into a valid one. */
+function isImpossibleCode(code: string): boolean {
+  return !/^\d{0,6}$/.test(code)
+}
+
 /**
  * Settings › Account: enrolled Ditto Desktop computers, pending enrollment
  * approvals (with 6-digit fallback code), presence, rename, and instant
@@ -114,6 +136,10 @@ function LocalComputersCard() {
   const [viewingId, setViewingId] = createSignal<string>()
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [fallbackCode, setFallbackCode] = createSignal("")
+  const codeInputId = createUniqueId()
+  const codeHintId = `${codeInputId}-hint`
+  const codeErrorId = `${codeInputId}-error`
+  const codeInvalid = () => isImpossibleCode(compactCode(fallbackCode()))
   const [editingHostId, setEditingHostId] = createSignal<string | null>(null)
   const [editingName, setEditingName] = createSignal("")
 
@@ -189,8 +215,8 @@ function LocalComputersCard() {
 
   const handleApproveCode = async (event: Event) => {
     event.preventDefault()
-    const code = fallbackCode().replace(/[\s-]/g, "")
-    if (!/^\d{6}$/.test(code) || busyId()) return
+    const code = compactCode(fallbackCode())
+    if (!isCompleteCode(code) || busyId()) return
     setBusyId("code")
     try {
       await approveHostEnrollmentByCode(code)
@@ -374,29 +400,48 @@ function LocalComputersCard() {
         </Show>
 
         <form
-          class="flex flex-wrap items-center gap-2"
+          class="space-y-1.5"
           onSubmit={(event) => void handleApproveCode(event)}
         >
-          <Input
-            aria-label={t(msg("Six-digit approval code from Ditto Desktop"))}
-            placeholder={t(msg("Enter 6-digit code from Mac"))}
-            inputmode="numeric"
-            maxlength={7}
-            value={fallbackCode()}
-            onInput={(event) => setFallbackCode(event.currentTarget.value)}
-            class="h-9 w-56 font-mono"
-          />
-          <Button
-            type="submit"
-            variant="outline"
-            size="sm"
-            disabled={
-              busyId() !== null ||
-              !/^\d{6}$/.test(fallbackCode().replace(/[\s-]/g, ""))
-            }
-          >
-            <T>Approve code</T>
-          </Button>
+          <Label for={codeInputId}>
+            <T>Approval code</T>
+          </Label>
+          <p id={codeHintId} class="text-xs text-muted-foreground">
+            <T>
+              On the Mac you're adding, choose Enroll this computer in Ditto
+              Desktop, then enter the 6-digit code it shows.
+            </T>
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <Input
+              id={codeInputId}
+              inputmode="numeric"
+              autocomplete="off"
+              value={fallbackCode()}
+              onInput={(event) => setFallbackCode(event.currentTarget.value)}
+              aria-invalid={codeInvalid() ? "true" : undefined}
+              aria-describedby={
+                codeInvalid() ? `${codeHintId} ${codeErrorId}` : codeHintId
+              }
+              class="h-9 w-56 font-mono"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              disabled={
+                busyId() !== null ||
+                !isCompleteCode(compactCode(fallbackCode()))
+              }
+            >
+              <T>Approve code</T>
+            </Button>
+          </div>
+          <Show when={codeInvalid()}>
+            <p id={codeErrorId} class="text-xs text-destructive" role="alert">
+              <T>Codes are exactly 6 digits, with no letters or symbols.</T>
+            </p>
+          </Show>
         </form>
 
         <Show
@@ -427,7 +472,7 @@ function LocalComputersCard() {
                     class="flex flex-wrap items-start justify-between gap-3 p-3"
                     data-testid={`local-computer-row-${host.id}`}
                   >
-                    <div class="min-w-0 flex-1 space-y-1">
+                    <div class="min-w-0 flex-1 basis-48 space-y-1">
                       <Show
                         when={isEditing()}
                         fallback={
@@ -498,7 +543,7 @@ function LocalComputersCard() {
                     </div>
 
                     <Show when={!host.revoked}>
-                      <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                         <Button
                           type="button"
                           variant="ghost"

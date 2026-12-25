@@ -20,6 +20,10 @@ and fingerprint CSS and client JS. Commit the generated updates in a paired
 backend PR. Keep previous fingerprints for cached documents. Run
 `go tool xgo test ./cmd/share/...` to check the actual embedded renderer.
 
+Link previews (og:image) use `CardURL` from the view model. The backend draws
+that image in `cmd/share/card` and leaves the URL empty for shares that must
+not reveal their title to a link scraper.
+
 Notes use the public graph response. The interactive map downloads only after
 Map is chosen. Desktop keeps the conversation beside the library. Mobile
 switches the same panes with Notes, Map and Ask Ditto, preserving drafts.

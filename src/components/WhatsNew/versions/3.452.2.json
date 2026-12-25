@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer skill controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify each skill's review options",
+          "description": "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels."
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import {
 } from "@/api/features"
 import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { useFloatingChatDrag } from "./useFloatingChatDrag"
+import { computerDock } from "@/lib/computerDock"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
@@ -559,6 +560,14 @@ export default function Shell(props: ShellProps) {
     enabled: () => floating() && !nativeChat() && !chatYielded(),
   })
   const docked = () => stageWidth() >= 720 && !floating()
+  // Room given up on the right: the local browser, then the live computer.
+  const stageRightInset = () => {
+    const dock = computerDock()
+    return (
+      (showDockedLocalBrowser() && !fullBrowser() ? dockedBrowserWidth() : 0) +
+      (dock?.side === "right" ? dock.size : 0)
+    )
+  }
   // Notifications share the docked column on desktop, at the same width.
   createEffect(
     () =>
@@ -1472,10 +1481,14 @@ export default function Shell(props: ShellProps) {
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
           data-chat-yielded={chatYielded() ? "true" : undefined}
+          data-computer-dock={computerDock()?.side}
           style={{
-            "padding-right":
-              showDockedLocalBrowser() && !fullBrowser()
-                ? `${dockedBrowserWidth()}px`
+            "padding-right": stageRightInset()
+              ? `${stageRightInset()}px`
+              : undefined,
+            "--computer-dock-height":
+              computerDock()?.side === "top"
+                ? `${computerDock()?.size}px`
                 : undefined,
             "--details-size": panelWidth() ? `${panelWidth()}px` : undefined,
             "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,

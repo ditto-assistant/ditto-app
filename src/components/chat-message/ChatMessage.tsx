@@ -1014,6 +1014,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <MessageActions
               isUser={props.isUser}
               usage={usageInMenu() ? responseUsage() : undefined}
+              // The phone sheet's rail is labelled icons; its More menu names
+              // the model.
+              showAutoModel={!utility.inSheet}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
                 !utility.inSheet &&

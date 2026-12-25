@@ -19,6 +19,7 @@ import {
   For,
   Show,
 } from "solid-js"
+import { flexiblePlanRestricts } from "@/api/billingResources"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { openProviderKeys } from "@/lib/providerKeys"
@@ -34,10 +35,14 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
+import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { readableModelName } from "@/lib/model-display-names"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
+  providerCatalogHasOwnKey,
   providerCatalogLabel,
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
@@ -46,9 +51,9 @@ import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
 
-// The visible model id for the backend Ditto Code fallback
-// (agentjobs.AgentModel), used when the user has not selected one.
-const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6-sol"
+// The model the backend runs when the user has not selected one. Keep it equal
+// to AgentModel in the backend's pkg/services/agentjobs/config.go.
+const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6.1-sol"
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
   "openai",
@@ -116,6 +121,14 @@ function dittoCodeModelRef(model: LLMModel): string {
 
 function modelCatalog(model: LLMModel): ProviderCatalogID {
   return (model.catalogProvider || "openrouter") as ProviderCatalogID
+}
+
+/** A readable name for a saved model that no loaded catalog row names. */
+function savedModelLabel(selected: string): string {
+  const [catalog, name] = selected.split(MODEL_REF_SEPARATOR)
+  if (!name) return readableModelName(selected)
+  const id = PROVIDER_CATALOG_ORDER.find((known) => known === catalog)
+  return `${id ? providerCatalogLabel(id) : catalog}: ${readableModelName(name)}`
 }
 
 function isSelectedModel(model: LLMModel, selected: string): boolean {
@@ -255,6 +268,23 @@ const DittoCodeTabContent: Component = () => {
   })
   const [search, setSearch] = createSignal("")
 
+  // Free, Flex and Plus pick only the models their own provider keys run, so
+  // the backend sends them an empty catalog when they hold no key. The model
+  // lists are the person's own, not a Space's, so this reads their own plan.
+  const billing = useResourceBilling()
+  const modelAccess = createMemo(() => {
+    const plan = billing.snapshot()
+    if (!plan) return billing.query.isError ? "unknown" : "checking"
+    if (!flexiblePlanRestricts(plan, "manualModels")) return "all"
+    const keys = retainedKeys()?.keys
+    if (!keys) return keyStorageQuery.isError ? "unknown" : "checking"
+    return PROVIDER_CATALOG_ORDER.some((id) =>
+      providerCatalogHasOwnKey(keys, id)
+    )
+      ? "own_keys"
+      : "locked"
+  })
+
   createEffect(
     () => ({ q: search().trim(), current: services.promptFilters() }),
     ({ q, current }) => {
@@ -353,15 +383,30 @@ const DittoCodeTabContent: Component = () => {
   const selectedModelLabel = createMemo(() => {
     const selected = selectedModel()
     if (!selected)
-      return t(msg("{{model}} (default)"), { model: DEFAULT_DITTO_CODE_MODEL })
+      return t(msg("{{model}} (default)"), {
+        model: readableModelName(DEFAULT_DITTO_CODE_MODEL),
+      })
     const match = rankedAllModels().find((model) =>
       isSelectedModel(model, selected)
     )
-    if (!match) return selected
+    if (!match) return savedModelLabel(selected)
     return `${match.catalogLabel || match.catalogProvider || t(msg("Model"))}: ${
       match.displayName
     }`
   })
+
+  const emptyListMessage = () => {
+    if (search().trim())
+      return t(msg("No tool-capable models match your search."))
+    const provider = providerCatalogLabel(activeCatalog())
+    return modelAccess() === "own_keys"
+      ? t(msg("Your provider keys don't run any {{provider}} models."), {
+          provider,
+        })
+      : t(msg("No tool-capable {{provider}} models are available right now."), {
+          provider,
+        })
+  }
 
   return (
     <SettingsPage>
@@ -434,11 +479,13 @@ const DittoCodeTabContent: Component = () => {
                               target="_blank"
                               rel="noopener noreferrer"
                               class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                              title={t(msg("Get a {{label}} API key"), {
+                              title={t(msg("Get an API key for {{label}}"), {
                                 label: h.label,
                               })}
                               aria-label={t(
-                                msg("Get a {{label}} API key (opens docs)"),
+                                msg(
+                                  "Get an API key for {{label}} (opens docs)"
+                                ),
                                 { label: h.label }
                               )}
                             >
@@ -482,7 +529,7 @@ const DittoCodeTabContent: Component = () => {
                   <div class="text-xs text-muted-foreground">
                     <T>Current model</T>
                   </div>
-                  <div class="truncate font-mono text-sm text-foreground">
+                  <div class="truncate text-sm text-foreground">
                     {selectedModelLabel()}
                   </div>
                 </div>
@@ -499,76 +546,135 @@ const DittoCodeTabContent: Component = () => {
                 </Show>
               </div>
 
-              <div class="relative">
-                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search()}
-                  onInput={(e) => setSearch(e.currentTarget.value)}
-                  placeholder={t(msg("Search tool-capable models…"))}
-                  aria-label={t(msg("Search tool-capable models"))}
-                  class="pl-9"
-                />
-              </div>
-
-              <Show when={catalogOptions().length > 0}>
-                <ProviderCatalogTabs
-                  options={catalogOptions()}
-                  activeCatalog={activeCatalog()}
-                  onSelect={selectCatalog}
-                  defaultCatalog="openrouter"
-                />
-              </Show>
-
               <Show
-                when={!services.isLoadingPromptModels()}
+                when={modelAccess() !== "locked"}
                 fallback={
-                  <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Loading models…</T>
+                  <div class="flex flex-col items-start gap-3 py-2">
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Picking a model needs Pro or your own provider key. Add
+                        a key to pick the models it runs, or upgrade to Pro to
+                        pick any model.
+                      </T>
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => setSettingsSurfaceTab("usage")}
+                      >
+                        <T>Compare plans</T>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => openProviderKeys()}
+                      >
+                        <T>Add a provider key</T>
+                      </Button>
+                    </div>
                   </div>
                 }
               >
+                <div class="relative">
+                  <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={search()}
+                    onInput={(e) => setSearch(e.currentTarget.value)}
+                    placeholder={t(msg("Search tool-capable models…"))}
+                    aria-label={t(msg("Search tool-capable models"))}
+                    class="pl-9"
+                  />
+                </div>
+
+                <Show when={catalogOptions().length > 0}>
+                  <ProviderCatalogTabs
+                    options={catalogOptions()}
+                    activeCatalog={activeCatalog()}
+                    onSelect={selectCatalog}
+                    defaultCatalog="openrouter"
+                  />
+                </Show>
+
                 <Show
-                  when={visibleModels().length > 0}
+                  when={
+                    visibleModels().length > 0 ||
+                    (!services.isLoadingPromptModels() &&
+                      modelAccess() !== "checking")
+                  }
                   fallback={
-                    <div class="px-1 py-4 text-sm text-muted-foreground">
-                      <T>No tool-capable models match your search.</T>
+                    <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Loading models…</T>
                     </div>
                   }
                 >
-                  <div
-                    class="flex max-h-80 flex-col gap-1.5 overflow-auto pr-1"
-                    data-scroll-reset-guard
-                  >
-                    <For each={visibleModels()}>
-                      {(model) => (
-                        <ModelRow
-                          model={model}
-                          selected={isSelectedModel(model, selectedModel())}
-                          onSelect={() =>
-                            dittoCode.save({ model: dittoCodeModelRef(model) })
-                          }
-                        />
-                      )}
-                    </For>
-                    <Show when={services.hasNextPromptModels()}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={services.isFetchingNextPromptModels()}
-                        onClick={() => services.fetchNextPromptModels()}
+                  <Show
+                    when={visibleModels().length > 0}
+                    fallback={
+                      <Show
+                        when={services.isErrorPromptModels()}
+                        fallback={
+                          <p class="px-1 py-4 text-sm text-muted-foreground">
+                            {emptyListMessage()}
+                          </p>
+                        }
                       >
-                        <Show
-                          when={!services.isFetchingNextPromptModels()}
-                          fallback={
-                            <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          }
+                        <div
+                          class="flex flex-col items-start gap-2 px-1 py-4"
+                          role="alert"
                         >
-                          <T>Load more models</T>
-                        </Show>
-                      </Button>
-                    </Show>
-                  </div>
+                          <p class="text-sm text-muted-foreground">
+                            <T>
+                              Couldn't load models. Check your connection and
+                              try again.
+                            </T>
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => services.refetchPromptModels()}
+                          >
+                            <T>Retry</T>
+                          </Button>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    <div
+                      class="flex max-h-80 flex-col gap-1.5 overflow-auto pr-1"
+                      data-scroll-reset-guard
+                    >
+                      <For each={visibleModels()}>
+                        {(model) => (
+                          <ModelRow
+                            model={model}
+                            selected={isSelectedModel(model, selectedModel())}
+                            onSelect={() =>
+                              dittoCode.save({
+                                model: dittoCodeModelRef(model),
+                              })
+                            }
+                          />
+                        )}
+                      </For>
+                      <Show when={services.hasNextPromptModels()}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={services.isFetchingNextPromptModels()}
+                          onClick={() => services.fetchNextPromptModels()}
+                        >
+                          <Show
+                            when={!services.isFetchingNextPromptModels()}
+                            fallback={
+                              <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                            }
+                          >
+                            <T>Load more models</T>
+                          </Show>
+                        </Button>
+                      </Show>
+                    </div>
+                  </Show>
                 </Show>
               </Show>
             </div>

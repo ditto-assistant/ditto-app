@@ -785,17 +785,18 @@ describe("V2 desktop content ownership", () => {
       within(sidebar).queryByRole("searchbox", { name: "Search library" })
     ).not.toBeInTheDocument()
 
-    // New ▾ offers documents, spreadsheets, uploads and app connections.
-    // Kobalte opens on pointer down/up.
+    // New ▾ offers documents, spreadsheets, apps from a template, uploads and
+    // app connections. Kobalte opens on pointer down/up.
     const newTrigger = within(header).getByRole("button", { name: "New" })
     await fireEvent.pointerDown(newTrigger, { button: 0, pointerType: "mouse" })
     await fireEvent.pointerUp(newTrigger, { button: 0, pointerType: "mouse" })
     await fireEvent.click(newTrigger)
     const menu = await screen.findByRole("menu")
-    expect(within(menu).getAllByRole("menuitem")).toHaveLength(4)
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(5)
     for (const name of [
       "Document",
       "Spreadsheet",
+      "App from template",
       "Upload files",
       "Connect an app",
     ])

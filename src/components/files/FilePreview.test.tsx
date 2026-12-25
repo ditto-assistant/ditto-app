@@ -26,6 +26,7 @@ import { TestRouter } from "@/test/renderWithRouter"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
 import { rememberFilePreviewReturnFocusOrigin } from "./filePreviewFocusReturn"
 import type { FilePreviewTarget } from "./FilesDirectory"
@@ -94,6 +95,10 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isError: false as boolean | undefined,
   },
+  watchApp:
+    vi.fn<
+      (serviceUrl: string, onUrl: (url: string | null) => void) => () => void
+    >(),
   readAccessor: vi.fn<
     () => {
       data: unknown
@@ -241,7 +246,15 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
 
+vi.mock("@/api/deployedApps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/deployedApps")>()),
+  getDeployedAppAccess: () => new Promise(() => {}),
+}))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deployedAppUrl")>()),
+  watchDeployedAppUrl: mocks.watchApp,
+}))
 
 // Details fields render normally; subject extraction is unrelated network work.
 vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
@@ -467,6 +480,8 @@ describe("FilePreview", () => {
     })
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.watchApp.mockReset()
+    mocks.watchApp.mockReturnValue(() => {})
     mocks.canAdministerAccessor.mockReset()
     mocks.canAdministerAccessor.mockReturnValue(true)
     mocks.activeGraphAccessor.mockReset()
@@ -2280,6 +2295,141 @@ describe("FilePreview", () => {
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
 
+  describe("live app", () => {
+    const liveApp = {
+      ...artifact,
+      title: "Dashboard",
+      path: "apps/dashboard/index.html",
+      artifactType: "code",
+      fileType: "html",
+      contentType: "text/html",
+      content: "",
+      metadata: { serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app" },
+    } as AgentArtifact
+
+    const showLiveApp = () => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: liveApp, content: "", revision: 3 },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: liveApp,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+    }
+
+    it("waits for the resolved address instead of loading the stored URL", async () => {
+      showLiveApp()
+      expect(await screen.findByText("Opening the live app…")).toBeVisible()
+      expect(mocks.watchApp).toHaveBeenCalledWith(
+        "https://ditto-app-0123456789ab-uc.a.run.app/",
+        expect.any(Function)
+      )
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("does not resolve the address when stored HTML renders instead", async () => {
+      const html = "<!doctype html><title>Dashboard</title><p>stored</p>"
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, content: html },
+          content: html,
+          revision: 3,
+        },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: { ...liveApp, content: html },
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await waitFor(() =>
+        expect(document.querySelector("iframe.html-preview")).not.toBeNull()
+      )
+      // Resolving can open a space session; nothing here would load it.
+      expect(mocks.watchApp).not.toHaveBeenCalled()
+    })
+
+    it("shows the live app bar above a deployed project's files only", async () => {
+      const metadata = { ...liveApp.metadata, projectDir: "apps/dashboard" }
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, metadata },
+          content: "",
+          revision: 3,
+        },
+      }
+      const target = {
+        artifactId: liveApp.id,
+        agentId: liveApp.agentId,
+        artifact: liveApp,
+      }
+      const first = render(() => (
+        <FilePreview target={target} onBack={vi.fn()} />
+      ))
+      expect(
+        await screen.findByRole("group", { name: "Live app" })
+      ).toBeVisible()
+      first.unmount()
+      // Metadata is editable: another site's address gets no bar.
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: {
+            ...liveApp,
+            metadata: {
+              ...metadata,
+              serviceUrl: "https://example.com/ditto-app-0123456789ab",
+            },
+          },
+          content: "",
+          revision: 3,
+        },
+      }
+      render(() => <FilePreview target={target} onBack={vi.fn()} />)
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).not.toBeNull()
+      )
+      expect(screen.queryByRole("group", { name: "Live app" })).toBeNull()
+    })
+
+    it("explains a Space app the caller may not open", async () => {
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(null)
+        return () => {}
+      })
+      showLiveApp()
+      expect(
+        await screen.findByText("This app is private to its Space.")
+      ).toBeVisible()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("loads the resolved session address", async () => {
+      const session = "https://apps.heyditto.ai/s/session-1/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      showLiveApp()
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).toHaveAttribute("src", session)
+      )
+    })
+  })
+
   it("hydrates ditto artifact image embeds through the active graph", async () => {
     const imageId = "22222222-2222-4222-8222-222222222222"
     mocks.read = {
@@ -2903,6 +3053,15 @@ describe("FilePreview", () => {
     const sandboxTokens = (frame: Element) =>
       (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
 
+    // A service URL loads whatever watchDeployedAppUrl resolves (DITTO-818):
+    // the URL itself for a public app or one that is not a Ditto deployment.
+    beforeEach(() => {
+      mocks.watchApp.mockImplementation((url, onUrl) => {
+        onUrl(url)
+        return () => {}
+      })
+    })
+
     it("renders stored HTML without the app's origin", async () => {
       const frame = await showHtmlFile(
         htmlFile("", "<script>void parent.localStorage.length</script>")
@@ -2975,6 +3134,26 @@ describe("FilePreview", () => {
         expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
       }
     )
+
+    it("keeps a Space-only app's session URL off the API's origin", async () => {
+      const session =
+        new URL(getAPIBaseURL()).origin +
+        "/api/v2/apps/ditto-app-0123456789ab/~s." +
+        "a".repeat(64) +
+        "/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", {
+          serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app/",
+        })
+      )
+      expect(frame).toHaveAttribute("src", session)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
 
     it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
       const live = "https://ditto-app-0123456789ab-uc.a.run.app/"

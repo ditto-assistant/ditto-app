@@ -16,6 +16,8 @@ import {
   untrack,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import LiveAppBar from "@/components/files/LiveAppBar"
+import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import { queryData } from "@/lib/queryData"
 import {
   holdFocusWhileDropped,
@@ -151,6 +153,7 @@ import { msg, T, useT } from "@/i18n"
 import {
   artifactDisplayKind,
   artifactOpenURL,
+  deployedAppFrameURL,
   getArtifactKindLabel,
   htmlFrameSandbox,
   isSpreadsheetArtifact,
@@ -516,6 +519,17 @@ export default function FilePreview(props: {
   // A rename's response has no body, so the text comes from the read itself.
   const workbookContent = () => detail()?.content ?? artifact()?.content
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
+  // A file of a deployed Ditto Code project: the bar above it opens the live
+  // app and sets who may open it (DITTO-818). A string, so a refetch that
+  // returns the same project does not remount the bar.
+  const liveAppURL = createMemo(() => {
+    const metadata = artifact()?.metadata
+    return typeof metadata?.projectDir === "string" &&
+      metadata.projectDir.trim() &&
+      typeof metadata.serviceUrl === "string"
+      ? deployedAppFrameURL(metadata.serviceUrl)
+      : ""
+  })
   const draftScope = (): FileDraftScope | null => {
     const uid = authUser()?.uid
     const kgID = activeKgID()
@@ -3084,6 +3098,10 @@ export default function FilePreview(props: {
         </div>
       </Show>
 
+      <Show when={liveAppURL()}>
+        {(url) => <LiveAppBar serviceUrl={url()} />}
+      </Show>
+
       <div class="preview-canvas">
         <Switch>
           <Match when={readQuery.isPending}>
@@ -3467,6 +3485,11 @@ function ArtifactPreview(props: {
           : undefined
     )
   }
+  // Only when the live frame is what renders: stored HTML and other kinds
+  // never load it, and resolving can open a Space session (DITTO-818).
+  const liveSrc = useDeployedAppSrc(() =>
+    props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
+  )
   const csvRows = createMemo(() =>
     props.displayKind === "csv" ? parseCsv(props.content) : []
   )
@@ -3536,11 +3559,25 @@ function ArtifactPreview(props: {
           srcdoc={storedHtml()}
         />
       </Match>
+      {/* Pending until resolved: loading the stored URL first would flash the
+          platform's refusal page for a Space-only app. */}
+      <Match when={liveSrc() === undefined}>
+        <div class="directory-state" role="status">
+          <T>Opening the live app…</T>
+        </div>
+      </Match>
+      <Match when={liveSrc() === null}>
+        <div class="binary-file">
+          <strong>
+            <T>This app is private to its Space.</T>
+          </strong>
+        </div>
+      </Match>
       <Match
         when={
           props.displayKind === "html" &&
           !storedHtml() &&
-          (serviceURL() || openURL())
+          (liveSrc() || openURL())
         }
       >
         {(url) => (
