@@ -318,12 +318,14 @@ export default function Launcher(props: {
         <Show when={menuOpen() && inline.host()}>
           {(host) => (
             <Portal mount={host()}>
-              <div
-                id={panelId}
-                class="launcher launcher--inline"
-                onKeyDown={closeOnEscape}
-              >
-                <Groups />
+              <div class="studio-inline-menu-fold">
+                <div
+                  id={panelId}
+                  class="launcher launcher--inline"
+                  onKeyDown={closeOnEscape}
+                >
+                  <Groups />
+                </div>
               </div>
             </Portal>
           )}

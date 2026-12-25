@@ -257,6 +257,10 @@
   width: auto !important;
   min-width: 0 !important;
   transform: none !important;
+}
+
+.studio-inline-menu-host
+  > :is([data-popper-positioner], .studio-inline-menu-fold) {
   display: grid;
   grid-template-rows: 1fr;
   overflow: hidden;
@@ -316,7 +320,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .studio-inline-menu-host > [data-popper-positioner],
+  .studio-inline-menu-host
+    > :is([data-popper-positioner], .studio-inline-menu-fold),
   .studio-inline-menu.studio-inline-menu {
     animation: none;
   }
