@@ -56,6 +56,14 @@ describe("NextStepsList", () => {
     expect(await screen.findByText("Asked")).toBeTruthy()
   })
 
+  it("sends a suggested action when the chat contains only whitespace", () => {
+    compose.message.mockReturnValue("  \t\n")
+    render(() => <NextStepsList steps={steps} inChat />)
+    fireEvent.click(screen.getByRole("button", { name: /Do it/ }))
+    expect(compose.setMessage).toHaveBeenCalledWith(steps[0].prompt)
+    expect(compose.handleSubmit).toHaveBeenCalledTimes(1)
+  })
+
   it("publishes the deferred composer message before submitting", () => {
     const [message, setMessage] = createSignal("")
     compose.message.mockImplementation(message)

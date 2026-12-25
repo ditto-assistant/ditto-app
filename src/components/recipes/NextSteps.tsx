@@ -24,7 +24,7 @@ export function useAskDitto(opts: { inChat: boolean }) {
     // Read the destination draft after navigation and any deferred edits.
     flush()
     if (
-      compose.message() ||
+      compose.message().trim() ||
       compose.editingMessage() ||
       compose.replyingTo() ||
       compose.images().length ||
