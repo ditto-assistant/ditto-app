@@ -684,6 +684,9 @@ function feltAs(mood: string, now: number): Frame {
     const hang = { la: -70, ra: -70, lf: 0.05, rf: 0.05 }
     return frame({ ...hang, lean: -2, nod: 4, squash: 0.04 - 0.015 * air })
   }
+  // A hand to the chin, thinking it over.
+  if (arms === "chin")
+    return frame({ ...breathing, ra: -160, rf: 0.7, nod: 2 + air })
   return frame(breathing)
 }
 /** A mood that was asked for wins over the one that suits the position. */

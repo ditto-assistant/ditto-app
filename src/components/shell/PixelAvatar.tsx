@@ -403,16 +403,6 @@ function faceKindFor(mood?: ChatEmoteMood, working?: boolean): FaceKind {
   return working ? "thinking" : "calm"
 }
 
-/**
- * Two moods draw their eyes as effects (hearts, sunglasses) that only the
- * composer's Pixel wears, so an avatar takes the nearest full face.
- */
-function figureMood(mood: ChatEmoteMood = "happy"): ChatEmoteMood {
-  if (mood === "love") return "admire"
-  if (mood === "cool") return "smirk"
-  return mood
-}
-
 function PixelPropBehind(props: { prop: PixelProp; palette: PaletteSpec }) {
   return (
     <Switch>
@@ -808,7 +798,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           outfit: outfit(),
           width: props.size,
           height: props.size,
-          mood: figureMood(props.mood),
+          mood: props.mood ?? "happy",
           activity: props.working ? (props.activity ?? "thinking") : undefined,
           posed: props.pose !== undefined && !props.active,
           seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
