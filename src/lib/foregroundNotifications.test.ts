@@ -38,9 +38,12 @@ import { setVisibleNotificationThread } from "./notificationPresence"
 import {
   dismissNotificationPeek,
   getNotification,
+  markAllNotificationsSeen,
   notificationList as notificationListSignal,
   notificationPeek as notificationPeekSignal,
+  replaceServerNotifications,
   resetNotificationsForTest,
+  setNotificationReadSync,
 } from "@/components/notifications/notificationList"
 
 // The store commits on Solid's schedule (it cannot flush from inside a
@@ -291,6 +294,41 @@ describe("foreground native notification policy", () => {
       expect(presentForegroundNotification(hydrated)).toBe(true)
       expect(presentForegroundNotification(generic)).toBe(false)
       expect(notificationPeek()?.title).toBe("Ada shared a file")
+    })
+
+    it("is server-backed when it names its inbox row", () => {
+      // The inbox could not resolve the row, so the stand-in is all the drawer
+      // has. It must still converge with the server like any other arrival.
+      expect(
+        presentForegroundNotification({ ...generic, serverId: "n-share" })
+      ).toBe(true)
+      expect(getNotification("srv:n-share")?.serverId).toBe("n-share")
+
+      // A list asked for before the push arrived cannot hold the row.
+      replaceServerNotifications([], { requestedAt: Date.now() - 60_000 })
+      expect(getNotification("srv:n-share")).toBeDefined()
+
+      // Reading it reaches the server, so other devices clear it too.
+      const readSync = vi.fn()
+      setNotificationReadSync(readSync)
+      markAllNotificationsSeen()
+      expect(readSync).toHaveBeenCalledWith(["n-share"])
+
+      // A list asked for afterwards is authoritative: dismissed elsewhere.
+      replaceServerNotifications([], { requestedAt: Date.now() + 1 })
+      expect(getNotification("srv:n-share")).toBeUndefined()
+    })
+
+    it("keeps the server id an existing entry already has", () => {
+      presentForegroundNotification({ ...hydrated, serverId: "row-1" })
+      resetForegroundNotificationsForTest()
+      presentForegroundNotification({ ...hydrated, serverId: "other" })
+      expect(getNotification("srv:n-share")?.serverId).toBe("row-1")
+    })
+
+    it("stays local without a server id", () => {
+      presentForegroundNotification(generic)
+      expect(getNotification("srv:n-share")?.serverId).toBeUndefined()
     })
 
     it("keeps an existing entry's text for a real alert that upgrades nothing", () => {
