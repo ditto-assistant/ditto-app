@@ -25,6 +25,14 @@ describe("Pixel heads", () => {
       expect(extrasFor(pathOf(shape)), shape).toEqual([])
   })
 
+  it("makes way for hats without hiding a shape's ears", () => {
+    // These have nothing else that would clash with a hat.
+    for (const shape of ["mushroom", "sprout", "pineapple"] as const)
+      expect(extrasFor(pathOf(shape)).every((e) => e.crown)).toBe(true)
+    for (const shape of ["bunny", "bear", "alien"] as const)
+      expect(extrasFor(pathOf(shape)).every((e) => e.ear)).toBe(true)
+  })
+
   it("knows how far a head sticks out on each side", () => {
     // Antennae lean out to both sides, near the top.
     const [left, right] = reachOf(pathOf("alien"), 4)

@@ -37,6 +37,8 @@ const BEHIND_BODY = 30
 const BEHIND_CLOTHES = 40
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
+/** Extra room for a hat and what floats beside it. */
+const HAT_ROOM = 14
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -612,6 +614,23 @@ function fitFor(rows: Row[], ground: number): HeadFit {
 type Clothes = Outfit & {
   /** The same pieces with their corners joined, for the outline. */
   shells: THREE.BufferGeometry[]
+  /** How far a hat sticks out to the left and right at a height. */
+  reach: (height: number) => [number, number]
+}
+function hatReach({ hat, sleeves, garments }: Outfit) {
+  const rows = new Map<number, [number, number]>()
+  if (hat && !sleeves)
+    for (const { geometry } of garments) {
+      const at = geometry.getAttribute("position")
+      for (let i = 0; i < at.count; i++) {
+        const key = Math.round(at.getY(i) / 4)
+        const far = rows.get(key) ?? [0, 0]
+        far[0] = Math.max(far[0], -at.getX(i))
+        far[1] = Math.max(far[1], at.getX(i))
+        rows.set(key, far)
+      }
+    }
+  return (height: number) => rows.get(Math.round(height / 4)) ?? [0, 0]
 }
 /** Clothes made to measure, kept for good. Every Pixel dressed alike shares them. */
 const wardrobe = new Map<string, Clothes | undefined>()
@@ -623,6 +642,7 @@ function clothesFor(outfit: string, headPath: string, fit: HeadFit) {
       key,
       made && {
         ...made,
+        reach: hatReach(made),
         shells: made.garments.map(({ geometry, outlined }) =>
           outlined ? joinedShell(geometry) : geometry
         ),
@@ -948,6 +968,7 @@ export class PixelModel {
   /** Bodies already put together, as one model can play many Pixels in turn. */
   private readonly heads = new Map<string, THREE.Group>()
   private readonly clothes = new Map<string, THREE.Group>()
+  private made?: Clothes
   private worn?: THREE.Group
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
@@ -989,6 +1010,8 @@ export class PixelModel {
   private outfit = ""
   /** How much taller the picture has to be for what Pixel has on its head. */
   hat = 0
+  /** The same with something floating beside a hat, which needs more. */
+  room = 0
   /** Whether it has headphones on, which the arms have to stay clear of. */
   private eyes = ""
   private cups = false
@@ -1216,12 +1239,15 @@ export class PixelModel {
     if (this.worn) this.figure.remove(this.worn)
     this.worn = undefined
     this.hat = 0
+    this.room = 0
     this.cups = false
     for (const { tube } of this.arms) tube.sleeve = false
     const { fit } = bodyFor(headPath, this.o, this.ground)
     const made = clothesFor(outfit, headPath, fit)
+    this.made = made
     for (const part of this.heads.get(headPath)?.children ?? [])
       if (part.name === "ear") part.visible = !made?.overEars
+      else if (part.name === "crown") part.visible = !made?.hat
     if (!made) return
     const key = `${outfit}|${headPath}|${headColor}`
     let group = this.clothes.get(key)
@@ -1242,6 +1268,7 @@ export class PixelModel {
       this.clothes.set(key, group)
     }
     this.hat = Math.max(0, made.top - HEADROOM)
+    this.room = made.hat && !made.sleeves ? Math.max(HAT_ROOM, this.hat) : 0
     this.cups = !!made.cups
     for (const { tube } of this.arms) tube.sleeve = !!made.sleeves
     const { sleeveColor, sleeveInk } = this.limbs.uniforms
@@ -1298,12 +1325,13 @@ export class PixelModel {
       }
     }
     const own = { skin: this.skin, light: this.light, deep: this.deep }
-    for (const { geo, color, line } of extrasFor(headPath)) {
+    for (const { geo, color, line, crown, ear } of extrasFor(headPath)) {
       const skin = own[color]
       let g = new THREE.Group()
       if (line === false) g.add(new THREE.Mesh(geo, skin))
       else g = this.joinParts(this.part(geo, skin), BEHIND_LIMBS)
       g.position.y = this.ground
+      g.name = crown ? "crown" : ear ? "ear" : ""
       parts.add(g)
     }
     return parts
@@ -1317,15 +1345,18 @@ export class PixelModel {
 
   /**
    * How far to the side something has to float to stay clear of the head,
-   * whatever its shape, ears and horns included. `y` is the height of its middle, `w` and `h` are half
-   * its size, and `gap` is the space to leave.
+   * whatever its shape or hat, ears and horns included. `y` is the height of
+   * its middle, `w` and `h` are half its size, and `gap` is the space to leave.
    */
   beside(side: -1 | 1, y: number, w: number, h: number, gap: number) {
     const { o, ground } = this
     let far = 0
     for (let dy = -h - gap; dy <= h + gap; dy += 2) {
       const row = ground - (y + dy)
-      let edge = reachOf(this.headPath, row)[side < 0 ? 0 : 1]
+      let edge = Math.max(
+        reachOf(this.headPath, row)[side < 0 ? 0 : 1],
+        this.made?.reach(y + dy)[side < 0 ? 0 : 1] ?? 0
+      )
       if (row > o.y && row < o.y + o.h) {
         const [l, r] = o.edges(row)
         edge = Math.max(edge, side < 0 ? 60 - l : r - 60)

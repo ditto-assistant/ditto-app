@@ -434,17 +434,20 @@ export const thought: SceneMaker = (m) => {
         d.position.y = 4 * Math.max(0, wave(t, 1.5, -i * 0.2)) ** 2
       })
       // Both float clear of the head, and of each other.
-      const clear = Math.max(50, m.beside(1, 118, 26, 17, 7))
+      const high = 118 + m.room
+      const far = FAR + m.room / 2
+      const clear = Math.max(50, m.beside(1, high, 26, 17, 7))
       // Any further out would leave the picture, so it hangs in front instead.
-      const x = Math.min(FAR, clear)
-      const z = clear > FAR ? 26 : 8
-      put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), z)
+      const x = Math.min(far, clear)
+      const z = clear > far ? 26 : 8
+      put(cloud, x, high + 1.2 * Math.sin(t * 1.5), z)
       cloud.rotation.y = 0.1 * Math.sin(t * 0.8)
       // Scratches its head now and then: three small strokes, then a rest.
       const u = t % 4.5
       const rub = hold(u, 2.2, 2.5, 3.3, 3.6) * Math.sin((u - 2.2) * 15)
-      const near = Math.min(FAR, Math.max(x - 4, m.beside(1, 88, 5, 5, 10)))
-      put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), z)
+      const low = high - 30
+      const near = Math.min(far, Math.max(x - 4, m.beside(1, low, 5, 5, 10)))
+      put(bubble, near, low + Math.sin(t * 1.5 - 0.8), z)
       return {
         body: {
           // The paw rests on the side of the head, away from the cloud. The arm
@@ -493,10 +496,11 @@ export const dozing: SceneMaker = (m) => {
       // Both letters stay up the whole time and drift with the breathing.
       letters.forEach(({ o, size }, i) => {
         const drift = Math.sin(t * 1.35 - 0.7 - i * 0.9)
-        const clear = Math.max(48, m.beside(1, 104, 17, 20, 9))
-        const x = Math.min(FAR_ASLEEP, clear)
-        const z = clear > FAR_ASLEEP ? 26 : 14
-        put(o, x + i * 30 + 2 * drift, (i ? 82 : 108) + 3 * drift, z)
+        const far = FAR_ASLEEP + m.room / 2
+        const clear = Math.max(48, m.beside(1, 104 + m.room, 17, 20, 9))
+        const x = Math.min(far, clear)
+        const z = clear > far ? 26 : 14
+        put(o, x + i * 30 + 2 * drift, (i ? 82 : 108) + m.room + 3 * drift, z)
         o.rotation.set(0, 0.25 * drift, -0.12)
         o.scale.setScalar(size * (1 + 0.06 * drift))
       })

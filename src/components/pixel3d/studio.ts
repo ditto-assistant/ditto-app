@@ -773,10 +773,11 @@ class Player {
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
     // 0 up close, 1 with room for props.
     const back = (this.units - CLOSE) / (WIDE - CLOSE)
+    const hat = lerp(model.hat, model.room, back)
     studio.aimSquare(
-      this.units + model.hat,
+      this.units + hat,
       lerp(MIDDLE, 0, back),
-      lerp(heightAtEase(this.last), 54, back) + model.hat / 2
+      lerp(heightAtEase(this.last), 54, back) + hat / 2
     )
     studio.shoot(model, canvas)
     if (still) return NEVER

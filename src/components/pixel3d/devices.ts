@@ -423,16 +423,18 @@ const phone =
         const shown = next ? (n + 1) % made.length : n
         const done = next ? 0 : clamp(p / SEND.typing, 0, 1)
         // Up beside the top of the head, a bit smaller where ears are in the way.
-        let x = m.beside(-1, 112, 22, 19, 8)
-        const size = x < -64 ? 0.85 : 1
-        if (size < 1) x = Math.max(-62, m.beside(-1, 112, 19, 16, 6))
+        const high = 112 + m.room
+        let x = m.beside(-1, high, 22, 19, 8)
+        const size = x < -64 - m.room / 2 ? 0.85 : 1
+        if (size < 1)
+          x = Math.max(-62 - m.room / 2, m.beside(-1, high, 19, 16, 6))
         made.forEach(({ g, badge }, i) => {
           g.visible = i === shown
           badge.fill?.(done)
           hover(
             g,
             t,
-            v3(Math.min(-46, x), 112, 24),
+            v3(Math.min(-46, x), high, 24),
             hold(p, 3, 3.25, 3.35, 3.8),
             Math.PI * (next ? flip - 1 : flip)
           )
@@ -673,9 +675,11 @@ const laptop =
         group.position.z = room
         for (const { at } of [l, r]) at.z += room
         const p = t % 6
-        // The big cursor goes where the small one on the screen goes.
+        // Clear of any hat. The big cursor goes where the small one on the screen goes.
         const roam = job === "browse" ? 1 : 0
-        hover(float, t, v3(-56 + 3 * x * roam, 86 - 4 * y * roam, 48))
+        const up = 86 + 0.4 * m.room
+        const aside = -56 - m.room / 2
+        hover(float, t, v3(aside + 3 * x * roam, up - 4 * y * roam, 48))
         badge.tap?.(onPad ? click : Math.max(l.push, r.push))
         if (job === "search" || job === "read") badge.fill?.((t / 3) % 1)
         const glance = hold(p, 0.35, 0.8, 1.3, 1.8)

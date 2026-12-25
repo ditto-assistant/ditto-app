@@ -15,6 +15,10 @@ export interface HeadExtra {
   color: "skin" | "light" | "deep"
   /** Off for a mark on a surface, which needs no line round it. */
   line?: boolean
+  /** On top of the head, where any hat or hood goes instead. */
+  crown?: boolean
+  /** Beside the top, which only a tall hat covers. */
+  ear?: boolean
 }
 type Point = [x: number, y: number, z?: number]
 
@@ -113,8 +117,9 @@ const HEADS: Head[] = [
             2.3
           ),
           color: "skin",
+          ear: true,
         },
-        { geo: ball([s * 30, 3], 5.6), color: "light" },
+        { geo: ball([s * 30, 3], 5.6), color: "light", ear: true },
       ]),
   },
   {
@@ -131,8 +136,9 @@ const HEADS: Head[] = [
           2.6
         ),
         color: "deep",
+        crown: true,
       },
-      { geo: ball([0, 5], 5.6), color: "light" },
+      { geo: ball([0, 5], 5.6), color: "light", crown: true },
       ...SIDES.map(
         (s): HeadExtra => ({
           geo: turned(
@@ -156,11 +162,16 @@ const HEADS: Head[] = [
     shape: "bunny",
     extras: () =>
       SIDES.flatMap((s): HeadExtra[] => [
-        { geo: ball([s * 19, 18, -2], [8.6, 20, 6], s * 13), color: "skin" },
+        {
+          geo: ball([s * 19, 18, -2], [8.6, 20, 6], s * 13),
+          color: "skin",
+          ear: true,
+        },
         {
           geo: ball([s * 19.3, 17, 2.6], [4.4, 13, 2.2], s * 13),
           color: "light",
           line: false,
+          ear: true,
         },
       ]),
   },
@@ -168,11 +179,12 @@ const HEADS: Head[] = [
     shape: "bear",
     extras: () =>
       SIDES.flatMap((s): HeadExtra[] => [
-        { geo: ball([s * 32, 18, -2], [13, 13, 8]), color: "skin" },
+        { geo: ball([s * 32, 18, -2], [13, 13, 8]), color: "skin", ear: true },
         {
           geo: ball([s * 32.6, 17.4, 3.6], [7.4, 7.4, 3.4]),
           color: "deep",
           line: false,
+          ear: true,
         },
       ]),
   },
@@ -191,6 +203,7 @@ const HEADS: Head[] = [
             1.6
           ),
           color: "light",
+          ear: true,
         })
       ),
       // Little fins where ears would be.
@@ -233,6 +246,7 @@ const HEADS: Head[] = [
             [0, y(60), z(61)]
           ),
           color: "deep",
+          crown: deg > -40,
         }
       }),
     ],
@@ -256,6 +270,7 @@ const HEADS: Head[] = [
           [0, 0]
         ),
         color: "deep",
+        crown: true,
       },
       ...(
         [
@@ -273,6 +288,7 @@ const HEADS: Head[] = [
           geo: ball([x, y, z], [r, r * 0.86, r * 0.6]),
           color: "light",
           line: false,
+          crown: true,
         })
       ),
     ],
@@ -291,11 +307,13 @@ const HEADS: Head[] = [
           2.3
         ),
         color: "deep",
+        crown: true,
       },
       ...SIDES.map(
         (s): HeadExtra => ({
           geo: ball([s * 11.5, s < 0 ? 5.5 : 3.5, 1], [12, 5.6, 3.4], s * -24),
           color: "light",
+          crown: true,
         })
       ),
     ],
@@ -348,6 +366,7 @@ const HEADS: Head[] = [
           [0, -10, 24]
         ),
         color: "light",
+        crown: true,
       },
       ...SIDES.map(
         (s): HeadExtra => ({
@@ -364,6 +383,7 @@ const HEADS: Head[] = [
             [s * 35, 4, -3]
           ),
           color: "skin",
+          ear: true,
         })
       ),
     ],
@@ -384,6 +404,7 @@ const HEADS: Head[] = [
             2.4
           ),
           color: "deep",
+          ear: true,
         },
         {
           geo: bar(
@@ -396,6 +417,7 @@ const HEADS: Head[] = [
             2.2
           ),
           color: "deep",
+          ear: true,
         },
         { geo: ball([s * 37, 28, -3], [12, 6.2, 4.4], s * -14), color: "skin" },
       ]),
@@ -420,6 +442,7 @@ const HEADS: Head[] = [
         ([x, y, z, r]): HeadExtra => ({
           geo: ball([x, y, z], r),
           color: "light",
+          crown: true,
         })
       ),
       ...SIDES.map(
@@ -457,6 +480,7 @@ const HEADS: Head[] = [
             [x * 1.5, 27 - tall, z * 1.6]
           ),
           color: "deep",
+          crown: true,
         })
       ),
   },

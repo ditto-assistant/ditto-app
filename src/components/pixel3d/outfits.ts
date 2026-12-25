@@ -32,6 +32,8 @@ export type Outfit = {
   top: number
   /** Has cups over the ears, where a raised arm would go. */
   cups?: boolean
+  /** Goes over the top of the head, where a horn or a leaf would be. */
+  hat?: boolean
   /** Goes on over the ears, which would poke out through it. */
   overEars?: boolean
   /** Has sleeves, in cloth of the head's own colour. */
@@ -56,6 +58,7 @@ const NECK = 87
 class Tailor {
   private readonly cloth = new Map<string, THREE.BufferGeometry[]>()
   cups = false
+  hat = false
   overEars = false
   sleeves = false
   /** Whether what is being added goes over the eyes. */
@@ -95,6 +98,7 @@ class Tailor {
       garments,
       top,
       cups: this.cups,
+      hat: this.hat,
       overEars: this.overEars,
       sleeves: this.sleeves,
     }
@@ -136,9 +140,20 @@ const lathe = (points: [r: number, y: number][]) =>
     56
   )
 
+/**
+ * How high a hat sits: `from` down the 2D artwork, or a little lower on a head
+ * that is still narrow there, so it isn't tiny.
+ */
+function seatOf(fit: HeadFit, from: number) {
+  let seat = fit.ground - from
+  for (let i = 0; i < 12 && fit.at(seat).r < 27; i++) seat -= 0.5
+  return seat
+}
+
 /** A cap over the crown, fuller than any head that goes in it. */
-function dome(fit: HeadFit, from: number, gap: number) {
-  const seat = fit.ground - from
+function dome(tailor: Tailor, fit: HeadFit, from: number, gap: number) {
+  tailor.hat = true
+  const seat = seatOf(fit, from)
   const { x, r } = fit.at(seat)
   const tall = fit.crown - seat + gap
   const points: [number, number][] = [[0, 0]]
@@ -362,7 +377,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     pencil(tailor, fit)
   },
   scholar(tailor, fit) {
-    const cap = dome(fit, HAT - 3, 2.5)
+    const cap = dome(tailor, fit, HAT - 3, 2.5)
     tailor.add(cap.geometry, NAVY)
     const y = cap.seat + cap.tall + 1
     // Tipped toward us, so the board reads as a diamond.
@@ -392,7 +407,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     glasses(tailor, fit)
   },
   beret(tailor, fit) {
-    const cap = dome(fit, HAT - 4, 2)
+    const cap = dome(tailor, fit, HAT - 4, 2)
     tailor.add(cap.geometry, PURPLE)
     const top = cap.seat + cap.tall
     const wide = cap.r * 2 + 18
@@ -404,7 +419,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     tailor.detail(place(rod(1.8, 5), [cap.x + 5.5, top + 6, -2], tilt), PURPLE)
   },
   hardhat(tailor, fit) {
-    const cap = dome(fit, HAT - 2.5, 4)
+    const cap = dome(tailor, fit, HAT - 2.5, 4)
     tailor.add(cap.geometry, GOLD)
     const { x, r, seat, tall } = cap
     // The brim is longer in front, over the eyes.
@@ -436,8 +451,9 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
     }
   },
   toque(tailor, fit) {
+    tailor.hat = true
     tailor.overEars = true
-    const seat = fit.ground - HAT + 2
+    const seat = seatOf(fit, HAT - 2)
     const { x, r } = fit.at(seat)
     const R = r + 2.5
     const rise = Math.max(13, fit.crown - seat + 1)
@@ -497,6 +513,7 @@ const MAKERS: Record<string, (tailor: Tailor, fit: HeadFit) => void> = {
   },
   hoodie(tailor, fit) {
     tailor.sleeves = true
+    tailor.hat = true
     const low = fit.ground - 84
     // The hood stands around the face, open from the crown to the chin.
     tailor.add(wrap(fit, low - 4, fit.crown - 0.4, 6, 12))

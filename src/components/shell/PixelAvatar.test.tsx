@@ -131,7 +131,7 @@ describe("PixelAvatar", () => {
       expect(PIXEL_AUTO_SHAPES).toContain(pixelLookFor({ id: `a-${i}` }).shape)
   })
 
-  it("leaves outfits off the shapes they weren't drawn for", () => {
+  it("dresses the newer shapes like the first ones", () => {
     const draw = (shape: "round" | "unicorn") => {
       const { container, unmount } = render(() => (
         <PixelAvatar id="x" name="Code" size={96} pixelLook={{ shape }} />
@@ -140,7 +140,7 @@ describe("PixelAvatar", () => {
       unmount()
       return parts
     }
-    expect(draw("round")).toBeGreaterThan(draw("unicorn"))
+    expect(draw("unicorn")).toBe(draw("round"))
   })
 
   it("draws picked shapes with their ears and horns when flat", () => {

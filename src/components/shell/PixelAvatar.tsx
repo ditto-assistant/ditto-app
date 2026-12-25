@@ -796,10 +796,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
-  // Outfits are made to fit the first shapes. The newer ones wear their own
-  // ears and horns instead.
-  const outfits = () =>
-    !compact() && !props.hideProp && !!SHAPE_PATHS[look().shape]
+  const outfits = () => !compact() && !props.hideProp
   const outfit = () => (outfits() ? look().prop : "none")
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
