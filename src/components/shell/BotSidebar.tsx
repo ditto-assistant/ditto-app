@@ -34,6 +34,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   activeGraphIsStudent,
   cachedStudentPrivateThreadId,
@@ -2264,6 +2265,29 @@ function BotThreads(props: {
     search,
     enabled: () => !!provider() || !!agent(),
   })
+  let history: HTMLElement
+  const loadChats = async () => {
+    const retryFocused =
+      lane.isError() &&
+      document.activeElement?.closest("[data-infinite-sentinel]")
+        ?.parentElement === history
+    await lane.fetchNextPage()
+    if (!retryFocused) return
+    // Retry disappears on success. Stay in this history without opening the
+    // mobile keyboard or moving focus away from a later interaction.
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        !history.isConnected ||
+        history.closest("[hidden], [inert]") ||
+        lane.isError()
+      )
+        return
+      return (
+        history.querySelector<HTMLButtonElement>(".bot-thread__open") ??
+        history.querySelector<HTMLButtonElement>(".bot-threads__back")
+      )
+    })
+  }
   // A coding client's bot lists its live remote sessions first: they exist
   // outside the paged thread lanes until their first turn is saved.
   const harness = () => {
@@ -2354,7 +2378,13 @@ function BotThreads(props: {
   }
 
   return (
-    <section class="bot-threads" aria-label={title()}>
+    <section
+      ref={(el) => {
+        history = el
+      }}
+      class="bot-threads"
+      aria-label={title()}
+    >
       <header class="bot-threads__head">
         <BackToAgents onBack={props.onBack} />
         <span class="bot-threads__spacer" />
@@ -2524,6 +2554,7 @@ function BotThreads(props: {
                   <Show when={!props.mobile}>
                     <ThreadRowMenu
                       session={session()}
+                      isMain={isMainThread(session())}
                       onNavigate={props.onNavigate}
                     />
                   </Show>
@@ -2537,7 +2568,7 @@ function BotThreads(props: {
         hasMore={lane.hasNextPage}
         isFetching={lane.isFetching}
         isError={lane.isError}
-        fetchNext={() => void lane.fetchNextPage()}
+        fetchNext={() => void loadChats()}
         label={t(msg("chats"))}
         quiet
       />

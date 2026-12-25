@@ -62,6 +62,7 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
   }) as Session
 
 const mocks = vi.hoisted(() => ({
+  realThreadMenu: false,
   agents: (() => []) as () => ChatAgent[],
   pending: false,
   error: false,
@@ -74,7 +75,7 @@ const mocks = vi.hoisted(() => ({
   connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
-  laneError: false,
+  laneError: (): boolean => false,
   laneNext: vi.fn(),
   sessions: [] as Session[],
   streaming: [] as string[],
@@ -266,7 +267,7 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
       sessions: () => mocks.laneRows,
       isPending: () => false,
       isFetching: () => false,
-      isError: () => mocks.laneError,
+      isError: mocks.laneError,
       hasNextPage: () => false,
       fetchNextPage: mocks.laneNext,
       isSearchPending: () => false,
@@ -354,7 +355,14 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
-vi.mock("./ThreadRowMenu", () => ({ default: () => null }))
+vi.mock("./ThreadRowMenu", async (importOriginal) => {
+  const { default: Menu } =
+    await importOriginal<typeof import("./ThreadRowMenu")>()
+  return {
+    default: (props: Parameters<typeof Menu>[0]) =>
+      mocks.realThreadMenu ? <Menu {...props} /> : null,
+  }
+})
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => null,
   presentationalSvg: (svg: string) => svg,
@@ -387,6 +395,7 @@ describe("BotSidebar", () => {
       }),
       agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
     ]
+    mocks.realThreadMenu = false
     mocks.pending = false
     mocks.error = false
     mocks.hasMore = false
@@ -397,7 +406,7 @@ describe("BotSidebar", () => {
     mocks.activeThreadId = null
     mocks.laneOptions = []
     mocks.laneRows = []
-    mocks.laneError = false
+    mocks.laneError = () => false
     mocks.foldThreads = false
     mocks.focusComposerOnAgentSwitch = false
     mocks.focusMainInput.mockReset()
@@ -1432,7 +1441,7 @@ describe("BotSidebar", () => {
 
   it("keeps cached history visible and retries only on request", () => {
     mocks.laneRows = [thread("cached")]
-    mocks.laneError = true
+    mocks.laneError = () => true
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
@@ -1441,6 +1450,46 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry loading chats" }))
     expect(mocks.laneNext).toHaveBeenCalledOnce()
   })
+
+  it.each(["cached", "empty", "switch", "moved", "inert", "hidden"])(
+    "restores only dropped history focus after Retry succeeds (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.laneError = failed
+      mocks.laneRows = scenario === "empty" ? [] : [thread("cached")]
+      const request = Promise.withResolvers<void>()
+      mocks.laneNext.mockReturnValueOnce(request.promise)
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      const retry = screen.getByRole("button", { name: "Retry loading chats" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      expect(mocks.laneNext).toHaveBeenCalledOnce()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (scenario === "moved") back.focus()
+      if (scenario === "inert" || scenario === "hidden")
+        retry.closest("section")!.setAttribute(scenario, "")
+      if (scenario === "switch") {
+        setSidebarDrill({
+          kind: "agent",
+          agent: agent("billing", { name: "Billing" }),
+        })
+        flush()
+      }
+      setFailed(false)
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "cached")
+        expect(screen.getByRole("button", { name: /^cached/ })).toHaveFocus()
+      else if (scenario === "empty" || scenario === "moved")
+        expect(back).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
 
   it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <BotSidebar />)
@@ -2510,6 +2559,38 @@ describe("BotSidebar", () => {
           )
       } finally {
         spy.mockRestore()
+      }
+    }
+  )
+
+  it.each([
+    ["main:A", true],
+    ["side", false],
+  ] as const)(
+    "offers desktop history actions for %s consistent with the mobile menu",
+    async (id, isMain) => {
+      mocks.realThreadMenu = true
+      mocks.laneRows = [thread(id, { title: "Original" })]
+      render(() => <BotSidebar />)
+      setSidebarDrill({
+        kind: "agent",
+        agent: agent("main", { kind: "main", mainThreadId: "", kgId: "A" }),
+      })
+      flush()
+      const trigger = screen.getByRole("button", { name: /^Chat actions for / })
+      expect
+        .soft(trigger)
+        .toHaveAccessibleName(
+          isMain ? "Chat actions for Main chat" : "Chat actions for Original"
+        )
+      trigger.focus()
+      fireEvent.keyDown(trigger, { key: "Enter" })
+      flush()
+      expect(await screen.findByRole("menuitem", { name: "Pin" })).toBeVisible()
+      for (const name of ["Rename", "Archive"]) {
+        const item = screen.queryByRole("menuitem", { name })
+        if (isMain) expect.soft(item).toBeNull()
+        else expect(item).toBeVisible()
       }
     }
   )
