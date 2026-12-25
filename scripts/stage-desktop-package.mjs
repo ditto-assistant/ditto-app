@@ -131,7 +131,13 @@ copy("build", join(app, "dist-renderer"), {
     )
   },
 })
-copy("public/icons", join(app, "public/icons"))
+copy("public/icons", join(app, "public/icons"), {
+  // iOS launch images.
+  filter: (source) =>
+    !/^splash(\/|$)/.test(
+      relative("public/icons", source).replaceAll("\\", "/")
+    ),
+})
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
@@ -313,7 +319,14 @@ config.files = [
   ...(Array.isArray(config.files) ? config.files : []),
   { from: "node_modules", to: "node_modules", filter: ["**/*"] },
 ]
-config.asarUnpack = ["node_modules/**"]
+// The ASAR is one compressed entry in the update ZIP, so any change to the app
+// downloads all of it again. Keep models, fonts and images beside it: they
+// rarely change, and an update then reuses the installed copy's bytes. Code
+// stays inside.
+config.asarUnpack = [
+  "node_modules/**",
+  "dist-renderer/**/*.{safetensors,onnx,wasm,woff,woff2,ttf,jpg,png,mp3}",
+]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },
