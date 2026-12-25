@@ -71,10 +71,14 @@ export function Layout(props: {
         <meta property="og:type" content="website" />
         {url && <meta property="og:url" content={url} />}
         {image && <meta property="og:image" content={image} />}
+        {image && <meta property="og:image:width" content="1200" />}
+        {image && <meta property="og:image:height" content="630" />}
+        {image && <meta property="og:image:alt" content={title} />}
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
         {image && <meta name="twitter:image" content={image} />}
+        {image && <meta name="twitter:image:alt" content={title} />}
         <link rel="stylesheet" href={env.css} />
       </head>
       <body class={props.fullscreen ? "artifact-page" : "product-shell"}>
