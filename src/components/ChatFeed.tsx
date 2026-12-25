@@ -33,6 +33,7 @@ import {
   Loading,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -287,7 +288,10 @@ import {
   agentHistoryWindow,
   type AgentHistoryWindow,
   hasHiddenReply,
+  SETTLED_ROWS_MAX,
+  settledTrimTarget,
 } from "@/lib/chat/agentHistoryWindow"
+import { skipRowWhenFar } from "@/lib/chat/farRows"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -2234,6 +2238,37 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const rows = chatDisplayMessages()
     return start ? rows.slice(start) : rows
   })
+  // Turns sent and received by a reader who stays near the latest one never
+  // pass through scheduleHistoryRelease. A long reply leaves its prompt at the
+  // top of the view, short of "at the latest", so nearness is what counts.
+  // Rows leave from the far end, above the view, and nothing on screen moves.
+  const grownChatRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
+  const trimGrownChat = () => {
+    const scope = feedKey()
+    grownChatRelease.schedule(() => {
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      const { fromLatest, clientHeight } = feedScroll!.metrics()
+      if (fromLatest > clientHeight * 2) return "done"
+      const oldest = oldestVisibleMessageId(view)
+      const trimTo =
+        oldest &&
+        settledTrimTarget(chatDisplayMessages(), renderWindow().start, oldest)
+      if (trimTo) revealLocalHistory(trimTo)
+      return "done"
+    })
+  }
+  createEffect(
+    () =>
+      activeThreadId() && !conversationHistory.releaseBlocked()
+        ? renderedMessages().length
+        : 0,
+    (drawn) => {
+      if (drawn > SETTLED_ROWS_MAX) trimGrownChat()
+      else grownChatRelease.cancel()
+    }
+  )
+  onCleanup(grownChatRelease.cancel)
   const hasLocalHistory = () => renderWindow().start > 0
   const hasEarlierTurns = () =>
     renderedMessages().length > 0 &&
@@ -4095,6 +4130,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return t(msg("Agent message via MCP"))
   }
 
+  // A conditional written in the JSX makes a new reactive node on every read of
+  // the prop, and a reply reads its source about 45 times.
+  const settledSource = () => (isPending() ? undefined : props.message.source)
+
   const assistantMessage = () => (
     <ChatMessage
       outputParts={
@@ -4112,7 +4151,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       // Ditto tuning the request shows only while the reply starts; a
       // finished reply keeps the details in its ⋯ menu instead.
       autoDecision={live()?.autoDecision}
-      source={isPending() ? undefined : props.message.source}
+      source={settledSource()}
       inference={isPending() ? undefined : inferenceContext()}
       feedbackType={isPending() ? undefined : props.message.feedbackType}
       feedbackComment={isPending() ? undefined : props.message.feedbackComment}
@@ -4489,8 +4528,13 @@ const TurnRow: Component<TurnRowProps> = (props) => {
     const time = new Date(props.memory.timestamp).getTime()
     return Number.isFinite(time) ? time : undefined
   }
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let rowRef!: HTMLDivElement
+  // onSettled runs the returned cleanup when the row goes away.
+  onSettled(() => skipRowWhenFar(rowRef))
   return (
     <div
+      ref={rowRef}
       class="message-pair"
       data-message-id={messageId()}
       data-turn-key={props.rowKey}

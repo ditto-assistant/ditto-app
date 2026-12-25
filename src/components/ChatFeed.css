@@ -1622,9 +1622,20 @@ body.platform-native .settings-apps-content {
 /* Tuck the floating Pixel mascot away whenever Jump to latest is visible so
    it never covers scrolled transcript text, bubbles near the composer or
    their action buttons. Phones always did this; web now matches
-   (DITTO-3713). */
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+   (DITTO-3713). The second selector is for connected and group chats, which
+   have no card stage. Neither searches the main chat's rows. */
+.chat-feed-container:has(
+    > :where(.chat-feed-surface-stack)
+      > :where(.chat-card-stage)
+      > :where(.chat-transcript-layer)
+      > *
+      > .chat-jump-latest
+  )
+  :is(.pixel-companion-clip, .pixel-companion-ledge),
+.chat-feed-container:where(
+    :not(:has(> .chat-feed-surface-stack > .chat-card-stage))
+  ):has(.chat-jump-latest)
+  :is(.pixel-companion-clip, .pixel-companion-ledge) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
