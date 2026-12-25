@@ -21092,5 +21092,20 @@
   "Opening the live app…": "Ouverture de l’application en ligne…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "Enregistré. L’ouverture depuis Ditto suit déjà le nouveau réglage ; le lien propre à l’application sera mis à jour lors de sa prochaine publication.",
   "Space members only": "Membres du Space uniquement",
-  "This app is private to its Space.": "Cette application est réservée à son Space."
+  "This app is private to its Space.": "Cette application est réservée à son Space.",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "Une application prête à l’emploi, déployée dans ce Space en une minute environ. Ditto peut ensuite la modifier pour vous.",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "Ajout de ses fichiers, création de sa base de données et publication. Cela prend environ une minute.",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "Toute personne disposant du lien peut l’ouvrir. Ses fichiers sont dans Projets, sous {{folder}}.",
+  "App from template": "Application à partir d’un modèle",
+  "Couldn't create the app": "Impossible de créer l’application",
+  "Couldn't load the templates. Try again in a moment.": "Impossible de charger les modèles. Réessayez dans un instant.",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto est encore en train de restreindre l’adresse propre à l’application. Elle est déjà privée lorsque vous l’ouvrez depuis Ditto.",
+  "Lowercase letters, numbers, - and _.": "Lettres minuscules, chiffres, - et _.",
+  "Members of this space": "Membres de ce Space",
+  "No app templates are available right now.": "Aucun modèle d’application n’est disponible pour le moment.",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "Seuls les membres de ce Space peuvent l’ouvrir. Ses fichiers sont dans Projets, sous {{folder}}.",
+  "Recommended for customer data.": "Recommandé pour les données clients.",
+  "Setting up your app": "Configuration de votre application",
+  "Start an app from a template": "Créer une application à partir d’un modèle",
+  "This space already has a project with that name.": "Ce Space contient déjà un projet portant ce nom."
 }

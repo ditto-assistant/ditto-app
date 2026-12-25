@@ -21092,5 +21092,20 @@
   "Opening the live app…": "Apertura dell'app online…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "Salvato. L'apertura da Ditto segue già la nuova impostazione; il link dell'app si aggiornerà quando la pubblicherai di nuovo.",
   "Space members only": "Solo membri dello Space",
-  "This app is private to its Space.": "Questa app è riservata al suo Space."
+  "This app is private to its Space.": "Questa app è riservata al suo Space.",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "Un'app pronta all'uso, distribuita in questo Space in circa un minuto. Poi Ditto può modificarla per te.",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "Aggiunta dei file, creazione del database e pubblicazione. Ci vuole circa un minuto.",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "Chiunque abbia il link può aprirla. I suoi file sono in Progetti come {{folder}}.",
+  "App from template": "App da modello",
+  "Couldn't create the app": "Impossibile creare l'app",
+  "Couldn't load the templates. Try again in a moment.": "Impossibile caricare i modelli. Riprova tra un momento.",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto sta ancora limitando l'indirizzo dell'app. È già privata quando la apri da Ditto.",
+  "Lowercase letters, numbers, - and _.": "Lettere minuscole, numeri, - e _.",
+  "Members of this space": "Membri di questo Space",
+  "No app templates are available right now.": "Al momento non sono disponibili modelli di app.",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "Solo i membri di questo Space possono aprirla. I suoi file sono in Progetti come {{folder}}.",
+  "Recommended for customer data.": "Consigliato per i dati dei clienti.",
+  "Setting up your app": "Configurazione della tua app",
+  "Start an app from a template": "Crea un'app da un modello",
+  "This space already has a project with that name.": "Questo Space ha già un progetto con quel nome."
 }

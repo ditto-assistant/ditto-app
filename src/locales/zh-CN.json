@@ -21092,5 +21092,20 @@
   "Opening the live app…": "正在打开线上应用…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "已保存。从 Ditto 打开时已采用新设置；应用自身的链接会在你再次发布后更新。",
   "Space members only": "仅限 Space 成员",
-  "This app is private to its Space.": "此应用仅限其 Space 使用。"
+  "This app is private to its Space.": "此应用仅限其 Space 使用。",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "一个现成的应用，约一分钟即可部署到此 Space。之后 Ditto 可以帮你修改它。",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "正在添加文件、创建数据库并发布。大约需要一分钟。",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "任何拥有链接的人都可以打开。其文件位于“项目”中的 {{folder}}。",
+  "App from template": "从模板创建应用",
+  "Couldn't create the app": "无法创建应用",
+  "Couldn't load the templates. Try again in a moment.": "无法加载模板。请稍后重试。",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto 仍在限制应用自身的地址。从 Ditto 打开时，它已经是私有的。",
+  "Lowercase letters, numbers, - and _.": "小写字母、数字、- 和 _。",
+  "Members of this space": "此 Space 的成员",
+  "No app templates are available right now.": "目前没有可用的应用模板。",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "只有此 Space 的成员可以打开。其文件位于“项目”中的 {{folder}}。",
+  "Recommended for customer data.": "建议用于客户数据。",
+  "Setting up your app": "正在设置你的应用",
+  "Start an app from a template": "从模板开始创建应用",
+  "This space already has a project with that name.": "此 Space 中已有同名项目。"
 }

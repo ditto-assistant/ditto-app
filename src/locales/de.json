@@ -21092,5 +21092,20 @@
   "Opening the live app…": "Live-App wird geöffnet…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "Gespeichert. Beim Öffnen über Ditto gilt die neue Einstellung bereits; der eigene Link der App zieht nach, wenn du sie erneut veröffentlichst.",
   "Space members only": "Nur Space-Mitglieder",
-  "This app is private to its Space.": "Diese App ist nur für ihren Space bestimmt."
+  "This app is private to its Space.": "Diese App ist nur für ihren Space bestimmt.",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "Eine fertige App, in etwa einer Minute in diesem Space bereitgestellt. Ditto kann sie danach für dich anpassen.",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "Dateien werden hinzugefügt, die Datenbank wird erstellt und die App veröffentlicht. Das dauert etwa eine Minute.",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "Jeder mit dem Link kann sie öffnen. Ihre Dateien liegen unter Projekte als {{folder}}.",
+  "App from template": "App aus Vorlage",
+  "Couldn't create the app": "Die App konnte nicht erstellt werden",
+  "Couldn't load the templates. Try again in a moment.": "Die Vorlagen konnten nicht geladen werden. Versuche es gleich noch einmal.",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto beschränkt die eigene Adresse der App noch. Beim Öffnen über Ditto ist sie bereits privat.",
+  "Lowercase letters, numbers, - and _.": "Kleinbuchstaben, Ziffern, - und _.",
+  "Members of this space": "Mitglieder dieses Space",
+  "No app templates are available right now.": "Derzeit sind keine App-Vorlagen verfügbar.",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "Nur Mitglieder dieses Space können sie öffnen. Ihre Dateien liegen unter Projekte als {{folder}}.",
+  "Recommended for customer data.": "Empfohlen für Kundendaten.",
+  "Setting up your app": "Deine App wird eingerichtet",
+  "Start an app from a template": "App aus einer Vorlage starten",
+  "This space already has a project with that name.": "In diesem Space gibt es bereits ein Projekt mit diesem Namen."
 }

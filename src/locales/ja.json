@@ -21092,5 +21092,20 @@
   "Opening the live app…": "公開中のアプリを開いています…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "保存しました。Dittoから開く場合は新しい設定がすでに適用されています。アプリ自体のリンクには、次に公開したときに反映されます。",
   "Space members only": "Spaceメンバーのみ",
-  "This app is private to its Space.": "このアプリはSpace限定です。"
+  "This app is private to its Space.": "このアプリはSpace限定です。",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "すぐに使えるアプリを、約1分でこのSpaceにデプロイします。その後の変更はDittoに任せられます。",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "ファイルを追加し、データベースを作成して公開しています。約1分かかります。",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "リンクを知っている人なら誰でも開けます。ファイルはプロジェクトの{{folder}}にあります。",
+  "App from template": "テンプレートからアプリを作成",
+  "Couldn't create the app": "アプリを作成できませんでした",
+  "Couldn't load the templates. Try again in a moment.": "テンプレートを読み込めませんでした。しばらくしてからもう一度お試しください。",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "アプリ自体のアドレスはまだDittoが制限をかけている途中です。Dittoから開く場合はすでに限定公開です。",
+  "Lowercase letters, numbers, - and _.": "小文字の英字、数字、-、_ が使えます。",
+  "Members of this space": "このSpaceのメンバー",
+  "No app templates are available right now.": "現在利用できるアプリテンプレートはありません。",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "このSpaceのメンバーのみ開けます。ファイルはプロジェクトの{{folder}}にあります。",
+  "Recommended for customer data.": "顧客データにはこちらをおすすめします。",
+  "Setting up your app": "アプリを設定しています",
+  "Start an app from a template": "テンプレートからアプリを始める",
+  "This space already has a project with that name.": "このSpaceには同じ名前のプロジェクトがすでにあります。"
 }

@@ -21092,5 +21092,20 @@
   "Opening the live app…": "Abriendo la aplicación en vivo…",
   "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": "Guardado. Al abrirla desde Ditto ya se aplica la nueva configuración; el enlace propio de la aplicación se actualizará cuando vuelvas a publicarla.",
   "Space members only": "Solo miembros del Space",
-  "This app is private to its Space.": "Esta aplicación es privada de su Space."
+  "This app is private to its Space.": "Esta aplicación es privada de su Space.",
+  "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": "Una aplicación lista para usar, desplegada en este Space en un minuto aproximadamente. Después, Ditto puede modificarla por ti.",
+  "Adding its files, creating its database and publishing it. This takes about a minute.": "Añadiendo sus archivos, creando su base de datos y publicándola. Tarda alrededor de un minuto.",
+  "Anyone with the link can open it. Its files are in Projects as {{folder}}.": "Cualquiera con el enlace puede abrirla. Sus archivos están en Proyectos como {{folder}}.",
+  "App from template": "Aplicación desde plantilla",
+  "Couldn't create the app": "No se pudo crear la aplicación",
+  "Couldn't load the templates. Try again in a moment.": "No se pudieron cargar las plantillas. Inténtalo de nuevo en un momento.",
+  "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": "Ditto todavía está restringiendo la dirección propia de la aplicación. Ya es privada cuando la abres desde Ditto.",
+  "Lowercase letters, numbers, - and _.": "Letras minúsculas, números, - y _.",
+  "Members of this space": "Miembros de este Space",
+  "No app templates are available right now.": "No hay plantillas de aplicaciones disponibles en este momento.",
+  "Only members of this space can open it. Its files are in Projects as {{folder}}.": "Solo los miembros de este Space pueden abrirla. Sus archivos están en Proyectos como {{folder}}.",
+  "Recommended for customer data.": "Recomendado para datos de clientes.",
+  "Setting up your app": "Configurando tu aplicación",
+  "Start an app from a template": "Crear una aplicación desde una plantilla",
+  "This space already has a project with that name.": "Este Space ya tiene un proyecto con ese nombre."
 }
