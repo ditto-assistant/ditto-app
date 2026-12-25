@@ -40,10 +40,10 @@
      name starts where theirs do. */
   gap: 10px;
   width: 100%;
-  min-height: 60px;
-  padding: 10px 12px 10px 8px;
+  min-height: 46px;
+  padding: 2px 12px 2px 8px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: 12px;
   background: transparent;
   color: var(--app-ink);
   text-align: left;
