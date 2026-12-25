@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   FileText,
+  Info,
   Link2,
   Loader2,
   Reply,
@@ -35,6 +36,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
@@ -78,6 +85,11 @@ interface MessageActionsProps {
    * full breakdown; nothing about cost is drawn on the reply itself.
    */
   usage?: TokenUsage
+  /**
+   * Input tokens of a reply that used unusually many. Adds an info button that
+   * explains why long chats cost more; the feed itself carries no text for it.
+   */
+  highInputTokens?: number
   /**
    * Name the model that answered beside the actions when Auto chose it. The
    * user did not pick that model, so nothing else on the reply says which it
@@ -641,6 +653,36 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <T>Usage details</T>
             </span>
           </button>
+        </Show>
+
+        <Show when={props.highInputTokens}>
+          {(tokens) => (
+            <Popover placement="top-start" onOpenChange={triggerLightHaptic}>
+              <PopoverTrigger
+                as={Button}
+                variant="ghost"
+                size="icon"
+                class="response-usage-hint h-11 w-11 text-foreground/70 hover:bg-background/20 data-[expanded]:bg-background/30 data-[expanded]:text-foreground transition-colors"
+                data-testid="message-usage-hint"
+                aria-label={t(msg("Understand long-chat costs"))}
+              >
+                <Info size={16} aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverPortal>
+                <PopoverContent
+                  class="p-3 text-xs leading-relaxed"
+                  aria-label={t(msg("Understand long-chat costs"))}
+                >
+                  <T>
+                    This reply used <Var>{tokens().toLocaleString()}</Var> input
+                    tokens. Long chats can cost more because earlier messages
+                    and tool results may be sent again. Start a new chat to
+                    leave this history behind.
+                  </T>
+                </PopoverContent>
+              </PopoverPortal>
+            </Popover>
+          )}
         </Show>
 
         {/* Overflow menu - secondary actions. When opened inside a modal dialog

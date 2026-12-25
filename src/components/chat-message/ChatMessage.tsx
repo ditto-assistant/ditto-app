@@ -1014,6 +1014,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <MessageActions
               isUser={props.isUser}
               usage={usageInMenu() ? responseUsage() : undefined}
+              highInputTokens={highInputUsage()}
               // The phone sheet's rail is labelled icons; its More menu names
               // the model.
               showAutoModel={!utility.inSheet}
@@ -1525,19 +1526,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               />
                             )}
                           </Show>
-                        </Show>
-                        <Show when={highInputUsage()}>
-                          {(tokens) => (
-                            <p class="not-prose mt-2 text-xs leading-relaxed text-muted-foreground">
-                              <T>
-                                This reply used{" "}
-                                <Var>{tokens().toLocaleString()}</Var> input
-                                tokens. Long chats can cost more because earlier
-                                messages and tool results may be sent again.
-                                Start a new chat to leave this history behind.
-                              </T>
-                            </p>
-                          )}
                         </Show>
                       </div>
                     </CardContent>
