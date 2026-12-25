@@ -84389,6 +84389,30 @@
     "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels.": {
       "hash": "7b068f9383b26640",
       "source": "Review controls now name the skill they belong to, making them easier to distinguish with screen readers and voice control. Related file details and organization choices also have clearer labels."
+    },
+    "Browse shared artifacts with less clutter": {
+      "hash": "d1aa35d1c8bea4c3",
+      "source": "Browse shared artifacts with less clutter"
+    },
+    "Clearer model choices in Ditto Code": {
+      "hash": "ad3ff5e3bced588c",
+      "source": "Clearer model choices in Ditto Code"
+    },
+    "Navigate shared artifacts more easily": {
+      "hash": "f11ce18649c8a599",
+      "source": "Navigate shared artifacts more easily"
+    },
+    "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser.": {
+      "hash": "87ad13a2ce76926e",
+      "source": "Shared artifacts now use a compact tab instead of a large banner. In in-app browsers, long artifacts scroll within the page so you can read them without losing your place in the browser."
+    },
+    "Understand model availability": {
+      "hash": "18f672178a461798",
+      "source": "Understand model availability"
+    },
+    "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model.": {
+      "hash": "81da5c71784d2cba",
+      "source": "When no models are available, Ditto Code explains whether your plan or provider setup is limiting the choices and links to the next steps. You can retry a failed model list, and Ditto tells you when a provider has no models. The page also shows GPT-6.1 Sol as the default model."
     }
   }
 }
