@@ -42,5 +42,20 @@
     <string name="approve">Approve</string>
     <string name="decline">Decline</string>
     <string name="approval_title">Ditto wants to</string>
+    <string name="overview">Ditto overview</string>
+    <string name="overview_description">What needs you, new replies, and your last agent</string>
+    <string name="sign_in">Sign in</string>
+    <string name="tile_offline">Can\'t reach Ditto</string>
+    <string name="all_caught_up">All caught up</string>
+    <plurals name="need_you">
+        <item quantity="one">%1$d needs you</item>
+        <item quantity="other">%1$d need you</item>
+    </plurals>
+    <plurals name="new_replies">
+        <item quantity="one">%1$d new reply</item>
+        <item quantity="other">%1$d new replies</item>
+    </plurals>
+    <string name="needs_you">Needs you</string>
+    <string name="answer_on_phone">Answer these in Ditto on your phone.</string>
     <string name="done">Done</string>
 </resources>

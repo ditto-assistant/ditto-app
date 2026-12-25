@@ -18,7 +18,35 @@ data class Agent(val id: String, val threadId: String, val name: String?, val lo
 }
 
 /** Who the next message or call goes to. */
-data class Target(val space: Space = Space.Personal, val agent: Agent = Agent.Main)
+data class Target(val space: Space = Space.Personal, val agent: Agent = Agent.Main) {
+    /** Kept between runs with all the tile needs to draw it without the network. */
+    fun toJson(): String = JSONObject()
+        .put("kgId", space.kgId)
+        .put("space", space.name)
+        .put("organization", space.organization)
+        .put("canCall", space.canCall)
+        .put("id", agent.id)
+        .put("threadId", agent.threadId)
+        .put("name", agent.name)
+        .put("color", agent.look.color.name)
+        .put("shape", agent.look.shape.name)
+        .put("prop", agent.look.prop.name)
+        .toString()
+}
+
+fun targetOf(json: String): Target = JSONObject(json).run {
+    Target(
+        Space(text("kgId"), text("space"), text("organization"), getBoolean("canCall")),
+        Agent(
+            getString("id"), getString("threadId"), text("name"),
+            PixelLook(
+                PixelColor.valueOf(getString("color")),
+                PixelShape.valueOf(getString("shape")),
+                PixelProp.valueOf(getString("prop")),
+            ),
+        ),
+    )
+}
 
 fun parseSpaces(json: String): List<Space> {
     val rows = JSONObject(json).getJSONArray("knowledgeGraphs")
@@ -57,5 +85,5 @@ fun parseAgents(json: String): List<Agent> {
     return listOf(main) + agents.filter { it.id != "main" }
 }
 
-private fun JSONObject.text(key: String): String? =
+fun JSONObject.text(key: String): String? =
     (opt(key) as? String)?.trim()?.takeIf { it.isNotEmpty() }

@@ -45,8 +45,6 @@ fun Pixel(
     alive: Boolean = false,
     mouth: () -> Float = { 0f },
 ) {
-    val head = HEADS.getOrPut(look.shape) { parse(look.shape.path) }
-    val (back, front) = PROPS.getOrPut(look) { propLayers(look).partition { it.behind } }
     val eyes = remember { Animatable(1f) }
     if (alive) LaunchedEffect(look) {
         while (true) {
@@ -65,21 +63,30 @@ fun Pixel(
     } else {
         null
     }
-    Canvas(modifier) {
-        // The web app's detailed viewBox: "-14 -20 128 136".
-        val unit = size.minDimension / 136f
-        withTransform({
-            translate((size.width - 100 * unit) / 2, 20 * unit)
-            scale(unit, unit, Offset.Zero)
-        }) {
-            val sway = bob?.value ?: 0f
-            translate(top = -1.75f * (sway + 1)) {
-                rotate(2.2f * sway, Offset(50f, 62f)) {
-                    back.forEach { draw(it) }
-                    drawPath(head, look.color.head)
-                    face(mood, eyes.value, mouth(), glasses = look.prop == PixelProp.READERS)
-                    front.forEach { draw(it) }
-                }
+    Canvas(modifier) { drawPixel(look, mood, eyes.value, mouth(), bob?.value ?: 0f) }
+}
+
+fun DrawScope.drawPixel(
+    look: PixelLook,
+    mood: PixelMood = PixelMood.CALM,
+    eyesOpen: Float = 1f,
+    mouth: Float = 0f,
+    sway: Float = 0f,
+) {
+    val head = HEADS.getOrPut(look.shape) { parse(look.shape.path) }
+    val (back, front) = PROPS.getOrPut(look) { propLayers(look).partition { it.behind } }
+    // The web app's detailed viewBox: "-14 -20 128 136".
+    val unit = size.minDimension / 136f
+    withTransform({
+        translate((size.width - 100 * unit) / 2, 20 * unit)
+        scale(unit, unit, Offset.Zero)
+    }) {
+        translate(top = -1.75f * (sway + 1)) {
+            rotate(2.2f * sway, Offset(50f, 62f)) {
+                back.forEach { draw(it) }
+                drawPath(head, look.color.head)
+                face(mood, eyesOpen, mouth, glasses = look.prop == PixelProp.READERS)
+                front.forEach { draw(it) }
             }
         }
     }

@@ -75,6 +75,11 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
                 "dial-read-only" to dial(home.copy(space = team.copy(canCall = false), agent = agents[1])),
                 "spaces" to { SpacesScreen(home, {}, {}) },
                 "agents" to { AgentsScreen(home, {}) },
+                "needs-you" to {
+                    WaitingScreen {
+                        Overview(listOf(Waiting("Send an email", "To sam@example.com: Friday plan"), Waiting("Weekly report", "Which week should it cover?")))
+                    }
+                },
                 "thinking" to talk(AskState.Answering(to, QUESTION)),
                 "answer" to talk(AskState.Answered(to, QUESTION, ANSWER, "p"), ReadingState.READING),
                 "short-answer" to talk(AskState.Answered(to, "Remember my locker is 214", "Got it, locker 214.", "p")),

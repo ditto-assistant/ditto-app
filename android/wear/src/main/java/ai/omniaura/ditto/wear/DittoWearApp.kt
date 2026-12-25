@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.util.Locale
+import java.util.UUID
 
 /** Holds what outlives the screen: a call carries on while the watch shows something else. */
 class DittoWearApp : Application() {
@@ -32,10 +33,16 @@ class DittoWearApp : Application() {
     val lastTarget = object : LastTarget {
         private val store by lazy { getSharedPreferences("home", MODE_PRIVATE) }
 
-        override fun load() = store.getString("space", null) to (store.getString("agent", null) ?: Agent.Main.id)
+        override fun load() = store.getString("target", null)?.let(::targetOf) ?: Target()
 
-        override fun save(kgId: String?, agentId: String) =
-            store.edit().putString("space", kgId).putString("agent", agentId).apply()
+        override fun save(target: Target) = store.edit().putString("target", target.toJson()).apply()
+    }
+
+    /** Proves that a request to start listening or calling came from Ditto's own tile. */
+    val tileKey: String by lazy {
+        val store = getSharedPreferences("tile", MODE_PRIVATE)
+        store.getString("key", null)
+            ?: UUID.randomUUID().toString().also { store.edit().putString("key", it).apply() }
     }
 
     override fun onCreate() {

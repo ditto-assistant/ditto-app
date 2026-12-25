@@ -61,6 +61,12 @@ keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep S
 - `HomeViewModel` loads Spaces and agents. `PixelLook` picks each agent's Pixel
   with the same rules as `PixelAvatar.tsx`; `PixelCases.kt` holds answers from
   that file, so change both together.
+- `OverviewTileService` is the **Ditto overview** tile: how many decisions and new
+  replies are waiting, plus Talk and Live for the last agent on the dial. It
+  refreshes at most every five minutes while in view, and whenever the app
+  closes. It shows counts only, because a wrist is easy to read over. Tapping the
+  count opens the list in the app. Pixel Watch shows tiles where some other
+  watches show Wear Widgets.
 - `AskTileService` and `AskComplicationService` open the app already listening.
 - Firebase settings are read from `../app/google-services.json`. The version
   comes from `package.json`, with a `versionCode` one billion above the phone's.

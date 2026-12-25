@@ -45,6 +45,20 @@
             android:foregroundServiceType="microphone" />
 
         <service
+            android:name=".OverviewTileService"
+            android:description="@string/overview_description"
+            android:exported="true"
+            android:label="@string/overview"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/overview_preview" />
+        </service>
+
+        <service
             android:name=".AskTileService"
             android:exported="true"
             android:label="@string/ask_ditto"

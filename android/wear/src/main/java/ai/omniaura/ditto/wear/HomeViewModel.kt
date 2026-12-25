@@ -24,8 +24,8 @@ data class HomeState(
 
 /** Remembers who was last on the dial, so the watch opens where it was left. */
 interface LastTarget {
-    fun load(): Pair<String?, String>
-    fun save(kgId: String?, agentId: String)
+    fun load(): Target
+    fun save(target: Target)
 }
 
 /** The Spaces and agents on the dial. */
@@ -40,25 +40,25 @@ class HomeViewModel(
     private var loading: Job? = null
 
     fun load() {
-        val (kgId, agentId) = last.load()
+        val (wanted, agent) = last.load()
         run {
             val all = spaces()
             // A Space the account has since lost falls back to the Personal one.
-            val space = all.firstOrNull { it.kgId == kgId } ?: Space.Personal
+            val space = all.firstOrNull { it.kgId == wanted.kgId } ?: Space.Personal
             _state.update { it.copy(spaces = all) }
-            show(space, agentId)
+            show(space, agent.id)
         }
     }
 
     fun openSpace(space: Space) {
         // Saved first, so a reload before the agents arrive stays in this Space.
-        last.save(space.kgId, Agent.Main.id)
+        last.save(Target(space))
         run { show(space, Agent.Main.id) }
     }
 
     fun select(agent: Agent) {
         _state.update { it.copy(agent = agent) }
-        last.save(_state.value.space.kgId, agent.id)
+        last.save(_state.value.target)
     }
 
     /** An agent picked from the list instead of by turning the dial. */
@@ -69,7 +69,7 @@ class HomeViewModel(
 
     fun reset() {
         loading?.cancel()
-        last.save(null, Agent.Main.id)
+        last.save(Target())
         _state.value = HomeState()
     }
 
@@ -84,7 +84,7 @@ class HomeViewModel(
             val wanted = if (now.agent.id != Agent.Main.id) now.agent.id else agentId
             now.copy(agents = list, agent = list.firstOrNull { it.id == wanted } ?: list.first())
         }
-        last.save(space.kgId, _state.value.agent.id)
+        last.save(_state.value.target)
     }
 
     private fun run(block: suspend () -> Unit) {

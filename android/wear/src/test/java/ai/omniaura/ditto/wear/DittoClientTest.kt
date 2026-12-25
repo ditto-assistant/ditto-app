@@ -4,8 +4,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
@@ -154,6 +156,24 @@ class DittoClientTest {
         }
         assertEquals("/api/v5/chat-agents?ditto_agents_only=true", server.takeRequest().path)
         assertEquals("/api/v5/chat-agents?ditto_agents_only=true&kg=app_1_owner", server.takeRequest().path)
+    }
+
+    @Test fun `asks for what is waiting`() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
+                when (request.path) {
+                    "/api/v5/notifications?limit=50&includePending=true" ->
+                        """{"items":[{"id":"n","type":"friend_request","title":"Sam","actionable":true}]}"""
+                    "/api/v5/tool-approvals?limit=200" ->
+                        """{"approvals":[{"status":"pending","toolName":"send_email","summary":"To Sam"}]}"""
+                    else -> error(request.path!!)
+                },
+            )
+        }
+        assertEquals(
+            Overview(listOf(Waiting("send_email", "To Sam"), Waiting("Sam", null))),
+            runBlocking { client.overview() },
+        )
     }
 
     @Test fun `reads a saved reply aloud`() {

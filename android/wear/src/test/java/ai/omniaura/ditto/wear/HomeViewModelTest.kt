@@ -22,11 +22,10 @@ class HomeViewModelTest {
     private val code = Agent("a1", "t1", "Code", Agent.Main.look)
     private val writer = Agent("a2", "t2", "Writer", Agent.Main.look)
 
-    private class Last(var kgId: String? = null, var agentId: String = "main") : LastTarget {
-        override fun load() = kgId to agentId
-        override fun save(kgId: String?, agentId: String) {
-            this.kgId = kgId
-            this.agentId = agentId
+    private class Last(var target: Target = Target()) : LastTarget {
+        override fun load() = target
+        override fun save(target: Target) {
+            this.target = target
         }
     }
 
@@ -38,21 +37,21 @@ class HomeViewModelTest {
     ) = HomeViewModel(spaces, agents, last, onSessionEnded).apply { load() }
 
     @Test fun `opens where it was left`() {
-        assertEquals(Target(team, writer), model(Last(team.kgId, "a2")).state.value.target)
+        assertEquals(Target(team, writer), model(Last(Target(team, writer))).state.value.target)
     }
 
     @Test fun `falls back when the last Space and agent are gone`() {
-        val last = Last("app_9_o", "a9")
+        val last = Last(Target(Space("app_9_o", "Gone"), code.copy(id = "a9")))
         assertEquals(Target(), model(last).state.value.target)
-        assertEquals(null to "main", last.load())
+        assertEquals(Target(), last.load())
     }
 
     @Test fun `a new Space starts at its Main Agent`() {
-        val last = Last(null, "a2")
+        val last = Last(Target(agent = writer))
         val model = model(last)
         model.openSpace(team)
         assertEquals(Target(team, Agent.Main), model.state.value.target)
-        assertEquals(team.kgId to "main", last.load())
+        assertEquals(Target(team), last.load())
     }
 
     @Test fun `never offers the agents of one Space while another loads`() {

@@ -1,6 +1,7 @@
 package ai.omniaura.ditto.wear
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -59,6 +60,22 @@ class DittoClient(
             .apply { space.kgId?.let { addQueryParameter("kg", it) } }
             .build()
         parseAgents(get(url))
+    }
+
+    /** What is waiting on this account, across its Spaces. */
+    suspend fun overview(): Overview = withContext(Dispatchers.IO) {
+        val inbox = base.newBuilder()
+            .addPathSegments("api/v5/notifications")
+            .addQueryParameter("limit", "50")
+            .addQueryParameter("includePending", "true")
+            .build()
+        val approvals = base.newBuilder()
+            .addPathSegments("api/v5/tool-approvals")
+            .addQueryParameter("limit", "200")
+            .build()
+        val rows = async { get(inbox) }
+        val held = async { get(approvals) }
+        parseOverview(rows.await(), held.await())
     }
 
     private suspend fun get(url: HttpUrl): String = try {

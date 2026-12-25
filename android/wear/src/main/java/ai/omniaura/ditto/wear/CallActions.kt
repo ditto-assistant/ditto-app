@@ -66,8 +66,6 @@ class CallActions(
         return Outcome("$name answered.", reply = reply.ifEmpty { null })
     }
 
-    private fun JSONObject.text(key: String): String? = (opt(key) as? String)?.trim()?.ifEmpty { null }
-
     private companion object {
         const val MAX_REPLY = 4_000
     }

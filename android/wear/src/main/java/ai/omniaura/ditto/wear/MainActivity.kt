@@ -17,7 +17,6 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.Lifecycle
@@ -34,7 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-private enum class Page { DIAL, SPACES, AGENTS }
+private enum class Page { DIAL, SPACES, AGENTS, WAITING }
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as DittoWearApp
@@ -49,6 +48,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var page by mutableStateOf(Page.DIAL)
     private var micRefused by mutableStateOf(false)
     /** Who the open voice prompt or permission question is for. */
     private var waiting = Target()
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) listenIfAsked(intent)
+        if (savedInstanceState == null) openWhatWasAsked(intent)
     }
 
     @Composable
@@ -93,7 +93,6 @@ class MainActivity : ComponentActivity() {
         val level = app.call.level.collectAsStateWithLifecycle()
         val callProblem by app.call.problem.collectAsStateWithLifecycle()
         val reading by app.readAloud.state.collectAsStateWithLifecycle()
-        var page by rememberSaveable { mutableStateOf(Page.DIAL) }
 
         val live = call
         val signedOut = state as? AskState.SignedOut
@@ -148,6 +147,7 @@ class MainActivity : ComponentActivity() {
                                 onOpen = { page = Page.DIAL; if (it != dial.space) home.openSpace(it) },
                                 onSignOut = { page = Page.DIAL; signOut() },
                             )
+                            page == Page.WAITING -> WaitingScreen(app.client::overview)
                             else -> AgentsScreen(dial, onOpen = { page = Page.DIAL; home.turnTo(it) })
                         }
                     }
@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        listenIfAsked(intent)
+        openWhatWasAsked(intent)
     }
 
     override fun onStart() {
@@ -170,12 +170,23 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         app.readAloud.stop()
+        OverviewTileService.refresh(this)
     }
 
-    /** The tile and the watch face shortcut go straight to listening. */
-    private fun listenIfAsked(intent: Intent) {
-        if (!intent.getBooleanExtra(EXTRA_LISTEN, false) || !app.auth.signedIn) return
-        if (app.call.state.value == null) startListening(Target())
+    /** The tiles and the watch face shortcut go straight to what was tapped. */
+    private fun openWhatWasAsked(intent: Intent) {
+        if (!app.auth.signedIn || app.call.state.value != null) return
+        if (intent.getBooleanExtra(EXTRA_LISTEN, false)) startListening(Target())
+        // Any app can open this screen, but only the tile may turn on the microphone.
+        if (intent.getStringExtra(EXTRA_KEY) != app.tileKey) return
+        when (intent.getStringExtra(EXTRA_OPEN)) {
+            OPEN_TALK -> startListening(app.lastTarget.load())
+            OPEN_LIVE -> startCall(app.lastTarget.load())
+            OPEN_WAITING -> {
+                closeTalk()
+                page = Page.WAITING
+            }
+        }
     }
 
     private fun startListening(to: Target) {
@@ -249,6 +260,11 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_LISTEN = "ai.omniaura.ditto.wear.LISTEN"
+        const val EXTRA_OPEN = "ai.omniaura.ditto.wear.OPEN"
+        const val EXTRA_KEY = "ai.omniaura.ditto.wear.KEY"
+        const val OPEN_TALK = "talk"
+        const val OPEN_LIVE = "live"
+        const val OPEN_WAITING = "waiting"
     }
 }
 
