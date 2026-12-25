@@ -29,7 +29,8 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import { abortable } from "@/lib/abortable"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -41,6 +42,7 @@ export function AgentSkillsDialog(props: {
   agentName?: string
   onClose: () => void
 }) {
+  const t = useT()
   const auth = useAuth()
   const { requestConfirmation } = useConfirmationDialog()
   const kg = useActiveGraphKgID()
@@ -97,7 +99,10 @@ export function AgentSkillsDialog(props: {
     return principal
   }
   const save = useMutation(() => ({
-    mutationFn: () => {
+    // An offline mutation must not pause before the deadline starts.
+    networkMode: "always" as const,
+    retry: false,
+    mutationFn: async () => {
       const user = requirePrincipal()
       if (!draft.view) throw new Error("Skills have not loaded")
       const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
@@ -108,7 +113,32 @@ export function AgentSkillsDialog(props: {
         throw new Error(
           "Each skill must have a unique name. Rename the duplicate before saving."
         )
-      return saveAgentSkills(initialAgent, initialGraph, view, user)
+      // Cancel the PUT and stop waiting even if a transport ignores abort.
+      // The server may already have accepted this revision. Never replay it.
+      const controller = new AbortController()
+      const deadline = setTimeout(() => controller.abort(), 30_000)
+      try {
+        return await abortable(controller.signal, () =>
+          saveAgentSkills(
+            initialAgent,
+            initialGraph,
+            view,
+            user,
+            controller.signal
+          )
+        )
+      } catch (error) {
+        if (!controller.signal.aborted) throw error
+        throw new Error(
+          t(
+            msg(
+              "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills."
+            )
+          )
+        )
+      } finally {
+        clearTimeout(deadline)
+      }
     },
     onSuccess: (view) => {
       if (!sameScope()) return

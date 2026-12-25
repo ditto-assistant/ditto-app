@@ -4928,6 +4928,7 @@
   "Couldn't confirm this post on X. Check X before posting again.": "无法确认这条帖子是否已发布到 X。再次发布前请检查 X。",
   "Couldn't confirm this post on X. Check X before retrying.": "无法确认这条帖子是否已发布到 X。重试前请检查 X。",
   "Couldn't confirm whether GitHub received this review. Check the pull request before trying again.": "无法确认 GitHub 是否收到此审查。请检查拉取请求后再重试。",
+  "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills.": "无法确认技能是否已保存。请先复制更改内容，再重新加载已保存的技能。",
   "Couldn't confirm whether these standing approvals were consolidated. Your list is being refreshed.": "无法确认这些长期批准是否已合并。正在刷新你的列表。",
   "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here.": "无法确认消息是否已发送。如果 Ditto 已收到，回复会显示在这里。",
   "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here.": "无法确认消息是否已发送。消息已回到输入框；如果 Ditto 已收到，回复会显示在这里。",

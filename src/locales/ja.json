@@ -4928,6 +4928,7 @@
   "Couldn't confirm this post on X. Check X before posting again.": "Xでこの投稿を確認できませんでした。もう一度投稿する前にXを確認してください。",
   "Couldn't confirm this post on X. Check X before retrying.": "Xでこの投稿を確認できませんでした。再試行する前にXを確認してください。",
   "Couldn't confirm whether GitHub received this review. Check the pull request before trying again.": "GitHubがこのレビューを受け取ったか確認できませんでした。もう一度試す前にプルリクエストを確認してください。",
+  "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills.": "スキルが保存されたか確認できませんでした。保存済みのスキルを再読み込みする前に、変更内容をコピーしてください。",
   "Couldn't confirm whether these standing approvals were consolidated. Your list is being refreshed.": "これらの継続的な承認が統合されたかどうかを確認できませんでした。リストを更新しています。",
   "Couldn't confirm your message was sent. If Ditto received it, the reply will appear here.": "メッセージが送信されたことを確認できませんでした。Dittoが受信していれば、返信はここに表示されます。",
   "Couldn't confirm your message was sent. It's back in the box; if Ditto received it, the reply will appear here.": "メッセージが送信されたことを確認できませんでした。入力欄に戻っています。Dittoが受信していれば、返信はここに表示されます。",
