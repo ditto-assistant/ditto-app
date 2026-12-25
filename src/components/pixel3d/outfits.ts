@@ -41,7 +41,8 @@ export type Outfit = {
 const GOLD = "#f5c451"
 const CREAM = "#fff3c4"
 const WHITE = "#f8fafc"
-const BLACK = "#17171d"
+const BLACK = "#1d1d26"
+const SHEEN = "#5d5f74"
 const NAVY = "#3a4a72"
 const PURPLE = "#7d5fdc"
 const PINK = "#f489b8"
@@ -256,45 +257,98 @@ function glasses(tailor: Tailor, fit: HeadFit) {
   tailor.eyewear = false
 }
 
-/** A square with rounded corners, wider at the top like a lens. */
-function lens<T extends THREE.Path>(path: T, w: number, h: number, r: number) {
-  const low = w - 1.2
-  path.moveTo(-w + r, h)
-  path.lineTo(w - r, h)
-  path.quadraticCurveTo(w, h, w, h - r)
-  path.lineTo(low, -h + r)
-  path.quadraticCurveTo(low, -h, low - r, -h)
-  path.lineTo(-low + r, -h)
-  path.quadraticCurveTo(-low, -h, -low, -h + r)
-  path.lineTo(-w, h - r)
-  path.quadraticCurveTo(-w, h, -w + r, h)
-  return path
+/** A rounded shape through these corners, with points close enough to bend. */
+function rounded(corners: [x: number, y: number, r: number][]) {
+  const path = new THREE.Path()
+  corners.forEach(([x, y, r], i) => {
+    const at = new THREE.Vector2(x, y)
+    const toward = (n: number) => {
+      const [nx, ny] = corners[(i + n + corners.length) % corners.length]
+      const way = new THREE.Vector2(nx, ny).sub(at)
+      return way.setLength(r).add(at)
+    }
+    const from = toward(-1)
+    const to = toward(1)
+    if (i) path.lineTo(from.x, from.y)
+    else path.moveTo(from.x, from.y)
+    path.quadraticCurveTo(x, y, to.x, to.y)
+  })
+  path.closePath()
+  return path.getSpacedPoints(88).slice(0, -1)
 }
 
-/** Thick black frames, held together at the nose with tape. */
+/** Chunky black frames, held together at the nose with tape. */
 function tapedGlasses(tailor: Tailor, fit: HeadFit) {
   tailor.eyewear = true
-  const { y, surface, turn, temple } = atEyes(fit)
-  for (const side of [-1, 1]) {
-    const x = side * (EYES.x + 0.8)
-    const rim = lens(new THREE.Shape(), 12.3, 11.6, 4.4)
-    rim.holes.push(lens(new THREE.Path(), 10.7, 10, 3.4))
-    tailor.detail(
-      place(cutout(rim, 3.4, 0.8), [x, y, surface(x, 3.6)], [0, turn(x), 0]),
-      BLACK
-    )
-    wire(tailor, temple(side, 27, EYES.y - 5, 1.6), 1.7, BLACK)
+  const { y, surface } = atEyes(fit)
+  /** Lays a flat piece on the face, `gap` in front, following its curve. */
+  const worn = (flat: THREE.BufferGeometry, gap: number) => {
+    const at = flat.getAttribute("position")
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i)
+      at.setXYZ(i, x, y + at.getY(i), at.getZ(i) + surface(x * 0.88, gap))
+    }
+    flat.computeVertexNormals()
+    return flat
   }
-  tailor.detail(place(box(6, 3.4, 3, 1.2), [0, y + 3, surface(0, 3.8)]), BLACK)
-  // Wound round a few times, not very neatly.
-  for (const [up, tilt] of [
-    [4.2, 7],
-    [1.6, -9],
-  ])
+  for (const side of [-1, 1]) {
+    // Heavy along the brow and lighter below, with the outer corners swept up.
+    const rim = new THREE.Shape(
+      rounded([
+        [side * 1.9, 11, 4],
+        [side * 29.4, 12.4, 3.6],
+        [side * 27.4, -12.4, 6.4],
+        [side * 3.6, -12.4, 6.4],
+      ])
+    )
+    rim.holes.push(
+      new THREE.Path(
+        rounded([
+          [side * 4.2, 7.8, 3],
+          [side * 26.2, 8.2, 3],
+          [side * 25.1, -10.3, 5],
+          [side * 5.6, -10.3, 5],
+        ])
+      )
+    )
+    tailor.detail(worn(cutout(rim, 4, 0.9), 3.4), BLACK)
+    // Flat arms that leave from the swept corners and sink in at the back.
+    const { x: middle, r } = fit.at(y)
+    const from = Math.asin(Math.min(1, (28.4 - side * middle) / (r + 4)))
+    const back = Array.from({ length: 9 }, (_, i) => {
+      const k = i / 8
+      const a = from + (1.85 - from) * k
+      const out = r + 3 - 2.4 * k - 14 * Math.max(0, k - 0.75)
+      return v3(middle + side * out * Math.sin(a), 0, out * Math.cos(a))
+    })
+    const arm = cord(back, 1.35)
+    arm.scale(1, 1.75, 1)
+    tailor.detail(arm.translate(0, y + 8.6, 0), BLACK)
+  }
+  // Light catching the plastic and the glass, from the same side as the rest.
+  for (const x of [-28, 4.6])
     tailor.detail(
-      place(box(5.6, 4, 5, 1.1), [0, y + up, surface(0, 4)], [0, 0, tilt]),
+      worn(place(rod(0.7, 9), [x + 7, 10.4, 2.1], [0, 0, 90]), 3.4),
+      SHEEN
+    )
+  for (const x of [-22.6, 8])
+    for (const [dx, long, wide] of [
+      [0, 5.4, 0.85],
+      [2.6, 2.6, 0.7],
+    ])
+      tailor.detail(
+        worn(place(rod(wide, long), [x + dx, 4.4, 0.6], [0, 0, -38]), 3.4),
+        WHITE
+      )
+  tailor.detail(worn(place(box(8, 4, 3.2, 1.2), [0, 4.8, 0]), 3.6), BLACK)
+  // Wound round the bridge and on to both rims, with a loose end.
+  const tape = (w: number, h: number, up: number, tilt: number, d: number) =>
+    tailor.detail(
+      place(box(w, h, d, 1), [0, y + up, surface(0, 3.6)], [0, 0, tilt]),
       WHITE
     )
+  tape(7.4, 4, 6.8, 5, 5.6)
+  tape(7.8, 4, 3.8, -7, 6)
   tailor.eyewear = false
 }
 
