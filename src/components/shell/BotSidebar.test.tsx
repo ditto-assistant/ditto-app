@@ -63,7 +63,7 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
 const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
   pending: false,
-  error: false,
+  error: (): boolean => false,
   hasMore: false,
   fetching: (() => false) as () => boolean,
   counts: null as null | {
@@ -192,7 +192,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
     agents: () => mocks.agents(),
     isPending: () => mocks.pending,
-    isError: () => mocks.error,
+    isError: () => mocks.error(),
     isFetching: () => mocks.fetching(),
     hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
@@ -385,7 +385,7 @@ describe("BotSidebar", () => {
       agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
     ]
     mocks.pending = false
-    mocks.error = false
+    mocks.error = () => false
     mocks.hasMore = false
     mocks.fetching = () => false
     mocks.counts = null
@@ -1228,7 +1228,7 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
     unmount()
     mocks.pending = false
-    mocks.error = true
+    mocks.error = () => true
     render(() => <BotSidebar />)
     expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
     expect(screen.getByRole("status").textContent).toContain(
@@ -2272,8 +2272,38 @@ describe("BotSidebar", () => {
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
   })
 
+  it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
+    "handles focus after directory retry (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.error = failed
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      render(() => <BotSidebar />)
+      const retry = screen.getByRole("button", { name: /Try again/ })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      const other = screen.getByRole("button", { name: "New agent" })
+      if (scenario === "moved") other.focus()
+      if (scenario === "navigated") mocks.activeThreadId = "another-thread"
+      if (scenario === "unmounted") cleanup()
+      setFailed(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario !== "recover") expect(document.body).toHaveFocus()
+      else
+        expect(
+          screen.getByRole("button", { name: /^Ops agent Keeps/ })
+        ).toHaveFocus()
+    }
+  )
+
   it("offers retry for a failed directory page without hiding loaded agents", () => {
-    mocks.error = true
+    mocks.error = () => true
     mocks.hasMore = true
     render(() => <BotSidebar />)
     expect(
@@ -2297,7 +2327,7 @@ describe("BotSidebar", () => {
     cleanup()
 
     mocks.agents = () => []
-    mocks.error = true
+    mocks.error = () => true
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.retry).toHaveBeenCalled()

@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   openSidebar: vi.fn(),
   openQuickSearch: vi.fn(),
   openNewAgent: vi.fn(),
-  directoryError: false,
+  directoryError: (): boolean => false,
   retry: vi.fn(),
   hasNextPage: false,
   fetchNextPage: vi.fn(),
@@ -48,7 +48,7 @@ vi.mock("./agentPane", async (importOriginal) => {
         agents: () => mocks.agents(),
         hasNextPage: () => mocks.hasNextPage,
         isFetching: () => false,
-        isError: () => mocks.directoryError,
+        isError: () => mocks.directoryError(),
         retry: mocks.retry,
         fetchNextPage: mocks.fetchNextPage,
       },
@@ -144,7 +144,7 @@ let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
-  mocks.directoryError = false
+  mocks.directoryError = () => false
   mocks.hasNextPage = false
   const [agents, set] = createSignal<ChatAgent[]>([])
   mocks.agents = agents
@@ -343,10 +343,37 @@ describe("StudioRail", () => {
     expect(new Set(faces())).toEqual(before)
   })
 
+  it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
+    "handles focus after directory retry (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.directoryError = failed
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      renderRail()
+      const retry = screen.getByRole("button", { name: /Try again/ })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      const other = screen.getByRole("button", { name: "Search" })
+      if (scenario === "moved") other.focus()
+      if (scenario === "navigated") mocks.activeThreadId = "another-thread"
+      if (scenario === "unmounted") cleanup()
+      setFailed(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario !== "recover") expect(document.body).toHaveFocus()
+      else expect(screen.getByRole("button", { name: "Romanee" })).toHaveFocus()
+    }
+  )
+
   it.each([false, true])(
     "offers retry for a failed directory page on the rail (loaded=%s)",
     (loaded) => {
-      mocks.directoryError = true
+      mocks.directoryError = () => true
       mocks.hasNextPage = loaded
       if (!loaded) setAgents([])
       renderRail()

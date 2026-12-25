@@ -59,6 +59,7 @@ import {
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
+  retryAgentDirectory,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppLogoKey,
@@ -604,7 +605,15 @@ function RailAgents(props: {
       <Show when={directory.isError()}>
         <RailItem
           label={`${t(msg("Couldn’t load your agents."))} ${t(msg("Try again"))}`}
-          onClick={() => void directory.retry()}
+          onClick={(event) =>
+            void retryAgentDirectory(event, directory.retry, () =>
+              JSON.stringify([
+                props.studentKgID,
+                mainSurface(),
+                threads.activeThreadId(),
+              ])
+            )
+          }
         >
           <BrandIcon name="reset" />
         </RailItem>
@@ -643,7 +652,7 @@ function RailItem(props: {
   current?: boolean
   badge?: RailBadge
   class?: string
-  onClick: () => void
+  onClick: (event: MouseEvent) => void
   onContextMenu?: (event: MouseEvent) => void
   children: JSX.Element
 }) {
