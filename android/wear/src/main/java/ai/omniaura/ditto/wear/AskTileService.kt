@@ -38,25 +38,25 @@ class AskTileService : TileService() {
 
     override fun onTileResourcesRequest(
         request: RequestBuilders.ResourcesRequest,
-    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(
-        ResourceBuilders.Resources.Builder()
-            .setVersion(RESOURCES_VERSION)
-            .addIdToImageMapping(
-                MIC,
-                ResourceBuilders.ImageResource.Builder()
-                    .setAndroidResourceByResId(
-                        ResourceBuilders.AndroidImageResourceByResId.Builder()
-                            .setResourceId(R.drawable.ic_mic)
-                            .build(),
-                    )
-                    .build(),
-            )
-            .build(),
-    )
+    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(askTileResources())
 }
 
 private const val RESOURCES_VERSION = "1"
 private const val MIC = "mic"
+
+fun askTileResources(): ResourceBuilders.Resources = ResourceBuilders.Resources.Builder()
+    .setVersion(RESOURCES_VERSION)
+    .addIdToImageMapping(
+        MIC,
+        ResourceBuilders.ImageResource.Builder()
+            .setAndroidResourceByResId(
+                ResourceBuilders.AndroidImageResourceByResId.Builder()
+                    .setResourceId(R.drawable.ic_mic)
+                    .build(),
+            )
+            .build(),
+    )
+    .build()
 
 fun askTileLayout(packageName: String, label: String, key: String): LayoutElement {
     val listen = Clickable.Builder()

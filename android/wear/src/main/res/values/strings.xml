@@ -57,5 +57,22 @@
     </plurals>
     <string name="needs_you">Needs you</string>
     <string name="answer_on_phone">Answer these in Ditto on your phone.</string>
+    <string name="consent_title">Before you start</string>
+    <string name="consent_agreement">I agree to the Terms of Service and to AI processing, and I\'m 18 or older.</string>
+    <string name="consent_data">Ditto sends my messages, voice, uploads, and relevant memories and app context to Ditto and the AI providers needed to answer.</string>
+    <string name="consent_providers">Providers may include OpenAI, Anthropic, Google, xAI, Mistral, Cerebras, OpenRouter, and providers it routes to.</string>
+    <string name="consent_links">Read both in full at heyditto.ai/terms and heyditto.ai/privacy.</string>
+    <string name="consent_agree">I agree</string>
+    <string name="consent_failed">That didn\'t save. Check your connection and try again.</string>
+    <string name="report">Report</string>
+    <string name="report_title">What\'s wrong?</string>
+    <string name="report_inappropriate">Inappropriate</string>
+    <string name="report_harmful">Harmful</string>
+    <string name="report_offensive">Offensive</string>
+    <string name="report_other">Other</string>
+    <string name="report_note">This sends what the agent said to the Ditto team.</string>
+    <string name="report_sent">Thanks. The Ditto team will look at it.</string>
+    <string name="report_failed">That report didn\'t send.</string>
+    <string name="call_ended">Call ended</string>
     <string name="done">Done</string>
 </resources>

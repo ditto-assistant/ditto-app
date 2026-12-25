@@ -1,0 +1,132 @@
+name: Wear OS Release
+
+# Builds a signed watch bundle and can upload it to the watch's internal testing
+# track. Run by hand from main: the phone app releases many times a day and the
+# watch app does not change with it. Uses the secrets android-release.yml lists.
+#
+# Play accepts a version once, so publishing first claims a wear/v<version> tag.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload to the Wear OS internal testing track"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wear-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # The upload key only ever signs reviewed code.
+    if: github.ref == 'refs/heads/main'
+    # Hosted and ephemeral, because the job decodes the upload key.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # only to push the wear/v<version> tag
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          strict='^[0-9]+\.[0-9]+\.[0-9]+$'
+          version="$(git tag --merged HEAD --list 'v*' | sed 's/^v//' | grep -E "$strict" | sort -V | tail -n 1)"
+          shipped="$(git tag --list 'wear/v*' | sed 's#^wear/v##' | grep -E "$strict" | sort -V | tail -n 1 || true)"
+          if [ "$PUBLISH" = true ] && [ -n "$shipped" ] && \
+             [ "$(printf '%s\n%s\n' "$version" "$shipped" | sort -V | tail -n 1)" = "$shipped" ]; then
+            echo "::error::Watch v$shipped is already on Play. Wait for a release newer than v$version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - name: Test
+        working-directory: android
+        run: ./gradlew --console=plain -p wear testDebugUnitTest lintDebug
+
+      - name: Decode upload key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/upload-keystore.jks"
+          test -s "${RUNNER_TEMP}/upload-keystore.jks"
+
+      - name: Build signed bundle
+        working-directory: android
+        env:
+          DITTO_APP_VERSION: ${{ steps.version.outputs.version }}
+          DITTO_ANDROID_STORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          DITTO_ANDROID_STORE_PASSWORD: ${{ secrets.DITTO_ANDROID_STORE_PASSWORD }}
+          DITTO_ANDROID_KEY_ALIAS: ${{ secrets.DITTO_ANDROID_KEY_ALIAS }}
+          DITTO_ANDROID_KEY_PASSWORD: ${{ secrets.DITTO_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew --console=plain -p wear bundleRelease
+          # Gradle builds an unsigned bundle without complaint; Play refuses it.
+          jarsigner -verify wear/build/outputs/bundle/release/*.aab | grep 'jar verified'
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ditto-wear-${{ steps.version.outputs.version }}
+          path: android/wear/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      # Claimed before the upload and kept if it fails, since Play may have
+      # accepted the bundle. Recovery is in docs/android-release.md.
+      - name: Claim the version
+        if: inputs.publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # expanded by the helper, not here
+          auth=(-c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f')
+          git tag "wear/v$VERSION"
+          git "${auth[@]}" push "https://github.com/${GITHUB_REPOSITORY}.git" "refs/tags/wear/v$VERSION"
+
+      - name: Upload to the Wear OS internal testing track
+        if: inputs.publish
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ai.omniaura.ditto
+          releaseFiles: android/wear/build/outputs/bundle/release/*.aab
+          track: wear:qa
+          status: completed
+          releaseName: Watch ${{ steps.version.outputs.version }}
+
+      - name: Remove upload key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-keystore.jks"

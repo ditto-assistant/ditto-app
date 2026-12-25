@@ -73,9 +73,12 @@ keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep S
 - Point a build at another backend with
   `-PDITTO_WEAR_API_BASE=https://pr-N-api.heyditto.ai`.
 
-## Before a Play release
+## Releasing
 
-- An in-app way to report a response, which Play requires for AI answers.
-- The AI data consent the phone app asks for before Live Mode.
-- Sign-in for accounts that don't use Google.
-- Signing, R8, and a watch track in the release workflow.
+Run the **Wear OS Release** workflow from `main`. It signs a bundle with the
+phone app's upload key and can put it on the watch's internal testing track. See
+[docs/android-release.md](../../docs/android-release.md#watch-app).
+
+Sign-in is Google only for now. Accounts that use another way to sign in need
+pairing with the phone app, because Google does not allow typing a password on a
+watch.

@@ -48,14 +48,26 @@ android {
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${webClientId}\""
     }
 
+    // The Play upload key, under the same names ../app/build.gradle reads.
+    def uploadKey = System.getenv('DITTO_ANDROID_STORE_FILE')
+    if (uploadKey) signingConfigs {
+        upload {
+            storeFile = file(uploadKey)
+            storePassword = System.getenv('DITTO_ANDROID_STORE_PASSWORD')
+            keyAlias = System.getenv('DITTO_ANDROID_KEY_ALIAS')
+            keyPassword = System.getenv('DITTO_ANDROID_KEY_PASSWORD')
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = true
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // A test copy can be installed as is. Compose is too slow in debug
-            // builds to judge on a watch. Play builds get their key at release.
+            // builds to judge on a watch.
             if (findProperty('DITTO_WEAR_APP_ID')) signingConfig = signingConfigs.debug
+            else if (uploadKey) signingConfig = signingConfigs.upload
         }
     }
 
@@ -86,6 +98,8 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
     implementation 'androidx.wear.compose:compose-foundation:1.5.3'
     implementation 'androidx.wear.compose:compose-material3:1.5.3'
+    implementation 'androidx.core:core-splashscreen:1.2.0'
+    implementation 'androidx.wear:wear-ongoing:1.1.0'
     implementation 'androidx.credentials:credentials:1.6.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'

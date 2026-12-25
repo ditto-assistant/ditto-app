@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val consent: ConsentViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                ConsentViewModel(
+                    app.auth::userId, app.client::consentGap, app.client::agree, app.consents,
+                    onGiven = home::load, onSessionEnded = asking::signedOut,
+                )
+            }
+        }
+    }
+
+    private var reporting by mutableStateOf<Reportable?>(null)
     private var page by mutableStateOf(Page.DIAL)
     private var micRefused by mutableStateOf(false)
     /** Who the open voice prompt or permission question is for. */
@@ -65,6 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme(colorScheme = DittoColors) { AppScaffold { Content() } } }
         lifecycleScope.launch {
@@ -92,6 +106,8 @@ class MainActivity : ComponentActivity() {
         val call by app.call.state.collectAsStateWithLifecycle()
         val level = app.call.level.collectAsStateWithLifecycle()
         val callProblem by app.call.problem.collectAsStateWithLifecycle()
+        val agreed by consent.state.collectAsStateWithLifecycle()
+        val over by app.call.over.collectAsStateWithLifecycle()
         val reading by app.readAloud.state.collectAsStateWithLifecycle()
 
         val live = call
@@ -104,13 +120,18 @@ class MainActivity : ComponentActivity() {
                 onApproval = app.call::answerApproval,
             )
             signedOut != null -> SignInScreen(signedOut, ::signIn)
+            agreed != ConsentState.Given -> ConsentScreen(agreed, consent::agree, consent::check, ::signOut)
             else -> {
                 val notice = if (micRefused) R.string.error_mic else callProblem?.callMessage()
-                val top: Any? = notice ?: state.takeIf { it != AskState.Ready }?.let { "talk" }
+                val report = reporting
+                val ended = over
+                val top: Any? = notice ?: report ?: ended ?: state.takeIf { it != AskState.Ready }?.let { "talk" }
                     ?: page.takeIf { it != Page.DIAL }
                 val dismiss = {
                     when {
                         notice != null -> clearNotice()
+                        report != null -> closeReport()
+                        ended != null -> app.call.clearOver()
                         state != AskState.Ready -> closeTalk()
                         else -> page = Page.DIAL
                     }
@@ -134,6 +155,14 @@ class MainActivity : ComponentActivity() {
                         when {
                             behind -> dialScreen()
                             notice != null -> NoticeScreen(notice, ::clearNotice)
+                            report != null -> ReportScreen(
+                                send = { app.client.report(app.auth.userId.orEmpty(), report, it) },
+                                onDone = ::closeReport,
+                            )
+                            ended != null -> CallEndedScreen(
+                                onReport = { reporting = ended },
+                                onDone = app.call::clearOver,
+                            )
                             state != AskState.Ready -> TalkScreen(
                                 state, reading,
                                 onTalk = { startListening(state.target() ?: dial.target) },
@@ -141,6 +170,7 @@ class MainActivity : ComponentActivity() {
                                 onRetry = asking::retry,
                                 onRead = app.readAloud::read,
                                 onStopReading = app.readAloud::stop,
+                                onReport = { reporting = it },
                             )
                             page == Page.SPACES -> SpacesScreen(
                                 dial,
@@ -164,7 +194,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Agents and Spaces change on the phone too.
-        if (app.auth.signedIn && asking.state.value == AskState.Ready) home.load()
+        if (!app.auth.signedIn || asking.state.value != AskState.Ready) return
+        if (consent.state.value == ConsentState.Given) home.load()
+        consent.check()
     }
 
     override fun onStop() {
@@ -176,6 +208,7 @@ class MainActivity : ComponentActivity() {
     /** The tiles and the watch face shortcut go straight to what was tapped. */
     private fun openWhatWasAsked(intent: Intent) {
         if (!app.auth.signedIn || app.call.state.value != null) return
+        if (consent.state.value != ConsentState.Given) return
         // Any app can open this screen, but only Ditto's own shortcuts may turn on the microphone.
         if (intent.getStringExtra(EXTRA_KEY) != app.tileKey) return
         if (intent.getBooleanExtra(EXTRA_LISTEN, false)) startListening(Target())
@@ -228,6 +261,11 @@ class MainActivity : ComponentActivity() {
         asking.close()
     }
 
+    private fun closeReport() {
+        reporting = null
+        app.call.clearOver()
+    }
+
     private fun clearNotice() {
         micRefused = false
         app.call.clearProblem()
@@ -239,7 +277,7 @@ class MainActivity : ComponentActivity() {
             try {
                 app.auth.signIn(this@MainActivity)
                 asking.signInFinished(success = true)
-                home.load()
+                consent.check()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: GetCredentialCancellationException) {
@@ -254,6 +292,7 @@ class MainActivity : ComponentActivity() {
     private fun signOut() {
         app.readAloud.stop()
         asking.signedOut()
+        consent.signedOut()
         home.reset()
         lifecycleScope.launch { app.auth.signOut(this@MainActivity) }
     }

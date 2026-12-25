@@ -52,9 +52,9 @@ fun WaitingScreen(load: suspend () -> Overview) {
 
 @Composable
 private fun WaitingList(rows: List<Waiting>) {
-    val list = rememberScalingLazyListState()
+    val list = rememberScalingLazyListState(initialCenterItemIndex = 0)
     ScreenScaffold(scrollState = list) { padding ->
-        ScalingLazyColumn(Modifier.fillMaxSize(), list, contentPadding = padding) {
+        ScalingLazyColumn(Modifier.fillMaxSize(), list, contentPadding = padding, autoCentering = null) {
             item { ListHeader { Text(stringResource(R.string.needs_you)) } }
             items(rows.size) { index ->
                 val row = rows[index]
