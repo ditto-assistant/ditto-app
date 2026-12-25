@@ -23,11 +23,14 @@ import {
   clearRequestedBrowserSession,
   closeBrowser,
 } from "@/hooks/useHomeScreen"
+import { computerDock } from "@/lib/computerDock"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 
 const browserOpenState = vi.hoisted(() => ({ current: true }))
 const browserMinimizedState = vi.hoisted(() => ({ current: false }))
 const [minimizedSig, setMinimizedSig] = createSignal(false)
+const [streamingSig, setStreamingSig] = createSignal(false)
+const [userControlSig, setUserControlSig] = createSignal(true)
 const [requestedLocalComputerSig, setRequestedLocalComputerSig] = createSignal<
   | {
       computerId: string
@@ -108,6 +111,8 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: openVault,
   browserOpen: () => browserOpenState.current,
   browserMinimized: () => minimizedSig(),
+  browserUserControl: () => userControlSig(),
+  setBrowserUserControl: (next: boolean) => setUserControlSig(next),
   setBrowserMinimized: (next: boolean) => {
     browserMinimizedState.current = next
     setMinimizedSig(next)
@@ -167,6 +172,9 @@ const computerStatusState = vi.hoisted(() => ({
   // undefined: the computers list has not answered yet.
   cloudRunning: undefined as boolean | undefined,
   enabledCalls: [] as boolean[],
+}))
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({ isThreadStreaming: () => streamingSig() }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "thread-1" }),
@@ -229,6 +237,8 @@ afterEach(() => {
   browserOpenState.current = true
   browserMinimizedState.current = false
   setMinimizedSig(false)
+  setUserControlSig(true)
+  setStreamingSig(false)
   document.body.classList.remove("kb-open", "ios-keyboard-open")
   requestedSessionState.current = undefined
   requestedSessionState.fresh = false
@@ -263,7 +273,7 @@ describe("BrowserSurface connection failures", () => {
     draft.focus()
     flush()
     expect(
-      screen.getByRole("button", { name: "Close browser" })
+      screen.getByRole("button", { name: "Close live view" })
     ).toBeInTheDocument()
     expect(document.activeElement).toBe(draft)
     resolve({
@@ -434,16 +444,20 @@ describe("BrowserSurface connection failures", () => {
     })
     render(() => <BrowserSurface />)
     const iframe = await screen.findByTitle("Remote browser control")
-    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
     flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
-    expect(iframe.parentElement?.style.display).toBe("none")
+    // The same frame becomes the thumbnail: it stays laid out, but takes no
+    // clicks or focus until the view opens again.
+    const panel = iframe.parentElement as HTMLElement
+    expect(panel).toHaveStyle({ width: "77px", "pointer-events": "none" })
+    expect(panel).toHaveAttribute("inert")
     expect(screen.queryByText(/Live view interrupted/)).toBeNull()
-    expect(iframe.parentElement).toHaveStyle({ display: "none" })
-    fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Open live view/ }))
     flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
-    expect(iframe.parentElement).not.toHaveStyle({ display: "none" })
+    expect(panel).not.toHaveStyle({ width: "77px" })
+    expect(panel).not.toHaveAttribute("inert")
     expect(createBrowserSession).toHaveBeenCalledTimes(1)
   })
 
@@ -550,9 +564,9 @@ describe("BrowserSurface chrome", () => {
     expect(screen.queryByRole("tablist")).toBeNull()
 
     for (const control of [
-      "Minimize browser",
-      "Maximize browser",
-      "Close browser",
+      "Minimize live view",
+      "Full screen",
+      "Close live view",
     ]) {
       expect(screen.getByRole("button", { name: control })).toBeInTheDocument()
     }
@@ -568,13 +582,11 @@ describe("BrowserSurface chrome", () => {
     await screen.findByTitle("Remote browser control")
     expect(screen.queryByText("Ditto")).toBeNull()
 
-    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
     flush()
     expect(screen.getByText("Ditto")).toBeInTheDocument()
     // Maximizing a collapsed window is meaningless, so that control is gone.
-    expect(
-      screen.queryByRole("button", { name: "Maximize browser" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Full screen" })).toBeNull()
   })
 })
 
@@ -1193,10 +1205,12 @@ describe("BrowserSurface computer desktop mode", () => {
       // The stream's Chrome window names the page; a second title could lag it.
       expect(screen.queryByText("Tab 1")).toBeNull()
 
-      // Collapsed, the window names no page either, only that it is live.
-      fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+      // Collapsed, the strip names no page either, only who is driving.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Minimize live view" })
+      )
       flush()
-      expect(screen.getByText("Live computer")).toBeInTheDocument()
+      expect(screen.getByText("You have control")).toBeInTheDocument()
       expect(screen.queryByText(/Tab 1/)).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -1477,52 +1491,84 @@ describe("BrowserSurface computer desktop mode", () => {
     )
   })
 
-  it("docks minimized at the top and hides the iframe when opened minimized with mobile keyboard open", async () => {
-    const desktopSession = {
+  it("opens minimized as a strip that names the computer, with the view as its thumbnail", async () => {
+    requestedSessionState.current = {
       id: "ditto-c-mobile-min",
       viewUrl: "/api/v5/browser/sessions/ditto-c-mobile-min/view/?ticket=t8",
       mode: "desktop" as const,
       page: { title: "Desktop", url: "https://example.com" },
     }
-    document.body.classList.add("kb-open")
-    browserMinimizedState.current = true
-    setMinimizedSig(true)
-    requestedSessionState.current = desktopSession
     requestedSessionState.fresh = true
+    setUserControlSig(false)
+    setMinimizedSig(true)
 
     render(() => <BrowserSurface />)
-    const section = await screen.findByLabelText("Remote browser")
+    const strip = await screen.findByTestId("computer-strip")
+    const section = screen.getByLabelText("Remote browser")
+    expect(section.dataset.computerView).toBe("minimized")
+    expect(screen.getByText("Live computer")).toBeInTheDocument()
+    expect(strip).toHaveAttribute("data-tone", "idle")
     const panel = document.getElementById("remote-browser-panel") as HTMLElement
-    expect(panel.style.display).toBe("none")
-    expect(section.style.top).toContain("3.5rem")
-    expect(section.style.bottom).toBe("")
-    expect(screen.getByText(/Live computer/)).toBeInTheDocument()
+    expect(panel.style.width).toBe("77px")
 
-    // Restoring while the mobile keyboard is still open keeps the window docked at the top above the keyboard.
-    browserMinimizedState.current = false
-    setMinimizedSig(false)
-    await waitFor(() => {
-      expect(panel.style.display).not.toBe("none")
-      expect(section.style.top).toContain("3.5rem")
-      expect(section.style.bottom).toBe("")
-    })
+    setStreamingSig(true)
+    flush()
+    expect(screen.getByText("Ditto is working")).toBeInTheDocument()
+    expect(strip).toHaveAttribute("data-tone", "working")
 
-    // Clearing soft keyboard on a wide viewport reactively returns the window to bottom.
-    const origWidth = window.innerWidth
-    Object.defineProperty(window, "innerWidth", {
-      value: 1024,
-      configurable: true,
+    // Opening is one labelled button; minimizing is not offered twice.
+    expect(
+      screen.queryByRole("button", { name: "Minimize live view" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Open live view/ }))
+    flush()
+    expect(screen.queryByTestId("computer-strip")).toBeNull()
+    expect(document.getElementById("remote-browser-panel")).toBe(panel)
+  })
+
+  it("keeps clicks out of Ditto's work until the person takes control", async () => {
+    requestedSessionState.current = {
+      id: "ditto-c-watch",
+      viewUrl: "/view/?ticket=t9",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.fresh = true
+    setUserControlSig(false)
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    expect(screen.getByText("Watching live")).toBeInTheDocument()
+    expect(screen.getByTestId("live-view-watch-shield")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Ditto Vault" })
+    ).toBeNull()
+    expect(screen.queryByText("Paste")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }))
+    flush()
+    expect(screen.getByText("You have control")).toBeInTheDocument()
+    expect(screen.queryByTestId("live-view-watch-shield")).toBeNull()
+    expect(screen.getByText("Paste")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Ditto Vault" })
+    ).toBeInTheDocument()
+  })
+
+  it("hands a page view back by returning to watching, since it has no session to save", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "https://example.com", title: "Example" },
     })
-    fireEvent(window, new Event("resize"))
-    document.body.classList.remove("kb-open")
-    await waitFor(() => {
-      expect(section.style.bottom).toBe("1.5rem")
-      expect(section.style.top).toBe("")
-    })
-    Object.defineProperty(window, "innerWidth", {
-      value: origWidth,
-      configurable: true,
-    })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hand control back to Ditto" })
+    )
+    flush()
+    expect(screen.getByText("Watching live")).toBeInTheDocument()
+    expect(suspendBrowserSession).not.toHaveBeenCalled()
   })
 
   it("stops tab polling after 404 until reconnect, keeps polling on 502, and pauses while hidden", async () => {
@@ -1889,14 +1935,14 @@ describe("BrowserSurface live view auto-recovery", () => {
   it("does not reconnect a minimized window until it is restored", async () => {
     vi.useFakeTimers()
     await startDesktop()
-    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
     flush()
     postState({ type: "ditto-desktop-state", state: "disconnected" })
     await vi.advanceTimersByTimeAsync(60_000)
     await settle()
     expect(createBrowserSession).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Open live view/ }))
     flush()
     await vi.advanceTimersByTimeAsync(1_250)
     await settle()
@@ -2019,40 +2065,81 @@ describe("BrowserSurface stays clear of the composer", () => {
     expect(measureComposerTop()).toBe(668)
   })
 
-  it("rests above the composer at 1024x768 instead of covering it", async () => {
-    setViewport(1024, 768)
-    addComposer({ top: 668, height: 88 })
+  const addStage = (rect: { left: number; width: number; height: number }) => {
+    const el = document.createElement("div")
+    el.className = "shell-stage"
+    el.getBoundingClientRect = () =>
+      new DOMRect(rect.left, 0, rect.width, rect.height)
+    document.body.appendChild(el)
+    onTestFinished(() => el.remove())
+  }
+  const openDesktop = async () => {
     vi.mocked(createBrowserSession).mockResolvedValueOnce({
       id: "ditto-c-composer",
       viewUrl: "/view?ticket=t1",
       mode: "desktop",
       page: { url: "about:blank", title: "" },
     })
-    render(() => <BrowserSurface />)
+    const view = render(() => <BrowserSurface />)
     await screen.findByTitle("Remote computer desktop")
-    const section = screen.getByLabelText("Remote browser")
-    // 768 - 668 + 8px gap: the window's bottom edge sits above the chat box.
-    expect(section.style.bottom).toBe("108px")
-    // (jsdom drops min() declarations, so the height cap is covered by the
-    // browser E2E rather than here.)
+    return { view, section: screen.getByLabelText("Remote browser") }
+  }
 
-    // Collapsed, the bar also stays off the composer's send button.
-    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+  it("docks beside the chat when there is room, and gives the room back", async () => {
+    setViewport(1440, 900)
+    addStage({ left: 320, width: 1120, height: 900 })
+    const { view, section } = await openDesktop()
+    expect(section.dataset.computerView).toBe("side")
+    await waitFor(() =>
+      expect(computerDock()).toEqual({ side: "right", size: 627 })
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
     flush()
-    expect(section.style.bottom).toBe("108px")
-    expect(section.style.height).toBe("2.25rem")
+    expect(computerDock()).toBeUndefined()
+    fireEvent.click(screen.getByRole("button", { name: /^Open live view/ }))
+    flush()
+    expect(computerDock()).toBeDefined()
+    view.unmount()
+    flush()
+    expect(computerDock()).toBeUndefined()
   })
 
-  it("keeps the old resting spot when no composer is on screen", async () => {
+  it("stacks above the chat on a narrow stage and fills a phone", async () => {
     setViewport(1024, 768)
-    vi.mocked(createBrowserSession).mockResolvedValueOnce({
-      id: "qa",
-      viewUrl: "/view",
-      page: { url: "about:blank", title: "" },
-    })
-    render(() => <BrowserSurface />)
-    await screen.findByTitle("Remote browser control")
-    expect(screen.getByLabelText("Remote browser").style.bottom).toBe("1.5rem")
+    addStage({ left: 320, width: 704, height: 768 })
+    const { section } = await openDesktop()
+    expect(section.dataset.computerView).toBe("top")
+    await waitFor(() => expect(computerDock()?.side).toBe("top"))
+    cleanup()
+    document.querySelector(".shell-stage")?.remove()
+
+    setViewport(390, 844)
+    const phone = await openDesktop()
+    expect(phone.section.dataset.computerView).toBe("full")
+    expect(computerDock()).toBeUndefined()
+    // It already fills the screen, so there is no full screen to offer.
+    expect(screen.queryByRole("button", { name: "Full screen" })).toBeNull()
+  })
+
+  it("rests the strip above the composer instead of covering it", async () => {
+    setViewport(1024, 768)
+    addComposer({ top: 668, height: 88 })
+    const { section } = await openDesktop()
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
+    flush()
+    // 768 - 668 + 8px gap: the strip's bottom edge sits above the chat box.
+    expect(section.style.bottom).toBe("108px")
+    expect(section.style.height).toBe("64px")
+    expect(section.style.width).toBe("600px")
+  })
+
+  it("rests the strip in the corner when no composer is on screen", async () => {
+    setViewport(1024, 768)
+    const { section } = await openDesktop()
+    fireEvent.click(screen.getByRole("button", { name: "Minimize live view" }))
+    flush()
+    expect(section.style.bottom).toBe("1.5rem")
   })
 })
 

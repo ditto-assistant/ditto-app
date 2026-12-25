@@ -22,6 +22,10 @@
       "hash": "16bc6e27d809aa1d",
       "source": "{{threshold}} of {{total}} brokers needed"
     },
+    "Ditto is working": {
+      "hash": "80a6f678e890d11a",
+      "source": "Ditto is working"
+    },
     "Ditto's servers can't read your memories, so cloud answers can't use them.": {
       "hash": "1c62edd1c0042720",
       "source": "Ditto's servers can't read your memories, so cloud answers can't use them."
@@ -29,6 +33,10 @@
     "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault.": {
       "hash": "a433a659f3470322",
       "source": "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault."
+    },
+    "Take control": {
+      "hash": "fbf728c3c3bbd916",
+      "source": "Take control"
     },
     "The device was removed, but some keys weren't rotated yet. Choose Revoke again to finish.": {
       "hash": "c386d550ffdc8756",
@@ -57,6 +65,18 @@
     "Broker quorum": {
       "hash": "144c892a13e20ca7",
       "source": "Broker quorum"
+    },
+    "Can’t reach the computer": {
+      "hash": "b1a1ed93e0ccb38c",
+      "source": "Can’t reach the computer"
+    },
+    "Click to take control": {
+      "hash": "56968eea366303ce",
+      "source": "Click to take control"
+    },
+    "Close live view": {
+      "hash": "d321550d9c6ed1d0",
+      "source": "Close live view"
     },
     "Couldn't add a passkey": {
       "hash": "86a55798b84c4283",
@@ -153,6 +173,10 @@
     "Recovery code added. Choose Restore to continue.": {
       "hash": "0f0e406e78f60cfd",
       "source": "Recovery code added. Choose Restore to continue."
+    },
+    "Resize live computer": {
+      "hash": "22c3236cd214ffb2",
+      "source": "Resize live computer"
     },
     "Restore from Ditto Vault Recovery PDF": {
       "hash": "9a3c82c2c33a9e81",
@@ -309,6 +333,10 @@
     "Vault restored on this device. Memories decrypted here: {{count}}.": {
       "hash": "f0be185d99beeebe",
       "source": "Vault restored on this device. Memories decrypted here: {{count}}."
+    },
+    "Watching live": {
+      "hash": "9b130f610a233778",
+      "source": "Watching live"
     },
     "Web browser": {
       "hash": "21d699ed42e38777",
@@ -4018,6 +4046,10 @@
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
     },
+    "Full screen": {
+      "hash": "674fe2acd0d5f47b",
+      "source": "Full screen"
+    },
     "Fusing {{count}} models": {
       "hash": "95f9d0d700caf29c",
       "source": "Fusing {{count}} models"
@@ -4393,6 +4425,10 @@
     "Live App": {
       "hash": "43bc1ee4735be5fd",
       "source": "Live App"
+    },
+    "Live browser": {
+      "hash": "12ee1fff895ecb17",
+      "source": "Live browser"
     },
     "Live mode": {
       "hash": "82086a274168247b",
@@ -4801,6 +4837,14 @@
     "Midnight": {
       "hash": "aa996cf21f0dbc61",
       "source": "Midnight"
+    },
+    "Minimize": {
+      "hash": "d72e311c4ddaf4ac",
+      "source": "Minimize"
+    },
+    "Minimize live view": {
+      "hash": "c3573c2783104fca",
+      "source": "Minimize live view"
     },
     "missing": {
       "hash": "ffa63583dfa6706b",
@@ -5293,6 +5337,10 @@
     "Open in Files": {
       "hash": "e1d250d03df060e3",
       "source": "Open in Files"
+    },
+    "Open live view: {{status}}": {
+      "hash": "ab5319d53dcb1159",
+      "source": "Open live view: {{status}}"
     },
     "Open menu": {
       "hash": "b40b3713b43dc702",
@@ -9069,6 +9117,10 @@
     "Your session expired. Sign in again to open this Word document.": {
       "hash": "08d250483de2b8b3",
       "source": "Your session expired. Sign in again to open this Word document."
+    },
+    "Your session is saved": {
+      "hash": "7f3e4af8fbae1228",
+      "source": "Your session is saved"
     },
     "Your Slack account is linked. Head back to Slack and keep chatting with Ditto there.": {
       "hash": "45ddb3bba714e23d",

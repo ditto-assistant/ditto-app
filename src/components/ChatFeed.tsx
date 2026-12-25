@@ -148,6 +148,7 @@ import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
+  browserMinimized,
   browserOpen,
   mainSurface,
   requestedThread,
@@ -3108,6 +3109,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                 }
               >
                 {(task) => <BackgroundTaskIndicator label={task().label} />}
+              </Show>
+              {/* Room for the minimized live computer, so it never covers the
+                  chat or the message box. BrowserSurface draws over it. */}
+              <Show when={showBrowser() && browserMinimized()}>
+                <div
+                  class="computer-strip-slot"
+                  data-computer-strip-slot=""
+                  aria-hidden="true"
+                />
               </Show>
               <Loading
                 fallback={

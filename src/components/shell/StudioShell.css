@@ -3681,3 +3681,25 @@ html[data-browser-chat] .chat-empty-hero-subtitle,
 html[data-browser-chat] .chat-empty-hero-chips {
   display: none;
 }
+
+/* The live computer stacked above the chat on narrower windows. The chat keeps
+   its own row below the header instead of running behind it. */
+.studio-shell.product-shell
+  .shell-stage[data-computer-dock="top"]
+  > main#main-content {
+  grid-row: 2;
+  margin-top: var(--computer-dock-height, 0px);
+}
+.studio-shell.product-shell .shell-stage[data-computer-dock="top"] {
+  --chat-header-underlap: 0px;
+}
+/* 64px strip plus the gap above the message box. */
+.computer-strip-slot {
+  height: 72px;
+  flex: none;
+}
+/* The strip takes the ledge Pixel stands on; visibility also takes the
+   companion's dismiss button out of the tab order. */
+.computer-strip-slot ~ * :is(.pixel-companion-clip, .pixel-companion-ledge) {
+  visibility: hidden;
+}
