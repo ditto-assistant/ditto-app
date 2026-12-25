@@ -250,6 +250,39 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it("finishes the move when the model query refreshes the Space before the mutation settles", async () => {
+    const [kg, setKg] = createSignal("")
+    const pending = Promise.withResolvers<void>()
+    mocks.mutate.mockReturnValueOnce(pending.promise)
+    const onMoved = vi.fn()
+    const onOpenChange = vi.fn()
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID={kg()}
+        open
+        onMoved={onMoved}
+        onOpenChange={onOpenChange}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+    expect(mocks.mutate).toHaveBeenCalledOnce()
+
+    // AgentModelField can observe the destination while other refetches run.
+    setKg(workSpace.kgID)
+    flush()
+    expect(screen.queryByTestId("move-agent-destination-work")).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    pending.resolve()
+    await pending.promise
+    flush()
+    expect.soft(onMoved).toHaveBeenCalledExactlyOnceWith(workSpace)
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
   it("closes the dialog even if onMoved throws after the move succeeds", async () => {
     const onOpenChange = vi.fn()
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})

@@ -60,9 +60,17 @@ export const MoveAgentDialog: Component<{
   const move = useMoveChatAgent()
   const [targetKg, setTargetKg] = createSignal("")
 
+  // A successful move can refresh the Space before the mutation settles.
+  // Reset the selection without invalidating this dialog's completion.
+  createEffect(
+    () => props.currentKgID,
+    () => {
+      setTargetKg("")
+    }
+  )
   let generation = 0
   createEffect(
-    () => `${props.open}:${props.agent.id}:${props.currentKgID}`,
+    () => `${props.open}:${props.agent.id}`,
     () => {
       setTargetKg("")
       // A completed move must not navigate or close a later dialog.
