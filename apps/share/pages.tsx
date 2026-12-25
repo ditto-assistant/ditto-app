@@ -173,7 +173,7 @@ function ArtifactLinkBridge(parentOrigin: string) {
     <>
       <script
         data-artifact-link-parent={parentOrigin}
-        innerHTML={scripts.ArtifactLinkBridge}
+        innerHTML={scripts.ArtifactLinkBridge + scripts.ArtifactScrollBridge}
       />
     </>
   )
@@ -469,7 +469,9 @@ function ArtifactHTML(data: D.ArtifactHTMLData) {
             ></iframe>
           </div>
           {artifactLinkBroker()}
+          <script innerHTML={scripts.artifactPageScroll} />
         </div>
+        <div data-artifact-scroll-range aria-hidden="true"></div>
       </div>
     </>
   )
