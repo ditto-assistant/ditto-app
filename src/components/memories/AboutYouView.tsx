@@ -148,7 +148,8 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
   }
   const [adding, setAdding] = createSignal(false)
   const [editingId, setEditingId] = createSignal<string | null>(null)
-  const [busyId, setBusyId] = createSignal<string | null>(null)
+  // All rows share one editor. A pending save must not close a newer edit.
+  const [rowBusy, setRowBusy] = createSignal(false)
 
   const groups = createMemo<FactGroup[]>(() => {
     const list = facts.list()
@@ -184,7 +185,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
   }
 
   const remove = async (fact: MemoryFact) => {
-    setBusyId(fact.id)
+    setRowBusy(true)
     try {
       const removalId = await facts.remove(fact.id)
       track("memories", { action: "fact_remove" })
@@ -210,7 +211,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
     } finally {
-      setBusyId(null)
+      setRowBusy(false)
     }
   }
 
@@ -220,7 +221,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
       setEditingId(null)
       return
     }
-    setBusyId(fact.id)
+    setRowBusy(true)
     try {
       const input = { topic: fact.topic, entity: fact.entity, value: next }
       if (facts.sovereign()) await facts.save(input, fact.id)
@@ -229,7 +230,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
       setEditingId(null)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't save that")) })
-      setBusyId(null)
+      setRowBusy(false)
       return
     }
     try {
@@ -252,7 +253,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
         ),
       })
     } finally {
-      setBusyId(null)
+      setRowBusy(false)
     }
   }
 
@@ -438,7 +439,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                           <FactRow
                             fact={fact}
                             editing={editingId() === fact.id}
-                            busy={busyId() === fact.id}
+                            busy={rowBusy()}
                             openingSource={
                               !!fact.sourceMemoryId &&
                               memoryViewer.isLoading(fact.sourceMemoryId)
@@ -575,7 +576,7 @@ const FactRow: Component<{
           class="flex w-full items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            props.onSave(draft())
+            if (!props.busy) props.onSave(draft())
           }}
         >
           <Show when={about()}>
@@ -592,11 +593,12 @@ const FactRow: Component<{
               })
             }
             value={draft()}
+            readonly={props.busy}
             maxlength={200}
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") props.onCancelEdit()
+              if (!props.busy && event.key === "Escape") props.onCancelEdit()
             }}
           />
           <Button
