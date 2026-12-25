@@ -23,7 +23,6 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -119,6 +118,7 @@ import {
   triggerLabel,
   upcomingSteps,
 } from "./runPresentation"
+import { useRunClock } from "./runClock"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -226,25 +226,17 @@ export const RecipeRunDetail: Component<{
     const s = status()
     return !!s && ACTIVE_RUN_STATUSES.has(s)
   }
-  // Polling refreshes the run every few seconds; this local 1s tick only keeps
-  // the elapsed clock honest between polls, and stops once the run settles.
-  const [now, setNow] = createSignal(Date.now())
-  createEffect(isActive, (active) => {
-    if (!active) return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  })
+  const now = useRunClock(() => props.runId, detail, isActive)
   const runElapsed = () => {
     const r = run()
     if (!r) return null
     // A settled run with no finish time has no honest duration.
     if (!isActive() && !r.finishedAt) return null
-    return elapsedMs(
-      r.startedAt ?? r.createdAt,
-      isActive() ? null : r.finishedAt,
-      now()
-    )
+    // Not startedAt: the backend moves it forward on every resume and every
+    // minute of work, as proof the run is alive.
+    if (!isActive()) return elapsedMs(r.createdAt, r.finishedAt)
+    const at = now()
+    return at == null ? null : elapsedMs(r.createdAt, null, at)
   }
 
   const trigger = () => props.trigger ?? run()?.trigger
@@ -1010,7 +1002,7 @@ export const RecipeRunDetail: Component<{
                       <StepRow
                         step={sr}
                         events={eventsByStep().get(sr.id) ?? []}
-                        now={now()}
+                        now={now() ?? 0}
                         isResult={finalStep()?.id === sr.id}
                       />
                     )}

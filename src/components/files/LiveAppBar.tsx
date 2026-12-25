@@ -13,6 +13,7 @@ import {
   openDeployedAppInNewTab,
 } from "@/lib/deployedAppUrl"
 import { notifyError } from "@/lib/errors"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { DittoHTTPError, getErrorCode, hasErrorStatus } from "@/types/errors"
 
 type Access = DeployedAppAccess["access"]
@@ -175,13 +176,14 @@ export default function LiveAppBar(props: { serviceUrl: string }) {
           {(app) => (
             <button
               type="button"
-              disabled={saving()}
-              onClick={() =>
+              {...busyControlAttrs(saving())}
+              onClick={() => {
+                if (saving()) return
                 void change(
                   app().serviceName,
                   app().access === "space" ? "public" : "space"
                 )
-              }
+              }}
             >
               {app().access === "space" ? (
                 <T>Make public</T>

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand your Secrets vault",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get context when no vault is set up",
+          "description": "The Secrets tab now explains what your vault stores and how to create one, even before setup. Opening Encryption from Secrets also moves keyboard focus to the Encryption tab so you can continue navigating."
+        }
+      ]
+    }
+  ]
+}

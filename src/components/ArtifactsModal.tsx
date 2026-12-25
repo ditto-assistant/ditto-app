@@ -3265,7 +3265,7 @@ export const HippiusBucketArtifactViewer: Component<{
           >
             <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
-              <T>Loading artifact content</T>
+              <T>Loading file…</T>
             </div>
           </Show>
         }
@@ -3507,7 +3507,7 @@ export const HippiusBucketArtifactViewer: Component<{
                   >
                     <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
                       <Loader2 class="h-5 w-5 animate-spin" />
-                      <T>Loading artifact content</T>
+                      <T>Loading file…</T>
                     </div>
                   </Match>
                   <Match when={true}>
@@ -5919,7 +5919,7 @@ export const ArtifactsWorkspace: Component<{
     if (options?.auto && saveConflict())
       return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
-      toast.error(t(msg("Cannot save a truncated artifact window")))
+      toast.error(t(msg("Cannot save a truncated file")))
       return { status: "skipped", reason: "truncated" }
     }
 
@@ -7118,7 +7118,7 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(
-      t(msg("Deleted {{count}} artifacts from {{folder}}"), {
+      t(msg("Deleted {{count}} files from {{folder}}"), {
         count: deleted,
         folder: folderPath,
       })
@@ -8157,7 +8157,7 @@ ${instruction}`
                 <Show when={listIsFetchingMore()}>
                   <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Loading more artifacts</T>
+                    <T>Loading more files</T>
                   </div>
                 </Show>
               </Match>
@@ -8375,7 +8375,7 @@ ${instruction}`
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
                     <p class="text-sm font-medium">
-                      <T>Loading artifact</T>
+                      <T>Loading file…</T>
                     </p>
                   </>
                 }
@@ -8609,7 +8609,7 @@ ${instruction}`
                                     }
                                   }}
                                   class="h-9 font-mono text-sm"
-                                  aria-label={t(msg("Artifact path"))}
+                                  aria-label={t(msg("File path"))}
                                 />
                               </Show>
                               <Show when={artifact.createdByName}>
@@ -12174,7 +12174,7 @@ export const ArtifactBody: Component<{
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          <T>Loading artifact content</T>
+          <T>Loading file…</T>
         </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readError}>
@@ -12186,8 +12186,8 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but the markdown body could
-                not be read.
+                The file metadata is available, but the markdown body could not
+                be read.
               </T>
             </p>
           </div>
@@ -12383,8 +12383,8 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but the CSV body could not
-                be read.
+                The file metadata is available, but the CSV body could not be
+                read.
               </T>
             </p>
           </div>
@@ -12647,7 +12647,7 @@ export const ArtifactBody: Component<{
             </p>
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                The artifact metadata is available, but Ditto could not fetch a
+                The file metadata is available, but Ditto could not fetch a
                 playable audio URL.
               </T>
             </p>
@@ -12706,8 +12706,8 @@ export const ArtifactBody: Component<{
           </p>
           <p class="max-w-sm text-xs text-muted-foreground">
             <T>
-              Ditto saved this artifact, but the current response does not
-              include inline content or a downloadable file URL.
+              Ditto saved this file, but the current response does not include
+              inline content or a downloadable file URL.
             </T>
           </p>
         </div>

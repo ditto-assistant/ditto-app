@@ -178,6 +178,11 @@ describe("useComposioApps", () => {
       )
       expect(mocks.connectComposioApp).not.toHaveBeenCalled()
       expect(mocks.trackCompletion).not.toHaveBeenCalled()
+      // Even a failed request may have moved the account to INITIATED, so the
+      // account must already be known as saved (DITTO-4062).
+      expect(
+        JSON.parse(localStorage.getItem("apps:saved-composio:user-1") ?? "[]")
+      ).toEqual(["ca-existing"])
     }
   )
 
@@ -392,6 +397,10 @@ describe("useComposioApps", () => {
         },
       ])
     )
+    localStorage.setItem(
+      "apps:saved-composio:user-1",
+      JSON.stringify(["ca_123", "ca_keep"])
+    )
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     const disconnect = renderWithClient(() => useDisconnectComposioApp())
 
@@ -408,6 +417,9 @@ describe("useComposioApps", () => {
       localStorage.getItem("apps:pending-composio:user-1") ?? "[]"
     ) as Array<{ id: string }>
     expect(remaining.map((row) => row.id)).toEqual(["ca_keep"])
+    expect(
+      JSON.parse(localStorage.getItem("apps:saved-composio:user-1") ?? "[]")
+    ).toEqual(["ca_keep"])
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })

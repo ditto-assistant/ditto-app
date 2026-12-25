@@ -385,6 +385,21 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     expect(window.__dittoChatScrollWrites?.lift).toBe(1)
   })
 
+  it("keeps the prompt below a clear header that covers the top of the feed", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    el.style.setProperty("scroll-padding-top", "56px")
+    let turnHeight = 532
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(state.top).toBe(0)
+    turnHeight = 900
+    resize()
+    expect(state.top).toBe(-368)
+  })
+
   it("waits for the send's own row instead of lifting the previous turn", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })

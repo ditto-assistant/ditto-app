@@ -421,6 +421,8 @@ describe("Discord mentions, embeds, and message conversion", () => {
           description: "All checks green",
           url: "https://example.com/deploy",
           imageUrl: "https://cdn.example.com/chart.png",
+          imageProxyUrl:
+            "https://images-ext-1.discordapp.net/external/sig/https/cdn.example.com/chart.png",
           fields: [{ name: "Branch", value: "main", inline: true }],
         },
       ],
@@ -450,8 +452,42 @@ describe("Discord mentions, embeds, and message conversion", () => {
     expect(mapped.attachments).toContainEqual({
       type: "image",
       name: "Deploy Summary",
-      url: "https://cdn.example.com/chart.png",
+      url: "https://images-ext-1.discordapp.net/external/sig/https/cdn.example.com/chart.png",
     })
+  })
+
+  it("never loads embed media from a host the sender controls", () => {
+    const attachmentsFor = (embed: object) =>
+      localConnectorMessage("discord", "chan-1", {
+        id: "m-embed",
+        content: "",
+        timestamp: "2026-11-29T12:00:00Z",
+        embeds: [embed],
+      }).attachments
+
+    expect(
+      attachmentsFor({
+        imageUrl: "https://sender.example/pixel.png",
+        thumbnailUrl: "https://cdn.discordapp.com.sender.example/t.png",
+        thumbnailProxyUrl: "https://",
+      })
+    ).toEqual([])
+    for (const type of ["video", "gifv"]) {
+      expect(
+        attachmentsFor({
+          type,
+          videoUrl: "https://sender.example/clip.mp4",
+          thumbnailUrl: "https://sender.example/still.png",
+          thumbnailProxyUrl: "https://media.discordapp.net/still.png",
+        })
+      ).toEqual([
+        {
+          type: "image",
+          name: "Embedded image",
+          url: "https://media.discordapp.net/still.png",
+        },
+      ])
+    }
   })
 })
 

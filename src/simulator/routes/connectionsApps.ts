@@ -889,7 +889,7 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
     remark,
     ownerColdkeyBtcli: `btcli tx remark --remark "${remark}" -w <wallet_name> --network finney`,
     ownerProxyNote:
-      "ProxyType::Owner excludes System.remark — use SubtensorModule.subnet_owner_remark(netuid, remark) via your Owner proxy.",
+      "ProxyType::Owner excludes System.remark. Use SubtensorModule.subnet_owner_remark(netuid, remark) via your Owner proxy.",
     ownerProxyPython: `inner_call = subtensor.substrate.compose_call(call_module="SubtensorModule", call_function="subnet_owner_remark", call_params={"netuid": ${netuid}, "remark": "${remark}"})`,
     ownerProxyBtcli: `btcli tx remark --remark "${remark}" -w <proxy_wallet_name> --proxy-for <owner_coldkey_ss58> --network finney`,
     hardwareLedgerBtcli: `btcli tx remark --remark "${remark}" -w <wallet_name> --ledger --network finney`,

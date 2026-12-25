@@ -297,6 +297,20 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
+/* Where the main chat scrolls behind a clear header (StudioShell.css), the
+   covered strip. The scroll controller and the day control read it too. */
+.messages-scroll-view {
+  scroll-padding-top: var(--chat-header-underlap, 0px);
+}
+
+.messages-scroll-view > .chat-scroll-content {
+  padding-top: var(--chat-header-underlap, 0px);
+}
+
+.messages-container > [data-testid="chat-time-position"] {
+  margin-top: var(--chat-header-underlap, 0px);
+}
+
 .chat-scroll-content {
   flex: none;
   display: flex;
@@ -313,7 +327,7 @@
 .messages-container:has(> [data-testid="chat-time-position"])
   > .messages-scroll-view
   > .chat-scroll-content {
-  padding-top: 48px;
+  padding-top: calc(48px + var(--chat-header-underlap, 0px));
 }
 
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {
@@ -392,7 +406,7 @@ html
             --chat-feed-list-bottom-padding,
             var(--chat-feed-bottom-reserve, 0px)
           ) -
-          12px
+          var(--chat-header-underlap, 0px) - 12px
       )
     )
   );
@@ -575,6 +589,26 @@ html
 
 .agent-activity-note-preview:empty {
   display: none;
+}
+
+/* Cues on a Discord event's row: the agent was mentioned, or it replied. */
+.agent-activity-note-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.agent-activity-note-chip-short {
+  display: none;
+}
+
+.agent-activity-note-chip[data-tone="mention"] {
+  background: color-mix(in srgb, #5865f2 20%, transparent);
 }
 
 /* DITTO-2489: the whole row is the control, no link or eye icon. A pointer,
@@ -982,6 +1016,22 @@ html
     max-width: none;
     flex: 1 1 auto;
   }
+  /* A Discord row's channel is short and its message is the point, so both
+     stay; the mention cue shrinks to make room. */
+  .agent-activity-note-chip-full {
+    display: none;
+  }
+  .agent-activity-note-chip-short {
+    display: inline;
+  }
+  .agent-activity-note[data-integration="discord"]
+    .agent-activity-note-preview {
+    display: block;
+  }
+  .agent-activity-note[data-integration="discord"] .agent-activity-note-label {
+    max-width: 50%;
+    flex: 0 1 auto;
+  }
 }
 
 /* The modal body reuses chat bubbles. The top drawer is translucent, so the
@@ -1019,6 +1069,21 @@ html
   .chat-message-bubble {
   width: 100%;
   min-width: 0;
+}
+
+/* An audit read always says when, not only on hover (DITTO-4349). */
+.agent-activity-dialog-body
+  .chat-message-row
+  .chat-message-meta
+  .chat-message-timestamp {
+  opacity: 1;
+}
+
+/* A saved memory reads from the left, so its actions follow their tab order. */
+.agent-activity-dialog-body
+  .chat-message-row.is-agent-memory
+  .response-actions.is-user {
+  flex-direction: row;
 }
 
 .message-pair {

@@ -48,6 +48,7 @@ export default function DittoCodeInstructionsEditor(props: {
       setMessage("Could not save Ditto Code instructions. Try again.")
     }
   }
+  let field: HTMLTextAreaElement | undefined
   return (
     <div class="space-y-3" data-testid="ditto-code-instructions">
       <p class="text-sm text-muted-foreground">
@@ -55,6 +56,9 @@ export default function DittoCodeInstructionsEditor(props: {
         Use it to set conventions, preferred tools, or guardrails.
       </p>
       <Textarea
+        ref={(element: HTMLTextAreaElement) => {
+          field = element
+        }}
         value={value()}
         onInput={(e) => {
           setDraft(e.currentTarget.value)
@@ -71,7 +75,14 @@ export default function DittoCodeInstructionsEditor(props: {
         </span>
         <div class="flex gap-2">
           <Show when={dirty()}>
-            <Button variant="ghost" onClick={() => setDraft(null)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                // This button goes away with the draft (DITTO-4331).
+                field?.focus({ preventScroll: true })
+                setDraft(null)
+              }}
+            >
               Discard changes
             </Button>
           </Show>

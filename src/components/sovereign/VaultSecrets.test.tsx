@@ -174,6 +174,8 @@ it("routes a new eligible account to one device-only vault", () => {
   state.allowed = true
   state.configured = false
   mount()
+  expect(screen.getByRole("heading", { name: "Vault secrets" })).toBeTruthy()
+  expect(screen.getByText(/set up Sovereign Memory first/)).toBeTruthy()
   expect(screen.getByText("Set up your vault in Memory privacy")).toBeTruthy()
   expect(state.legacy).not.toHaveBeenCalled()
 })

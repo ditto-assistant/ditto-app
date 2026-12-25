@@ -121,7 +121,10 @@ export default function ThreadSubagents(props: { threadId: string }) {
         data-testid="thread-subagent"
       >
         <div class="thread-subagents__row">
-          <span class="thread-subagents__dot" aria-hidden="true" />
+          <span class="thread-subagents__icon" aria-hidden="true">
+            <Bot size={18} />
+            <span class="thread-subagents__dot" />
+          </span>
           <span class="thread-subagents__copy">
             <strong>{label()}</strong>
             <small>
@@ -141,7 +144,9 @@ export default function ThreadSubagents(props: { threadId: string }) {
               aria-label={t(msg("Open {{name}}"), { name: label() })}
               onClick={() => open(job())}
             >
-              <T>Open</T>
+              <span class="sr-only">
+                <T>Open</T>
+              </span>
             </button>
             <Show when={canPopOutThread(threadId())}>
               <button
@@ -189,9 +194,6 @@ export default function ThreadSubagents(props: { threadId: string }) {
         data-testid="thread-subagents"
       >
         <header class="thread-subagents__header">
-          <span class="thread-subagents__icon" aria-hidden="true">
-            <Bot size={16} />
-          </span>
           <strong>
             <T>Subagents</T>
           </strong>

@@ -645,6 +645,33 @@ export function isConnectionPopupNavigationURL(
   return url.protocol === "http:" && LOOPBACK_AUTH_HOSTS.has(url.hostname)
 }
 
+export type DesktopMediaKind = "image" | "audio" | "video"
+
+/** Media the right-click menu may save: https, the app's own origin, or inline
+ * data whose declared type matches what was clicked. */
+export function isAllowedDesktopMediaDownloadURL(
+  value: string,
+  desktopAppOrigin: string,
+  kind: DesktopMediaKind
+): boolean {
+  const dataKind = /^data:(image|audio|video)\/[a-z0-9.+-]+[;,]/i.exec(
+    value
+  )?.[1]
+  if (dataKind?.toLowerCase() === kind) return true
+
+  const url = parseURL(value)
+  if (!url || url.username || url.password) return false
+  // Never a server on this machine, as for external links. The app's own
+  // development origin is allowed below.
+  if (url.protocol === "https:" && !isThisMachineHost(url.hostname)) return true
+
+  // A blob URL carries its owner's address after the scheme. Read it from
+  // there: `origin` is "null" for the packaged app's own scheme.
+  const owner = url.protocol === "blob:" ? parseURL(url.pathname) : url
+  const origin = owner && getDesktopURLOrigin(owner)
+  return origin !== null && origin !== "null" && origin === desktopAppOrigin
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,

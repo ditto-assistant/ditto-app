@@ -19,6 +19,20 @@
     0 4px 16px rgba(0, 0, 0, 0.24) !important;
 }
 
+/* On desktop it comes down from the window's edge like every other drawer,
+   centred over the page rather than over the sidebar. */
+#v2-top-drawer-root[data-edge="window"]
+  .top-drawer-dialog.customize-agent-modal {
+  top: var(--drawer-top) !important;
+  left: calc(
+    var(--drawer-left) + (var(--drawer-width) - min(428px, 100vw - 32px)) / 2
+  ) !important;
+  transform: none !important;
+  max-height: var(--drawer-available-height) !important;
+  border-top: env(safe-area-inset-top, 0px) solid var(--app-surface) !important;
+  border-radius: 0 0 22px 22px !important;
+}
+
 .customize-agent-modal__form {
   display: flex;
   flex-direction: column;

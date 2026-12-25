@@ -138,7 +138,8 @@ const dittoCategoryId = (toolName: string) => {
 }
 
 const groupLabel = (tool: AgentTool) => {
-  if (tool.group === "ditto") return "Ditto tools"
+  // Built-in apps (Slack, Autopilot…) share this group; each names itself.
+  if (tool.group === "ditto") return tool.connectionName || "Ditto tools"
   if (tool.group === "settings") return "App settings"
   if (tool.group === "google") return "Google Workspace"
   if (tool.group === "github") return "GitHub"
@@ -686,7 +687,7 @@ export function AgentToolPicker(props: {
                               onChange={(enabled) =>
                                 setGroupEnabled(group.tools, enabled)
                               }
-                              aria-label={`${group.label} tools`}
+                              aria-label={group.label}
                             />
                           </div>
 

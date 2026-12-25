@@ -9236,15 +9236,15 @@ button.search-result {
   color: var(--app-muted);
 }
 
-.agent-option:hover:not(:disabled),
+.agent-option:hover,
 .agent-option:focus-visible {
   background: var(--app-raised);
 }
 
 /* Already-seeded options stay visible so the list does not reflow on click. */
-.agent-option:disabled {
-  opacity: 0.42;
-  cursor: default;
+.agent-option[aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-raised);
 }
 
 .agent-note {
@@ -11418,10 +11418,6 @@ html.dark .mobile-sidebar-wave {
 
 .settings-release-list > button:last-child {
   margin: 12px 16px 16px;
-}
-
-.settings-loading-list > * + * {
-  border-top: 1px solid var(--app-line);
 }
 
 .settings-row-expanded {
@@ -21284,7 +21280,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   color: var(--app-surface);
 }
 
-.live-app-actions button:disabled {
+.live-app-actions button[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
 }
@@ -21382,6 +21378,21 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   :is(.top-drawer-peek, .top-drawer-history, .top-drawer-dialog) {
   border-top: 1px solid var(--app-line);
   border-radius: 20px !important;
+}
+/* Nothing sits above it there, so it keeps its own content clear of a status
+   bar. A border also moves the close button, which is placed from the top. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog, .top-drawer-history) {
+  border-top: env(safe-area-inset-top, 0px) solid var(--app-surface) !important;
+}
+#v2-top-drawer-root[data-edge="window"] .top-drawer-history[data-docked] {
+  border-top: 0 !important;
+}
+/* From the window's edge the whole surface slides in, rather than fading in
+   place under the bar. */
+#v2-top-drawer-root[data-edge="window"]
+  :is(.top-drawer-peek, .top-drawer-dialog) {
+  animation: drawer-from-edge 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .top-drawer-peek {
   --app-feedback-heading-height: 44px;
@@ -21819,6 +21830,14 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     transform: rotate(360deg);
   }
 }
+@keyframes drawer-from-edge {
+  from {
+    translate: 0 -100%;
+  }
+  to {
+    translate: 0 0;
+  }
+}
 @keyframes feedback-enter {
   from {
     opacity: 0;
@@ -22008,6 +22027,15 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   color: var(--app-ink);
   box-shadow: none;
   font-family: inherit;
+}
+/* A pressed toggle keeps its selected fill; the neutral rule above would make
+   it look like its neighbours. */
+#v2-top-drawer-root
+  .top-drawer-dialog
+  button[data-slot="button"][aria-pressed="true"] {
+  border-color: var(--app-ink);
+  background: var(--app-control-selected);
+  color: var(--app-control-selected-ink);
 }
 #v2-top-drawer-root
   .top-drawer-dialog

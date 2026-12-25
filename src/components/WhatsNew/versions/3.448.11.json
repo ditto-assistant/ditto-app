@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See file deletion errors",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show errors in the delete dialog",
+          "description": "If deleting a file fails, the dialog now shows an error message so you can see what happened without closing it to check for a toast."
+        }
+      ]
+    }
+  ]
+}

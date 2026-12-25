@@ -94,3 +94,30 @@ it("does not auto-continue a trusted sign-in requesting reports", async () => {
   expect(screen.getByText(/your personal Ditto credits/)).toBeTruthy()
   expect(document.querySelector("[data-auth-auto-continue]")).toBeNull()
 })
+
+it("shows a single application identity and a scannable permission list for Files", async () => {
+  const page = authPage()
+  const oauth = page.oauth!
+  oauth.params.scope = "openid profile artifacts:app"
+  delete oauth.params.resource
+  oauth.context = {
+    isApp: true,
+    allowed: true,
+    member: true,
+    external: false,
+    trusted: false,
+  }
+  render(() => <OAuthConsent page={page} />)
+  const list = await screen.findByRole("list", {
+    name: "Requested permissions",
+  })
+  expect(list.querySelectorAll("li")).toHaveLength(3)
+  expect(
+    screen.getByRole("heading", { name: /Connect .* with Ditto/ })
+  ).toBeVisible()
+  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Deny" })).toHaveAttribute(
+    "formaction",
+    "/auth/oauth/deny"
+  )
+})

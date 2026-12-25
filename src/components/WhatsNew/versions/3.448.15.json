@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pasted spreadsheet text",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Avoid duplicate pasted content",
+          "description": "When pasted spreadsheet cells include a picture of the same content, the composer now keeps the text and skips the duplicate image. The unsupported-file message also now lists CSV files."
+        }
+      ]
+    }
+  ]
+}

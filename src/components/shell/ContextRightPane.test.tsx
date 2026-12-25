@@ -70,7 +70,23 @@ vi.mock("./CloudComputerRow", () => ({ default: () => null }))
 vi.mock("./ThreadSubagents", () => ({ default: () => null }))
 vi.mock("./ChatSearchMedia", () => ({
   default: (props: { threadId: string }) => (
-    <section aria-label="Search this chat" data-thread={props.threadId} />
+    <>
+      <section aria-label="Search this chat" data-thread={props.threadId} />
+      <section aria-label="Conversation context">
+        <input aria-label="Retained context control" />
+        <button
+          onClick={() =>
+            mocks.setPreviewTarget({
+              artifactId: "conversation-file",
+              agentId: "main",
+              artifact: null,
+            })
+          }
+        >
+          Open conversation file
+        </button>
+      </section>
+    </>
   ),
 }))
 vi.mock("./ConversationContext", () => ({
@@ -78,22 +94,6 @@ vi.mock("./ConversationContext", () => ({
     <details>
       <summary>Memories used 1</summary>
     </details>
-  ),
-  default: () => (
-    <section aria-label="Conversation context">
-      <input aria-label="Retained context control" />
-      <button
-        onClick={() =>
-          mocks.setPreviewTarget({
-            artifactId: "conversation-file",
-            agentId: "main",
-            artifact: null,
-          })
-        }
-      >
-        Open conversation file
-      </button>
-    </section>
   ),
 }))
 vi.mock("./useActiveChatContact", () => ({

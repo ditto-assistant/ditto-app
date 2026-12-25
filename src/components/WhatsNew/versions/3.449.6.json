@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See where saved memories came from",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the source of saved memories",
+          "description": "Memories saved by a notification or agent now appear as messages from their source instead of looking like messages you wrote yourself."
+        }
+      ]
+    }
+  ]
+}

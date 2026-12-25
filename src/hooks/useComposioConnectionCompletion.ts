@@ -6,6 +6,7 @@ import {
   cancelPendingComposioConnection,
   checkComposioConnection,
   completeComposioConnection,
+  type ComposioConnection,
   type ComposioReplyTarget,
 } from "@/api/composio"
 import { msg, useT } from "@/i18n"
@@ -242,6 +243,83 @@ export function pendingComposioAppReconnect(uid: string, slug: string) {
         verifying: isReconnectVerifying(row),
       }
     : undefined
+}
+
+const savedPrefix = "apps:saved-composio:"
+const maxSavedIds = 100
+const savedMemory = new Map<string, string[]>()
+
+function readSavedIds(uid: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(
+      localStorage.getItem(savedPrefix + uid) ?? "[]"
+    )
+    if (Array.isArray(ids))
+      return ids.filter((id): id is string => typeof id === "string")
+  } catch {
+    /* Fall back to this tab when storage is unavailable. */
+  }
+  return savedMemory.get(uid) ?? []
+}
+
+function writeSavedIds(uid: string, ids: string[]) {
+  savedMemory.set(uid, ids)
+  try {
+    localStorage.setItem(savedPrefix + uid, JSON.stringify(ids))
+  } catch {
+    /* Best effort. */
+  }
+  setRevision((n) => n + 1)
+}
+
+/**
+ * Remembers that a connection existed before its current sign-in. Reconnecting
+ * reuses the account's id and puts it back in INITIATED, the same status as a
+ * brand new attempt, and the pending queue forgets the reconnect after 15
+ * minutes (and never holds a Confluence one). This record outlives both.
+ */
+export function rememberSavedComposioConnection(uid: string, id: string) {
+  if (!uid || !id) return
+  writeSavedIds(
+    uid,
+    [...readSavedIds(uid).filter((saved) => saved !== id), id].slice(
+      -maxSavedIds
+    )
+  )
+}
+
+export function forgetSavedComposioConnection(uid: string, id: string) {
+  const ids = readSavedIds(uid)
+  if (ids.includes(id))
+    writeSavedIds(
+      uid,
+      ids.filter((saved) => saved !== id)
+    )
+}
+
+/**
+ * Whether a connection is an account the user already had, rather than an
+ * unfinished first sign-in. Dismissing a first sign-in deletes its record, so
+ * anything this returns true for must only be removed by a confirmed
+ * Disconnect (DITTO-4062).
+ */
+export function isSavedComposioConnection(
+  uid: string | undefined,
+  connection: ComposioConnection
+): boolean {
+  if (connection.needsReconnect || connection.isDefault) return true
+  if (uid) {
+    revision()
+    if (readSavedIds(uid).includes(connection.id)) return true
+    const attempt = read(uid).find((row) => row.id === connection.id)
+    // A first sign-in can already carry the label it was started with.
+    if (attempt) return attempt.reconnect === true
+  }
+  return Boolean(
+    connection.label?.trim() ||
+    connection.identity?.email.trim() ||
+    connection.identity?.name.trim()
+  )
 }
 
 export function abandonedComposioReconnectSlugs(uid: string): string[] {

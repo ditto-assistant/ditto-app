@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Give sent pictures clearer names",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify pictures in chat",
+          "description": "Pictures without alt text are now announced by their file name or saved title instead of an internal label. Ditto distinguishes repeated names, and locally attached pictures keep their file names after you send them."
+        }
+      ]
+    }
+  ]
+}

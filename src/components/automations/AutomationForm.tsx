@@ -19,6 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   type Automation,
@@ -770,6 +771,13 @@ export const AutomationForm: Component<{
     }
   }
 
+  // This form replaces the page whose Edit button opened it, so focus falls to
+  // <body>. Land keyboard and screen reader users on its title instead.
+  let formHeading: HTMLHeadingElement | undefined
+  onSettled(() =>
+    scheduleRestoreFocusIfDropped(() => formHeading, { preventScroll: true })
+  )
+
   return (
     <form
       class="flex flex-col gap-6"
@@ -788,7 +796,13 @@ export const AutomationForm: Component<{
         <ArrowLeft size={14} /> <T>Cancel</T>
       </button>
 
-      <h3 class="text-lg font-semibold">
+      <h3
+        ref={(el) => {
+          formHeading = el
+        }}
+        tabindex={-1}
+        class="text-lg font-semibold focus:outline-none"
+      >
         {editingActive() ? (
           <T>Edit automation</T>
         ) : resuming() ? (

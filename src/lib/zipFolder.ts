@@ -1,4 +1,5 @@
 import { zip, type Zippable } from "fflate"
+import { NOTE_EXTENSIONS } from "@/lib/noteExtensions"
 
 /**
  * Client-side folder zipping for Memory Passport imports.
@@ -19,17 +20,6 @@ export interface ZipProgress {
   /** Total files being zipped. */
   totalFiles: number
 }
-
-/** Extensions worth including from a notes folder. Everything else (images,
- * app config, attachments) is skipped so the upload stays small and the
- * server-side note parsers don't waste time on binaries. */
-export const NOTE_EXTENSIONS = [
-  ".md",
-  ".markdown",
-  ".mdx",
-  ".txt",
-  ".text",
-] as const
 
 /** Returns the file's path relative to the picked folder, falling back to its
  * name. `webkitRelativePath` is populated for folder-input and drag-dropped

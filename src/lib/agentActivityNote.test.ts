@@ -187,6 +187,37 @@ describe("hasUnansweredToolCall", () => {
   })
 })
 
+describe("a Discord gateway turn", () => {
+  const messageContext: Memory["messageContext"] = {
+    discordEvent: { kind: "subnet_webhook", totalCount: 0, messages: [] },
+  }
+
+  it("rests as an exchange unless the person has to act", () => {
+    expect(
+      agentActivityNoteKind(
+        pair({ messageOrigin: "mcp", messageContext }),
+        saved
+      )
+    ).toBe("exchange")
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          messageContext,
+          output: [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: { id: "a", name: "subnet_discord_post", args: "{}" },
+            },
+          ],
+        }),
+        saved
+      )
+    ).toBeNull()
+  })
+})
+
 describe("agentActivityPreview", () => {
   it("folds whitespace and clips long prompts", () => {
     expect(agentActivityPreview("  a\n\n b  ")).toBe("a b")
