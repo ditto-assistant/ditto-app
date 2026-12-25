@@ -1210,7 +1210,10 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
     expect(ditto).toBeVisible()
-    expect(ditto.textContent?.trim()).toBe("Ditto")
+    expect(ditto.querySelector("[data-ditto-wordmark]")).toHaveAttribute(
+      "aria-label",
+      "Ditto"
+    )
     expect(document.body.textContent).not.toContain("Your main agent")
     expect(
       screen.getByRole("button", { name: "Actions for Ditto" })
@@ -1219,6 +1222,14 @@ describe("BotSidebar", () => {
     fireEvent.click(ditto)
     await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("writes out a main agent's own name instead of the wordmark", () => {
+    mocks.agents = () => [agent("main", { kind: "main", name: "Juniper" })]
+    render(() => <BotSidebar />)
+    const card = screen.getByRole("button", { name: "Juniper" })
+    expect(card).toHaveTextContent("Juniper")
+    expect(card.querySelector("[data-ditto-wordmark]")).toBeNull()
   })
 
   it("shows Ditto while the directory is still loading or failed", () => {
@@ -1314,7 +1325,10 @@ describe("BotSidebar", () => {
       ".bot-primary__card"
     ) as HTMLButtonElement
     expect(card).toBeVisible()
-    expect(card).toHaveTextContent("Ditto")
+    expect(card?.querySelector("[data-ditto-wordmark]")).toHaveAttribute(
+      "aria-label",
+      "Ditto"
+    )
     expect(
       screen.getByRole("button", { name: "Actions for Ditto" })
     ).toBeVisible()
@@ -2360,7 +2374,10 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar mobile />)
     expect(
       [...document.querySelectorAll(".home-pin__name")].map(
-        (el) => el.textContent
+        (el) =>
+          el
+            .querySelector("[data-ditto-wordmark]")
+            ?.getAttribute("aria-label") ?? el.textContent
       )
     ).toEqual(["Ditto", "Ops"])
     expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)

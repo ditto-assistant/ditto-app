@@ -36,10 +36,12 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* Its larger Pixel shares a centre line with the agents' below, and its
+     name starts where theirs do. */
+  gap: 10px;
   width: 100%;
   min-height: 60px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 8px;
   border: 1px solid transparent;
   border-radius: 14px;
   background: transparent;
@@ -82,6 +84,13 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+}
+
+/* The brand wordmark stands in for the name until the person picks one. */
+.bot-name-wordmark {
+  display: block;
+  width: auto;
+  height: 14px;
 }
 
 .bot-row__threads,

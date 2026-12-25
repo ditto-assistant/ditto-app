@@ -63,7 +63,14 @@ async function assertDittoLeadsPane(
     `${where}: Ditto is missing from the agents pane before the first message`
   )
   assert.equal(
-    (await ditto.innerText()).replace(/\s+/g, " ").trim(),
+    await ditto.evaluate((card) => {
+      const copy = card.cloneNode(true) as HTMLElement
+      // Ditto's name is drawn as the brand wordmark.
+      copy
+        .querySelectorAll("[data-ditto-wordmark]")
+        .forEach((mark) => mark.replaceWith(mark.getAttribute("aria-label")!))
+      return (copy.textContent ?? "").replace(/\s+/g, " ").trim()
+    }),
     "Ditto",
     `${where}: the Ditto row shows more than its name`
   )

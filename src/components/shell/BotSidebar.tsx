@@ -67,7 +67,10 @@ import {
   pixelStageKeyFor,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
-import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import {
+  hasCustomMainAgentName,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   compactChatTime,
@@ -85,6 +88,7 @@ import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import BackToAgents from "./BackToAgents"
+import { DittoLogo } from "@/components/brand"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
@@ -792,6 +796,19 @@ export default function BotSidebar(props: {
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
+  /** An agent's name; Ditto's is the brand wordmark until it is renamed. */
+  const AgentNameMark = (nameProps: { agent: ChatAgent }) => (
+    <Show
+      when={
+        nameProps.agent.kind === "main" &&
+        !hasCustomMainAgentName(nameProps.agent.name)
+      }
+      fallback={agentName(nameProps.agent)}
+    >
+      <DittoLogo class="bot-name-wordmark" label={agentName(nameProps.agent)} />
+    </Show>
+  )
+
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
@@ -1319,7 +1336,9 @@ export default function BotSidebar(props: {
                         }
                       />
                       <span class="home-pin__caption">
-                        <span class="home-pin__name">{agentName(agent())}</span>
+                        <span class="home-pin__name">
+                          <AgentNameMark agent={agent()} />
+                        </span>
                         <NeedsYou agent={agent()} />
                         <UnreadCount agent={agent()} />
                       </span>
@@ -1400,7 +1419,7 @@ export default function BotSidebar(props: {
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
-                          {agentName(main())}
+                          <AgentNameMark agent={main()} />
                         </span>
                         <Show when={props.mobile && lastMessageLine(main())}>
                           <span class="bot-row__subtitle">
