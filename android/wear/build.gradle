@@ -48,6 +48,17 @@ android {
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${webClientId}\""
     }
 
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // A test copy can be installed as is. Compose is too slow in debug
+            // builds to judge on a watch. Play builds get their key at release.
+            if (findProperty('DITTO_WEAR_APP_ID')) signingConfig = signingConfigs.debug
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -80,6 +91,7 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
     implementation 'androidx.wear.tiles:tiles:1.5.0'
     implementation 'androidx.wear.protolayout:protolayout:1.3.0'
     implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'

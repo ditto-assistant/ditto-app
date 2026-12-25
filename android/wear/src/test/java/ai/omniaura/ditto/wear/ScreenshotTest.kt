@@ -61,7 +61,7 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
         private fun dial(state: HomeState): @Composable () -> Unit = { HomeScreen(state, {}, {}, {}, {}, {}, {}) }
 
         private fun call(state: CallState, level: Float): @Composable () -> Unit =
-            { CallScreen(state, level, { 83_000 }, {}, {}, {}) }
+            { CallScreen(state, { level }, { 83_000 }, {}, {}, {}) }
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{1}-{0}")

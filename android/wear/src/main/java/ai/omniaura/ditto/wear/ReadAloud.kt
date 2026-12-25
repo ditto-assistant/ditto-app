@@ -41,7 +41,8 @@ class ReadAloud(
     val state: StateFlow<ReadingState> = _state.asStateFlow()
 
     private var loading: Job? = null
-    private val player = ExoPlayer.Builder(context).build().apply {
+    // Built for the first reading: it would otherwise slow every app start.
+    private val lazyPlayer = lazy { ExoPlayer.Builder(context).build().apply {
         setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -61,7 +62,8 @@ class ReadAloud(
                 _state.value = ReadingState.FAILED
             }
         })
-    }
+    } }
+    private val player by lazyPlayer
 
     fun read(pairId: String) {
         stop()
@@ -100,7 +102,7 @@ class ReadAloud(
 
     fun stop() {
         loading?.cancel()
-        player.stop()
+        if (lazyPlayer.isInitialized()) player.stop()
         _state.value = ReadingState.IDLE
     }
 

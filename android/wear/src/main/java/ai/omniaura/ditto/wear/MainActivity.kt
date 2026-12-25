@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         val state by asking.state.collectAsStateWithLifecycle()
         val dial by home.state.collectAsStateWithLifecycle()
         val call by app.call.state.collectAsStateWithLifecycle()
-        val level by app.call.level.collectAsStateWithLifecycle()
+        val level = app.call.level.collectAsStateWithLifecycle()
         val callProblem by app.call.problem.collectAsStateWithLifecycle()
         val reading by app.readAloud.state.collectAsStateWithLifecycle()
         var page by rememberSaveable { mutableStateOf(Page.DIAL) }
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
         val signedOut = state as? AskState.SignedOut
         when {
             live != null -> CallScreen(
-                live, level, SystemClock::elapsedRealtime,
+                live, level::value, SystemClock::elapsedRealtime,
                 onMute = app.call::toggleMute,
                 onHangUp = app.call::hangUp,
                 onApproval = app.call::answerApproval,

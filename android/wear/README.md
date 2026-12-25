@@ -14,6 +14,12 @@ cd android
 ./gradlew -p wear testDebugUnitTest   # also renders every screen into wear/build/screens/
 ```
 
+Judge speed on a release build only: Compose runs many times slower in a debug
+one. `./gradlew -p wear assembleRelease -PDITTO_WEAR_APP_ID=com.heyditto.assistant`
+makes a test copy signed with your debug key. After installing it, run
+`adb shell cmd package compile -m speed-profile -f com.heyditto.assistant`, which
+the Play Store would otherwise do.
+
 ## Install on a watch
 
 1. On the watch, open **Settings > System > About > Versions** and tap **Build

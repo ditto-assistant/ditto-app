@@ -45,8 +45,8 @@ fun Pixel(
     alive: Boolean = false,
     mouth: () -> Float = { 0f },
 ) {
-    val head = remember(look.shape) { parse(look.shape.path) }
-    val prop = remember(look) { propLayers(look) }
+    val head = HEADS.getOrPut(look.shape) { parse(look.shape.path) }
+    val (back, front) = PROPS.getOrPut(look) { propLayers(look).partition { it.behind } }
     val eyes = remember { Animatable(1f) }
     if (alive) LaunchedEffect(look) {
         while (true) {
@@ -75,10 +75,10 @@ fun Pixel(
             val sway = bob?.value ?: 0f
             translate(top = -1.75f * (sway + 1)) {
                 rotate(2.2f * sway, Offset(50f, 62f)) {
-                    prop.filter { it.behind }.forEach { draw(it) }
+                    back.forEach { draw(it) }
                     drawPath(head, look.color.head)
                     face(mood, eyes.value, mouth(), glasses = look.prop == PixelProp.READERS)
-                    prop.filterNot { it.behind }.forEach { draw(it) }
+                    front.forEach { draw(it) }
                 }
             }
         }
@@ -115,6 +115,9 @@ private fun DrawScope.face(mood: PixelMood, eyesOpen: Float, mouth: Float, glass
     }
 }
 
+// Parsing takes far longer than drawing, and the same few Pixels keep coming back.
+private val HEADS = mutableMapOf<PixelShape, Path>()
+private val PROPS = mutableMapOf<PixelLook, Pair<List<Layer>, List<Layer>>>()
 private val SMILE = parse("M44 65q6 6 12 -1")
 
 private class Layer(

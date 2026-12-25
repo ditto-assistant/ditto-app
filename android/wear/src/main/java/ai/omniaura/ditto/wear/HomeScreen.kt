@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,6 +41,8 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.foundation.pager.HorizontalPager
+import androidx.wear.compose.foundation.pager.PagerDefaults
+import androidx.wear.compose.foundation.pager.PagerState
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material3.Button
@@ -73,7 +74,10 @@ fun HomeScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val side = maxWidth
         // A new list starts a new dial, already turned to the chosen agent.
-        key(state.space, state.agents, state.turns) { Dial(state, side, onSelect, onAgents) }
+        key(state.space, state.agents, state.turns) {
+            val start = remember { state.agents.indexOfFirst { it.id == state.agent.id }.coerceAtLeast(0) }
+            Dial(state.agents, start, side, onSelect, onAgents)
+        }
 
         val failed = state.problem != null && !state.loading
         SpaceName(
@@ -110,45 +114,24 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Dial(state: HomeState, side: Dp, onSelect: (Agent) -> Unit, onAgents: () -> Unit) {
-    val agents = state.agents
-    val pager = rememberPagerState(initialPage = agents.indexOfFirst { it.id == state.agent.id }.coerceAtLeast(0)) { agents.size }
+private fun Dial(agents: List<Agent>, start: Int, side: Dp, onSelect: (Agent) -> Unit, onAgents: () -> Unit) {
+    val pager = rememberPagerState(initialPage = start) { agents.size }
     val select by rememberUpdatedState(onSelect)
     LaunchedEffect(pager) {
         // The first value is where the dial already was.
         snapshotFlow { pager.currentPage }.drop(1).collect { select(agents[it]) }
     }
-    val density = LocalDensity.current
     // Only the ones near the front can be seen, however long the list is.
     for (index in (pager.currentPage - 2)..(pager.currentPage + 2)) {
         val agent = agents.getOrNull(index) ?: continue
-        key(agent.id) {
-            Pixel(
-                agent.look,
-                Modifier
-                    .size(side * 0.37f)
-                    .offset(x = side * 0.315f, y = side * 0.18f)
-                    .graphicsLayer {
-                        val away = index - pager.currentPage - pager.currentPageOffsetFraction
-                        val angle = Math.toRadians(away * STEP_DEGREES).toFloat()
-                        val radius = with(density) { side.toPx() } * 0.40f
-                        translationX = sin(angle) * radius
-                        // Flatter than a circle, to stay clear of the name.
-                        translationY = (1 - cos(angle)) * radius * 0.4f
-                        val shrink = 1f - 0.5f * abs(away).coerceAtMost(1f)
-                        scaleX = shrink
-                        scaleY = shrink
-                        alpha = (1f - 0.5f * abs(away)).coerceIn(0f, 1f)
-                    }
-                    .clearAndSetSemantics { },
-                alive = index == pager.currentPage,
-            )
-        }
+        key(agent.id) { DialPixel(agent.look, index, pager, side, front = index == pager.currentPage) }
     }
     val openList = stringResource(R.string.agents)
     HorizontalPager(
         state = pager,
         modifier = Modifier.fillMaxWidth().padding(top = side * 0.21f).size(side, side * 0.44f),
+        // A short flick on a small screen is still meant to turn the dial.
+        flingBehavior = PagerDefaults.snapFlingBehavior(pager, snapPositionalThreshold = 0.2f),
         rotaryScrollableBehavior = RotaryScrollableDefaults.snapBehavior(pager),
     ) { page ->
         val name = agents[page].displayName()
@@ -160,6 +143,29 @@ private fun Dial(state: HomeState, side: Dp, onSelect: (Agent) -> Unit, onAgents
         )
     }
 }
+
+@Composable
+private fun DialPixel(look: PixelLook, index: Int, pager: PagerState, side: Dp, front: Boolean) = Pixel(
+    look,
+    Modifier
+        .size(side * 0.37f)
+        .offset(x = side * 0.315f, y = side * 0.18f)
+        // Turning the dial only moves this layer. Nothing is composed or drawn again.
+        .graphicsLayer {
+            val away = index - pager.currentPage - pager.currentPageOffsetFraction
+            val angle = Math.toRadians(away * STEP_DEGREES).toFloat()
+            val radius = side.toPx() * 0.40f
+            translationX = sin(angle) * radius
+            // Flatter than a circle, to stay clear of the name.
+            translationY = (1 - cos(angle)) * radius * 0.4f
+            val shrink = 1f - 0.5f * abs(away).coerceAtMost(1f)
+            scaleX = shrink
+            scaleY = shrink
+            alpha = (1f - 0.5f * abs(away)).coerceIn(0f, 1f)
+        }
+        .clearAndSetSemantics { },
+    alive = front,
+)
 
 private const val STEP_DEGREES = 58.0
 

@@ -1,6 +1,6 @@
 package ai.omniaura.ditto.wear
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,12 +32,13 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** A live call: the agent's Pixel talks, and the edge of the watch glows with whoever is speaking. */
 @Composable
 fun CallScreen(
     state: CallState,
-    level: Float,
+    level: () -> Float,
     now: () -> Long,
     onMute: () -> Unit,
     onHangUp: () -> Unit,
@@ -45,16 +49,18 @@ fun CallScreen(
 }
 
 @Composable
-private fun Call(state: CallState, level: Float, now: () -> Long, onMute: () -> Unit, onHangUp: () -> Unit) = ScreenScaffold(timeText = {}) {
+private fun Call(state: CallState, level: () -> Float, now: () -> Long, onMute: () -> Unit, onHangUp: () -> Unit) = ScreenScaffold(timeText = {}) {
     val color = state.to.agent.look.color.head
     val speaking = state.phase == CallPhase.SPEAKING
-    val loud by animateFloatAsState(level, tween(90), label = "level")
+    // Read only while drawing: sound changes many times a second.
+    val loud = remember { Animatable(0f) }
+    LaunchedEffect(loud) { snapshotFlow(level).collectLatest { loud.animateTo(it, tween(90)) } }
     Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val width = (3 + 9 * loud).dp.toPx()
+        val width = (3 + 9 * loud.value).dp.toPx()
         // White while the person talks, the agent's color while it does.
         val ring = if (speaking) color else Color.White
         drawCircle(
-            ring.copy(alpha = if (state.startedAt == null || state.muted && !speaking) 0.15f else 0.3f + 0.7f * loud),
+            ring.copy(alpha = if (state.startedAt == null || state.muted && !speaking) 0.15f else 0.3f + 0.7f * loud.value),
             radius = size.minDimension / 2 - width / 2,
             style = Stroke(width),
         )
@@ -97,7 +103,7 @@ private fun Call(state: CallState, level: Float, now: () -> Long, onMute: () -> 
                 else -> PixelMood.THINKING
             },
             alive = true,
-            mouth = { loud },
+            mouth = { loud.value },
         )
         // The end of what was said matters most, so long text loses its start.
         Text(
