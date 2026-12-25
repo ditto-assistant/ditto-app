@@ -211,7 +211,9 @@ function wrap(
   let last = ROWS * AROUND
   // Over a pointed head the cloth ends in a round tip, not a flat one.
   const [tipY, tipR] = [place[last * 3 + 1], place[last * 3 + 2]]
-  if (high > fit.crown - 1 && tipR > 1)
+  const steep = Math.abs(fit.at(high - 0.3).r - fit.at(high - 0.8).r) / 0.5
+  const tall = tipR * (Math.hypot(1, steep) - steep)
+  if (high > fit.crown - 1)
     for (let i = 1; i <= 7; i++) {
       const b = (i / 7.2) * (Math.PI / 2)
       for (let j = 0; j < AROUND; j++) {
@@ -219,7 +221,7 @@ function wrap(
         const out = tipR * Math.cos(b)
         add(
           ends[1] + out * Math.sin(a),
-          tipY + 0.9 * tipR * Math.sin(b),
+          tipY + tall * Math.sin(b),
           out * Math.cos(a)
         )
       }

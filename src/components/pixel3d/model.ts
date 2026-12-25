@@ -6,6 +6,7 @@ import {
   extrasFor,
   type HeadExtra,
   paddingFor,
+  RIDER,
   riding,
   type Wearing,
 } from "./heads"
@@ -1337,7 +1338,10 @@ export class PixelModel {
       const to = extra.own.clone()
       if (shift === "ride" && made?.peak) {
         const { x, y, z } = made.peak
-        to.premultiply(new THREE.Matrix4().makeTranslation(x, y - fit.crown, z))
+        // Made smaller around the top of the head, then moved up.
+        to.premultiply(new THREE.Matrix4().makeTranslation(0, -fit.crown, 0))
+          .premultiply(new THREE.Matrix4().makeScale(RIDER, RIDER, RIDER))
+          .premultiply(new THREE.Matrix4().makeTranslation(x, y, z))
       } else if (shift instanceof THREE.Matrix4) {
         // Measured from the top of the design box.
         const up = new THREE.Matrix4().makeTranslation(0, this.ground, 0)

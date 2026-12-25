@@ -253,7 +253,7 @@ const HEADS: Head[] = [
             [s * 60, 40, 2]
           ),
           color: "deep",
-          when: { cups: "hide" },
+          when: { cups: "hide", hood: "hide" },
         },
         {
           geo: turned(
@@ -268,7 +268,7 @@ const HEADS: Head[] = [
             [s * 60, 40, 2]
           ),
           color: "light",
-          when: { cups: "hide" },
+          when: { cups: "hide", hood: "hide" },
         },
       ]),
     ],
@@ -699,7 +699,7 @@ const HEADS: Head[] = [
           [[5, 21, 37], [14, 6.6, 6], -10],
           [[22, 24, 31], [12, 7, 7], 30],
         ],
-        { hat: move(at([0, 6, -5])), hood: "hide" }
+        { hat: move(at([0, 6, -5])) }
       ),
     ],
   },
@@ -723,7 +723,11 @@ const HEADS: Head[] = [
             ({ x, y, z, r }): HeadExtra => ({
               geo: ball([x, y, z], r),
               color: "deep",
-              when: { hat: pressed(38, 0.6), hood: "hide" },
+              // The ones on the forehead peek out of a hood.
+              when: {
+                hat: pressed(38, 0.6),
+                hood: z > 14 && y > 15 ? pressed(38, 0.7) : "hide",
+              },
             })
           )
       )
@@ -733,14 +737,14 @@ const HEADS: Head[] = [
     shape: "mohawk",
     extras: () =>
       [
-        [24, 17, 0],
-        [12, 26, 7],
-        [-1, 30, -7],
-        [-14, 32, 3],
-        [-28, 29, -6],
-        [-43, 25, 5],
-        [-59, 21, -3],
-        [-77, 16, 0],
+        [34, 15, 0],
+        [20, 22, 4],
+        [5, 28, -4],
+        [-11, 31, 3],
+        [-27, 29, -4],
+        [-43, 25, 3],
+        [-60, 20, -2],
+        [-78, 15, 0],
       ].map(([deg, tall, lean]): HeadExtra => {
         const a = (deg * Math.PI) / 180
         const y = (r: number) => 55 - r * Math.cos(a)
@@ -749,10 +753,10 @@ const HEADS: Head[] = [
           geo: turned(
             [
               [0, -5],
-              [7.4, 0],
-              [8, tall * 0.3],
-              [5.6, tall * 0.66],
-              [1.8, tall * 0.95],
+              [8.4, 0],
+              [9.6, tall * 0.34],
+              [7, tall * 0.7],
+              [2.4, tall * 0.95],
               [0, tall],
             ],
             [0, y(38), z(38)],
@@ -772,7 +776,7 @@ const HEADS: Head[] = [
           [[-20, 24, 31], [15, 7, 7], -30],
           [[17, 23, 33], [17, 7, 7], 24],
         ],
-        { hat: move(at([0, 6, -5])), hood: "hide" }
+        { hat: move(at([0, 6, -5])) }
       ),
       // High on one side, so it shows from the front.
       {
@@ -790,12 +794,12 @@ const HEADS: Head[] = [
           [64, 34, -14]
         ),
         color: "deep",
-        when: { hat: move(at([11, 16, 0])) },
+        when: { hat: move(at([11, 16, 0])), hood: "hide" },
       },
       {
         geo: ball([27, 10, -10], 7.8),
         color: "light",
-        when: { hat: move(at([11, 16, 0])) },
+        when: { hat: move(at([11, 16, 0])), hood: "hide" },
       },
     ],
   },
@@ -845,13 +849,15 @@ export function extrasFor(path: string): HeadExtra[] {
 export const earAside = (side: -1 | 1) =>
   aside(side, [22, 26], [35, 31, -3], 26)
 
+/** What rides on a hat is a little smaller there, so the hat stays the hat. */
+export const RIDER = 0.76
 /** How far above the bare head the things that ride on a hat go. */
 export const riding = (path: string) => {
   let top = 0
   for (const { geo, when } of extrasFor(path)) {
     if (when?.hat !== "ride") continue
     geo.computeBoundingBox()
-    top = Math.max(top, geo.boundingBox!.max.y + 20)
+    top = Math.max(top, RIDER * (geo.boundingBox!.max.y + 20))
   }
   return top
 }
