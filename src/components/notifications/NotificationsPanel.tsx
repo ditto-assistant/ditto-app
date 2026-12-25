@@ -297,8 +297,12 @@ function historicalWorkflowName({ title, body }: Notification): string {
   )
 }
 
-const timeAgo = (timestamp: number): string => {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+const usesRelativeTime = (entry: Notification) =>
+  entry.serverKind !== "workflow_needs_you" &&
+  entry.serverKind !== "workflow_run_finished"
+
+const timeAgo = (timestamp: number, now: number): string => {
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
   if (seconds < 60) return "now"
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
@@ -687,6 +691,19 @@ export const NotificationList: Component<{
 }> = (props) => {
   const t = useT()
   const rows = () => (props.needsOnly ? needsYouList() : notificationList())
+  // The closed drawer stays mounted. Share one clock across visible relative
+  // labels and catch up immediately when the drawer opens again.
+  const [now, setNow] = createSignal(Date.now())
+  createEffect(
+    () => props.active !== false && rows().some(usesRelativeTime),
+    (running) => {
+      if (!running) return
+      const tick = () => setNow(Date.now())
+      tick()
+      const timer = window.setInterval(tick, 60_000)
+      return () => window.clearInterval(timer)
+    }
+  )
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
@@ -699,6 +716,33 @@ export const NotificationList: Component<{
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
     null
   )
+
+  // Dismissing a focused row removes its button. Keep the keyboard in this
+  // list without landing on another dismiss action or stealing a later focus.
+  const restoreAfterDismiss = (button: HTMLButtonElement, revision: number) => {
+    if (document.activeElement !== button) return
+    const row = button.closest("li")
+    const panel = button.closest<HTMLElement>(
+      '[role="dialog"], [role="tabpanel"]'
+    )
+    const next =
+      row?.nextElementSibling?.querySelector<HTMLElement>(".notification-row")
+    const previous =
+      row?.previousElementSibling?.querySelector<HTMLElement>(
+        ".notification-row"
+      )
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        revision !== getNotificationScopeRevision() ||
+        props.active === false ||
+        props.needsOnly ||
+        panel?.closest("[inert]")
+      )
+        return
+      return next?.isConnected ? next : previous?.isConnected ? previous : panel
+    })
+  }
 
   const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -1083,10 +1127,9 @@ export const NotificationList: Component<{
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {entry().serverKind === "workflow_needs_you" ||
-                      entry().serverKind === "workflow_run_finished"
-                        ? requestTime.format(entry().timestamp)
-                        : timeAgo(entry().timestamp)}
+                      {usesRelativeTime(entry())
+                        ? timeAgo(entry().timestamp, now())
+                        : requestTime.format(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
@@ -1173,8 +1216,9 @@ export const NotificationList: Component<{
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
                     aria-label={`Dismiss: ${entry().title}`}
-                    onClick={() => {
+                    onClick={(event) => {
                       if (revision !== getNotificationScopeRevision()) return
+                      restoreAfterDismiss(event.currentTarget, revision)
                       if (entry().serverId) props.onDismiss?.(entry())
                       else removeNotification(entry().id)
                     }}
