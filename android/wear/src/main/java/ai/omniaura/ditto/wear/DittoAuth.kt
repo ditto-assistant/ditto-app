@@ -15,6 +15,7 @@ import kotlinx.coroutines.tasks.await
 /** Google sign-in on the watch itself, into the same Firebase account as the phone. */
 class DittoAuth(private val auth: FirebaseAuth = FirebaseAuth.getInstance()) {
     val signedIn: Boolean get() = auth.currentUser != null
+    val userId: String? get() = auth.currentUser?.uid
 
     /** [activity] must be an Activity: Credential Manager draws its sheet over it. */
     suspend fun signIn(activity: Context) {

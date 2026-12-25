@@ -1,8 +1,9 @@
 # Ditto for Wear OS
 
-A small native app for Pixel Watch and other Wear OS 3+ watches. Tap, talk, and
-Ditto answers on screen and out loud, in the same Main thread as the phone app.
-Wear OS has no WebView, so this can't reuse the Capacitor UI.
+A small native app for Pixel Watch and other Wear OS 3+ watches. Turn the crown
+to an agent in any of your Spaces, then message it by voice (**Talk**) or call it
+(**Live**). Both use the same threads as the phone app. Wear OS has no WebView,
+so this can't reuse the Capacitor UI.
 
 It is a separate Gradle build. It needs the Android SDK, but not `node_modules`
 or `cap sync`.
@@ -41,10 +42,17 @@ keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep S
 
 ## How it works
 
-- `DittoClient` posts to `/api/v5/agents/main/chat/messages`, then reads the
-  reply from `/api/v5/agents/chat/turns/{id}/events`, resuming after a dropped
-  connection.
-- Speech to text and text to speech use the watch's own services.
+- **Talk:** the watch turns speech into text. `DittoClient` posts it to
+  `/api/v5/agents/{thread}/chat/messages` and reads the reply from
+  `/api/v5/agents/chat/turns/{id}/events`, resuming after a dropped connection.
+  `ReadAloud` then plays the backend's read-aloud of that reply, in the voice
+  chosen in the Ditto app.
+- **Live:** `LiveCall` opens the same `/api/v2/realtime/ws` session as Live Mode
+  in the app. `CallService` keeps it running when the wrist drops. If the watch
+  has no echo cancellation, the microphone waits while Ditto speaks.
+- `HomeViewModel` loads Spaces and agents. `PixelLook` picks each agent's Pixel
+  with the same rules as `PixelAvatar.tsx`; `PixelCases.kt` holds answers from
+  that file, so change both together.
 - `AskTileService` and `AskComplicationService` open the app already listening.
 - Firebase settings are read from `../app/google-services.json`. The version
   comes from `package.json`, with a `versionCode` one billion above the phone's.
@@ -54,5 +62,6 @@ keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep S
 ## Before a Play release
 
 - An in-app way to report a response, which Play requires for AI answers.
+- The AI data consent the phone app asks for before Live Mode.
 - Sign-in for accounts that don't use Google.
 - Signing, R8, and a watch track in the release workflow.

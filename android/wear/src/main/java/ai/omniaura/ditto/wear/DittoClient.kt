@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,9 +27,12 @@ enum class Problem { OFFLINE, SESSION, CREDITS, INTERRUPTED, GENERIC }
 /** Carries only a [Problem]: raw server text is never shown on the watch. */
 class DittoException(val problem: Problem, cause: Throwable? = null) : IOException(problem.name, cause)
 
+/** The reply so far. [pairId] arrives with the end of the turn and names the saved reply. */
+data class Reply(val text: String, val pairId: String? = null)
+
 /**
- * Talks to the same Main thread as the phone and web apps:
- * `POST /api/v5/agents/main/chat/messages` queues the message, then
+ * Talks to the same threads as the phone and web apps:
+ * `POST /api/v5/agents/{thread}/chat/messages` queues the message, then
  * `GET /api/v5/agents/chat/turns/{id}/events` streams the reply.
  */
 class DittoClient(
@@ -41,12 +46,52 @@ class DittoClient(
 ) {
     private val base = baseUrl.toHttpUrl()
 
+    /** The Spaces this account can chat in, its own first. */
+    suspend fun spaces(): List<Space> = withContext(Dispatchers.IO) {
+        parseSpaces(get(base.newBuilder().addPathSegments("api/v5/knowledge-graphs").build()))
+    }
+
+    /** The agents in [space], Main Agent first. */
+    suspend fun agents(space: Space): List<Agent> = withContext(Dispatchers.IO) {
+        val url = base.newBuilder()
+            .addPathSegments("api/v5/chat-agents")
+            .addQueryParameter("ditto_agents_only", "true")
+            .apply { space.kgId?.let { addQueryParameter("kg", it) } }
+            .build()
+        parseAgents(get(url))
+    }
+
+    private suspend fun get(url: HttpUrl): String = try {
+        execute(Request.Builder().url(url)) { it.body!!.string() }
+    } catch (e: DittoException) {
+        throw e
+    } catch (e: IOException) {
+        currentCoroutineContext().ensureActive()
+        throw DittoException(Problem.OFFLINE, e)
+    }
+
     /**
-     * Sends [text] and emits the reply so far each time it grows.
+     * Opens Ditto's own reading of a saved reply and hands [read] the response:
+     * an `audio/mpeg` stream the first time, JSON with a `url` once it is cached.
+     */
+    suspend fun readAloud(userId: String, pairId: String, read: suspend (Response) -> Unit) =
+        withContext(Dispatchers.IO) {
+            val url = base.newBuilder()
+                .addPathSegments("api/v3/users")
+                .addPathSegment(userId)
+                .addPathSegment("conversations")
+                .addPathSegment(pairId)
+                .addPathSegments("response/readaloud")
+                .build()
+            execute(Request.Builder().url(url), read)
+        }
+
+    /**
+     * Sends [text] to [to] and emits the reply so far each time it grows.
      * [clientMessageId] makes a retried send safe: the server keeps one message per id.
      */
-    fun ask(text: String, clientMessageId: String): Flow<String> = flow {
-        val turnId = send(text, clientMessageId)
+    fun ask(to: Target, text: String, clientMessageId: String): Flow<Reply> = flow {
+        val turnId = send(to, text, clientMessageId)
         val reply = ReplyReader()
         var attemptsLeft = MAX_RECONNECTS
         while (true) {
@@ -54,7 +99,7 @@ class DittoClient(
             var linkError: IOException? = null
             try {
                 stream(turnId, reply.lastSeq) { event, data ->
-                    if (reply.accept(event, data)) emit(reply.text)
+                    if (reply.accept(event, data)) emit(Reply(reply.text, reply.pairId))
                 }
             } catch (e: DittoException) {
                 throw e
@@ -71,8 +116,13 @@ class DittoClient(
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun send(text: String, clientMessageId: String): String {
-        val url = base.newBuilder().addPathSegments("api/v5/agents/main/chat/messages").build()
+    private suspend fun send(to: Target, text: String, clientMessageId: String): String {
+        val url = base.newBuilder()
+            .addPathSegments("api/v5/agents")
+            .addPathSegment(to.agent.threadId)
+            .addPathSegments("chat/messages")
+            .apply { to.space.kgId?.let { addQueryParameter("kg", it) } }
+            .build()
         val body = JSONObject()
             .put("clientMessageID", clientMessageId)
             .put("content", text)
@@ -184,9 +234,11 @@ class ReplyReader {
         private set
     var done = false
         private set
+    var pairId: String? = null
+        private set
     val text: String get() = approved.toString()
 
-    /** Returns true when [text] changed. */
+    /** Returns true when [text] or [pairId] changed. */
     fun accept(event: String, json: String): Boolean {
         val frame = JSONObject(json)
         val seq = frame.optLong("seq")
@@ -213,8 +265,9 @@ class ReplyReader {
                 val whole = textOf(frame)
                 if (approved.isEmpty() && whole.isNotEmpty()) {
                     approved.append(whole)
-                    return true
                 }
+                pairId = (frame.opt("data") as? JSONObject)?.optString("pairID")?.ifEmpty { null }
+                return whole.isNotEmpty() || pairId != null
             }
             "stream.error" -> throw DittoException(
                 if (frame.optString("code") in CREDIT_CODES) Problem.CREDITS else Problem.GENERIC,
@@ -233,7 +286,7 @@ class ReplyReader {
         }
     }
 
-    private companion object {
+    companion object {
         val CREDIT_CODES = setOf(
             "payment_required",
             "wallet_funds_exhausted",

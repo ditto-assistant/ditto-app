@@ -1,8 +1,12 @@
 package ai.omniaura.ditto.wear
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.WindowManager
@@ -10,7 +14,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -18,55 +26,58 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.SwipeToDismissBox
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+private enum class Page { DIAL, SPACES, AGENTS }
+
 class MainActivity : ComponentActivity() {
-    private val auth by lazy { DittoAuth() }
-    private val speaker by lazy { Speaker(this) }
-    private val model: AskViewModel by viewModels {
+    private val app get() = application as DittoWearApp
+    private val asking: AskViewModel by viewModels {
+        viewModelFactory { initializer { AskViewModel(app.auth.signedIn, app.client::ask) } }
+    }
+    private val home: HomeViewModel by viewModels {
         viewModelFactory {
             initializer {
-                val auth = DittoAuth()
-                AskViewModel(auth.signedIn, DittoClient(BuildConfig.API_BASE, auth::token)::ask)
+                HomeViewModel(app.client::spaces, app.client::agents, app.lastTarget, asking::signedOut)
             }
         }
     }
 
+    private var micRefused by mutableStateOf(false)
+    /** Who the open voice prompt or permission question is for. */
+    private var waiting = Target()
+
     private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            ?.let(model::ask)
+            ?.let { asking.ask(waiting, it) }
+    }
+
+    private val askForMic = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        // Notifications only add an End button outside the app, so a call works without them.
+        if (granted[Manifest.permission.RECORD_AUDIO] == true) call(waiting) else micRefused = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        speaker // Starts the voice engine now, so the first answer isn't delayed.
-        setContent {
-            val state by model.state.collectAsStateWithLifecycle()
-            val speaking by speaker.speaking.collectAsStateWithLifecycle()
-            AskScreen(
-                state = state,
-                speaking = speaking,
-                onSignIn = ::signIn,
-                onSignOut = ::signOut,
-                onTalk = ::startListening,
-                onRetry = model::retry,
-                onSpeak = speaker::speak,
-                onStopSpeaking = speaker::stop,
-            )
-        }
+        setContent { MaterialTheme(colorScheme = DittoColors) { AppScaffold { Content() } } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { model.finished.collect(speaker::speak) }
-                // The screen must not sleep between asking and hearing the answer.
+                launch { asking.finished.collect(app.readAloud::read) }
                 launch {
-                    model.state.collect { state ->
-                        if (state is AskState.Answering) {
-                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        } else {
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        }
+                    // The screen must not sleep between asking and hearing the answer.
+                    combine(asking.state, app.readAloud.state, app.call.state) { state, reading, call ->
+                        call != null || state is AskState.Answering ||
+                            reading == ReadingState.LOADING || reading == ReadingState.READING
+                    }.distinctUntilChanged().collect { awake ->
+                        if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
                 }
             }
@@ -74,63 +85,188 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) listenIfAsked(intent)
     }
 
+    @Composable
+    private fun Content() {
+        val state by asking.state.collectAsStateWithLifecycle()
+        val dial by home.state.collectAsStateWithLifecycle()
+        val call by app.call.state.collectAsStateWithLifecycle()
+        val level by app.call.level.collectAsStateWithLifecycle()
+        val callProblem by app.call.problem.collectAsStateWithLifecycle()
+        val reading by app.readAloud.state.collectAsStateWithLifecycle()
+        var page by rememberSaveable { mutableStateOf(Page.DIAL) }
+
+        val live = call
+        val signedOut = state as? AskState.SignedOut
+        when {
+            live != null -> CallScreen(
+                live, level, SystemClock::elapsedRealtime,
+                onMute = app.call::toggleMute,
+                onHangUp = app.call::hangUp,
+                onApproval = app.call::answerApproval,
+            )
+            signedOut != null -> SignInScreen(signedOut, ::signIn)
+            else -> {
+                val notice = if (micRefused) R.string.error_mic else callProblem?.callMessage()
+                val top: Any? = notice ?: state.takeIf { it != AskState.Ready }?.let { "talk" }
+                    ?: page.takeIf { it != Page.DIAL }
+                val dismiss = {
+                    when {
+                        notice != null -> clearNotice()
+                        state != AskState.Ready -> closeTalk()
+                        else -> page = Page.DIAL
+                    }
+                }
+                val dialScreen = @Composable {
+                    HomeScreen(
+                        dial,
+                        onSelect = home::select,
+                        onSpaces = { page = Page.SPACES },
+                        onAgents = { page = Page.AGENTS },
+                        onTalk = { startListening(dial.target) },
+                        onLive = { startCall(dial.target) },
+                        onRetry = home::load,
+                    )
+                }
+                if (top == null) {
+                    dialScreen()
+                } else {
+                    // A swipe right goes back to the dial, as everywhere on the watch.
+                    SwipeToDismissBox(onDismissed = dismiss, backgroundKey = Page.DIAL, contentKey = top) { behind ->
+                        when {
+                            behind -> dialScreen()
+                            notice != null -> NoticeScreen(notice, ::clearNotice)
+                            state != AskState.Ready -> TalkScreen(
+                                state, reading,
+                                onTalk = { startListening(state.target() ?: dial.target) },
+                                onLive = { startCall(state.target() ?: dial.target) },
+                                onRetry = asking::retry,
+                                onRead = app.readAloud::read,
+                                onStopReading = app.readAloud::stop,
+                            )
+                            page == Page.SPACES -> SpacesScreen(
+                                dial,
+                                onOpen = { page = Page.DIAL; if (it != dial.space) home.openSpace(it) },
+                                onSignOut = { page = Page.DIAL; signOut() },
+                            )
+                            else -> AgentsScreen(dial, onOpen = { page = Page.DIAL; home.turnTo(it) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         listenIfAsked(intent)
     }
 
-    override fun onStop() {
-        super.onStop()
-        speaker.stop()
+    override fun onStart() {
+        super.onStart()
+        // Agents and Spaces change on the phone too.
+        if (app.auth.signedIn && asking.state.value == AskState.Ready) home.load()
     }
 
-    override fun onDestroy() {
-        speaker.close()
-        super.onDestroy()
+    override fun onStop() {
+        super.onStop()
+        app.readAloud.stop()
     }
 
     /** The tile and the watch face shortcut go straight to listening. */
     private fun listenIfAsked(intent: Intent) {
-        if (intent.getBooleanExtra(EXTRA_LISTEN, false) && auth.signedIn) startListening()
+        if (!intent.getBooleanExtra(EXTRA_LISTEN, false) || !app.auth.signedIn) return
+        if (app.call.state.value == null) startListening(Target())
     }
 
-    private fun startListening() {
-        speaker.stop()
+    private fun startListening(to: Target) {
+        app.readAloud.stop()
+        waiting = to
         try {
             listen.launch(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.ask_ditto)),
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, to.agent.name ?: getString(R.string.ask_ditto)),
             )
         } catch (_: ActivityNotFoundException) {
-            model.speechInputMissing()
+            asking.speechInputMissing()
         }
     }
 
+    private fun startCall(to: Target) {
+        app.readAloud.stop()
+        waiting = to
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            call(to)
+        } else {
+            askForMic.launch(
+                buildList {
+                    add(Manifest.permission.RECORD_AUDIO)
+                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                }.toTypedArray(),
+            )
+        }
+    }
+
+    private fun call(to: Target) {
+        app.call.start(to)
+        if (app.call.state.value != null) CallService.start(this)
+    }
+
+    private fun closeTalk() {
+        app.readAloud.stop()
+        asking.close()
+    }
+
+    private fun clearNotice() {
+        micRefused = false
+        app.call.clearProblem()
+    }
+
     private fun signIn() {
-        model.signingIn()
+        asking.signingIn()
         lifecycleScope.launch {
             try {
-                auth.signIn(this@MainActivity)
-                model.signInFinished(success = true)
+                app.auth.signIn(this@MainActivity)
+                asking.signInFinished(success = true)
+                home.load()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: GetCredentialCancellationException) {
-                model.signInFinished(success = false, cancelled = true)
+                asking.signInFinished(success = false, cancelled = true)
             } catch (e: Exception) {
                 Log.w("DittoWear", "Google sign-in failed: ${e.javaClass.simpleName}")
-                model.signInFinished(success = false)
+                asking.signInFinished(success = false)
             }
         }
     }
 
     private fun signOut() {
-        speaker.stop()
-        model.signedOut()
-        lifecycleScope.launch { auth.signOut(this@MainActivity) }
+        app.readAloud.stop()
+        asking.signedOut()
+        home.reset()
+        lifecycleScope.launch { app.auth.signOut(this@MainActivity) }
     }
 
     companion object {
         const val EXTRA_LISTEN = "ai.omniaura.ditto.wear.LISTEN"
     }
+}
+
+private fun AskState.target(): Target? = when (this) {
+    is AskState.Answering -> to
+    is AskState.Answered -> to
+    is AskState.Failed -> to
+    else -> null
+}
+
+private fun Problem.callMessage() = when (this) {
+    Problem.INTERRUPTED -> R.string.error_call_dropped
+    Problem.GENERIC -> R.string.error_call
+    else -> message()
+}
+
+@Composable
+private fun NoticeScreen(message: Int, onDone: () -> Unit) = Centered {
+    Body(androidx.compose.ui.res.stringResource(message))
+    SmallButton(R.string.done, onDone)
 }

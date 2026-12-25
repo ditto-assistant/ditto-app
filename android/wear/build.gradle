@@ -7,7 +7,7 @@ plugins {
 // Firebase settings come from the phone app's google-services.json, so the two
 // apps can never point at different projects.
 def firebase = new groovy.json.JsonSlurper().parse(file('../app/google-services.json'))
-//
+
 // Google only signs in a package + certificate pair registered in Firebase.
 // DITTO_WEAR_APP_ID builds a test copy under another registered package, for a
 // machine whose debug key is registered there. Releases must keep the default:
@@ -79,6 +79,7 @@ dependencies {
     implementation 'com.google.firebase:firebase-auth:24.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
     implementation 'androidx.wear.tiles:tiles:1.5.0'
     implementation 'androidx.wear.protolayout:protolayout:1.3.0'
     implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'

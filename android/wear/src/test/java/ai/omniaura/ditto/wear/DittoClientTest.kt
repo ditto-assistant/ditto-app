@@ -35,7 +35,7 @@ class DittoClientTest {
         .setHeader("Content-Type", "text/event-stream")
         .setBody(frames.joinToString("") { (event, data) -> "event: $event\ndata: $data\n\n" })
 
-    private fun ask() = runBlocking { withTimeout(10_000) { client.ask("hi", "wear-1").toList() } }
+    private fun ask(to: Target = Target()) = runBlocking { withTimeout(10_000) { client.ask(to, "hi", "wear-1").toList() } }
 
     private fun problemOf(block: () -> Unit) = assertThrows(DittoException::class.java) { block() }.problem
 
@@ -47,10 +47,10 @@ class DittoClientTest {
                 "reasoning.content" to """{"seq":2,"data":"secret thoughts"}""",
                 "chat.content" to """{"seq":3,"data":"Hello"}""",
                 "chat.content" to """{"seq":4,"data":" Omar"}""",
-                "stream.done" to """{"seq":5}""",
+                "stream.done" to """{"seq":5,"data":{"pairID":"pair-1"}}""",
             ),
         )
-        assertEquals(listOf("Hello", "Hello Omar"), ask())
+        assertEquals(listOf(Reply("Hello"), Reply("Hello Omar"), Reply("Hello Omar", "pair-1")), ask())
         val send = server.takeRequest()
         assertEquals("POST /api/v5/agents/main/chat/messages", "${send.method} ${send.path}")
         assertEquals("Bearer cached", send.getHeader("Authorization"))
@@ -70,7 +70,7 @@ class DittoClientTest {
                 "stream.done" to """{"seq":9}""",
             ),
         )
-        assertEquals("One two", ask().last())
+        assertEquals("One two", ask().last().text)
         repeat(2) { server.takeRequest() }
         assertEquals("/api/v5/agents/chat/turns/turn-1/events?afterSeq=7", server.takeRequest().path)
     }
@@ -84,13 +84,13 @@ class DittoClientTest {
                 "stream.done" to """{"seq":3}""",
             ),
         )
-        assertEquals(listOf("fine"), ask())
+        assertEquals(listOf(Reply("fine")), ask())
     }
 
     @Test fun `uses the reply on the final event when nothing streamed`() {
         queued()
         server.enqueue(events("stream.done" to """{"seq":1,"data":"All at once"}"""))
-        assertEquals(listOf("All at once"), ask())
+        assertEquals(listOf(Reply("All at once")), ask())
     }
 
     @Test fun `refreshes the sign-in once`() {
@@ -105,18 +105,18 @@ class DittoClientTest {
 
     @Test fun `reports an ended session`() {
         repeat(2) { server.enqueue(MockResponse().setResponseCode(401)) }
-        assertEquals(Problem.SESSION, problemOf(::ask))
+        assertEquals(Problem.SESSION, problemOf { ask() })
     }
 
     @Test fun `reports missing credits`() {
         queued()
         server.enqueue(events("stream.error" to """{"seq":1,"code":"payment_required","error":"internal"}"""))
-        assertEquals(Problem.CREDITS, problemOf(::ask))
+        assertEquals(Problem.CREDITS, problemOf { ask() })
     }
 
     @Test fun `retries a send with the same id, then reports being offline`() {
         repeat(4) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
-        assertEquals(Problem.OFFLINE, problemOf(::ask))
+        assertEquals(Problem.OFFLINE, problemOf { ask() })
         val ids = List(4) { JSONObject(server.takeRequest().body.readUtf8()).getString("clientMessageID") }
         assertEquals(setOf("wear-1"), ids.toSet())
     }
@@ -124,7 +124,7 @@ class DittoClientTest {
     @Test fun `gives up when a stream keeps ending without progress`() {
         queued()
         repeat(4) { server.enqueue(events()) }
-        assertEquals(Problem.INTERRUPTED, problemOf(::ask))
+        assertEquals(Problem.INTERRUPTED, problemOf { ask() })
     }
 
     @Test fun `closes an open stream when the listener leaves`() {
@@ -135,6 +135,32 @@ class DittoClientTest {
                 .removeHeader("Content-Length"),
         )
         // Without closing the call, this would wait for the 45 s read timeout.
-        assertEquals("Hi", runBlocking { withTimeout(5_000) { client.ask("hi", "wear-1").first() } })
+        assertEquals("Hi", runBlocking { withTimeout(5_000) { client.ask(Target(), "hi", "wear-1").first().text } })
+    }
+
+    @Test fun `sends to an agent in a Space`() {
+        queued()
+        server.enqueue(events("stream.done" to """{"seq":1}"""))
+        val agent = Agent("agent-1", "thread-1", "Code", Agent.Main.look)
+        ask(Target(Space("app_1_owner", "Team"), agent))
+        assertEquals("/api/v5/agents/thread-1/chat/messages?kg=app_1_owner", server.takeRequest().path)
+    }
+
+    @Test fun `asks for the agents of one Space`() {
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"agents":[]}""")) }
+        runBlocking {
+            client.agents(Space.Personal)
+            assertEquals(listOf(Agent.Main), client.agents(Space("app_1_owner", "Team")))
+        }
+        assertEquals("/api/v5/chat-agents?ditto_agents_only=true", server.takeRequest().path)
+        assertEquals("/api/v5/chat-agents?ditto_agents_only=true&kg=app_1_owner", server.takeRequest().path)
+    }
+
+    @Test fun `reads a saved reply aloud`() {
+        server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("sound"))
+        var heard = ""
+        runBlocking { client.readAloud("user-1", "pair-1") { heard = it.body!!.string() } }
+        assertEquals("sound", heard)
+        assertEquals("/api/v3/users/user-1/conversations/pair-1/response/readaloud", server.takeRequest().path)
     }
 }
