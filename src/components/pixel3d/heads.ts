@@ -726,7 +726,7 @@ const HEADS: Head[] = [
               // The ones on the forehead peek out of a hood.
               when: {
                 hat: pressed(38, 0.6),
-                hood: z > 14 && y > 15 ? pressed(38, 0.7) : "hide",
+                hood: z > 14 && y > 15 ? move(at([0, 5, 1])) : "hide",
               },
             })
           )
@@ -775,6 +775,7 @@ const HEADS: Head[] = [
         [
           [[-20, 24, 31], [15, 7, 7], -30],
           [[17, 23, 33], [17, 7, 7], 24],
+          [[-3, 20, 36], [13, 6.4, 6], -14],
         ],
         { hat: move(at([0, 6, -5])) }
       ),

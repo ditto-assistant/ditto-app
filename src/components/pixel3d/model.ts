@@ -1199,15 +1199,19 @@ export class PixelModel {
     return this.part(geo, this.softSkin(color), joinedShell(geo))
   }
 
-  private softSkin(color: string) {
-    let skin = this.softSkins.get(color)
+  /** `lit` is off for a fold in cloth, which would catch light on the inside. */
+  private softSkin(color: string, lit = true) {
+    const key = `${color}|${lit}`
+    let skin = this.softSkins.get(key)
     if (!skin) {
       // Black only catches a little light, or its edges look grey.
       const black = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.05
-      const rim = new THREE.Color(tone(color, black ? 0.12 : 0.55))
+      const rim = new THREE.Color(
+        tone(color, lit ? (black ? 0.12 : 0.55) : 0.06)
+      )
       skin = this.toon(false, { value: rim })
       skin.color.set(color)
-      this.softSkins.set(color, skin)
+      this.softSkins.set(key, skin)
     }
     return skin
   }
@@ -1358,7 +1362,10 @@ export class PixelModel {
         i,
         { geometry, color, outlined, eyewear },
       ] of made.garments.entries()) {
-        const skin = this.softSkin(clothColor(color, headColor))
+        const skin = this.softSkin(
+          clothColor(color, headColor),
+          outlined || !!color
+        )
         const piece = outlined
           ? this.part(geometry, skin, made.shells[i])
           : new THREE.Mesh(geometry, skin)
