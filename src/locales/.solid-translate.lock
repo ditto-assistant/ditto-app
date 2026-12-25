@@ -84313,6 +84313,30 @@
     "View Discord events as messages": {
       "hash": "23e9b6c3c20ed706",
       "source": "View Discord events as messages"
+    },
+    "Download only the changed parts": {
+      "source": "Download only the changed parts",
+      "hash": "754bc072c8c727d7"
+    },
+    "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.": {
+      "source": "Mac app updates now download only the parts that changed, instead of downloading the full app each time, reducing the amount of data needed for an update.",
+      "hash": "2941c586fab0270c"
+    },
+    "Smaller Mac app updates": {
+      "source": "Smaller Mac app updates",
+      "hash": "9d307b270d0a58ee"
+    },
+    "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": {
+      "hash": "b50fb11eed14768a",
+      "source": "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting."
+    },
+    "Know what cloud computers cost": {
+      "hash": "3a1eb404e0a7d845",
+      "source": "Know what cloud computers cost"
+    },
+    "See the hourly price before choosing": {
+      "hash": "1fda68c6e433c25f",
+      "source": "See the hourly price before choosing"
     }
   }
 }
