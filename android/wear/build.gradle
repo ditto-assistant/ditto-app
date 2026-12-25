@@ -1,0 +1,89 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+    id 'org.jetbrains.kotlin.android' version '2.2.20'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.20'
+}
+
+// Firebase settings come from the phone app's google-services.json, so the two
+// apps can never point at different projects.
+def firebase = new groovy.json.JsonSlurper().parse(file('../app/google-services.json'))
+def firebaseClient = firebase.client.find {
+    it.client_info.android_client_info.package_name == 'ai.omniaura.ditto'
+}
+def webClientId = firebaseClient.oauth_client.find { it.client_type == 3 }.client_id
+
+// Same version source and formula as ../app/build.gradle. Play serves the phone
+// and watch builds from one listing and refuses a shared versionCode, so the
+// watch codes sit one billion higher (still under Play's 2100000000 ceiling).
+def appVersion = findProperty('DITTO_APP_VERSION') ?: System.getenv('DITTO_APP_VERSION') ?:
+    new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def (major, minor, patch) = appVersion.tokenize('.').collect { it as long }
+if (minor > 999 || patch > 999 || major > 1099) {
+    throw new GradleException("App version '${appVersion}' does not fit the watch versionCode formula")
+}
+
+android {
+    namespace = 'ai.omniaura.ditto.wear'
+    compileSdk = 36
+
+    defaultConfig {
+        // Must match the phone app: Play pairs the two by package name and key.
+        applicationId = 'ai.omniaura.ditto'
+        minSdk = 30
+        targetSdk = 36
+        versionCode = (1000000000L + major * 1000000L + minor * 1000L + patch) as int
+        versionName = appVersion
+
+        def apiBase = findProperty('DITTO_WEAR_API_BASE') ?: 'https://api.heyditto.ai'
+        buildConfigField 'String', 'API_BASE', "\"${apiBase}\""
+        buildConfigField 'String', 'FIREBASE_API_KEY', "\"${firebaseClient.api_key[0].current_key}\""
+        buildConfigField 'String', 'FIREBASE_APP_ID', "\"${firebaseClient.client_info.mobilesdk_app_id}\""
+        buildConfigField 'String', 'FIREBASE_PROJECT_ID', "\"${firebase.project_info.project_id}\""
+        buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${webClientId}\""
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'androidx.wear.compose:compose-foundation:1.5.3'
+    implementation 'androidx.wear.compose:compose-material3:1.5.3'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.firebase:firebase-auth:24.0.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'androidx.wear.tiles:tiles:1.5.0'
+    implementation 'androidx.wear.protolayout:protolayout:1.3.0'
+    implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'
+    implementation 'com.google.guava:guava:33.5.0-android'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
+    testImplementation 'androidx.compose.ui:ui-test-junit4:1.9.3'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi:1.50.0'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi-compose:1.50.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest:1.9.3'
+}

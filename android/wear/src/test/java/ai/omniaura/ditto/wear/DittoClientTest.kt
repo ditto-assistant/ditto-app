@@ -1,0 +1,140 @@
+package ai.omniaura.ditto.wear
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [34])
+class DittoClientTest {
+    private val server = MockWebServer().apply { start() }
+    private val tokens = mutableListOf<Boolean>()
+    private val client = DittoClient(
+        server.url("/").toString(),
+        token = { force -> tokens += force; if (force) "fresh" else "cached" },
+        retryDelayMs = 1,
+    )
+
+    @After fun stop() = server.shutdown()
+
+    private fun queued() = server.enqueue(MockResponse().setBody("""{"type":"message","messageID":"turn-1"}"""))
+
+    private fun events(vararg frames: Pair<String, String>) = MockResponse()
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody(frames.joinToString("") { (event, data) -> "event: $event\ndata: $data\n\n" })
+
+    private fun ask() = runBlocking { withTimeout(10_000) { client.ask("hi", "wear-1").toList() } }
+
+    private fun problemOf(block: () -> Unit) = assertThrows(DittoException::class.java) { block() }.problem
+
+    @Test fun `sends to the main thread and streams the reply`() {
+        queued()
+        server.enqueue(
+            events(
+                "stream.start" to """{"seq":1}""",
+                "reasoning.content" to """{"seq":2,"data":"secret thoughts"}""",
+                "chat.content" to """{"seq":3,"data":"Hello"}""",
+                "chat.content" to """{"seq":4,"data":" Omar"}""",
+                "stream.done" to """{"seq":5}""",
+            ),
+        )
+        assertEquals(listOf("Hello", "Hello Omar"), ask())
+        val send = server.takeRequest()
+        assertEquals("POST /api/v5/agents/main/chat/messages", "${send.method} ${send.path}")
+        assertEquals("Bearer cached", send.getHeader("Authorization"))
+        val body = JSONObject(send.body.readUtf8())
+        assertEquals("wear-1", body.getString("clientMessageID"))
+        assertEquals("hi", body.getString("content"))
+        assertEquals("/api/v5/agents/chat/turns/turn-1/events?afterSeq=0", server.takeRequest().path)
+    }
+
+    @Test fun `resumes a cut stream without repeating text`() {
+        queued()
+        server.enqueue(events("chat.content" to """{"seq":7,"data":"One"}"""))
+        server.enqueue(
+            events(
+                "chat.content" to """{"seq":7,"data":"One"}""",
+                "chat.content" to """{"seq":8,"data":" two"}""",
+                "stream.done" to """{"seq":9}""",
+            ),
+        )
+        assertEquals("One two", ask().last())
+        repeat(2) { server.takeRequest() }
+        assertEquals("/api/v5/agents/chat/turns/turn-1/events?afterSeq=7", server.takeRequest().path)
+    }
+
+    @Test fun `shows only moderated text`() {
+        queued()
+        server.enqueue(
+            events(
+                "chat.content.pending" to """{"seq":1,"data":"unchecked"}""",
+                "chat.content.approved" to """{"seq":2,"data":"fine"}""",
+                "stream.done" to """{"seq":3}""",
+            ),
+        )
+        assertEquals(listOf("fine"), ask())
+    }
+
+    @Test fun `uses the reply on the final event when nothing streamed`() {
+        queued()
+        server.enqueue(events("stream.done" to """{"seq":1,"data":"All at once"}"""))
+        assertEquals(listOf("All at once"), ask())
+    }
+
+    @Test fun `refreshes the sign-in once`() {
+        server.enqueue(MockResponse().setResponseCode(401))
+        queued()
+        server.enqueue(events("stream.done" to """{"seq":1}"""))
+        ask()
+        server.takeRequest()
+        assertEquals("Bearer fresh", server.takeRequest().getHeader("Authorization"))
+        assertEquals(listOf(false, true, false), tokens)
+    }
+
+    @Test fun `reports an ended session`() {
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(401)) }
+        assertEquals(Problem.SESSION, problemOf(::ask))
+    }
+
+    @Test fun `reports missing credits`() {
+        queued()
+        server.enqueue(events("stream.error" to """{"seq":1,"code":"payment_required","error":"internal"}"""))
+        assertEquals(Problem.CREDITS, problemOf(::ask))
+    }
+
+    @Test fun `retries a send with the same id, then reports being offline`() {
+        repeat(4) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        assertEquals(Problem.OFFLINE, problemOf(::ask))
+        val ids = List(4) { JSONObject(server.takeRequest().body.readUtf8()).getString("clientMessageID") }
+        assertEquals(setOf("wear-1"), ids.toSet())
+    }
+
+    @Test fun `gives up when a stream keeps ending without progress`() {
+        queued()
+        repeat(4) { server.enqueue(events()) }
+        assertEquals(Problem.INTERRUPTED, problemOf(::ask))
+    }
+
+    @Test fun `closes an open stream when the listener leaves`() {
+        queued()
+        server.enqueue(
+            events("chat.content" to """{"seq":1,"data":"Hi"}""")
+                .setSocketPolicy(SocketPolicy.KEEP_OPEN)
+                .removeHeader("Content-Length"),
+        )
+        // Without closing the call, this would wait for the 45 s read timeout.
+        assertEquals("Hi", runBlocking { withTimeout(5_000) { client.ask("hi", "wear-1").first() } })
+    }
+}
