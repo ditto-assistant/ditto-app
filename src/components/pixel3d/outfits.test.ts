@@ -39,4 +39,20 @@ describe("makeOutfit", () => {
       }
     }
   )
+
+  // Otherwise the band stands out to the sides of a drop's pointed head.
+  it("keeps a headphone band close to a pointed head", () => {
+    const pointed: HeadFit = {
+      ground: 106,
+      crown: 94,
+      at: (y) => ({ x: 0, r: y > 50 ? Math.max(0, 94 - y) : 44 }),
+    }
+    const band = makeOutfit("cansmax", pointed)!.garments[0].geometry
+    const at = band.getAttribute("position")
+    let gap = 0
+    for (let i = 0; i < at.count; i++)
+      if (at.getY(i) > 75 && at.getY(i) < 85)
+        gap = Math.max(gap, Math.abs(at.getX(i)) - pointed.at(at.getY(i)).r)
+    expect(gap).toBeLessThan(20)
+  })
 })

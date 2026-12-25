@@ -945,6 +945,8 @@ export class PixelModel {
   private outfit = ""
   /** How much taller the picture has to be for what Pixel has on its head. */
   hat = 0
+  /** Whether it has headphones on, which the arms have to stay clear of. */
+  private cups = false
   private painted: { vals?: PixelRenderVals; open: number } = { open: -1 }
   private lastJump = 0
   private readonly propSkins = new Map<string, THREE.MeshToonMaterial>()
@@ -1141,8 +1143,11 @@ export class PixelModel {
     if (this.worn) this.figure.remove(this.worn)
     this.worn = undefined
     this.hat = 0
+    this.cups = false
     const { fit } = bodyFor(headPath, this.o, this.ground)
     const made = clothesFor(outfit, headPath, fit)
+    for (const part of this.heads.get(headPath)?.children ?? [])
+      if (part.name === "ear") part.visible = !made?.overEars
     if (!made) return
     const key = `${outfit}|${headPath}|${headColor}`
     let group = this.clothes.get(key)
@@ -1160,6 +1165,7 @@ export class PixelModel {
       this.clothes.set(key, group)
     }
     this.hat = Math.max(0, made.top - HEADROOM)
+    this.cups = !!made.cups
     this.worn = group
     this.figure.add(group)
   }
@@ -1195,6 +1201,7 @@ export class PixelModel {
     if (ear) {
       for (const side of [-1, 1]) {
         const g = this.part(earGeometry(), this.skin)
+        g.name = "ear"
         const tip = new THREE.Vector3(
           side * (60 - ear[0]),
           this.ground - ear[1],
@@ -1336,7 +1343,13 @@ export class PixelModel {
       const R = Math.abs((side < 0 ? xl : xr) - 60)
       // Reaching forward slides the shoulder a little around the body.
       const reach = Math.max(-40, Math.min(bend ? 30 : 65, arm.f * 80))
-      const swing = THREE.MathUtils.lerp(reach, 32, chin) * DEG
+      // With headphones on, a raised arm passes in front of the cup, not through.
+      const past = this.cups
+        ? THREE.MathUtils.smoothstep(arm.a + bend * 0.5, -35, 10) * (1 - chin)
+        : 0
+      const swing =
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(reach, 32, chin), 34, past) *
+        DEG
       out.set(side * Math.cos(swing), 0, Math.sin(swing))
       shoulder.copy(out).multiplyScalar(R * 0.92)
       shoulder.y = H - 3 * chin
