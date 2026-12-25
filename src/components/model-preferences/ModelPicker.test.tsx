@@ -77,7 +77,7 @@ const teeModel = makeModel({
   tee: true,
 })
 
-describe("ModelPicker TEE-only constraints", () => {
+describe("ModelPicker", () => {
   beforeEach(() => {
     mocks.teeOnly = false
     mocks.prefsLoading = false
@@ -91,6 +91,44 @@ describe("ModelPicker TEE-only constraints", () => {
   })
 
   afterEach(cleanup)
+
+  it("keeps Enter in model search from submitting the surrounding form", () => {
+    const submit = vi.fn()
+    const select = vi.fn()
+    render(() => (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <ModelPicker value="" onSelect={select} />
+        <button type="submit">Save</button>
+      </form>
+    ))
+    const search = screen.getByRole("textbox", { name: "Search models" })
+    fireEvent.input(search, { target: { value: "Luna" } })
+    const enter = (options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        cancelable: true,
+        bubbles: true,
+        ...options,
+      })
+      fireEvent(search, event)
+      return event.defaultPrevented
+    }
+    expect(enter({ isComposing: true })).toBe(false)
+    expect(enter({ keyCode: 229 })).toBe(false)
+    expect(enter()).toBe(true)
+    expect(search).toHaveValue("Luna")
+    expect(select).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
+    expect(select).toHaveBeenCalledExactlyOnceWith(nonTeeModel.name)
+    expect(submit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(submit).toHaveBeenCalledOnce()
+  })
 
   it("filters out non-TEE models and shows TEE catalog models when TEE-only mode is enabled", () => {
     mocks.teeOnly = true

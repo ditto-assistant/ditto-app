@@ -20,6 +20,68 @@ const memberCatalog: AgentToolsResponse = {
   ],
 }
 
+describe("AgentToolPicker filters", () => {
+  it.each([
+    ["ditto", /Ditto tools/, "Find a tool"],
+    ["app", /Connected apps/, "Find an app or action"],
+  ] as const)(
+    "prevents implicit form submission from the %s filter",
+    async (group, heading, name) => {
+      const submit = vi.fn()
+      const tools = Array.from({ length: 7 }, (_, i) => ({
+        name: `tool_${i}`,
+        label: `Tool ${i}`,
+        group,
+        connectionId: "",
+        connectionName: "",
+        personalConnection: false,
+        description: "",
+        available: true,
+        blockedReason: "",
+      }))
+      render(() => (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
+          <AgentToolPicker
+            catalog={{ ...memberCatalog, tools, connections: [] }}
+            loading={false}
+            error={false}
+            mode="custom"
+            selected={["tool_0"]}
+            onModeChange={vi.fn()}
+            onSelectedChange={vi.fn()}
+          />
+          <button type="submit">Create agent</button>
+        </form>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: heading }))
+      const filter = await screen.findByRole("textbox", { name })
+      fireEvent.input(filter, { target: { value: "Tool 2" } })
+      const enter = (options: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        })
+        fireEvent(filter, event)
+        return event.defaultPrevented
+      }
+      expect(enter({ isComposing: true })).toBe(false)
+      expect(enter({ keyCode: 229 })).toBe(false)
+      expect(enter()).toBe(true)
+      expect(filter).toHaveValue("Tool 2")
+      expect(submit).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+      expect(submit).toHaveBeenCalledOnce()
+    }
+  )
+})
+
 describe("AgentToolPicker company MCP access", () => {
   it("lets a partner select a catalogued partner tool", async () => {
     const selected = vi.fn()

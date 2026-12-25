@@ -119,6 +119,10 @@ type ThoughtTrainFromAPI = {
   items: ThoughtTrainItemFromAPI[]
 }
 
+// Some input methods clear isComposing on the confirming keydown.
+const isEditorEnter = (event: KeyboardEvent) =>
+  event.key === "Enter" && !event.isComposing && event.keyCode !== 229
+
 export function NewThreadModal() {
   const t = useT()
   const modal = useModal()
@@ -206,7 +210,12 @@ export function NewThreadModal() {
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
   const [isSaving, setIsSaving] = createSignal(false)
   const [searchTerm, setSearchTerm] = createSignal("")
-  const [noteText, setNoteText] = createSignal("")
+  const [noteText, updateNoteText] = createSignal("")
+  const [noteNeedsAction, setNoteNeedsAction] = createSignal(false)
+  const setNoteText = (value: string) => {
+    updateNoteText(value)
+    if (!value.trim()) setNoteNeedsAction(false)
+  }
   const [isLoadingItems, setIsLoadingItems] = createSignal(false)
   const [contextError, setContextError] = createSignal(false)
   let contextGeneration = 0
@@ -292,6 +301,7 @@ export function NewThreadModal() {
       setSubjects([])
       setMemories([])
       setNotes([])
+      setNoteText("")
       setThoughtTrainId(null)
       setOriginalItemIds(new Map())
       setIsLoadingItems(false)
@@ -578,6 +588,12 @@ export function NewThreadModal() {
       selectedTools().length === 0
     )
       return
+    // Only explicitly added notes are sent. Never silently drop a draft.
+    if (!isEditingChat() && !hasSharedContext() && noteText().trim()) {
+      setNoteNeedsAction(true)
+      noteRef?.focus()
+      return
+    }
     const editing = isEditing()
     const editingChat = isEditingChat()
     setIsSaving(true)
@@ -1121,8 +1137,7 @@ export function NewThreadModal() {
                 onInput={(e) => setTitle(e.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (
-                    event.key === "Enter" &&
-                    !event.isComposing &&
+                    isEditorEnter(event) &&
                     !event.shiftKey &&
                     !event.altKey &&
                     !event.ctrlKey &&
@@ -1294,12 +1309,25 @@ export function NewThreadModal() {
                   )}
                 </p>
                 <div class="space-y-2">
+                  <Show when={noteNeedsAction()}>
+                    <p
+                      id="thread-editor-note-error"
+                      role="alert"
+                      class="text-sm text-destructive"
+                    >
+                      <T>Add this note or clear it before saving.</T>
+                    </p>
+                  </Show>
                   <label for="thread-editor-note" class="sr-only">
                     <T>Add a note or instruction</T>
                   </label>
                   <textarea
                     ref={noteRef}
                     id="thread-editor-note"
+                    aria-invalid={noteNeedsAction() ? "true" : undefined}
+                    aria-describedby={
+                      noteNeedsAction() ? "thread-editor-note-error" : undefined
+                    }
                     rows={3}
                     placeholder={t(
                       msg("e.g. Focus on my work experience in SF...")
@@ -1308,7 +1336,7 @@ export function NewThreadModal() {
                     onInput={(e) => setNoteText(e.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (
-                        event.key === "Enter" &&
+                        isEditorEnter(event) &&
                         (event.ctrlKey || event.metaKey)
                       ) {
                         event.preventDefault()
@@ -1511,7 +1539,7 @@ export function NewThreadModal() {
                     value={searchTerm()}
                     onInput={(e) => setSearchTerm(e.currentTarget.value)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") event.preventDefault()
+                      if (isEditorEnter(event)) event.preventDefault()
                     }}
                     class="min-h-12 w-full rounded-xl border border-input bg-background py-3 pr-12 pl-11 text-base focus:outline-none focus:ring-2 focus:ring-ring"
                   />
