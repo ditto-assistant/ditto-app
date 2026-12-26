@@ -145,6 +145,13 @@ import {
   readFileDraft,
   writeFileDraft,
 } from "@/lib/fileDrafts"
+import {
+  discardDraft,
+  type DraftScope,
+  draftStorageKey,
+  readLocalDraft,
+  saveDraft,
+} from "@/lib/composerDrafts"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
@@ -256,7 +263,7 @@ export default function FilePreview(props: {
   const [domainsOpen, setDomainsOpen] = createSignal(false)
   const [discussionKey, setDiscussionKey] = createSignal<string | null>(null)
   const [assistantOpen, setAssistantOpen] = createSignal(false)
-  const [assistantPrompt, setAssistantPrompt] = createSignal("")
+  const [assistantPrompt, setAssistantPromptValue] = createSignal("")
   const [assistantReviewNotice, setAssistantReviewNotice] = createSignal("")
   const [assistantBridge, setAssistantBridge] =
     createSignal<DocumentAssistantEditorBridge>()
@@ -339,7 +346,7 @@ export default function FilePreview(props: {
     if (serverVerdict !== null) return serverVerdict
     return activeGraph().canAdminister === true
   })
-  const { user: authUser } = useAuth()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
@@ -1797,6 +1804,41 @@ export default function FilePreview(props: {
   )
 
   // Metadata/refetch updates keep the same editing session and its Undo state.
+  // The "Edit with Ditto" instruction is a draft like any composer's: it lives
+  // in the local draft mirror for this artifact, so leaving for Settings (which
+  // unmounts this preview) and coming back keeps what was typed (#1626).
+  const assistantDraftScope = (): DraftScope | null => {
+    const scope = draftScope()
+    return scope
+      ? {
+          accountVersion: accountScopedStateVersion(),
+          uid: scope.uid,
+          agentID: `file-assistant:${scope.artifactId}`,
+          kgID: scope.kgID,
+          localOnly: true,
+        }
+      : null
+  }
+  const assistantPromptWriter =
+    (scope: DraftScope | null) =>
+    (value: string): void => {
+      if (scope) {
+        if (value) saveDraft(scope, { prompt: value, updatedAt: Date.now() })
+        else discardDraft(scope)
+      }
+      const current = assistantDraftScope()
+      const onScreen =
+        scope && current
+          ? draftStorageKey(scope) === draftStorageKey(current)
+          : scope === current
+      if (onScreen) setAssistantPromptValue(value)
+    }
+  const restoreAssistantPrompt = () => {
+    if (assistantPrompt()) return
+    const scope = assistantDraftScope()
+    const saved = scope ? readLocalDraft(scope)?.prompt : undefined
+    if (saved) setAssistantPromptValue(saved)
+  }
   const assistantScopeKey = createMemo(() =>
     JSON.stringify([
       draftScope(),
@@ -1849,13 +1891,16 @@ export default function FilePreview(props: {
     clearAssistantReview()
     setAssistantApplied(null)
     setAssistantSelection("")
-    setAssistantPrompt("")
+    // A scope change only empties the field. The stored draft stays with the
+    // artifact it was typed for and comes back when the assistant reopens.
+    setAssistantPromptValue("")
   })
   const openAssistant = () => {
     const bridge = assistantBridge()
     if (!bridge || !canEditContent() || !isEditing()) return
     try {
       setAssistantSelection(bridge.getSnapshot().selection.text)
+      restoreAssistantPrompt()
       setAssistantOpen(true)
     } catch {
       toast.error(
@@ -3230,44 +3275,54 @@ export default function FilePreview(props: {
         </Loading>
       </Show>
       <Show when={assistantOpen()}>
-        <DocumentAssistantSheet
-          title={title()}
-          instruction={assistantPrompt()}
-          onInstructionChange={setAssistantPrompt}
-          selectionText={assistantSelection()}
-          imageHydrationToken={artifactImageHydrationToken()}
-          resolveArtifactImageURL={resolveArtifactImageURL}
-          loadArtifactImageURL={loadArtifactImageURL}
-          busy={documentAssistant.busy()}
-          error={documentAssistant.error() ?? ""}
-          failedInstructions={documentAssistant.failedInstructions()}
-          failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
-          onDiscardFailedInstruction={
-            documentAssistant.discardFailedInstruction
-          }
-          messages={documentAssistant
-            .messages()
-            .filter((message) => !message.outcome)}
-          clarification={assistantClarification()}
-          variants={assistantVariants()}
-          selectedVariantId={assistantVariantId()}
-          reviewError={assistantReviewError()}
-          reviewNotice={assistantReviewNotice()}
-          applied={!!assistantApplied()}
-          canUndo={assistantCanUndo()}
-          requestDisabled={assistantRequestDisabled()}
-          onSelectVariant={setAssistantVariantId}
-          onSubmit={submitAssistant}
-          onApply={applyAssistantVariant}
-          onDiscard={() => {
-            clearAssistantReview()
-            documentAssistant.recordOutcome("discarded")
-            documentAssistant.dismissResult()
-          }}
-          onUndo={undoAssistant}
-          onStop={documentAssistant.stop}
-          onClose={closeAssistant}
-        />
+        {(_open) => {
+          // Bound to the file this sheet opened for: a send that fails after
+          // the person moved to another file puts its text back here, not
+          // under the file now on screen.
+          const writeInstruction = assistantPromptWriter(
+            untrack(assistantDraftScope)
+          )
+          return (
+            <DocumentAssistantSheet
+              title={title()}
+              instruction={assistantPrompt()}
+              onInstructionChange={writeInstruction}
+              selectionText={assistantSelection()}
+              imageHydrationToken={artifactImageHydrationToken()}
+              resolveArtifactImageURL={resolveArtifactImageURL}
+              loadArtifactImageURL={loadArtifactImageURL}
+              busy={documentAssistant.busy()}
+              error={documentAssistant.error() ?? ""}
+              failedInstructions={documentAssistant.failedInstructions()}
+              failedRequestLimitReached={documentAssistant.failedRequestLimitReached()}
+              onDiscardFailedInstruction={
+                documentAssistant.discardFailedInstruction
+              }
+              messages={documentAssistant
+                .messages()
+                .filter((message) => !message.outcome)}
+              clarification={assistantClarification()}
+              variants={assistantVariants()}
+              selectedVariantId={assistantVariantId()}
+              reviewError={assistantReviewError()}
+              reviewNotice={assistantReviewNotice()}
+              applied={!!assistantApplied()}
+              canUndo={assistantCanUndo()}
+              requestDisabled={assistantRequestDisabled()}
+              onSelectVariant={setAssistantVariantId}
+              onSubmit={submitAssistant}
+              onApply={applyAssistantVariant}
+              onDiscard={() => {
+                clearAssistantReview()
+                documentAssistant.recordOutcome("discarded")
+                documentAssistant.dismissResult()
+              }}
+              onUndo={undoAssistant}
+              onStop={documentAssistant.stop}
+              onClose={closeAssistant}
+            />
+          )
+        }}
       </Show>
 
       <Show when={shareOpen() && artifact()}>

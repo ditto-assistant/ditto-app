@@ -162,8 +162,33 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
+const assistantSheets = vi.hoisted(() => ({
+  instances: [] as Array<{ onInstructionChange: (value: string) => void }>,
+}))
+// Renders the real sheet and records each mounted instance's props, so a test
+// can replay a callback the way a closed sheet's unfinished send does.
+vi.mock(
+  "@/components/artifacts/DocumentAssistantSheet",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/components/artifacts/DocumentAssistantSheet")
+      >()
+    return {
+      ...actual,
+      default: (props: Parameters<typeof actual.default>[0]) => {
+        assistantSheets.instances.push(props)
+        return actual.default(props)
+      },
+    }
+  }
+)
+
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: mocks.userAccessor }),
+  useAuth: () => ({
+    user: mocks.userAccessor,
+    accountScopedStateVersion: () => 0,
+  }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -1963,6 +1988,92 @@ describe("FilePreview", () => {
         screen.getByRole("dialog", { name: "Edit with Ditto" })
       ).toBeVisible()
     )
+  })
+
+  const openDocumentAssistant = async () => {
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    return screen.findByRole("textbox", {
+      name: "Document editing instructions",
+    })
+  }
+
+  it("keeps an unsent edit instruction after leaving and reopening the file", async () => {
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+    // Settings replaces the Files surface, which unmounts the preview.
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
+  })
+
+  it("forgets an edit instruction the person cleared", async () => {
+    renderPreview()
+    const instruction = await openDocumentAssistant()
+    await fireEvent.input(instruction, {
+      target: { value: "Tighten the intro" },
+    })
+    await fireEvent.input(instruction, { target: { value: "" } })
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("")
+  })
+
+  it("keeps an edit instruction to the Space it was typed in", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+
+    setGraph("app_other_owner")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("")
+
+    setGraph("")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
+  })
+
+  it("puts a send that fails after a Space switch back under the Space it was typed in", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    assistantSheets.instances.length = 0
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+    const firstSheet = assistantSheets.instances.at(-1)!
+    // Sending empties the field before Ditto answers.
+    firstSheet.onInstructionChange("")
+
+    setGraph("app_other_owner")
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
+    // The aborted send hands its text back through the closed sheet.
+    firstSheet.onInstructionChange("Tighten the intro")
+
+    expect(await openDocumentAssistant()).toHaveValue("")
+    setGraph("")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
   })
 
   it("closes the document assistant when the active graph changes", async () => {
