@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent chats in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Refresh history when switching agents",
+          "description": "When you switch agents, chat history now refreshes for the selected agent and clears the previous search, so an old filter won’t hide conversations. If a history retry fails again, keyboard focus returns to the history view."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep Main chat actions consistent",
+          "description": "Main chat restrictions now carry through router and contact menus, so actions unavailable in Main stay unavailable when you reach it from those menus."
+        }
+      ]
+    }
+  ]
+}
