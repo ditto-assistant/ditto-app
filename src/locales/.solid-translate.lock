@@ -85529,6 +85529,30 @@
     "“{{name}}” is removed from your files. This cannot be undone.": {
       "hash": "b712bcfe7a99539c",
       "source": "“{{name}}” is removed from your files. This cannot be undone."
+    },
+    "Find clearer wording across To-dos": {
+      "source": "Find clearer wording across To-dos",
+      "hash": "2f9598a8ad90e625"
+    },
+    "The To-dos page now consistently calls each item a to-do, making task labels clearer throughout the page.": {
+      "source": "The To-dos page now consistently calls each item a to-do, making task labels clearer throughout the page.",
+      "hash": "5771d05e7c8700e4"
+    },
+    "Use consistent to-do language": {
+      "source": "Use consistent to-do language",
+      "hash": "1e42c922fe1287c9"
+    },
+    "Changing a preference no longer moves keyboard focus while the save is in progress. Ditto also announces when a Remote Control preference is still saving.": {
+      "hash": "307c8ed6ab20f446",
+      "source": "Changing a preference no longer moves keyboard focus while the save is in progress. Ditto also announces when a Remote Control preference is still saving."
+    },
+    "Keep focus during preference saves": {
+      "hash": "000fe1c4f4b87d17",
+      "source": "Keep focus during preference saves"
+    },
+    "Stay focused while preferences save": {
+      "hash": "62f682bd8f66dd4b",
+      "source": "Stay focused while preferences save"
     }
   }
 }
