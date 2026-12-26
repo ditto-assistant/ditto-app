@@ -2635,6 +2635,61 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  describe("focus after archiving an agent", () => {
+    const three = () => [
+      agent("one", { name: "One" }),
+      agent("two", { name: "Two" }),
+      agent("three", { name: "Three" }),
+    ]
+    const button = (name: string) => screen.getByRole("button", { name })
+    const row = (name: string) =>
+      button(`Agent actions for ${name}`)
+        .closest(".bot-row")!
+        .querySelector<HTMLElement>("[data-agent-thread]")!
+    const archive = async (name: string) => {
+      fireEvent.click(button(`Archive ${name}`))
+      await Promise.resolve()
+      flush()
+      expect(
+        screen.queryByRole("button", { name: `Archive ${name}` })
+      ).toBeNull()
+    }
+
+    it.each([
+      ["the next agent", "Two", "Three"],
+      ["the previous agent after the last one", "Three", "Two"],
+    ])("moves to %s", async (_, archived, focused) => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      row(archived).focus()
+      await archive(archived)
+      await waitFor(() => expect(row(focused)).toHaveFocus())
+    })
+
+    it("stays put when the person has already moved on", async () => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      const elsewhere = row("One")
+      elsewhere.focus()
+      await archive("Two")
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(elsewhere).toHaveFocus()
+    })
+
+    it("returns to the agent that Undo brings back", async () => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      await archive("Two")
+      const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+        action: { onClick: () => void }
+      }
+      undo.action.onClick()
+      await Promise.resolve()
+      flush()
+      await waitFor(() => expect(row("Two")).toHaveFocus())
+    })
+  })
+
   it("focuses the section name field every time it opens", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [

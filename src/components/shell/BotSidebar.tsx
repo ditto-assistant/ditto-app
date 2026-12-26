@@ -34,7 +34,10 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import {
   activeGraphIsStudent,
   beginStudentThreadSelection,
@@ -75,6 +78,7 @@ import {
   formatChatTimeDistance,
   timestampMs,
 } from "@/lib/chatTimeDistance"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { toast } from "@/lib/toast"
 import {
   isDittoCodeSession,
@@ -920,6 +924,56 @@ export default function BotSidebar(props: {
       // useUpdateChatAgent reports the failure.
     }
   }
+  let sidebarRoot: HTMLDivElement | undefined
+  let releaseRowFocus: (() => void) | undefined
+  onCleanup(() => releaseRowFocus?.())
+  const rowSelector = ".bot-row, .bot-primary__line, .home-pin"
+  const agentButtons = (): HTMLElement[] => [
+    ...(sidebarRoot?.querySelectorAll<HTMLElement>("[data-agent-thread]") ??
+      []),
+  ]
+  /**
+   * For a change that removes the focused control: focuses the first of these
+   * agents still listed, on its actions button when `onMenu`.
+   */
+  const holdFocusOnAgent = (
+    threadIds: (string | undefined)[],
+    onMenu: boolean
+  ): void => {
+    releaseRowFocus?.()
+    releaseRowFocus = holdFocusWhileDropped(() => {
+      const buttons = agentButtons()
+      for (const threadId of threadIds) {
+        const button = buttons.find((el) => el.dataset.agentThread === threadId)
+        if (!button) continue
+        const menu = onMenu
+          ? button
+              .closest(rowSelector)
+              ?.querySelector<HTMLElement>(".agent-row-menu")
+          : null
+        return menu ?? button
+      }
+      return null
+    })
+  }
+  /**
+   * Archiving removes the row that holds focus. Call before the row goes: focus
+   * moves to the same control on the next agent, else the previous one. Does
+   * nothing if the person has already moved elsewhere.
+   */
+  const holdFocusForArchive = (agent: ChatAgent): void => {
+    const active = document.activeElement
+    const row = active?.closest(rowSelector)
+    if (!active || !row || !sidebarRoot?.contains(row)) return
+    const buttons = agentButtons()
+    const index = buttons.findIndex((el) => row.contains(el))
+    const threadIds = buttons.map((el) => el.dataset.agentThread)
+    if (index < 0 || threadIds[index] !== mainThreadOf(agent)) return
+    holdFocusOnAgent(
+      [...threadIds.slice(index + 1), ...threadIds.slice(0, index).reverse()],
+      !!active.closest(".agent-row-menu")
+    )
+  }
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
   const archiveAgent = async (agent: ChatAgent): Promise<void> => {
@@ -928,6 +982,8 @@ export default function BotSidebar(props: {
     const kg = agent.kgId || undefined
     if (archivingAgentIds.has(agentId)) return
     archivingAgentIds.add(agentId)
+    // A held Enter must not go on to press the control that gets focus next.
+    ignoreHeldKey()
     try {
       await updateAgent.mutate({
         agentId,
@@ -939,13 +995,20 @@ export default function BotSidebar(props: {
     } finally {
       archivingAgentIds.delete(agentId)
     }
+    holdFocusForArchive(agent)
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),
-        onClick: () => void restoreAgent(agentId, kg),
+        onClick: () => {
+          // The toast goes away with its focused button: go to the agent that
+          // comes back.
+          ignoreHeldKey()
+          holdFocusOnAgent([mainThreadOf(agent)], true)
+          void restoreAgent(agentId, kg)
+        },
       },
     })
   }
@@ -1197,7 +1260,10 @@ export default function BotSidebar(props: {
   )
   return (
     <div
-      ref={pins.bind}
+      ref={(el) => {
+        sidebarRoot = el
+        pins.bind(el)
+      }}
       class="bot-sidebar"
       data-directory-fetching={directory.isFetching() ? "" : undefined}
     >
