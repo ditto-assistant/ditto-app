@@ -587,7 +587,7 @@ export function useSidebarContextMenus() {
         !thread ||
         !pane ||
         disposed ||
-        document.activeElement !== origin
+        (document.activeElement !== origin && !isFocusDropped())
       )
         return
       // Directory updates can replace the button several frames after dispatch.

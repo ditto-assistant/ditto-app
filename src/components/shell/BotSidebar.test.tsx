@@ -2928,6 +2928,7 @@ describe("BotSidebar", () => {
 
   it.each([
     "pin",
+    "detached",
     "immediate",
     "key",
     "unpin",
@@ -2971,6 +2972,11 @@ describe("BotSidebar", () => {
         fireEvent.keyDown(menu, { key: "ArrowDown" })
         flush()
         expect(menu).toHaveAttribute("aria-activedescendant", item.id)
+        if (scenario === "detached") {
+          setAgents([])
+          flush()
+          expect(original.isConnected).toBe(false)
+        }
         fireEvent.keyDown(menu, { key: "Enter" })
       }
       flush()
@@ -3001,6 +3007,7 @@ describe("BotSidebar", () => {
       expect(original.isConnected).toBe(false)
       if (
         scenario === "pin" ||
+        scenario === "detached" ||
         scenario === "unpin" ||
         scenario === "immediate"
       )
