@@ -236,7 +236,12 @@ export function useAppScopedThreads(options: {
     isFetching: () => query.isFetching,
     isError: () => query.isError,
     hasNextPage: () => !!query.hasNextPage,
-    fetchNextPage: () => query.fetchNextPage(),
+    // The history sentinel also calls this for Retry. A failed refresh needs
+    // the loaded pages again, even when there is no continuation cursor.
+    fetchNextPage: () =>
+      query.isError && !query.isFetchNextPageError
+        ? query.refetch()
+        : query.fetchNextPage(),
     refetch: () => query.refetch(),
     isSearchPending: () => options.search().trim() !== debounced(),
   }

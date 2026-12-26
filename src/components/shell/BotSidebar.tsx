@@ -34,6 +34,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   activeGraphIsStudent,
   beginStudentThreadSelection,
@@ -604,6 +605,14 @@ export default function BotSidebar(props: {
     }
     return ""
   })
+  // A direct rail switch should start a fresh search and query, while
+  // refreshed metadata for the same history should preserve its filter.
+  const historyKey = () => {
+    const drill = sidebarDrill()
+    if (drill?.kind === "agent") return `agent:${drill.agent.id}`
+    if (drill?.kind === "app") return `app:${drill.provider}`
+    return null
+  }
   const leaveDrill = () => {
     setPendingMessagingRoute(null)
     setSidebarDrill(null)
@@ -1070,11 +1079,12 @@ export default function BotSidebar(props: {
       >
         <For each={recentOf(row.agent)} keyed={(session) => session.id}>
           {(session) => {
+            const isMain = () =>
+              session().id === mainThreadOf(row.agent) ||
+              session().id === row.agent.id
             const press = longPress.rowHandlers((trigger) =>
               contextMenus.openThreadContextMenu(trigger, session(), {
-                isMain:
-                  session().id === mainThreadOf(row.agent) ||
-                  session().id === row.agent.id,
+                isMain: isMain(),
                 onOpen: () => openRecent(row.agent, session()),
                 onNavigate: props.onNavigate,
               })
@@ -1122,6 +1132,7 @@ export default function BotSidebar(props: {
                 <Show when={!props.mobile}>
                   <ThreadRowMenu
                     session={session()}
+                    isMain={isMain()}
                     onNavigate={props.onNavigate}
                   />
                 </Show>
@@ -1273,10 +1284,10 @@ export default function BotSidebar(props: {
             />
           )}
         </Match>
-        <Match when={sidebarDrill()}>
-          {(current) => (
+        <Match keyed when={historyKey()}>
+          {(_key) => (
             <BotThreads
-              drill={current()}
+              drill={sidebarDrill()!}
               mobile={props.mobile}
               onBack={() => {
                 setPendingMessagingRoute(null)
@@ -2299,6 +2310,28 @@ function BotThreads(props: {
     search,
     enabled: () => !!provider() || !!agent(),
   })
+  let history: HTMLElement
+  const loadChats = async () => {
+    const retryFocused =
+      lane.isError() &&
+      document.activeElement?.closest("[data-infinite-sentinel]")
+        ?.parentElement === history
+    await lane.fetchNextPage()
+    if (!retryFocused) return
+    // With no cached page, pending removes Retry even if the request fails
+    // again. Stay in this history unless focus has moved elsewhere.
+    scheduleRestoreFocusIfDropped(() => {
+      if (!history.isConnected || history.closest("[hidden], [inert]")) return
+      if (lane.isError())
+        return history.querySelector<HTMLButtonElement>(
+          "[data-infinite-sentinel] button"
+        )
+      return (
+        history.querySelector<HTMLButtonElement>(".bot-thread__open") ??
+        history.querySelector<HTMLButtonElement>(".bot-threads__back")
+      )
+    })
+  }
   // A coding client's bot lists its live remote sessions first: they exist
   // outside the paged thread lanes until their first turn is saved.
   const harness = () => {
@@ -2376,7 +2409,7 @@ function BotThreads(props: {
     const current = agent()
     return (
       !!current &&
-      (session.id === current.mainThreadId || session.id === current.id)
+      (session.id === mainThreadIdOf(current) || session.id === current.id)
     )
   }
   const when = (session: Session): string => {
@@ -2389,7 +2422,13 @@ function BotThreads(props: {
   }
 
   return (
-    <section class="bot-threads" aria-label={title()}>
+    <section
+      ref={(el) => {
+        history = el
+      }}
+      class="bot-threads"
+      aria-label={title()}
+    >
       <header class="bot-threads__head">
         <BackToAgents
           onBack={props.onBack}
@@ -2566,6 +2605,7 @@ function BotThreads(props: {
                   <Show when={!props.mobile}>
                     <ThreadRowMenu
                       session={session()}
+                      isMain={isMainThread(session())}
                       onNavigate={props.onNavigate}
                     />
                   </Show>
@@ -2579,7 +2619,7 @@ function BotThreads(props: {
         hasMore={lane.hasNextPage}
         isFetching={lane.isFetching}
         isError={lane.isError}
-        fetchNext={() => void lane.fetchNextPage()}
+        fetchNext={() => void loadChats()}
         label={t(msg("chats"))}
         quiet
       />

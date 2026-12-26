@@ -98,7 +98,11 @@ import {
 } from "@/lib/connectorFolders"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
-import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
+import {
+  isCanonicalSpaceMainSession,
+  isMainAgentID,
+} from "@/lib/mainAgentIdentity"
 import { msg, T, useT } from "@/i18n"
 import {
   type MobileChatNavigationRequest,
@@ -2237,6 +2241,16 @@ function ConnectorChatAvatar(props: { threadId: string; title: string }) {
   )
 }
 
+// A legacy conversation without agent metadata is not necessarily an agent's
+// Main, even though the folders model treats standalone chats as their own agent.
+function isContactMain(session: Session): boolean {
+  if (isConnectedChatSession(session)) return false
+  if (session.threadKind) return isMainThread(session)
+  return (
+    isMainAgentID(session.id) || (!!session.agentId && isMainThread(session))
+  )
+}
+
 function ConversationList(props: {
   conversations: ChatContactConversation[]
   activeThreadId: string | null
@@ -2300,7 +2314,13 @@ function ConversationList(props: {
               </Show>
             </button>
             <Show when={conversation.session}>
-              {(session) => <ThreadRowMenu session={session()} />}
+              {(session) => (
+                <ThreadRowMenu
+                  session={session()}
+                  isMain={isContactMain(session())}
+                  mainLabel={conversation.title}
+                />
+              )}
             </Show>
           </div>
         )}
