@@ -42,6 +42,17 @@ afterEach(() => {
 })
 
 describe("simulator agent and chat mutations", () => {
+  it("returns the new status when an agent is archived and restored", () => {
+    const path = "/api/v5/chat-agents/sim-chat-agent"
+    for (const status of ["archived", "active"]) {
+      const patched = handleMockChatAgents(path, {
+        method: "PATCH",
+        body: { status },
+      })
+      expect(patched?.body).toMatchObject({ status })
+    }
+  })
+
   it("keeps Launch's legacy agent, main chat and artifact namespace consistent", async () => {
     const directory = ChatSidebarListSchema.parse(
       handleMockChatSidebar(`${sidebar}?view=agents&agentLimit=50`)?.body

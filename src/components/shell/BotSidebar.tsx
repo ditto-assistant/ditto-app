@@ -36,6 +36,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
 import {
   holdFocusWhileDropped,
+  isFocusDropped,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
 import {
@@ -957,11 +958,12 @@ export default function BotSidebar(props: {
     })
   }
   /**
-   * Archiving removes the row that holds focus. Call before the row goes: focus
-   * moves to the same control on the next agent, else the previous one. Does
-   * nothing if the person has already moved elsewhere.
+   * Archiving removes the row that holds focus. Call before the write: its
+   * response can drop the row from the agent list before the caller resumes.
+   * Then run the result: focus moves to the same control on the next agent,
+   * else the previous one, unless the person has moved elsewhere meanwhile.
    */
-  const holdFocusForArchive = (agent: ChatAgent): void => {
+  const planArchiveFocus = (agent: ChatAgent): (() => void) | undefined => {
     const active = document.activeElement
     const row = active?.closest(rowSelector)
     if (!active || !row || !sidebarRoot?.contains(row)) return
@@ -969,10 +971,14 @@ export default function BotSidebar(props: {
     const index = buttons.findIndex((el) => row.contains(el))
     const threadIds = buttons.map((el) => el.dataset.agentThread)
     if (index < 0 || threadIds[index] !== mainThreadOf(agent)) return
-    holdFocusOnAgent(
-      [...threadIds.slice(index + 1), ...threadIds.slice(0, index).reverse()],
-      !!active.closest(".agent-row-menu")
-    )
+    const onMenu = !!active.closest(".agent-row-menu")
+    return () => {
+      if (!isFocusDropped() && !row.contains(document.activeElement)) return
+      holdFocusOnAgent(
+        [...threadIds.slice(index + 1), ...threadIds.slice(0, index).reverse()],
+        onMenu
+      )
+    }
   }
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
@@ -984,6 +990,7 @@ export default function BotSidebar(props: {
     archivingAgentIds.add(agentId)
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
+    const moveFocus = planArchiveFocus(agent)
     try {
       await updateAgent.mutate({
         agentId,
@@ -995,7 +1002,7 @@ export default function BotSidebar(props: {
     } finally {
       archivingAgentIds.delete(agentId)
     }
-    holdFocusForArchive(agent)
+    moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
