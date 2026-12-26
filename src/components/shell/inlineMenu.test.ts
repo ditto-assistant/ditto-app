@@ -1,82 +1,89 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentRowFitting } from "./inlineMenu"
+import { foldInlineMenu } from "./inlineMenu"
 
-const FULL = 60
-const COMPACT = 34
-const ABOVE = 200
-const CARD = 50
+/** Runs observers by hand: jsdom has no layout. */
+let resize: () => void
 
-/** A home pane with ten agent rows, laid out by hand: jsdom has no layout. */
-function mountHome({ rowsEnd = true } = {}) {
+function mountPane() {
   document.body.innerHTML = `
-    <div class="studio-panel-home">
+    <section class="studio-panel">
       <div class="studio-sidebar-scroll">
-        <div class="bot-primary__sticky"></div>
-        ${'<div class="bot-row"></div>'.repeat(10)}
-        ${rowsEnd ? '<div class="bot-rows-end"></div>' : ""}
+        <div class="bot-sidebar">
+          <div class="bot-primary__sticky"></div>
+          <div class="bot-chat-apps"></div>
+          <div class="bot-heading"></div>
+          <section><div class="bot-heading"></div></section>
+        </div>
       </div>
-    </div>`
-  const home = document.querySelector<HTMLElement>(".studio-panel-home")!
-  const list = home.querySelector<HTMLElement>(".studio-sidebar-scroll")!
-  const card = home.querySelector<HTMLElement>(".bot-primary__sticky")!
-  Object.defineProperty(card, "offsetHeight", { value: CARD })
-  list.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
-  const rows = [...home.querySelectorAll<HTMLElement>(".bot-row")]
-  const topOf = (index: number) =>
-    ABOVE +
-    index * (home.hasAttribute("data-compact-agents") ? COMPACT : FULL) -
-    list.scrollTop
-  rows.forEach((row, index) => {
-    row.getBoundingClientRect = () => ({ top: topOf(index) }) as DOMRect
+      <div class="host"></div>
+    </section>`
+  const list = document.querySelector<HTMLElement>(".studio-sidebar-scroll")!
+  Object.defineProperty(list, "clientHeight", { value: 500 })
+  list.getBoundingClientRect = () => ({ top: 60 }) as DOMRect
+  const above = [
+    ...document.querySelectorAll<HTMLElement>(".bot-sidebar > div"),
+  ]
+  above.forEach((element, index) => {
+    Object.defineProperty(element, "offsetHeight", { value: 40 })
+    element.getBoundingClientRect = () => ({ top: 70 + index * 50 }) as DOMRect
   })
-  return { home, list, topOf }
+  const host = document.querySelector<HTMLElement>(".host")!
+  let height = 0
+  Object.defineProperty(host, "offsetHeight", { get: () => height })
+  foldInlineMenu({ pushUp: true })(host)
+  return {
+    list,
+    above,
+    grow: (to: number) => {
+      height = to
+      resize()
+    },
+  }
 }
 
-describe("createAgentRowFitting", () => {
+const held = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-held]")].map((element) =>
+    element.style.getPropertyValue("--held-top")
+  )
+
+describe("foldInlineMenu with pushUp", () => {
   beforeEach(() => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }))
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+      }
+    )
   })
   afterEach(() => {
     vi.unstubAllGlobals()
     document.body.innerHTML = ""
   })
 
-  it("keeps what is above the agents in view", () => {
-    const { home, list } = mountHome()
-    const fit = createAgentRowFitting(() => home)
-    fit(true)
-    expect(home.hasAttribute("data-compact-agents")).toBe(true)
-    expect(list.scrollTop).toBe(0)
-    fit(false)
-    expect(home.hasAttribute("data-compact-agents")).toBe(false)
-    expect(list.scrollTop).toBe(0)
+  it("slides the agents up while Ditto, Chat apps and the heading stay put", () => {
+    const { list, above, grow } = mountPane()
+    list.scrollTop = 30
+    grow(100)
+    expect(list.scrollTop).toBe(130)
+    expect(held()).toEqual(["10px", "60px", "110px"])
+    grow(259)
+    expect(list.scrollTop).toBe(289)
+    expect(above.every((element) => element.hasAttribute("data-held"))).toBe(
+      true
+    )
   })
 
-  it("holds the first agent in view and returns a scrolled list to its place", () => {
-    const { home, list, topOf } = mountHome()
-    const fit = createAgentRowFitting(() => home)
-    list.scrollTop = 380
-    const before = topOf(4)
-    fit(true)
-    expect(topOf(4)).toBe(before)
-    fit(false)
-    expect(list.scrollTop).toBe(380)
-  })
-
-  it("stays where the person scrolled to while the menu was open", () => {
-    const { home, list, topOf } = mountHome()
-    const fit = createAgentRowFitting(() => home)
-    list.scrollTop = 380
-    fit(true)
-    list.scrollTop += COMPACT * 2
-    const before = topOf(6)
-    fit(false)
-    expect(topOf(6)).toBe(before)
-  })
-
-  it("leaves a pane without the agents list alone", () => {
-    const { home } = mountHome({ rowsEnd: false })
-    createAgentRowFitting(() => home)(true)
-    expect(home.hasAttribute("data-compact-agents")).toBe(false)
+  it("lets go once the menu has closed and the list is back", () => {
+    const { list, grow } = mountPane()
+    list.scrollTop = 30
+    grow(259)
+    grow(100)
+    expect(held()).toHaveLength(3)
+    grow(0)
+    expect(list.scrollTop).toBe(30)
+    expect(held()).toEqual([])
   })
 })

@@ -40,10 +40,10 @@
      name starts where theirs do. */
   gap: 10px;
   width: 100%;
-  min-height: 46px;
-  padding: 2px 8px;
+  min-height: 60px;
+  padding: 10px 12px 10px 8px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 14px;
   background: transparent;
   color: var(--app-ink);
   text-align: left;
@@ -84,25 +84,6 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
-}
-
-/* While Ditto works only the dot shows beside the wordmark: the full label
-   would shrink the wordmark at every reply. */
-.studio-sidebar:not(.is-mobile)
-  .bot-primary__copy:has(.bot-primary__wordmark)
-  + .bot-row__meta
-  .bot-row__working {
-  font-size: 0;
-  gap: 0;
-}
-
-/* The brand wordmark stands in for the name until the person picks one. */
-.bot-primary__wordmark {
-  display: block;
-  /* Narrows when the row's badges need the room. */
-  width: 100%;
-  max-width: 113px;
-  height: 14px;
 }
 
 .bot-row__threads,
@@ -1378,58 +1359,26 @@
   flex-basis: 44px;
 }
 
-/* Smaller agents while the account menu is open below them, so Chat apps and
-   the headings stay in view (createAgentRowFitting). Scaling the Pixel rather
-   than resizing it keeps its name in place and its drawing untouched. */
-.studio-panel-home .bot-row__subtitle {
-  max-height: 16px;
+/* Stays put while the agents slide up under it for the account menu
+   (holdAboveAgents). The heading's backdrop hides them from there on up. */
+.bot-sidebar > [data-held] {
+  position: sticky;
+  top: var(--held-top);
+  z-index: 2;
 }
 
-.studio-panel-home[data-compact-agents] {
-  .bot-row {
-    contain-intrinsic-block-size: auto 32px;
-  }
-
-  .bot-row__open {
-    min-height: 30px;
-    padding-block: 3px;
-  }
-
-  .bot-row__open > .agent-avatar {
-    margin-block: -6px;
-    transform: scale(0.667);
-  }
-
-  .bot-row__subtitle {
-    max-height: 0;
-    opacity: 0;
-  }
-
-  .bot-row__line .bot-row__menu {
-    margin-block: -4px;
-  }
-
-  .bot-recent .bot-thread__open {
-    min-height: 26px;
-    padding-block: 3px;
-  }
+.bot-sidebar > .bot-primary__sticky[data-held] {
+  z-index: 3;
 }
 
-/* Only while the menu opens or closes: rows built during a scroll are already
-   the right size. */
-[data-fitting-agents]
-  :is(
-    .bot-row__open,
-    .bot-row__open > .agent-avatar,
-    .bot-row__subtitle,
-    .bot-row__menu,
-    .bot-recent .bot-thread__open
-  ) {
-  transition:
-    min-height 240ms var(--app-ease-out-quart),
-    max-height 240ms var(--app-ease-out-quart),
-    padding 240ms var(--app-ease-out-quart),
-    margin 240ms var(--app-ease-out-quart),
-    transform 240ms var(--app-ease-out-quart),
-    opacity 160ms var(--app-ease-out-quart);
+.bot-sidebar > .bot-heading[data-held] {
+  z-index: 1;
+}
+
+.bot-sidebar > .bot-heading[data-held]::before {
+  position: absolute;
+  z-index: -1;
+  inset: -100vh -8px -4px -16px;
+  background: var(--app-studio-sidebar, var(--app-raised));
+  content: "";
 }

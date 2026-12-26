@@ -67,10 +67,7 @@ import {
   pixelStageKeyFor,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
-import {
-  hasCustomMainAgentName,
-  mainAgentVisibleName,
-} from "@/lib/mainAgentIdentity"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   compactChatTime,
@@ -88,8 +85,6 @@ import AgentAvatar from "./AgentAvatar"
 import AppAvatar from "./AppAvatar"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import BackToAgents from "./BackToAgents"
-import { DittoLogo } from "@/components/brand"
-import MainDittoWordmark from "@/components/brand/MainDittoWordmark"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
@@ -797,10 +792,6 @@ export default function BotSidebar(props: {
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
-  /** Main Ditto still goes by the brand's name, so it is drawn as such. */
-  const hasBrandName = (agent: ChatAgent) =>
-    agent.kind === "main" && !hasCustomMainAgentName(agent.name)
-
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
@@ -1328,17 +1319,7 @@ export default function BotSidebar(props: {
                         }
                       />
                       <span class="home-pin__caption">
-                        <span class="home-pin__name">
-                          <Show
-                            when={hasBrandName(agent())}
-                            fallback={agentName(agent())}
-                          >
-                            <DittoLogo
-                              class="home-pin__wordmark"
-                              label={agentName(agent())}
-                            />
-                          </Show>
-                        </span>
+                        <span class="home-pin__name">{agentName(agent())}</span>
                         <NeedsYou agent={agent()} />
                         <UnreadCount agent={agent()} />
                       </span>
@@ -1420,20 +1401,18 @@ export default function BotSidebar(props: {
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
-                          <Show
-                            when={hasBrandName(main())}
-                            fallback={agentName(main())}
-                          >
-                            <MainDittoWordmark
-                              class="bot-primary__wordmark"
-                              label={t(msg("Main Ditto"))}
-                            />
-                          </Show>
-                        </span>
-                        <Show when={props.mobile && lastMessageLine(main())}>
-                          <span class="bot-row__subtitle">
-                            {lastMessageLine(main())}
-                          </span>
+                          {agentName(main())}
+                        </span>{" "}
+                        <Show
+                          when={
+                            props.mobile
+                              ? lastMessageLine(main())
+                              : subtitle(main())
+                          }
+                        >
+                          {(line) => (
+                            <span class="bot-row__subtitle">{line()}</span>
+                          )}
                         </Show>
                       </span>
                       <span class="bot-row__meta">
