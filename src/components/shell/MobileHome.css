@@ -690,6 +690,9 @@
     var(--app-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .home-apps-overlay {
+  /* The sheet takes focus while it is still below the screen. Clipping keeps
+     the browser from scrolling Home to it, which would cancel the slide. */
+  overflow: clip;
   animation: home-sheet-fade var(--home-sheet-motion);
 }
 .home-apps-sheet,
