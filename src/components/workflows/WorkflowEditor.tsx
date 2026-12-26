@@ -3472,6 +3472,7 @@ export const WorkflowEditor: Component<{
                       }
                       setReviseOpen(false)
                       setGenError("")
+                      setGenRefusal(null)
                     }}
                   >
                     <T>Cancel</T>

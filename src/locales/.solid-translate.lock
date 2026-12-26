@@ -85857,6 +85857,18 @@
     "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing.": {
       "hash": "266354c4cf4ad010",
       "source": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
+    },
+    "Add credits, then try drafting again.": {
+      "hash": "30feeda3a0eb31d5",
+      "source": "Add credits, then try drafting again."
+    },
+    "You have {{credits}} left. A draft can cost more than that and take your balance below zero.": {
+      "hash": "e7dd6295d5d5b1df",
+      "source": "You have {{credits}} left. A draft can cost more than that and take your balance below zero."
+    },
+    "You're out of credits, so Ditto may not be able to draft this until you add some.": {
+      "hash": "ee9bdcbac54d64f3",
+      "source": "You're out of credits, so Ditto may not be able to draft this until you add some."
     }
   }
 }
