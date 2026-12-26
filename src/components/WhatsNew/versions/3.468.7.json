@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep file browsing on track",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your selections and folder changes",
+          "description": "File filters and document selections now stay up to date as you browse Drive. If you change folders or select another document while uploads are finishing, the app keeps those newer choices."
+        }
+      ]
+    }
+  ]
+}
