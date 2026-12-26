@@ -138,10 +138,19 @@ describe("WorkflowStatusCard", () => {
     ["main:app_team_u1", "Main Ditto", "Ditto"],
     ["main", "Charles", "Charles"],
     ["agent-triage", "Triage Agent", "Triage Agent"],
+    ["agent-triage", "", "agent-triage"],
   ])("names owner %s (%s) as %s", async (agentId, name, label) => {
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({
       ...sampleStatus,
       owner: { ...sampleStatus.owner, agentId, name },
+      routing: {
+        ...sampleStatus.routing,
+        destination: {
+          ...sampleStatus.routing.destination,
+          kind: "owner_thread",
+          label: name,
+        },
+      },
     })
     render(() => (
       <QueryClientProvider client={new QueryClient()}>
@@ -151,6 +160,8 @@ describe("WorkflowStatusCard", () => {
     expect(
       (await screen.findByTestId("workflow-status-owner-link")).textContent
     ).toBe(label)
+    // The owner link and "delivers to its chat" use the same name.
+    expect(screen.getAllByText(label)).toHaveLength(2)
   })
 
   it("renders owner, routing, woke last run, pending approvals, and recent failures via real QueryClient", async () => {

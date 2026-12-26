@@ -58,14 +58,17 @@ export const WorkflowStatusCard: Component<{
         const s = () => status()
         const ownerName = () => {
           const { agentId, name } = s().owner
-          return name?.trim() && !isMainAgentID(agentId)
-            ? name.trim()
-            : mainAgentVisibleName(name, t(msg("Ditto")))
+          return isMainAgentID(agentId)
+            ? mainAgentVisibleName(name, t(msg("Ditto")))
+            : name.trim() || agentId
         }
         const ownerThreadId = () => s().owner.mainThreadId?.trim() || "main"
         const destLabel = () =>
-          s().routing.destination.label?.trim() ||
-          destinationKindLabel(s().routing.destination.kind, t)
+          // The server labels the owner's chat with its raw name.
+          s().routing.destination.kind === "owner_thread"
+            ? ownerName()
+            : s().routing.destination.label?.trim() ||
+              destinationKindLabel(s().routing.destination.kind, t)
 
         const openLastRun = () => {
           const lr = s().lastRun
