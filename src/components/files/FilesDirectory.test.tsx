@@ -1622,7 +1622,7 @@ describe("FilesDirectory", () => {
             const item = await screen.findByRole("menuitem", {
               name: "Remove from Favorites",
             })
-            fireEvent.click(item)
+            fireEvent.keyDown(item, { key: "Enter" })
           }
           flush()
           expect(

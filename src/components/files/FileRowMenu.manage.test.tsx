@@ -154,7 +154,9 @@ const inDialog = (role: "dialog" | "textbox" | "button", name: string) =>
 
 async function choose(name: string, item: string) {
   await openMenu(name)
-  await fireEvent.click(screen.getByRole("menuitem", { name: item }))
+  await fireEvent.pointerUp(screen.getByRole("menuitem", { name: item }), {
+    button: 0,
+  })
 }
 
 describe("Rename and Delete in the file row menu (DITTO-4292)", () => {

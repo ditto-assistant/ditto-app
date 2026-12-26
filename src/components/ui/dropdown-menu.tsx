@@ -80,16 +80,33 @@ function DropdownMenuGroup(
   return <DropdownMenuPrimitive.Group {...props} />
 }
 
+/**
+ * An item's action runs on pointerup, before a tap's click. When the action
+ * removes the menu (Remove from Favorites takes its whole row away), that click
+ * would land on whatever is underneath. Cancelling touchend drops the click.
+ */
+function dropTapOnceRemoved(item: HTMLElement) {
+  item.addEventListener("touchend", (event) => {
+    if (!item.isConnected && event.cancelable) event.preventDefault()
+  })
+}
+
+/**
+ * Run the item's action from `onSelect`. The menu handles Enter and Space
+ * itself and never sends a click, so an `onClick` action works by mouse only.
+ */
 function DropdownMenuItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.Item> & {
+    onClick?: never
     inset?: boolean
     variant?: "default" | "destructive"
   }
 ) {
   const local = props
-  const rest = omit(props, "class", "inset", "variant", "children")
+  const rest = omit(props, "class", "inset", "variant", "children", "ref")
   return (
     <DropdownMenuPrimitive.Item
+      ref={[dropTapOnceRemoved, local.ref]}
       data-inset={local.inset}
       data-variant={local.variant ?? "default"}
       class={cn(
