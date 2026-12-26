@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate menus with the keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the first arrow key in an opened menu",
+          "description": "Menus now receive keyboard focus as soon as they open, so your first arrow key moves through the menu instead of going to the trigger. A resting pointer no longer changes which item keyboard navigation starts from."
+        }
+      ]
+    }
+  ]
+}

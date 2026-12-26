@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep response reports up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear canceled reports before reopening",
+          "description": "If you cancel a report about a response and open it again, the report now starts fresh instead of carrying over the canceled submission."
+        }
+      ]
+    }
+  ]
+}
