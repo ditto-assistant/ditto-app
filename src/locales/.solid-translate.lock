@@ -7878,10 +7878,6 @@
       "hash": "7dc70093fc2b1e64",
       "source": "That step already leads here, so a forward connection would create a loop. Add a"
     },
-    "That workspace is not public or the username was not found": {
-      "hash": "cc79df43c6ec9c10",
-      "source": "That workspace is not public or the username was not found"
-    },
     "That workspace isn't available right now. Switch workspaces and try again.": {
       "hash": "aa96ce4cf558530e",
       "source": "That workspace isn't available right now. Switch workspaces and try again."
@@ -84733,6 +84729,10 @@
     "No app templates are available right now.": {
       "hash": "369f2fb6de7af6fa",
       "source": "No app templates are available right now."
+    },
+    "No public Space with that handle.": {
+      "hash": "87304f7cfb816e49",
+      "source": "No public Space with that handle."
     },
     "Only members of this space can open it. Its files are in Projects as {{folder}}.": {
       "hash": "cba7bb8df2e69794",
