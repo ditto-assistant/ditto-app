@@ -188,6 +188,21 @@ describe("finalizePendingPairOutput", () => {
       "pair-0",
     ])
   })
+
+  it("does not duplicate an already-hydrated canonical row when pending is absent", () => {
+    const hydrated = mem("mem-a", {
+      output: [{ type: "text", content: "canonical" }],
+    })
+    const input = data([{ items: [hydrated], nextCursor: "" }])
+    const finalized = mem("mem-a", {
+      output: [{ type: "text", content: "streamed" }],
+    })
+    const result = finalizePendingPairOutput(input, "pending-a", finalized)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["mem-a"])
+    expect(result.pages[0].items[0].output).toEqual([
+      { type: "text", content: "canonical" },
+    ])
+  })
 })
 
 describe("swapPendingPairId", () => {
@@ -200,6 +215,16 @@ describe("swapPendingPairId", () => {
     expect(result.pages[0].items.map((m) => m.id)).toEqual(["real-42", "a"])
     // Later page never rewritten.
     expect(result.pages[1]).toBe(input.pages[1])
+  })
+
+  it("drops the pending duplicate instead of creating two rows when the real id is already hydrated", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "" },
+      { items: [mem("real-42")], nextCursor: "cursor-1" },
+    ])
+    const result = swapPendingPairId(input, "pending-1", "real-42")!
+    const allIds = result.pages.flatMap((p) => p.items.map((m) => m.id))
+    expect(allIds).toEqual(["a", "real-42"])
   })
 
   it("passes undefined through", () => {
