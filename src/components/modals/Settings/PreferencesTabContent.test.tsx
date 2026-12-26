@@ -420,6 +420,9 @@ describe("PreferencesTabContent", () => {
       initial.focus()
       await fireEvent.keyDown(initial, { key: "ArrowRight" })
       flush()
+      const status = screen.getByRole("status")
+      expect(status).toHaveAttribute("aria-live", "polite")
+      expect(status).toHaveTextContent("Saving…")
       // Native disabled would blur the radio in a browser.
       expect.soft(target).toBeEnabled()
       expect.soft(target).toHaveAttribute("aria-disabled", "true")
@@ -436,6 +439,7 @@ describe("PreferencesTabContent", () => {
       await save.promise
       setPending(false)
       flush()
+      expect(status).not.toHaveTextContent("Saving…")
       expect(elsewhere).toHaveFocus()
       expect(target).not.toHaveAttribute("aria-disabled", "true")
       await fireEvent.click(target)

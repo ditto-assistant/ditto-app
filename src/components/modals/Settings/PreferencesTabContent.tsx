@@ -740,6 +740,9 @@ const PreferencesTabContent: Component<{
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { showConfirmationDialog } = useConfirmationDialog()
   const [status, setStatus] = createSignal("")
+  const savingPreference = createMemo(
+    () => enterKey.isPending || remoteControlDelivery.isPending()
+  )
   let advancedAppearance: HTMLDetailsElement | undefined
 
   const current = () => appearance.appearance()
@@ -813,7 +816,7 @@ const PreferencesTabContent: Component<{
           aria-live="polite"
           aria-atomic="true"
         >
-          {enterKey.isPending ? <T>Saving…</T> : status()}
+          {savingPreference() ? <T>Saving…</T> : status()}
         </p>
       </header>
 
