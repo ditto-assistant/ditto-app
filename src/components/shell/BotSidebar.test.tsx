@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -19,6 +19,8 @@ import {
   setChannels,
 } from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
+import StudioRail from "./StudioRail"
+import { ShellNavigationContext } from "./ShellNavigationContext"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import {
@@ -1782,6 +1784,65 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
   })
 
+  const selectAllChats = (activation: "Enter" | " " | "pointer") => {
+    const menu = screen.getByRole("menu")
+    const all = screen.getByRole("menuitem", { name: "All chats" })
+    if (activation === "pointer") fireEvent.click(all, { detail: 1 })
+    else {
+      for (const _item of screen.getAllByRole("menuitem")) {
+        fireEvent.keyDown(menu, { key: "ArrowDown" })
+        flush()
+        if (menu.getAttribute("aria-activedescendant") === all.id) break
+      }
+      expect(menu).toHaveAttribute("aria-activedescendant", all.id)
+      fireEvent.keyDown(menu, { key: activation })
+    }
+    flush()
+  }
+
+  it.each(["keyboard", "inert", "pointer"])(
+    "follows All chats from the collapsed rail into its own expanded pane (%s)",
+    async (scenario) => {
+      const [collapsed, setCollapsed] = createSignal(true)
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <ShellNavigationContext
+              value={{
+                openSidebar: () => setCollapsed(false),
+                sidebarOpen: () => !collapsed(),
+                openQuickSearch: vi.fn(),
+              }}
+            >
+              <div class="studio-sidebar is-paned">
+                <section
+                  hidden={collapsed()}
+                  inert={collapsed() || scenario === "inert"}
+                >
+                  <BotSidebar />
+                </section>
+                <Show when={collapsed()}>
+                  <StudioRail account={null} settingsNav={() => null} />
+                </Show>
+              </div>
+            </ShellNavigationContext>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const ops = screen.getByRole("button", { name: "Ops agent" })
+      ops.focus()
+      fireEvent.contextMenu(ops)
+      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : "Enter")
+      expect(ops).not.toBeInTheDocument()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      await new Promise(requestAnimationFrame)
+      if (scenario === "keyboard") expect(back).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
     "desktop",
     "phone",
@@ -1807,19 +1868,7 @@ describe("BotSidebar", () => {
       if (phone) fireEvent.keyDown(ops, { key: "F10", shiftKey: true })
       else fireEvent.contextMenu(ops)
       flush()
-      const menu = screen.getByRole("menu")
-      const all = screen.getByRole("menuitem", { name: "All chats" })
-      if (scenario === "pointer") fireEvent.click(all, { detail: 1 })
-      else {
-        for (const _item of screen.getAllByRole("menuitem")) {
-          fireEvent.keyDown(menu, { key: "ArrowDown" })
-          flush()
-          if (menu.getAttribute("aria-activedescendant") === all.id) break
-        }
-        expect(menu).toHaveAttribute("aria-activedescendant", all.id)
-        fireEvent.keyDown(menu, { key: phone ? " " : "Enter" })
-      }
-      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : phone ? " " : "Enter")
       const back = screen.getByRole("button", { name: "Back to agents" })
       const other = document.createElement("button")
       view.container.append(other)
