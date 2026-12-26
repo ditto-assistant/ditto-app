@@ -85793,6 +85793,14 @@
     "When you press Escape while composing text in a modal, your input method can now dismiss its suggestion list first without closing the modal.": {
       "hash": "8af247f8f02a55f8",
       "source": "When you press Escape while composing text in a modal, your input method can now dismiss its suggestion list first without closing the modal."
+    },
+    "Agent names in the sidebar stay visible when approvals and menus appear alongside them.": {
+      "hash": "d32ed6f96bac03f8",
+      "source": "Agent names in the sidebar stay visible when approvals and menus appear alongside them."
+    },
+    "Give agent names room beside sidebar actions": {
+      "hash": "6c89c84c6bf7587b",
+      "source": "Give agent names room beside sidebar actions"
     }
   }
 }
