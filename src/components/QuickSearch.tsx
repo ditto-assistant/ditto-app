@@ -686,7 +686,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     (panel) => {
       if (!panel) return
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.isComposing) return
+        if (
+          event.key !== "Escape" ||
+          event.isComposing ||
+          event.keyCode === 229
+        )
+          return
         event.preventDefault()
         event.stopPropagation()
         dismiss()
@@ -967,7 +972,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
-    if (event.isComposing) return
+    if (event.isComposing || event.keyCode === 229) return
     event.preventDefault()
     event.stopPropagation()
     return true
