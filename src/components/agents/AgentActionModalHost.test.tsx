@@ -1,18 +1,25 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 
 const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
+  agentsKg: [] as (string | undefined)[],
   merge: [] as Record<string, unknown>[],
   transfer: [] as Record<string, unknown>[],
 }))
 
+const [activeKgID, setActiveKgID] = createSignal<string | undefined>("")
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => activeKgID,
+}))
+
 vi.mock("@/hooks/useChatAgents", () => ({
-  useChatAgents: () => ({
+  useChatAgents: (options: { kg?: () => string | undefined }) => ({
     get data() {
+      mocks.agentsKg.push(options.kg?.())
       return { agents: mocks.agents }
     },
     isSuccess: true,
@@ -69,6 +76,9 @@ describe("AgentActionModalHost", () => {
     cleanup()
     mocks.merge.length = 0
     mocks.transfer.length = 0
+    mocks.agentsKg.length = 0
+    setActiveKgID("")
+    flush()
   })
 
   it("opens Merge with the Space's other live agents, Main first", () => {
@@ -89,6 +99,7 @@ describe("AgentActionModalHost", () => {
       "work",
     ])
     expect(props.onMerged).toBe(onMerged)
+    expect(new Set(mocks.agentsKg)).toEqual(new Set([""]))
     expect(screen.queryByRole("dialog", { name: "transfer" })).toBeNull()
 
     // Dismissing the dialog closes the host.
@@ -96,6 +107,47 @@ describe("AgentActionModalHost", () => {
     flush()
     expect(agentActionTarget()).toBeNull()
     expect(screen.queryByRole("dialog", { name: "merge" })).toBeNull()
+  })
+
+  it("closes Merge when the active Space changes under it", () => {
+    mocks.agents = [work, research, main]
+    render(() => <AgentActionModalHost />)
+
+    openMergeAgentModal(research, "")
+    flush()
+    expect(screen.getByRole("dialog", { name: "merge" })).toBeTruthy()
+
+    // "main" and "" are the same Space, so nothing changes.
+    setActiveKgID("main")
+    flush()
+    expect(screen.getByRole("dialog", { name: "merge" })).toBeTruthy()
+
+    // While the Space is resolving, the dialog is hidden but kept.
+    setActiveKgID(undefined)
+    flush()
+    expect(screen.queryByRole("dialog", { name: "merge" })).toBeNull()
+    expect(agentActionTarget()?.kind).toBe("merge")
+    setActiveKgID("")
+    flush()
+    expect(screen.getByRole("dialog", { name: "merge" })).toBeTruthy()
+
+    // Another Space closes it: its agents are not merge targets for this one.
+    setActiveKgID("app_other_u1")
+    flush()
+    expect(agentActionTarget()).toBeNull()
+    expect(screen.queryByRole("dialog", { name: "merge" })).toBeNull()
+  })
+
+  it("never shows Merge when opened for a Space that is no longer active", () => {
+    mocks.agents = [work, research, main]
+    setActiveKgID("app_other_u1")
+    flush()
+    render(() => <AgentActionModalHost />)
+
+    openMergeAgentModal(research, "")
+    flush()
+    expect(mocks.merge).toHaveLength(0)
+    expect(agentActionTarget()).toBeNull()
   })
 
   it("opens Transfer for the agent's own Space", () => {

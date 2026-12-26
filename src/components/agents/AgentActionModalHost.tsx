@@ -1,12 +1,16 @@
-import { createMemo, Match, Switch } from "solid-js"
+import { createEffect, createMemo, Match, Show, Switch } from "solid-js"
 import {
   type AgentActionModalTarget,
   agentActionTarget,
   closeAgentActionModal,
 } from "@/components/agents/agentActionModalState"
-import { mergeCandidates } from "@/components/agents/agentMoveMerge"
+import {
+  mergeCandidates,
+  normalizeKg,
+} from "@/components/agents/agentMoveMerge"
 import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
 import TransferAgentDialog from "@/components/agents/TransferAgentDialog"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { queryData } from "@/lib/queryData"
 
@@ -15,23 +19,48 @@ const closeOnDismiss = (open: boolean) => {
 }
 
 /**
- * Merge targets come from the active Space's agent list, the same scope the
- * dialog's search uses. The menu offers Merge only for agents of that Space.
+ * Merge targets come from the agent's Space. The dialog's own search follows
+ * the active Space, and the menu offers Merge only for agents of that Space.
+ * If the active Space changes while Merge is open (Back to another `?graph=`,
+ * or a switch before this lazy host loaded), the picker would offer the new
+ * Space's agents for a merge sent against the old one. The dialog renders only
+ * while the two match, and a change to another Space closes it.
  */
 function MergeAgentModal(props: { target: AgentActionModalTarget }) {
-  const agents = useChatAgents()
+  const activeKgID = useActiveGraphKgID()
+  const agents = useChatAgents({ kg: () => props.target.currentKgID })
+  const inAgentSpace = () => {
+    const active = activeKgID()
+    return (
+      active !== undefined &&
+      normalizeKg(active) === normalizeKg(props.target.currentKgID)
+    )
+  }
+  createEffect(
+    () => activeKgID(),
+    (active) => {
+      if (
+        active !== undefined &&
+        normalizeKg(active) !== normalizeKg(props.target.currentKgID)
+      ) {
+        closeAgentActionModal()
+      }
+    }
+  )
   const candidates = createMemo(() =>
     mergeCandidates(queryData(agents)?.agents ?? [], props.target.agent.id)
   )
   return (
-    <MergeAgentsDialog
-      agent={props.target.agent}
-      candidates={candidates()}
-      currentKgID={props.target.currentKgID}
-      open
-      onOpenChange={closeOnDismiss}
-      onMerged={props.target.onMerged}
-    />
+    <Show when={inAgentSpace()}>
+      <MergeAgentsDialog
+        agent={props.target.agent}
+        candidates={candidates()}
+        currentKgID={props.target.currentKgID}
+        open
+        onOpenChange={closeOnDismiss}
+        onMerged={props.target.onMerged}
+      />
+    </Show>
   )
 }
 
