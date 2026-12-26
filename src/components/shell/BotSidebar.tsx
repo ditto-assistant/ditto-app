@@ -2453,6 +2453,54 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  // Snapshot the neighboring chats before the write can remove its own
+  // trigger. Undo may run much later, after the history has changed.
+  let releaseArchiveFocus: (() => void) | undefined
+  onCleanup(() => releaseArchiveFocus?.())
+  const beforeArchive = (id: string) => {
+    const drill = props.drill
+    const query = search()
+    const current = () =>
+      history.isConnected &&
+      props.drill === drill &&
+      search() === query &&
+      !history.closest("[hidden], [inert]")
+    const control = (threadId: string) => {
+      const open = history.querySelector<HTMLElement>(
+        `[data-chat-thread-id="${CSS.escape(threadId)}"]`
+      )
+      return props.mobile
+        ? open
+        : open?.parentElement?.querySelector<HTMLElement>(".thread-row-menu")
+    }
+    const ids = rows().map((row) => row.id)
+    const index = ids.indexOf(id)
+    const trigger = control(id)
+    const neighbors = [ids[index + 1], ids[index - 1]]
+    if (index < 0 || !trigger) return () => {}
+    releaseArchiveFocus?.()
+    let pending = true
+    releaseArchiveFocus = holdFocusWhileDropped(() => {
+      if (!pending || !current() || trigger.isConnected) return
+      pending = false
+      for (const neighbor of neighbors) {
+        const target = neighbor && control(neighbor)
+        if (target) return target
+      }
+      return history.querySelector<HTMLElement>(".bot-threads__search")
+    })
+    return () => {
+      if (!current()) return
+      releaseArchiveFocus?.()
+      let restoring = true
+      releaseArchiveFocus = holdFocusWhileDropped(() => {
+        if (!restoring || !current() || !isFocusDropped()) return
+        const restored = control(id)
+        if (restored) restoring = false
+        return restored
+      })
+    }
+  }
   let reportedProvider = ""
   createEffect(
     () => ({
@@ -2640,6 +2688,7 @@ function BotThreads(props: {
               const press = longPress.rowHandlers((trigger) =>
                 contextMenus.openThreadContextMenu(trigger, session(), {
                   isMain: isMainThread(session()),
+                  beforeArchive: () => beforeArchive(session().id),
                   onOpen: () => open(session()),
                   onNavigate: props.onNavigate,
                 })
@@ -2693,6 +2742,7 @@ function BotThreads(props: {
                     <ThreadRowMenu
                       session={session()}
                       isMain={isMainThread(session())}
+                      beforeArchive={() => beforeArchive(session().id)}
                       onNavigate={props.onNavigate}
                     />
                   </Show>
