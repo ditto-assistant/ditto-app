@@ -15,6 +15,7 @@ import {
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { activeChatEmote } from "@/lib/chatEmote"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
   dittoCodeAgentIds,
@@ -251,13 +252,21 @@ export function isSpaceMainAgent(agent: ChatAgent, kgID: string): boolean {
 }
 
 /** Canonical main thread ID for an agent row, scoped to its Space when set. */
-export function mainThreadIdOf(agent: ChatAgent): string {
+export function mainThreadIdOf(agent: ChatAgent, kgId = agent.kgId): string {
   if (agent.kind === "main") {
-    return (
-      agent.mainThreadId || (agent.kgId ? `main:${agent.kgId}` : MAIN_AGENT_ID)
-    )
+    return agent.mainThreadId || (kgId ? `main:${kgId}` : MAIN_AGENT_ID)
   }
   return agent.mainThreadId || agent.id
+}
+
+/** Directory rows may omit their Space. Never read Personal while resolving it. */
+export function agentAvatarMood(
+  agent: ChatAgent,
+  activeKgID: string | undefined
+) {
+  const kgID = agent.kgId || activeKgID
+  if (kgID === undefined) return undefined
+  return activeChatEmote(kgID, mainThreadIdOf(agent, kgID))?.mood
 }
 
 /** True when `activeThreadId` belongs to this Main agent in its own Space. */

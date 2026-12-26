@@ -11,6 +11,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import type { Session } from "@/api/sessions"
 import {
   channels,
@@ -359,6 +360,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 
 describe("BotSidebar", () => {
   beforeEach(() => {
+    resetChatEmotes()
     mocks.sections = []
     mocks.agentsAvailable = false
     mocks.agents = () => [
@@ -410,6 +412,58 @@ describe("BotSidebar", () => {
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
+  })
+
+  it.each([false, true])(
+    "keeps ordinary agent avatar moods scoped and live (mobile=%s)",
+    (mobile) => {
+      mocks.agents = () => [agent("ops", { kgId: "space-qa" })]
+      const { container } = render(() => <BotSidebar mobile={mobile} />)
+      const face = () =>
+        container
+          .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+          ?.getAttribute("data-pixel-face")
+      expect(face()).toBe("calm")
+
+      // Neither another Space nor a side thread may change this agent's face.
+      applyChatEmoteEvent("ops-main", "another-space", { mood: "celebrate" })
+      applyChatEmoteEvent("ops-side", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("calm")
+
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("joy")
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "sleepy" })
+      flush()
+      expect(face()).toBe("sleepy")
+      resetChatEmotes()
+      flush()
+      expect(face()).toBe("calm")
+    }
+  )
+
+  it("uses the active Space for a directory agent missing its graph ID", () => {
+    mocks.graphState = {
+      alias: "work",
+      kgID: "work",
+      status: "resolved",
+      label: "Work",
+      canWrite: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("ops")]
+    const { container } = render(() => <BotSidebar />)
+    const face = () =>
+      container
+        .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+        ?.getAttribute("data-pixel-face")
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    flush()
+    expect.soft(face()).toBe("calm")
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    flush()
+    expect(face()).toBe("joy")
   })
 
   it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
@@ -2408,6 +2462,31 @@ describe("BotSidebar", () => {
     ).toEqual(["Ditto", "Ops"])
     expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
     expect(document.querySelector(".bot-app-tile")).toBeNull()
+  })
+
+  it("names working mobile pins without losing approval priority or marking idle agents", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops",
+        pinned: true,
+        pendingApprovals: 2,
+        unreadMessages: 3,
+      }),
+      agent("idle", { name: "Idle", pinned: true, unreadMessages: 1 }),
+    ]
+    mocks.sessions = [thread("ops-side", { agentId: "ops" })]
+    mocks.streaming = ["main", "ops-side"]
+    render(() => <BotSidebar mobile />)
+
+    const main = screen.getByRole("button", { name: /^Ditto/ })
+    const ops = screen.getByRole("button", { name: /^Ops/ })
+    const idle = screen.getByRole("button", { name: /^Idle/ })
+    expect(ops).toHaveAccessibleName(/needs 2 approvals/)
+    expect(ops).not.toHaveAccessibleName(/unread/)
+    expect(idle).toHaveAccessibleName(/1 unread message/)
+    expect(idle).not.toHaveAccessibleName(/Working/)
+    expect(main).toHaveAccessibleName(/Ditto.*Working/)
+    expect(ops).toHaveAccessibleName(/Ops.*Working/)
   })
 
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
