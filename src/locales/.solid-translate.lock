@@ -85601,6 +85601,30 @@
     "Use a file’s row menu in the Library to rename or delete documents, images, and other files. Deleting uses the same confirmation and Space Trash behavior as deleting from an open file.": {
       "hash": "e5bb2870310b417e",
       "source": "Use a file’s row menu in the Library to rename or delete documents, images, and other files. Deleting uses the same confirmation and Space Trash behavior as deleting from an open file."
+    },
+    "After you rename an image, its new name now appears in the viewer as well as in the Library list.": {
+      "hash": "574650600597f180",
+      "source": "After you rename an image, its new name now appears in the viewer as well as in the Library list."
+    },
+    "Keep sharing separate from saving agent changes": {
+      "hash": "437ac8cd3fb5a5f6",
+      "source": "Keep sharing separate from saving agent changes"
+    },
+    "See renamed images clearly": {
+      "hash": "70506956c74d0023",
+      "source": "See renamed images clearly"
+    },
+    "Share agents without losing your edits": {
+      "hash": "e6d0ccb017398fd7",
+      "source": "Share agents without losing your edits"
+    },
+    "Sharing an agent no longer submits the agent editor. You can also confirm a recipient in the sharing field without accidentally submitting your edits.": {
+      "hash": "f3169a2281e21091",
+      "source": "Sharing an agent no longer submits the agent editor. You can also confirm a recipient in the sharing field without accidentally submitting your edits."
+    },
+    "Show the updated name in the image viewer": {
+      "hash": "58ee6978e851c84c",
+      "source": "Show the updated name in the image viewer"
     }
   }
 }

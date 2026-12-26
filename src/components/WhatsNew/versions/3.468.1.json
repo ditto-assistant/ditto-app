@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See renamed images clearly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the updated name in the image viewer",
+          "description": "After you rename an image, its new name now appears in the viewer as well as in the Library list."
+        }
+      ]
+    }
+  ]
+}
