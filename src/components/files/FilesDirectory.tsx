@@ -1450,6 +1450,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
+    // Uploads may finish after the user has moved on. Observe navigation
+    // without cancelling a pending project or document if the upload fails.
+    const revision = projectOpenRevision
+    const surface = mainSurface()
+    const folder = folderFilter()
     let nextCategory = category()
     let uploadedCount = 0
     // Files that still need a confirmation. Audio that is indexed into a Space
@@ -1659,7 +1664,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         }
       }
       if (uploadedCount > 0 && sameScope()) {
-        selectCategory(nextCategory)
+        if (
+          revision === projectOpenRevision &&
+          mainSurface() === surface &&
+          folderFilter() === folder
+        )
+          selectCategory(nextCategory)
         if (unconfirmedNames.length === 1) {
           toast.success(
             t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })

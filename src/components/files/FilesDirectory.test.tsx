@@ -1767,6 +1767,87 @@ describe("FilesDirectory", () => {
       }
     )
 
+    it.each([
+      "preview",
+      "category",
+      "away and back",
+      "folder",
+      "document",
+      "project",
+      "none",
+    ] as const)(
+      "confirms uploads without overriding subsequent navigation (%s)",
+      async (destination) => {
+        const original = mocks.scope()
+        const [scope, setScope] = createSignal(original)
+        mocks.scope = scope
+        const { directory } = mountDirectory()
+        if (destination === "folder") directory.selectCategory("docs")
+        else if (destination !== "project")
+          directory.selectCategory("favorites")
+        flush()
+        const upload = deferred()
+        mocks.createArtifact.mockReturnValueOnce(upload.promise)
+        await fireEvent.change(
+          screen.getByLabelText("Upload files from device"),
+          {
+            target: {
+              files: [
+                new File(["example"], "notes.txt", { type: "text/plain" }),
+              ],
+            },
+          }
+        )
+        await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledOnce())
+
+        const pending = deferred()
+        let opening: Promise<void> | undefined
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        if (destination === "category") directory.selectCategory("recents")
+        if (destination === "folder") directory.selectFolderFilter("")
+        if (destination === "away and back") {
+          setScope({ ...original, surface: "chat" })
+          flush()
+          setScope(original)
+        }
+        if (destination === "document") {
+          mocks.createArtifact.mockReturnValueOnce(pending.promise)
+          opening = directory.createDocument()
+        }
+        if (destination === "project") {
+          mocks.loadProject.mockReturnValueOnce(pending.promise)
+          opening = directory.openProject(project)
+        }
+        flush()
+        upload.resolve({ ...artifact, contentType: "text/plain" })
+        await waitFor(() =>
+          expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+            "Uploaded notes.txt"
+          )
+        )
+        flush()
+        if (opening) {
+          pending.resolve(otherArtifact)
+          await opening
+          flush()
+          expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+        } else if (destination === "preview") {
+          expect(directory.previewTarget()?.artifactId).toBe("selected-file")
+        } else if (destination === "folder") {
+          expect(directory.folderFilter()).toBe("")
+        } else {
+          expect(directory.category()).toBe(
+            destination === "category"
+              ? "recents"
+              : destination === "none"
+                ? "all"
+                : "favorites"
+          )
+        }
+      }
+    )
+
     it("publishes the selected app and opens domains for that exact project", async () => {
       const liveProject = { ...project, serviceURL: "https://pilot.run.app" }
       mocks.projectRows = [liveProject]
