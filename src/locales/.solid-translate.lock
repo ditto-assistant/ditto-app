@@ -85205,6 +85205,162 @@
     "Ditto used {{credits}} to draft this.": {
       "hash": "871aee9e13866fe0",
       "source": "Ditto used {{credits}} to draft this."
+    },
+    "After removing a Space mention, focus now returns to the message composer so you can continue typing.": {
+      "source": "After removing a Space mention, focus now returns to the message composer so you can continue typing.",
+      "hash": "3acc5cb998f5e8b4"
+    },
+    "Agent avatars now show the expression for the active Space, and working labels stay consistent between the sidebar and rail.": {
+      "source": "Agent avatars now show the expression for the active Space, and working labels stay consistent between the sidebar and rail.",
+      "hash": "4bde61961128bc9d"
+    },
+    "Avoid opening a cached deleted workflow": {
+      "source": "Avoid opening a cached deleted workflow",
+      "hash": "3321f82e8de6b3fc"
+    },
+    "Cancel a recording when you switch chats": {
+      "source": "Cancel a recording when you switch chats",
+      "hash": "4e33a0a023a32080"
+    },
+    "Explore connections between memory topics": {
+      "source": "Explore connections between memory topics",
+      "hash": "c989e59adb8e6167"
+    },
+    "Find every connection that needs attention": {
+      "source": "Find every connection that needs attention",
+      "hash": "9226977b40f21d87"
+    },
+    "Finish moving an agent as its Space refreshes": {
+      "source": "Finish moving an agent as its Space refreshes",
+      "hash": "7a92a9839701180b"
+    },
+    "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them.": {
+      "source": "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them.",
+      "hash": "4910240667d0160d"
+    },
+    "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.": {
+      "source": "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.",
+      "hash": "57becf5a669a9a01"
+    },
+    "Include Google Workspace in Needs attention": {
+      "source": "Include Google Workspace in Needs attention",
+      "hash": "5e871c13abd6befe"
+    },
+    "Keep agent moves on course": {
+      "source": "Keep agent moves on course",
+      "hash": "7cfd4a3b6e02b963"
+    },
+    "Keep agent status consistent across Spaces": {
+      "source": "Keep agent status consistent across Spaces",
+      "hash": "43fd00cc36a3f35b"
+    },
+    "Keep each review tied to the same attempt": {
+      "source": "Keep each review tied to the same attempt",
+      "hash": "c61cc755b4926040"
+    },
+    "Keep keyboard focus when opening All chats": {
+      "source": "Keep keyboard focus when opening All chats",
+      "hash": "d8b0c141ce427078"
+    },
+    "Keep typing after removing a Space mention": {
+      "source": "Keep typing after removing a Space mention",
+      "hash": "4f23b5408ab72fb8"
+    },
+    "Keep voice recordings in their conversation": {
+      "source": "Keep voice recordings in their conversation",
+      "hash": "e4fd6ccaae0f1602"
+    },
+    "Know when a workflow is no longer available": {
+      "source": "Know when a workflow is no longer available",
+      "hash": "b7f399cb1797b2a0"
+    },
+    "Match agent expressions and working labels to their Space": {
+      "source": "Match agent expressions and working labels to their Space",
+      "hash": "e5ace1ee59dcc597"
+    },
+    "Navigate tool access with the keyboard": {
+      "source": "Navigate tool access with the keyboard",
+      "hash": "645b63b4ba9ec9c0"
+    },
+    "Opening All chats from the sidebar now restores keyboard focus to the chat list, so you can continue navigating chats with the keyboard.": {
+      "source": "Opening All chats from the sidebar now restores keyboard focus to the chat list, so you can continue navigating chats with the keyboard.",
+      "hash": "ed041fd02f3809a6"
+    },
+    "Recognize workflow owners by name": {
+      "source": "Recognize workflow owners by name",
+      "hash": "e52b41eb8ae21244"
+    },
+    "Return focus to the chat list": {
+      "source": "Return focus to the chat list",
+      "hash": "530b0ac28faf6539"
+    },
+    "Return focus to the message composer": {
+      "source": "Return focus to the message composer",
+      "hash": "372a15038af20dfc"
+    },
+    "Review workflow fixes with consistent results": {
+      "source": "Review workflow fixes with consistent results",
+      "hash": "1fbbb15adf481168"
+    },
+    "See which topics come up together": {
+      "source": "See which topics come up together",
+      "hash": "b65209be97aba97d"
+    },
+    "See workflow costs in credits": {
+      "source": "See workflow costs in credits",
+      "hash": "9f3600d2c4def054"
+    },
+    "Show agent names in workflow details": {
+      "source": "Show agent names in workflow details",
+      "hash": "688c2bef23fb104b"
+    },
+    "Switch tool access modes without a mouse": {
+      "source": "Switch tool access modes without a mouse",
+      "hash": "a2ed1750bdee1eb3"
+    },
+    "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.": {
+      "source": "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.",
+      "hash": "3dfafba7850d5fde"
+    },
+    "Understand workflow costs and credits": {
+      "source": "Understand workflow costs and credits",
+      "hash": "47dce6f73f4c9872"
+    },
+    "Use the arrow keys, Home, or End to move between All tools and Limited access when configuring an agent.": {
+      "source": "Use the arrow keys, Home, or End to move between All tools and Limited access when configuring an agent.",
+      "hash": "055b88dd53d69955"
+    },
+    "When someone deletes a workflow, Ditto now tells you it’s no longer available rather than opening an outdated cached copy.": {
+      "source": "When someone deletes a workflow, Ditto now tells you it’s no longer available rather than opening an outdated cached copy.",
+      "hash": "de73697d87c483cb"
+    },
+    "When you move an agent to another Space, Ditto keeps the destination selected and completes the move even if that Space refreshes before the move finishes.": {
+      "source": "When you move an agent to another Space, Ditto keeps the destination selected and completes the move even if that Space refreshes before the move finishes.",
+      "hash": "818bdeed0ff221cc"
+    },
+    "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.": {
+      "source": "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.",
+      "hash": "aa790968a54f44c0"
+    },
+    "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.": {
+      "source": "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.",
+      "hash": "7021aaecf16fc259"
+    },
+    "Workflow owner and delivery details now use the agent’s name, including Ditto’s name for the main agent, instead of a generic label or an ID.": {
+      "source": "Workflow owner and delivery details now use the agent’s name, including Ditto’s name for the main agent, instead of a generic label or an ID.",
+      "hash": "e3a81a2b7db4e88a"
+    },
+    "If chat history fails while searching, the error and retry option now stay visible so you can try loading history again.": {
+      "hash": "07bfee581b89ef0e",
+      "source": "If chat history fails while searching, the error and retry option now stay visible so you can try loading history again."
+    },
+    "Keep search errors and retry available": {
+      "hash": "e1d040c1ede3dc0d",
+      "source": "Keep search errors and retry available"
+    },
+    "Retry chat search when history fails to load": {
+      "hash": "4db8049bb3983af8",
+      "source": "Retry chat search when history fails to load"
     }
   }
 }
