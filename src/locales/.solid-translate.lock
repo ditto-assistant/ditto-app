@@ -85845,6 +85845,18 @@
     "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search.": {
       "hash": "694d2191f39992d6",
       "source": "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search."
+    },
+    "Keep keyboard focus in the notifications panel": {
+      "hash": "fc42c8bc5414f664",
+      "source": "Keep keyboard focus in the notifications panel"
+    },
+    "Keep your place in notifications": {
+      "hash": "f2ff726435d498aa",
+      "source": "Keep your place in notifications"
+    },
+    "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing.": {
+      "hash": "266354c4cf4ad010",
+      "source": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
     }
   }
 }
