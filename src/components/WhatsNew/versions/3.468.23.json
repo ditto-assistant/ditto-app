@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after hiding a Drive file",
+          "description": "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain."
+        }
+      ]
+    }
+  ]
+}
