@@ -34,6 +34,30 @@ afterEach(() => {
   api.fetch.mockReset()
 })
 
+it("settles a search longer than the server query limit", async () => {
+  const client = new QueryClient()
+  const [search, setSearch] = createSignal("")
+  let lane!: ReturnType<typeof useAppScopedThreads>
+  function History() {
+    lane = useAppScopedThreads({ provider: () => "groupme", search })
+    return null
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <History />
+    </QueryClientProvider>
+  ))
+  setSearch("  " + "a".repeat(129))
+  flush()
+  expect(lane.isSearchPending()).toBe(true)
+  await waitFor(() => expect(lane.isSearchPending()).toBe(false))
+  setSearch("a".repeat(128) + "b")
+  flush()
+  expect(lane.isSearchPending()).toBe(false)
+  view.unmount()
+  client.clear()
+})
+
 it("advances the GroupMe catalog cursor through the shared pagination control", async () => {
   const urls: URL[] = []
   api.fetch.mockImplementation(async (builder: (uid: string) => string) => {

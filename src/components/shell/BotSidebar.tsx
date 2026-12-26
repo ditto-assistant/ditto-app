@@ -2544,7 +2544,7 @@ function BotThreads(props: {
         <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
       <Show
-        when={!lane.isPending() || rows().length}
+        when={!lane.isSearchPending() && (!lane.isPending() || rows().length)}
         fallback={<BotSkeleton />}
       >
         <Show when={!rows().length && !lane.isError()}>
@@ -2623,15 +2623,15 @@ function BotThreads(props: {
             }}
           </For>
         </ul>
+        <InfiniteListSentinel
+          hasMore={lane.hasNextPage}
+          isFetching={lane.isFetching}
+          isError={lane.isError}
+          fetchNext={() => void loadChats()}
+          label={t(msg("chats"))}
+          quiet
+        />
       </Show>
-      <InfiniteListSentinel
-        hasMore={lane.hasNextPage}
-        isFetching={lane.isFetching}
-        isError={lane.isError}
-        fetchNext={() => void loadChats()}
-        label={t(msg("chats"))}
-        quiet
-      />
     </section>
   )
 }
