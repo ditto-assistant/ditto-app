@@ -4,6 +4,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { dittoAPIRequestURL, isDittoAPIURL } from "@/lib/pdfPreview"
 import { isDesktopApp } from "@/lib/platform"
 import { extensionForMimeType } from "@/lib/utils"
+import { mayBeWorkbookRecord } from "@/lib/workbookArtifact"
 
 /** The fields `downloadArtifactFile` needs; a full `AgentArtifact` satisfies it. */
 export type ArtifactFileDownloadSource = {
@@ -14,9 +15,11 @@ export type ArtifactFileDownloadSource = {
   fileType?: string
   contentType?: string
   originalFilename?: string
+  metadata?: Record<string, unknown>
 }
 
 export type ArtifactFileDownloadDeps = {
+  readWorkbook: typeof import("@/components/workbook/workbookFile").readWorkbookFile
   fetchContent: typeof fetchAgentArtifactContent
   save: (blob: Blob, filename: string) => void
 }
@@ -113,6 +116,12 @@ export const filenameFromDisposition = (header: string): string => {
 }
 
 const defaultDeps = (): ArtifactFileDownloadDeps => ({
+  // Loaded only for a spreadsheet: it brings the whole Excel library.
+  readWorkbook: async (artifact, kg) =>
+    (await import("@/components/workbook/workbookFile")).readWorkbookFile(
+      artifact,
+      kg
+    ),
   fetchContent: fetchAgentArtifactContent,
   save: downloadBlob,
 })
@@ -135,6 +144,14 @@ export async function downloadArtifactFile(
   deps: Partial<ArtifactFileDownloadDeps> = {}
 ): Promise<string> {
   const io = { ...defaultDeps(), ...deps }
+  if (mayBeWorkbookRecord(artifact)) {
+    const workbook = await io.readWorkbook(artifact, options.kg)
+    if (workbook) {
+      const name = normalizeFilename(workbook.filename, "Untitled.xlsx")
+      io.save(workbook.blob, name)
+      return name
+    }
+  }
   const response = await io.fetchContent(
     artifact.agentId || "main",
     artifact.id,

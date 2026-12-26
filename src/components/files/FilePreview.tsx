@@ -164,6 +164,7 @@ import {
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
+import { workbookSourceURL } from "@/lib/workbookArtifact"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { parseCsv } from "@/lib/csvUtils"
@@ -3145,16 +3146,8 @@ export default function FilePreview(props: {
                 artifactRevision={artifact()?.revision}
                 canSave={canEditContent()}
                 initialURL={
-                  safeBrowserURL(
-                    workbookContent()?.match(
-                      /^\[workbook-source\]: (https?:\/\/\S+)$/m
-                    )?.[1]
-                  ) ||
-                  (typeof artifact()?.metadata?.workbookFileURL === "string"
-                    ? safeBrowserURL(
-                        artifact()!.metadata!.workbookFileURL as string
-                      )
-                    : undefined)
+                  workbookSourceURL(workbookContent(), artifact()?.metadata) ||
+                  undefined
                 }
                 initialFilename={String(
                   artifact()?.title ||

@@ -132,10 +132,14 @@ export const isDocxArtifact = (artifact: AgentArtifact) => {
   )
 }
 
-/** An Excel file, or a workbook the Library stores as text with metadata. */
+/**
+ * An Excel file, or a workbook the Library stores as text with metadata. List
+ * rows come without that metadata, but a workbook's title ends in .xlsx.
+ */
 export const isSpreadsheetArtifact = (artifact: AgentArtifact) =>
   artifact.metadata?.workbookFormat === "xlsx" ||
-  artifactExtension(artifact) === "xlsx"
+  artifactExtension(artifact) === "xlsx" ||
+  (isMarkdownArtifact(artifact) && /\.xlsx$/i.test(artifact.title))
 
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
