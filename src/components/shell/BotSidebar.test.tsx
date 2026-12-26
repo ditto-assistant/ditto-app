@@ -1090,6 +1090,90 @@ describe("BotSidebar", () => {
     expect(scrolled).toEqual([0])
   })
 
+  async function openAppsEditor() {
+    const close = vi.fn()
+    const view = render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={close}
+        onNavigate={vi.fn()}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
+    const dialog = screen.getByRole("dialog", { name: "Apps and tools" })
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    const done = await screen.findByRole("button", { name: "Done" })
+    return { close, done, unmount: view.unmount }
+  }
+
+  it.each(["Hide Telegram", "Show Telegram", "Show all"])(
+    "restores keyboard focus after %s in the mobile apps editor",
+    async (name) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const { done } = await openAppsEditor()
+      if (name !== "Hide Telegram") {
+        fireEvent.click(screen.getByRole("button", { name: "Hide Telegram" }), {
+          detail: 1,
+        })
+        flush()
+      }
+      const action = screen.getByRole("button", { name })
+      action.focus()
+      fireEvent.click(action, { detail: 0 })
+      flush()
+      expect(action).not.toBeInTheDocument()
+      await new Promise(requestAnimationFrame)
+      expect(done).toHaveFocus()
+    }
+  )
+
+  it.each(["move", "close"])(
+    "leaves focus alone after hiding an app when users %s",
+    async (next) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const { unmount } = await openAppsEditor()
+      const action = screen.getByRole("button", { name: "Hide Telegram" })
+      action.focus()
+      fireEvent.click(action, { detail: 0 })
+      flush()
+      if (next === "close") unmount()
+      const target =
+        next === "close"
+          ? document.body
+          : screen.getByRole("button", { name: "Close" })
+      target.focus()
+      await new Promise(requestAnimationFrame)
+      expect(target).toHaveFocus()
+    }
+  )
+
+  it("exits app editing before closing the mobile apps sheet with Escape", async () => {
+    const { close, done } = await openAppsEditor()
+    done.focus()
+    // A child overlay that has already consumed Escape retains ownership.
+    const handled = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    handled.preventDefault()
+    fireEvent(done, handled)
+    flush()
+    expect(done).toHaveFocus()
+    expect(close).not.toHaveBeenCalled()
+    await fireEvent.keyDown(done, { key: "Escape" })
+    flush()
+    expect(close).not.toHaveBeenCalled()
+    const edit = screen.getByRole("button", { name: "Edit apps" })
+    await waitFor(() => expect(edit).toHaveFocus())
+    await fireEvent.keyDown(edit, { key: "Escape" })
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
     render(() => (
@@ -2891,6 +2975,48 @@ describe("BotSidebar", () => {
       screen.getByRole("button", { name: /Ops today/ })
     ).not.toHaveAttribute("aria-current")
   })
+
+  it.each([
+    { id: "coach", student: true, enabled: false },
+    { id: "optimistic-agent:coach", student: false, enabled: false },
+    { id: "coach", student: false, enabled: true },
+  ])(
+    "advertises the mobile agent shortcut only when handled ($id, student=$student)",
+    ({ id, student, enabled }) => {
+      if (student) {
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID: "app_test-course_owner",
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          role: "student",
+          ready: true,
+        }
+      }
+      mocks.agents = () => [agent(id, { name: "Coach" })]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const row = screen.getByRole("button", { name: /^Coach$/ })
+      const key = new KeyboardEvent("keydown", {
+        key: "F10",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(row, key)
+      expect(key.defaultPrevented).toBe(enabled)
+      expect(row.getAttribute("aria-keyshortcuts")).toBe(
+        enabled ? "Shift+F10" : null
+      )
+    }
+  )
 
   it.each([
     ["main:A", true],

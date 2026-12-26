@@ -1144,6 +1144,9 @@ export default function BotSidebar(props: {
     </Show>
   )
 
+  const canOpenAgentMenu = (agent: ChatAgent) =>
+    !isStudent() && !isOptimisticAgentId(agent.id)
+
   const agentHandlers = (agent: () => ChatAgent, section: () => string) =>
     pins.handlers(
       agent,
@@ -1184,7 +1187,7 @@ export default function BotSidebar(props: {
             : undefined,
         })
       },
-      () => !isStudent() && !isOptimisticAgentId(agent().id)
+      () => canOpenAgentMenu(agent())
     )
 
   const tiles = createMemo(() =>
@@ -1341,7 +1344,11 @@ export default function BotSidebar(props: {
                           ? ""
                           : undefined
                       }
-                      aria-keyshortcuts="Shift+F10"
+                      aria-keyshortcuts={
+                        agent().kind === "main" || canOpenAgentMenu(agent())
+                          ? "Shift+F10"
+                          : undefined
+                      }
                       onPointerDown={press.onPointerDown}
                       onPointerMove={press.onPointerMove}
                       onPointerUp={press.onPointerUp}
@@ -1785,7 +1792,9 @@ export default function BotSidebar(props: {
                                   needsYouOf(agent()) > 0 ? "" : undefined
                                 }
                                 aria-keyshortcuts={
-                                  props.mobile ? "Shift+F10" : undefined
+                                  props.mobile && canOpenAgentMenu(agent())
+                                    ? "Shift+F10"
+                                    : undefined
                                 }
                                 onPointerDown={agentPress.onPointerDown}
                                 onPointerMove={agentPress.onPointerMove}

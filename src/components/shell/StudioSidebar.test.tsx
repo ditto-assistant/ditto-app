@@ -1148,6 +1148,33 @@ describe("mobile pane omits deprecated Home row", () => {
     ).toBeNull()
   })
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps phone search open while confirming composed text (%o)",
+    async (composition) => {
+      mocks.surface = "chat"
+      render(() => <StudioSidebar mobile />)
+      const name = "Search agents and chats"
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      const sheet = await screen.findByRole("dialog", { name })
+      const search = within(sheet).getByRole("searchbox", { name })
+      fireEvent.input(search, { target: { value: "東" } })
+      flush()
+      fireEvent.keyDown(search, { key: "Enter", ...composition })
+      flush()
+      expect(mocks.search).not.toHaveBeenCalled()
+      expect(sheet).toBeVisible()
+      expect(search).toHaveValue("東")
+
+      fireEvent.input(search, { target: { value: "東京" } })
+      flush()
+      fireEvent.keyDown(search, { key: "Enter" })
+      flush()
+      expect(mocks.search).toHaveBeenCalledExactlyOnceWith("東京")
+      expect(sheet).not.toBeInTheDocument()
+    }
+  )
+
   it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {
     mocks.surface = "settings"
     const { unmount } = render(() => <StudioSidebar />)
