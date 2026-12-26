@@ -90,6 +90,7 @@ const mocks = vi.hoisted(() => ({
   connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
+  lanePhase: (): string => "debounce",
   laneSessions: undefined as (() => Session[]) | undefined,
   laneError: (): boolean => false,
   laneNext: vi.fn(),
@@ -284,12 +285,13 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     mocks.laneOptions.push(options)
     return {
       sessions: () => mocks.laneSessions?.() ?? mocks.laneRows,
-      isPending: () => false,
-      isFetching: () => false,
+      isPending: () => mocks.lanePhase() === "pending",
+      isFetching: () => mocks.lanePhase() === "fetching",
       isError: mocks.laneError,
-      hasNextPage: () => false,
+      hasNextPage: () => mocks.lanePhase() === "more",
       fetchNextPage: mocks.laneNext,
-      isSearchPending: () => !!options.search().trim(),
+      isSearchPending: () =>
+        !!options.search().trim() && mocks.lanePhase() === "debounce",
       refetch: vi.fn(),
     }
   },
@@ -427,6 +429,7 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneSessions = undefined
     mocks.laneRows = []
+    mocks.lanePhase = () => "debounce"
     mocks.laneError = () => false
     mocks.foldThreads = false
     mocks.focusComposerOnAgentSwitch = false
@@ -1689,6 +1692,46 @@ describe("BotSidebar", () => {
     mocks.graphAlias = "team-space"
     render(() => <BotSidebar />)
     expect(document.querySelector(".bot-primary__card")).toBeNull()
+  })
+
+  it("announces a settled empty chat search without moving focus", () => {
+    const [phase, setPhase] = createSignal("debounce")
+    mocks.lanePhase = phase
+    mocks.laneError = () => phase() === "error"
+    mocks.laneSessions = () => (phase() === "match" ? [thread("found")] : [])
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    const field = screen.getByRole("searchbox")
+    const status = field
+      .closest(".bot-threads")!
+      .querySelector('[role="status"]')
+    expect(status).toBeInTheDocument()
+    expect(status).toHaveTextContent(/^$/)
+    field.focus()
+    fireEvent.input(field, { target: { value: "found" } })
+    for (const state of ["debounce", "pending", "fetching", "more", "error"]) {
+      setPhase(state)
+      flush()
+      expect(status).toHaveTextContent(/^$/)
+      expect(screen.queryByText("No chats match.")).toBeNull()
+    }
+    expect(
+      screen.getByRole("button", { name: "Retry loading chats" })
+    ).toBeVisible()
+    setPhase("settled")
+    flush()
+    expect(status).toHaveTextContent("No chats match.")
+    expect(status).toBeVisible()
+    expect(field).toHaveFocus()
+    setPhase("match")
+    flush()
+    expect(status).toHaveTextContent(/^$/)
+    expect(screen.getByRole("button", { name: /^found/ })).toBeVisible()
   })
 
   it("removes stale chats and retry while a history search is debouncing", () => {
