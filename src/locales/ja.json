@@ -21185,5 +21185,10 @@
   "Recommended for customer data.": "顧客データにはこちらをおすすめします。",
   "Setting up your app": "アプリを設定しています",
   "Start an app from a template": "テンプレートからアプリを始める",
-  "This space already has a project with that name.": "このSpaceには同じ名前のプロジェクトがすでにあります。"
+  "This space already has a project with that name.": "このSpaceには同じ名前のプロジェクトがすでにあります。",
+  "Skip all questions": "すべての質問をスキップ",
+  "Skipping…": "スキップ中…",
+  "You skipped this": "この質問をスキップしました",
+  "Ditto could not skip this question.": "Dittoはこの質問をスキップできませんでした。",
+  "I'm skipping this question. Don't guess my answers or ask it again.": "この質問はスキップします。回答を推測したり、同じ質問を繰り返したりしないでください。"
 }

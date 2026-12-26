@@ -5765,6 +5765,31 @@ button.search-result {
   outline-offset: 2px;
 }
 
+.gen-ui-skip {
+  min-height: 44px;
+  justify-self: center;
+  align-self: center;
+  padding: 0 16px;
+  border-radius: var(--app-radius-pill);
+  color: var(--app-chat-card-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gen-ui-skip:not(:disabled):hover {
+  color: var(--app-chat-card-ink);
+}
+
+.gen-ui-skip:disabled {
+  cursor: default;
+  opacity: 0.54;
+}
+
+.gen-ui-skip:focus-visible {
+  outline: 2px solid var(--app-chat-card-ink);
+  outline-offset: 2px;
+}
+
 .gen-ui-action .brand-icon {
   width: 17px;
   height: 17px;

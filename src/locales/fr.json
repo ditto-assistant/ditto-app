@@ -21185,5 +21185,10 @@
   "Recommended for customer data.": "Recommandé pour les données clients.",
   "Setting up your app": "Configuration de votre application",
   "Start an app from a template": "Créer une application à partir d’un modèle",
-  "This space already has a project with that name.": "Ce Space contient déjà un projet portant ce nom."
+  "This space already has a project with that name.": "Ce Space contient déjà un projet portant ce nom.",
+  "Skip all questions": "Passer toutes les questions",
+  "Skipping…": "Passage en cours…",
+  "You skipped this": "Vous avez passé cette question",
+  "Ditto could not skip this question.": "Ditto n’a pas pu passer cette question.",
+  "I'm skipping this question. Don't guess my answers or ask it again.": "Je passe cette question. Ne devinez pas mes réponses et ne la reposez pas."
 }

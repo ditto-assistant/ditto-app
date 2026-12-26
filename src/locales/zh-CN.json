@@ -21185,5 +21185,10 @@
   "Recommended for customer data.": "建议用于客户数据。",
   "Setting up your app": "正在设置你的应用",
   "Start an app from a template": "从模板开始创建应用",
-  "This space already has a project with that name.": "此 Space 中已有同名项目。"
+  "This space already has a project with that name.": "此 Space 中已有同名项目。",
+  "Skip all questions": "跳过所有问题",
+  "Skipping…": "正在跳过…",
+  "You skipped this": "你已跳过此问题",
+  "Ditto could not skip this question.": "Ditto 无法跳过此问题。",
+  "I'm skipping this question. Don't guess my answers or ask it again.": "我跳过这个问题。请不要猜测我的答案，也不要再次询问。"
 }
