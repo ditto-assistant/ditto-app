@@ -661,6 +661,7 @@ const AddFactForm: Component<{
           <select
             class="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             value={topic()}
+            disabled={saving()}
             onChange={(event) => setTopic(event.currentTarget.value)}
           >
             <For each={props.topics}>
@@ -674,6 +675,7 @@ const AddFactForm: Component<{
           <T>Who or what it's about</T>
           <Input
             value={entity()}
+            readonly={saving()}
             maxlength={60}
             placeholder={t(msg("Me (or: my daughter, my dog, coffee)"))}
             onInput={(event) => setEntity(event.currentTarget.value)}
@@ -685,6 +687,7 @@ const AddFactForm: Component<{
         <Input
           ref={(el) => queueMicrotask(() => el.focus())}
           value={value()}
+          readonly={saving()}
           maxlength={200}
           placeholder={t(msg("For example: Denver"))}
           onInput={(event) => setValue(event.currentTarget.value)}

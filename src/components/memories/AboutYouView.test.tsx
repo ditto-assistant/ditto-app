@@ -301,6 +301,53 @@ describe("AboutYouView", () => {
     )
   })
 
+  it("protects every submitted Add field until the save settles and permits retry", async () => {
+    const pending = Promise.withResolvers<MemoryFact>()
+    state.save.mockReturnValueOnce(pending.promise)
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
+    const form = screen.getByRole("form", { name: "Add something about you" })
+    const topic = within(form).getByLabelText("Topic")
+    const entity = within(form).getByLabelText("Who or what it's about")
+    const value = within(form).getByLabelText("What Ditto should know")
+    fireEvent.change(topic, { target: { value: "home" } })
+    fireEvent.input(entity, { target: { value: "friend" } })
+    fireEvent.input(value, { target: { value: "Boulder" } })
+    flush()
+    fireEvent.submit(form)
+    flush()
+    expect.soft(topic).toBeDisabled()
+    expect.soft(entity).toHaveAttribute("readonly")
+    expect.soft(value).toHaveAttribute("readonly")
+    expect(within(form).getByRole("button", { name: "Cancel" })).toBeDisabled()
+    fireEvent.submit(form)
+    flush()
+    expect(state.save).toHaveBeenCalledTimes(1)
+
+    pending.reject(new Error("offline"))
+    await waitFor(() =>
+      expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled()
+    )
+    expect(topic).toBeEnabled()
+    expect(state.notifyError).toHaveBeenCalledOnce()
+    expect(topic).toHaveValue("home")
+    expect(entity).toHaveValue("friend")
+    expect(value).toHaveValue("Boulder")
+    expect(entity).not.toHaveAttribute("readonly")
+    expect(value).not.toHaveAttribute("readonly")
+    fireEvent.input(value, { target: { value: "Aurora" } })
+    flush()
+    fireEvent.submit(form)
+    flush()
+    await waitFor(() => expect(form).not.toBeInTheDocument())
+    expect(state.save).toHaveBeenLastCalledWith({
+      topic: "home",
+      entity: "friend",
+      value: "Aurora",
+    })
+  })
+
   it("reports a failed change and keeps the fact", async () => {
     state.remove.mockRejectedValue(new Error("boom"))
     mount([fact({})])
