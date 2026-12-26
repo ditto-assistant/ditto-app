@@ -84953,6 +84953,18 @@
     "Simpler email sign-up": {
       "hash": "b41b4616f2431a9c",
       "source": "Simpler email sign-up"
+    },
+    "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.": {
+      "hash": "d1eebc613c986e0a",
+      "source": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message."
+    },
+    "Navigate image previews with the keyboard": {
+      "hash": "3d0f49aee6f70ca4",
+      "source": "Navigate image previews with the keyboard"
+    },
+    "Reach unsent image previews by keyboard": {
+      "hash": "b0712da23bb55b77",
+      "source": "Reach unsent image previews by keyboard"
     }
   }
 }
