@@ -5949,9 +5949,19 @@ export default function SendMessage(props: SendMessageProps) {
       activeSpaceContext()
     )
   })
-  const clearSpaceScopeMention = () => {
+  const clearSpaceScopeMention = (event: MouseEvent) => {
     const scope = visibleSpaceScope()
     if (!scope) return
+    // The chip is about to disappear. A held Enter must not send the draft.
+    if (event.detail === 0 && document.activeElement === event.currentTarget) {
+      ignoreHeldKey()
+      const editor = focusableComposer()
+      if (editor) editor.focus({ preventScroll: true })
+      else if (textAreaRef?.disabled) {
+        // An upload can keep the editor disabled until after the chip unmounts.
+        holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+      }
+    }
     setComposerMentions((current) =>
       current.filter(({ mention }) => mention.type !== "space")
     )
