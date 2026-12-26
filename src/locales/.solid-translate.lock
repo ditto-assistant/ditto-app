@@ -86102,9 +86102,9 @@
       "source": "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain.",
       "hash": "a3ae2e35caae3c55"
     },
-    "When you open or leave app history, keyboard focus now moves to the relevant control in the sidebar so you can continue navigating without losing your place.": {
-      "source": "When you open or leave app history, keyboard focus now moves to the relevant control in the sidebar so you can continue navigating without losing your place.",
-      "hash": "94b5b2b2a1f66639"
+    "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place.": {
+      "source": "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place.",
+      "hash": "523f7970b9e62a6a"
     },
     "When your balance is empty, Ditto now offers a direct way to add credits from the run details and chat card, and tells you why the run couldn’t start.": {
       "source": "When your balance is empty, Ditto now offers a direct way to add credits from the run details and chat card, and tells you why the run couldn’t start.",
@@ -86118,9 +86118,17 @@
       "source": "Write messages your way",
       "hash": "2515ee3fcba5d133"
     },
-    "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place.": {
-      "hash": "523f7970b9e62a6a",
-      "source": "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place."
+    "Keep keyboard focus when opening or leaving app history": {
+      "hash": "55172b316607f7a6",
+      "source": "Keep keyboard focus when opening or leaving app history"
+    },
+    "Keep your place in app history": {
+      "hash": "ea909104a6e82230",
+      "source": "Keep your place in app history"
+    },
+    "Keyboard focus now moves to the appropriate sidebar control when you open or leave app history, so you can continue navigating without losing your place.": {
+      "hash": "529f098ec5a12b4d",
+      "source": "Keyboard focus now moves to the appropriate sidebar control when you open or leave app history, so you can continue navigating without losing your place."
     }
   }
 }
