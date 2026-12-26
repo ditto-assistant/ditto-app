@@ -695,13 +695,13 @@ export default function BotSidebar(props: {
   let atClick = ""
   // A private thread can finish loading long after the scheduled open runs.
   let openGeneration = 0
-  let finishSelection: (() => void) | undefined
+  let selection: ReturnType<typeof beginStudentThreadSelection> | undefined
   let disposed = false
   const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
-    finishSelection?.()
+    selection?.finish()
     // The redirect can settle before the scheduled open, especially on mobile.
     const kg = isStudent() && kgID()
-    finishSelection = kg
+    selection = kg
       ? beginStudentThreadSelection(kg, threads.activeThreadId())
       : undefined
     openGeneration++
@@ -718,7 +718,10 @@ export default function BotSidebar(props: {
       cancelPendingOpen = undefined
       let committed = false
       try {
-        if (navigationState() === atClick) {
+        if (
+          navigationState() === atClick &&
+          (!selection || selection.isCurrent())
+        ) {
           run?.()
           committed = true
         }
@@ -730,7 +733,7 @@ export default function BotSidebar(props: {
           // clears.
           queueMicrotask(() => clearPendingPixelStage(token))
         } else {
-          finishSelection?.()
+          selection?.finish()
           clearPendingPixelStage(token)
           const active = agents().find(isActive)
           announceSidebarBurrowIfSwitching(
@@ -745,7 +748,7 @@ export default function BotSidebar(props: {
   // Any other open from this pane supersedes a pending agent open;
   // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
-    finishSelection?.()
+    selection?.finish()
     openGeneration++
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
@@ -757,7 +760,7 @@ export default function BotSidebar(props: {
   }
   onCleanup(() => {
     disposed = true
-    finishSelection?.()
+    selection?.finish()
     openGeneration++
     cancelPendingOpen?.()
     if (pendingStageToken !== undefined) {
@@ -826,7 +829,7 @@ export default function BotSidebar(props: {
         if (existing) {
           threads.registerThreadMetadata(existing, [agent])
           surfaces.openThread(existing.id)
-          finishSelection?.()
+          selection?.finish()
           props.onNavigate?.()
           if (switchingAgent && focusComposerOnAgentSwitch()) {
             compose?.focusMainInput()
@@ -835,7 +838,7 @@ export default function BotSidebar(props: {
         }
         if (currentKg) {
           const generation = openGeneration
-          const finish = finishSelection
+          const requestSelection = selection
           void ensureStudentPrivateThread(currentKg, agent.id)
             .then((res) => {
               if (disposed || !isStudent() || kgID() !== currentKg) return
@@ -848,6 +851,7 @@ export default function BotSidebar(props: {
               }
               if (
                 generation !== openGeneration ||
+                (requestSelection && !requestSelection.isCurrent()) ||
                 navigationState() !== atClick
               )
                 return
@@ -859,11 +863,11 @@ export default function BotSidebar(props: {
                 compose?.focusMainInput()
               }
             })
-            .finally(finish)
+            .finally(requestSelection?.finish)
           return
         }
       }
-      finishSelection?.()
+      selection?.finish()
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [

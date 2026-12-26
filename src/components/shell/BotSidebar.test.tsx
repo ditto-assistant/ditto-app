@@ -19,6 +19,8 @@ import {
   setChannels,
 } from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
+import StudioRail from "./StudioRail"
+import { ShellNavigationContext } from "./ShellNavigationContext"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import {
@@ -3380,6 +3382,88 @@ describe("BotSidebar", () => {
     )
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
+
+  it.each(["pending", "existing", "repeated", "unmounted"] as const)(
+    "keeps a newer rail selection ahead of an expanded sidebar request (%s)",
+    async (scenario) => {
+      const first = Promise.withResolvers<{ ok: Session }>()
+      const second = Promise.withResolvers<{ ok: Session }>()
+      vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+      if (scenario !== "existing")
+        vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(
+          scenario === "repeated" ? first.promise : second.promise
+        )
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID: "app_test-course_owner",
+        status: "resolved",
+        label: "Test Course",
+        canWrite: false,
+        canChat: true,
+        canAdminister: false,
+        role: "student",
+        isStudent: true,
+        ready: true,
+      }
+      mocks.agents = () => [agent("First"), agent("Second")]
+      if (scenario === "existing") {
+        mocks.sessions = [
+          thread("private-b", {
+            agentId: "Second",
+            kgID: "app_test-course_owner",
+            visibility: "private",
+          }),
+        ]
+        mocks.activeThreadId = "private-b"
+      }
+      if (scenario !== "unmounted")
+        mocks.openThread.mockImplementationOnce((id: string) => {
+          mocks.activeThreadId = id
+        })
+      const expanded = render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "First" }))
+      await Promise.resolve()
+      // Collapsing keeps the expanded pane mounted behind the rail.
+      expanded.container.hidden = true
+      const rail = render(() => (
+        <ShellNavigationContext
+          value={{
+            openSidebar: vi.fn(),
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <StudioRail
+            student
+            studentKgID="app_test-course_owner"
+            account={<button type="button">Account</button>}
+            settingsNav={() => <nav />}
+          />
+        </ShellNavigationContext>
+      ))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: scenario === "repeated" ? "First" : "Second",
+        })
+      )
+      expect(ensureStudentPrivateThread).toHaveBeenCalledTimes(
+        scenario === "existing" ? 1 : 2
+      )
+      if (scenario === "unmounted") rail.unmount()
+      first.resolve({ ok: { id: "private-a" } as Session })
+      await first.promise
+      await Promise.resolve()
+      second.resolve({ ok: { id: "private-b" } as Session })
+      await second.promise
+      if (scenario === "unmounted")
+        expect(mocks.openThread).not.toHaveBeenCalled()
+      else
+        expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith(
+          scenario === "repeated" ? "private-a" : "private-b"
+        )
+    }
+  )
 
   it("ignores a late private thread after a newer agent click", async () => {
     const first = Promise.withResolvers<{ ok: Session }>()

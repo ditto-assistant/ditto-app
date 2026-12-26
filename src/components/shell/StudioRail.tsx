@@ -275,6 +275,9 @@ function RailAgents(props: {
     }
     if (isStudent()) {
       const kg = studentScopeKg(agent)
+      const thread = threads.activeThreadId()
+      const selection = kg ? beginStudentThreadSelection(kg, thread) : undefined
+      finishSelection = selection?.finish
       const existing = findStudentPrivateSessionForAgent(
         agent.id,
         threads.sessions(),
@@ -283,14 +286,12 @@ function RailAgents(props: {
       if (existing) {
         threads.registerThreadMetadata(existing, [agent])
         surfaces.openThread(existing.id)
+        selection?.finish()
         focusAfterSwitch()
         return
       }
-      if (kg) {
+      if (kg && selection) {
         const surface = mainSurface()
-        const thread = threads.activeThreadId()
-        const finish = beginStudentThreadSelection(kg, thread)
-        finishSelection = finish
         void ensureStudentPrivateThread(kg, agent.id)
           .then((res) => {
             if (disposed || !isStudent() || studentScopeKg(agent) !== kg) return
@@ -303,6 +304,7 @@ function RailAgents(props: {
             }
             if (
               generation !== openGeneration ||
+              !selection.isCurrent() ||
               mainSurface() !== surface ||
               threads.activeThreadId() !== thread
             )
@@ -312,7 +314,7 @@ function RailAgents(props: {
             surfaces.openThread(res.ok.id)
             focusAfterSwitch()
           })
-          .finally(finish)
+          .finally(selection.finish)
         return
       }
     }

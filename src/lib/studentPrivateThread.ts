@@ -23,8 +23,12 @@ export function beginStudentThreadSelection(
 ) {
   const pending = { kgID, thread }
   setSelection(pending)
-  return () => {
-    setSelection((current) => (current === pending ? null : current))
+  // The expanded sidebar stays mounted when the rail opens. Both layouts
+  // must agree on the winning click even before either request completes.
+  return {
+    isCurrent: () => selection() === pending,
+    finish: () =>
+      setSelection((current) => (current === pending ? null : current)),
   }
 }
 
