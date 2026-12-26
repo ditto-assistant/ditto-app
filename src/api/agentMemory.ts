@@ -11,9 +11,25 @@ export const AgentMemoryTopicSchema = z.object({
 })
 export type AgentMemoryTopic = z.infer<typeof AgentMemoryTopicSchema>
 
+export const AgentMemoryGroupSchema = z.object({
+  /** Its biggest topic. Empty for topics that fit no other group. */
+  name: z.string(),
+  /** Most memories first. */
+  topicIds: z.array(z.string()),
+  /** How many memories are about both topics, most first. */
+  links: z
+    .array(z.object({ a: z.string(), b: z.string(), count: z.number() }))
+    .default([]),
+  /** Memories about any topic in the group. */
+  count: z.number(),
+})
+export type AgentMemoryGroup = z.infer<typeof AgentMemoryGroupSchema>
+
 export const AgentMemoryOverviewSchema = z.object({
   /** Most memories first. */
   topics: z.array(AgentMemoryTopicSchema).default([]),
+  /** Topics that come up together, biggest group first. */
+  groups: z.array(AgentMemoryGroupSchema).default([]),
   total: z.number().default(0),
   /** Memories no other custom agent can recall. The rest are shared. */
   privateTotal: z.number().default(0),
@@ -33,7 +49,6 @@ export const AgentMemoryListSchema = z.object({
   /** Newest first, capped by the server. */
   memories: z.array(AgentMemoryItemSchema).default([]),
   /** Topics these memories are also about. */
-  related: z.array(AgentMemoryTopicSchema).default([]),
   /** A search that did not reach the agent's oldest memories. */
   partial: z.boolean().default(false),
 })
@@ -58,10 +73,10 @@ export function agentMemoryUrl(
 export function agentMemoriesUrl(
   agentId: string,
   kgId: string | undefined,
-  filter: { subjectId?: string; q?: string }
+  filter: { subjectIds?: readonly string[]; q?: string }
 ): string {
   const params = new URLSearchParams(kgId ? { kg: kgId } : {})
-  if (filter.subjectId) params.set("subjectId", filter.subjectId)
+  for (const id of filter.subjectIds ?? []) params.append("subjectId", id)
   if (filter.q) params.set("q", filter.q)
   return agentUrl(agentId, "memories", params)
 }

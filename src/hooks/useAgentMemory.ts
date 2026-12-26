@@ -25,18 +25,18 @@ export function useAgentMemory(
   })
 }
 
-/** One agent's memories about a topic, or matching a search. */
+/** One agent's memories about any of some topics, or matching a search. */
 export function useAgentMemories(
   agentId: Accessor<string>,
   kgId: Accessor<string | undefined>,
-  filter: Accessor<{ subjectId?: string; q?: string }>
+  filter: Accessor<{ subjectIds?: readonly string[]; q?: string }>
 ) {
   return useDittoQuery({
     queryKey: () => [
       "agentMemories",
       agentId(),
       kgId(),
-      filter().subjectId ?? "",
+      filter().subjectIds?.join() ?? "",
       filter().q ?? "",
     ],
     url: () => agentMemoriesUrl(agentId(), kgId(), filter()),
@@ -44,7 +44,7 @@ export function useAgentMemories(
     enabled: () =>
       !!agentId() &&
       kgId() !== undefined &&
-      !!(filter().subjectId || filter().q),
+      !!(filter().subjectIds?.length || filter().q),
     retry: false,
     staleTime: STALE_MS,
   })

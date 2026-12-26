@@ -19,6 +19,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 const solar = { id: "s1", name: "Solar", description: "Roof array.", count: 60 }
 const tariffs = { id: "s2", name: "Tariffs", description: "", count: 3 }
+const warranty = { id: "s3", name: "Warranty", description: "", count: 1 }
 const memory = {
   id: "m1",
   title: "Panel count",
@@ -30,7 +31,20 @@ let overview: object
 let urls: string[]
 
 beforeEach(() => {
-  overview = { topics: [solar, tariffs], total: 63, privateTotal: 4 }
+  overview = {
+    topics: [solar, tariffs, warranty],
+    groups: [
+      {
+        name: "Solar",
+        topicIds: ["s1", "s2"],
+        links: [{ a: "s1", b: "s2", count: 3 }],
+        count: 61,
+      },
+      { name: "", topicIds: ["s3"], links: [], count: 1 },
+    ],
+    total: 63,
+    privateTotal: 4,
+  }
   urls = []
   mocks.kgId = ""
   // The cloud needs a size to lay out in; jsdom reports none.
@@ -41,11 +55,15 @@ beforeEach(() => {
     const url = typeof input === "string" ? input : String(input.url)
     urls.push(url)
     if (url.includes("/memory")) return overview
+    if (url.endsWith("memories?subjectId=s2"))
+      return {
+        memories: [{ ...memory, id: "m2", title: "Night rate" }],
+        partial: false,
+      }
     if (url.includes("subjectId="))
-      return { memories: [memory], related: [tariffs], partial: false }
+      return { memories: [memory], partial: false }
     return {
       memories: url.includes("q=panel") ? [memory] : [],
-      related: [],
       partial: false,
     }
   })
@@ -87,27 +105,63 @@ describe("AgentMemoryView", () => {
     }
   })
 
-  it("opens a topic from the cloud and comes back to it", async () => {
+  it("opens a group, follows one topic in it and comes back", async () => {
     mountView()
-    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 60/ }))
+    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
     expect(await screen.findByText("Panel count")).toBeTruthy()
-    expect(screen.getByRole("heading", { name: "Solar" })).toBeTruthy()
-    expect(screen.getByText("Latest 1 of 60 memories")).toBeTruthy()
+    expect(screen.getByText("Latest 1 of 61 memories")).toBeTruthy()
     expect(screen.getByText("Private")).toBeTruthy()
     expect(
-      urls.some((url) => url.includes("agent%201/memories?subjectId=s1"))
+      urls.some((url) =>
+        url.includes("agent%201/memories?subjectId=s1&subjectId=s2")
+      )
     ).toBe(true)
 
-    fireEvent.click(screen.getByRole("button", { name: "Tariffs" }))
+    const tariffsDot = screen.getByRole("button", {
+      name: "Tariffs, 3 memories",
+    })
+    fireEvent.click(tariffsDot)
     expect(await screen.findByRole("heading", { name: "Tariffs" })).toBeTruthy()
+    expect(tariffsDot.getAttribute("aria-pressed")).toBe("true")
+    expect(await screen.findByText("Night rate")).toBeTruthy()
+    expect(screen.queryByText("Panel count")).toBeNull()
+    fireEvent.click(tariffsDot)
+    expect(
+      await screen.findByRole("heading", { name: "Memories" })
+    ).toBeTruthy()
+    expect(await screen.findByText("Panel count")).toBeTruthy()
+    expect(screen.queryByText("Night rate")).toBeNull()
+
+    // Leaving from a topic must not keep its list for the group.
+    fireEvent.click(tariffsDot)
+    expect(await screen.findByText("Night rate")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    fireEvent.click(await screen.findByRole("button", { name: /^Solar, 61/ }))
+    expect(await screen.findByText("Panel count")).toBeTruthy()
+    expect(screen.queryByText("Night rate")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }))
     expect(
-      await screen.findByRole("button", { name: /^Solar, 60/ })
+      await screen.findByRole("button", { name: /^Solar, 61/ })
     ).toBeTruthy()
     expect(onBack).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Back" }))
     expect(onBack).toHaveBeenCalledOnce()
+  })
+
+  it("opens a topic found by search inside its group", async () => {
+    mountView()
+    expect(
+      await screen.findByRole("button", { name: "Other subjects, 1 memory" })
+    ).toBeTruthy()
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "warr" },
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "Warranty" }))
+    expect(
+      await screen.findByRole("heading", { name: "Other subjects" })
+    ).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Warranty" })).toBeTruthy()
   })
 
   it("searches memories and says when there is nothing", async () => {
@@ -121,12 +175,12 @@ describe("AgentMemoryView", () => {
     ).toBeTruthy()
     fireEvent.input(input, { target: { value: "" } })
     expect(
-      await screen.findByRole("button", { name: /^Solar, 60/ })
+      await screen.findByRole("button", { name: /^Solar, 61/ })
     ).toBeTruthy()
   })
 
   it("explains an empty memory instead of drawing a cloud", async () => {
-    overview = { topics: [], total: 0, privateTotal: 0 }
+    overview = { topics: [], groups: [], total: 0, privateTotal: 0 }
     mountView()
     expect(await screen.findByText("Nothing here yet")).toBeTruthy()
     expect(screen.queryByRole("searchbox")).toBeNull()
@@ -137,16 +191,16 @@ describe("AgentMemoryView", () => {
     mountView()
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
     expect(
-      await screen.findByRole("button", { name: /^Solar, 60/ })
+      await screen.findByRole("button", { name: /^Solar, 61/ })
     ).toBeTruthy()
   })
 })
 
 describe("AgentMemoryRow", () => {
-  it("names the top topics and opens the memory", async () => {
+  it("names the main topics and opens the memory", async () => {
     const onOpen = vi.fn()
     mount(() => <AgentMemoryRow agentId="a" onOpen={onOpen} />)
-    expect(await screen.findByText("Solar, Tariffs")).toBeTruthy()
+    expect(await screen.findByText("Solar")).toBeTruthy()
     fireEvent.click(screen.getByRole("button"))
     expect(onOpen).toHaveBeenCalledOnce()
   })

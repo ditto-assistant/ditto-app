@@ -10,7 +10,7 @@ const PREVIEW_TOPICS = 3
 
 /**
  * The one line about an agent's memory in chat details. It names the agent's
- * top topics and opens the rest.
+ * main topics and opens the rest.
  */
 export default function AgentMemoryRow(props: {
   agentId: string
@@ -24,9 +24,10 @@ export default function AgentMemoryRow(props: {
     const data = overview()
     if (!data) return ""
     if (!data.total) return t(msg("Nothing yet"))
-    return data.topics
+    return data.groups
+      .map((group) => group.name)
+      .filter(Boolean)
       .slice(0, PREVIEW_TOPICS)
-      .map((topic) => topic.name)
       .join(", ")
   }
   return (
