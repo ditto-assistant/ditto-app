@@ -38,6 +38,8 @@ export function AgentActivityNote(props: {
   /** Who the traffic came from: "Agent message via MCP", "Saved to memory by Codex". */
   label: string
   preview: string
+  /** A notice Ditto posted, which is not a saved memory. */
+  notice?: boolean
   pairId: string
   /** The exchange is still streaming in. */
   live?: boolean
@@ -64,7 +66,9 @@ export function AgentActivityNote(props: {
       ? t(msg("Open the Discord event"))
       : props.kind === "exchange"
         ? t(msg("Open the exchange"))
-        : t(msg("Open the saved memory"))
+        : props.notice
+          ? t(msg("Open the notification"))
+          : t(msg("Open the saved memory"))
   return (
     <div
       class="agent-activity-note"
@@ -167,10 +171,20 @@ export function AgentActivityNote(props: {
                   <Show
                     when={props.kind === "exchange"}
                     fallback={
-                      <T>
-                        This was saved to memory from outside this conversation,
-                        so it is kept out of the chat.
-                      </T>
+                      <Show
+                        when={props.notice}
+                        fallback={
+                          <T>
+                            This was saved to memory from outside this
+                            conversation, so it is kept out of the chat.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Ditto posted this to let you know. It isn't part of
+                          your conversation.
+                        </T>
+                      </Show>
                     }
                   >
                     <T>

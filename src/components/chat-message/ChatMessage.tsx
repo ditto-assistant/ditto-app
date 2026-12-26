@@ -1,7 +1,7 @@
 import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
-import { agentSaveSourceLabel } from "@/lib/memory-utils"
+import { agentSaveSourceLabel, isDittoNotice } from "@/lib/memory-utils"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
@@ -932,9 +932,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             !props.isUser
               ? t(msg("Ditto assistant message"))
               : isAgentMemory()
-                ? t(msg("Saved to memory by {{agent}}"), {
-                    agent: agentMemorySourceLabel(),
-                  })
+                ? isDittoNotice({ source: props.source })
+                  ? t(msg("Notification from Ditto"))
+                  : t(msg("Saved to memory by {{agent}}"), {
+                      agent: agentMemorySourceLabel(),
+                    })
                 : senderIdentity()?.resolved
                   ? t(msg("Message from {{name}}"), {
                       name: senderIdentity()!.label,
@@ -1243,10 +1245,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           class="shrink-0 text-sky-600 dark:text-sky-400"
                         />
                         <span class="text-xs font-medium text-sky-600 dark:text-sky-400">
-                          <T>
-                            Saved to memory by{" "}
-                            <Var>{agentMemorySourceLabel()}</Var>
-                          </T>
+                          <Show
+                            when={isDittoNotice({ source: props.source })}
+                            fallback={
+                              <T>
+                                Saved to memory by{" "}
+                                <Var>{agentMemorySourceLabel()}</Var>
+                              </T>
+                            }
+                          >
+                            <T>Notification from Ditto</T>
+                          </Show>
                         </span>
                       </div>
                     </Show>

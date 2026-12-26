@@ -68,9 +68,30 @@ const hasUnsettledCard = (output: readonly ContentV2[] | undefined) =>
       )
   )
 
-/** One line of text for the note: whitespace folded, clipped. */
+/**
+ * Strip lightweight markdown syntax for a clean single-line preview without
+ * altering the underlying message text or mangling snake_case identifiers.
+ */
+const stripPreviewMarkdown = (raw: string): string =>
+  raw
+    .replace(/^```[^\n]*$/gm, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/(^|[^\w])__([^_]+)__(?=[^\w]|$)/g, "$1$2")
+    // Emphasis hugs its words, so the signs in "2 * 3 * 4" stay.
+    .replace(/(^|[^\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?=[^\w]|$)/g, "$1$2")
+    .replace(/(^|[^\w])_([^_]+)_(?=[^\w]|$)/g, "$1$2")
+
+/** One line of plain text for a preview: markdown marks dropped, whitespace
+ * folded, clipped. */
 export const agentActivityPreview = (text: string) => {
-  const line = text.replace(/\s+/g, " ").trim()
+  const line = stripPreviewMarkdown(text).replace(/\s+/g, " ").trim()
   // Clip by code point so an emoji is never split into a lone surrogate.
   const chars = Array.from(line)
   return chars.length > PREVIEW_LENGTH
