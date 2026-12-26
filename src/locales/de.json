@@ -21236,5 +21236,13 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "{{name}}'s memory": "Gedächtnis von {{name}}",
+  "Search what it remembers": "Durchsuche, was es sich merkt",
+  "Often comes up with": "Kommt oft zusammen vor mit",
+  "Latest {{shown}} of {{count}} memories": "Neueste {{shown}} von {{count}} Erinnerungen",
+  "{{name}} doesn't remember anything about that.": "{{name}} erinnert sich an nichts dazu.",
+  "Only recent memories were searched.": "Es wurden nur neuere Erinnerungen durchsucht.",
+  "What you tell {{name}} from now on shows up here.": "Was du {{name}} ab jetzt erzählst, erscheint hier.",
+  "{{count}} private": "{{count}} privat"
 }

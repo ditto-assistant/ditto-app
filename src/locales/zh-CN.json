@@ -21236,5 +21236,13 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "{{name}}'s memory": "{{name}} 的记忆",
+  "Search what it remembers": "搜索它记住的内容",
+  "Often comes up with": "经常一起出现的主题",
+  "Latest {{shown}} of {{count}} memories": "{{count}} 条记忆中的最新 {{shown}} 条",
+  "{{name}} doesn't remember anything about that.": "{{name}} 不记得与此有关的任何内容。",
+  "Only recent memories were searched.": "仅搜索了最近的记忆。",
+  "What you tell {{name}} from now on shows up here.": "从现在起你告诉 {{name}} 的内容会显示在这里。",
+  "{{count}} private": "{{count}} 条私密"
 }
