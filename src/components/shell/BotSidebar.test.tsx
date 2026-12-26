@@ -1784,6 +1784,63 @@ describe("BotSidebar", () => {
 
   it.each([
     "desktop",
+    "phone",
+    "pointer",
+    "moved",
+    "hidden",
+    "inert",
+    "switched",
+    "unmount",
+  ])(
+    "enters agent history from All chats with keyboard focus (%s)",
+    async (scenario) => {
+      const phone = scenario === "phone"
+      const view = render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={phone} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+      ops.focus()
+      if (phone) fireEvent.keyDown(ops, { key: "F10", shiftKey: true })
+      else fireEvent.contextMenu(ops)
+      flush()
+      const menu = screen.getByRole("menu")
+      const all = screen.getByRole("menuitem", { name: "All chats" })
+      if (scenario === "pointer") fireEvent.click(all, { detail: 1 })
+      else {
+        for (const _item of screen.getAllByRole("menuitem")) {
+          fireEvent.keyDown(menu, { key: "ArrowDown" })
+          flush()
+          if (menu.getAttribute("aria-activedescendant") === all.id) break
+        }
+        expect(menu).toHaveAttribute("aria-activedescendant", all.id)
+        fireEvent.keyDown(menu, { key: phone ? " " : "Enter" })
+      }
+      flush()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      const other = document.createElement("button")
+      view.container.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "hidden" || scenario === "inert")
+        view.container.setAttribute(scenario, "")
+      if (scenario === "switched") {
+        setSidebarDrill({ kind: "agent", agent: agent("another") })
+        flush()
+      }
+      if (scenario === "unmount") view.unmount()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "desktop" || phone) expect(back).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "desktop",
     "phone pin",
     "missing",
     "moved",
