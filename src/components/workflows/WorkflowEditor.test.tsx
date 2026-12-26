@@ -2200,6 +2200,41 @@ describe("the editor opened on a draft from a chat", () => {
     ).toHaveValue("Repo")
   })
 
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])(
+    "keeps the workflow title editable on IME $key ($keyCode)",
+    async (keys) => {
+      renderFromChat()
+      fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+      flush()
+      await Promise.resolve()
+      const field = screen.getByLabelText("Workflow name")
+      fireEvent.input(field, { target: { value: "週報" } })
+      flush()
+      // Reproduce the Settings Escape shortcut outside the editor.
+      const blurOnEscape = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && !event.defaultPrevented) field.blur()
+      }
+      window.addEventListener("keydown", blurOnEscape)
+      try {
+        expect(fireEvent.keyDown(field, keys)).toBe(true)
+      } finally {
+        window.removeEventListener("keydown", blurOnEscape)
+      }
+      flush()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("週報")
+      fireEvent.keyDown(field, { key: keys.key })
+      flush()
+      const name = keys.key === "Enter" ? "週報" : "Weekly PR digest"
+      expect(screen.getByRole("heading", { name })).toBeVisible()
+    }
+  )
+
   it("renames the workflow from its title", async () => {
     renderFromChat()
     fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))

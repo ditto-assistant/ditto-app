@@ -3117,6 +3117,11 @@ export const WorkflowEditor: Component<{
                     })
                   }}
                   onKeyDown={(e) => {
+                    if (e.isComposing || e.keyCode === 229) {
+                      // Settings would blur the field on Escape and commit the draft.
+                      if (e.key === "Escape") e.stopPropagation()
+                      return
+                    }
                     if (e.key === "Enter") {
                       e.preventDefault()
                       finishRename(true)
