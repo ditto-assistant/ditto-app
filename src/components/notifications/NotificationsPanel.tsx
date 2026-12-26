@@ -711,9 +711,11 @@ export const NotificationList: Component<{
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<
-    string | null
-  >(null)
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<{
+    id: string
+    revision: number
+    needsOnly: boolean
+  } | null>(null)
   // The error entry whose detail is open. One at a time, so the list stays a
   // list rather than a wall of expanded panels.
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
@@ -780,7 +782,11 @@ export const NotificationList: Component<{
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingWorkspaceEntry(entry.id)
+      setPendingWorkspaceEntry({
+        id: entry.id,
+        revision: getNotificationScopeRevision(),
+        needsOnly: !!props.needsOnly,
+      })
       return
     }
     // A stale workspace should leave a workflow's inline answer available.
@@ -983,17 +989,25 @@ export const NotificationList: Component<{
     }
   )
 
-  // Gated on `active` too, so a close that lands in the same flush as the
-  // directory settling cannot activate the row behind a closed drawer.
+  // All and Needs you share this list. Cancel as soon as the selected row
+  // leaves its tab or group, even if the directory settles in the same flush.
   createEffect(
-    () =>
-      props.active === false || workspaceDirectory.isPending()
-        ? null
-        : pendingWorkspaceEntry(),
-    (id) => {
-      if (!id) return
+    () => {
+      const pending = pendingWorkspaceEntry()
+      if (!pending) return
+      const current = rows().find((row) => row.id === pending.id)
+      if (
+        !current ||
+        props.active === false ||
+        !!props.needsOnly !== pending.needsOnly ||
+        getNotificationScopeRevision() !== pending.revision
+      )
+        return null
+      if (!workspaceDirectory.isPending()) return current
+    },
+    (current) => {
+      if (current === undefined) return
       setPendingWorkspaceEntry(null)
-      const current = getNotification(id)
       if (current) activate(current)
     }
   )
@@ -1078,12 +1092,16 @@ export const NotificationList: Component<{
                     entry().error ? (expanded() ? "true" : "false") : undefined
                   }
                   aria-controls={expanded() ? detailId : undefined}
-                  onClick={() =>
-                    entry().action === "apply_update" ||
-                    entry().kind === "tool_approval"
-                      ? markNotificationSeen(entry().id)
-                      : activate(entry())
-                  }
+                  onClick={() => {
+                    if (revision !== getNotificationScopeRevision()) return
+                    setPendingWorkspaceEntry(null)
+                    if (
+                      entry().action === "apply_update" ||
+                      entry().kind === "tool_approval"
+                    )
+                      markNotificationSeen(entry().id)
+                    else activate(entry())
+                  }}
                 >
                   <span class="notification-icon" aria-hidden="true">
                     <Dynamic

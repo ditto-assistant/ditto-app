@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
   toastInfo: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
-  workspacePending: false,
+  workspacePending: (): boolean => false,
   workspaceError: null as Error | null,
 }))
 
@@ -67,7 +67,7 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: mocks.activeWorkspace,
     error: () => mocks.workspaceError,
-    isPending: () => mocks.workspacePending,
+    isPending: () => mocks.workspacePending(),
     workspaces: mocks.workspaces,
     selectWorkspace: mocks.selectWorkspace,
   }),
@@ -97,7 +97,7 @@ describe("V2 notification navigation", () => {
     vi.unstubAllGlobals()
     resetNotificationsForTest()
     flush()
-    mocks.workspacePending = false
+    mocks.workspacePending = () => false
     mocks.workspaceError = null
     vi.clearAllMocks()
   })
@@ -324,7 +324,7 @@ describe("V2 notification navigation", () => {
       taskTarget,
       href: "/agents?job=shared-job",
     })
-    mocks.workspacePending = true
+    mocks.workspacePending = () => true
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
     render(() => <NotificationList />)
@@ -336,6 +336,117 @@ describe("V2 notification navigation", () => {
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
     expect(mocks.requestAgentTask).not.toHaveBeenCalled()
     expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+  })
+
+  function queueWorkspaceTask() {
+    const [pending, setPending] = createSignal(true)
+    const [needsOnly, setNeedsOnly] = createSignal(false)
+    mocks.workspacePending = pending
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    const taskTarget = {
+      jobId: "queued",
+      userId: "sim-user-001",
+      kgID: "graph-b",
+    }
+    upsertNotification({
+      id: "srv:queued",
+      serverId: "queued",
+      groupKey: "task-updates",
+      kind: "agent_job",
+      title: "Queued task",
+      body: "Task finished.",
+      timestamp: Date.now(),
+      taskTarget,
+    })
+    render(() => <NotificationList needsOnly={needsOnly()} />)
+    fireEvent.click(screen.getByText("Queued task"))
+    flush()
+    expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+    return {
+      setNeedsOnly,
+      taskTarget,
+      settle: () => {
+        setPending(false)
+        flush()
+      },
+    }
+  }
+
+  it.each(["same flush", "away and back"])(
+    "cancels a queued task when switching notification tabs (%s)",
+    (mode) => {
+      const { setNeedsOnly, settle } = queueWorkspaceTask()
+      setNeedsOnly(true)
+      if (mode === "away and back") {
+        flush()
+        setNeedsOnly(false)
+        flush()
+      }
+      settle()
+      expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+      expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps a newer error open instead of navigating to a queued task", () => {
+    upsertNotification({
+      id: "local:error",
+      kind: "error",
+      title: "Update failed",
+      body: "Try again",
+      timestamp: Date.now(),
+      error: {
+        ref: "fixture",
+        code: "failed",
+        where: "Tasks",
+        status: 500,
+        reportable: false,
+        retryable: false,
+      },
+    })
+    const { settle } = queueWorkspaceTask()
+    const error = screen.getByRole("button", {
+      name: /Update failed/,
+      expanded: false,
+    })
+    fireEvent.click(error)
+    flush()
+    expect(error).toHaveAttribute("aria-expanded", "true")
+    settle()
+    expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+  })
+
+  it.each(["regroup", "switch accounts"])(
+    "does not replay a queued task after notifications %s",
+    (action) => {
+      const { settle, taskTarget } = queueWorkspaceTask()
+      const switched = action === "switch accounts"
+      if (switched) setNotificationScope("other")
+      upsertNotification({
+        id: switched ? "srv:queued" : "srv:newer",
+        serverId: switched ? "queued" : "newer",
+        groupKey: "task-updates",
+        kind: "agent_job",
+        title: "New task",
+        body: "",
+        timestamp: Date.now() + 1000,
+        taskTarget: { ...taskTarget, jobId: "other" },
+      })
+      settle()
+      expect(screen.queryByText("Queued task")).toBeNull()
+      expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+      expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    }
+  )
+
+  it("retries a queued task once if its row is still selected", () => {
+    const { settle, taskTarget } = queueWorkspaceTask()
+    settle()
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(sharedWorkspace)
+    expect(mocks.requestAgentTask).toHaveBeenCalledTimes(1)
+    expect(mocks.requestAgentTask).toHaveBeenCalledWith(taskTarget)
   })
 
   it("opens file suggestions in their graph without applying them", async () => {
@@ -383,7 +494,7 @@ describe("V2 notification navigation", () => {
       timestamp: Date.now(),
       fileSuggestionTarget: target,
     })
-    mocks.workspacePending = true
+    mocks.workspacePending = () => true
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
     render(() => <NotificationList />)
@@ -562,7 +673,7 @@ describe("V2 notification navigation", () => {
       timestamp: Date.now(),
       thread,
     })
-    mocks.workspacePending = true
+    mocks.workspacePending = () => true
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
     render(() => <NotificationList />)
