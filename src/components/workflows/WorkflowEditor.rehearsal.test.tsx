@@ -85,6 +85,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),

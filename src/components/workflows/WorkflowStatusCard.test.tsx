@@ -133,6 +133,26 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("WorkflowStatusCard", () => {
+  it.each([
+    ["main", "Main Agent", "Ditto"],
+    ["main:app_team_u1", "Main Ditto", "Ditto"],
+    ["main", "Charles", "Charles"],
+    ["agent-triage", "Triage Agent", "Triage Agent"],
+  ])("names owner %s (%s) as %s", async (agentId, name, label) => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      owner: { ...sampleStatus.owner, agentId, name },
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(
+      (await screen.findByTestId("workflow-status-owner-link")).textContent
+    ).toBe(label)
+  })
+
   it("renders owner, routing, woke last run, pending approvals, and recent failures via real QueryClient", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

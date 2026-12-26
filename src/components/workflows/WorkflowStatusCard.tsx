@@ -9,6 +9,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { cn } from "@/lib/utils"
 import {
   cardBox,
@@ -55,7 +56,12 @@ export const WorkflowStatusCard: Component<{
     <Show when={statusQuery.isSuccess && statusQuery.data}>
       {(status) => {
         const s = () => status()
-        const ownerName = () => s().owner.name?.trim() || t(msg("Main Agent"))
+        const ownerName = () => {
+          const { agentId, name } = s().owner
+          return name?.trim() && !isMainAgentID(agentId)
+            ? name.trim()
+            : mainAgentVisibleName(name, t(msg("Ditto")))
+        }
         const ownerThreadId = () => s().owner.mainThreadId?.trim() || "main"
         const destLabel = () =>
           s().routing.destination.label?.trim() ||
