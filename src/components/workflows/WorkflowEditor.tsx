@@ -1542,10 +1542,21 @@ export const WorkflowEditor: Component<{
     const spec = recipeSpec()
     return spec ? rehearsalKey(spec) : ""
   })
+  // Everything said about a try is about the draft that is on screen. When a
+  // fix came back and hasn't been taken, that is the first try; the result's
+  // own status, steps, held and limits are the fixed draft's (see fixTry).
+  const reportsFirstTry = () => {
+    const r = rehearsal.result()
+    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
+  }
+  const shownTry = () => {
+    const r = rehearsal.result()
+    return reportsFirstTry() ? r!.firstTry! : r
+  }
   // What each block of the outline came back with, once the workflow as it
   // stands has been tried. A change since the try says nothing about it.
   const triedResult = createMemo(() => {
-    const r = rehearsal.result()
+    const r = shownTry()
     if (!r || rehearsal.phase() !== "done") return undefined
     if (rehearsal.triedKey() !== currentKey()) return undefined
     const names = (recipeSpec()?.steps ?? []).map((s) => s.name ?? "")
@@ -1693,26 +1704,17 @@ export const WorkflowEditor: Component<{
   const stepChanged = (i: number) => !!usedFix()?.changed.includes(i)
 
   const verdict = (status: string): RehearsalView["status"] =>
-    status === "passed" || status === "partial" || status === "failed"
+    status === "running" ||
+    status === "passed" ||
+    status === "partial" ||
+    status === "failed"
       ? status
       : "partial"
-  // What the status line reports: the try of the draft that is on screen.
-  // When a fix came back and hasn't been taken, that is the first try; the
-  // result's own status and steps are the fixed draft's (see fixTry).
-  const reportsFirstTry = () => {
-    const r = rehearsal.result()
-    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
-  }
   const tryView = createMemo((): RehearsalView | undefined => {
-    const r = rehearsal.result()
-    if (!r) return undefined
-    if (reportsFirstTry())
-      return {
-        status: verdict(r.firstTry!.status),
-        summary: r.firstTry!.summary,
-        steps: r.firstTry!.steps ?? [],
-      }
-    return { status: r.status, summary: r.summary, steps: r.steps }
+    const r = shownTry()
+    return r
+      ? { status: verdict(r.status), summary: r.summary, steps: r.steps }
+      : undefined
   })
   // What the fix on offer did when Ditto tried it, for "Show what happened".
   const fixTry = () => {
@@ -3175,8 +3177,8 @@ export const WorkflowEditor: Component<{
             <RehearsalStatus
               phase={rehearsal.phase()}
               view={tryView()}
-              held={rehearsal.result()?.held}
-              limits={rehearsal.result()?.limits}
+              held={shownTry()?.held}
+              limits={shownTry()?.limits}
               stale={tryStale()}
               fix={
                 offeredFix()
