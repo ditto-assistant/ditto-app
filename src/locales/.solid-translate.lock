@@ -85521,6 +85521,18 @@
     "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft.": {
       "hash": "a7624a039879f6ca",
       "source": "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft."
+    },
+    "Find clearer wording across To-dos": {
+      "hash": "2f9598a8ad90e625",
+      "source": "Find clearer wording across To-dos"
+    },
+    "The To-dos page now consistently calls each item a to-do, making task labels clearer throughout the page.": {
+      "hash": "5771d05e7c8700e4",
+      "source": "The To-dos page now consistently calls each item a to-do, making task labels clearer throughout the page."
+    },
+    "Use consistent to-do language": {
+      "hash": "1e42c922fe1287c9",
+      "source": "Use consistent to-do language"
     }
   }
 }
