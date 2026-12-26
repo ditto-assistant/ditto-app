@@ -85205,6 +85205,102 @@
     "Ditto used {{credits}} to draft this.": {
       "hash": "871aee9e13866fe0",
       "source": "Ditto used {{credits}} to draft this."
+    },
+    "Agent avatars now reflect the active Space, even when an agent’s directory entry omits its Space. The sidebar and Studio Rail also show agent expressions and Working labels consistently.": {
+      "source": "Agent avatars now reflect the active Space, even when an agent’s directory entry omits its Space. The sidebar and Studio Rail also show agent expressions and Working labels consistently.",
+      "hash": "c7586c1ff7649510"
+    },
+    "Cancel a recording when you switch chats": {
+      "source": "Cancel a recording when you switch chats",
+      "hash": "4e33a0a023a32080"
+    },
+    "Explore connections between memory topics": {
+      "source": "Explore connections between memory topics",
+      "hash": "c989e59adb8e6167"
+    },
+    "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.": {
+      "source": "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.",
+      "hash": "57becf5a669a9a01"
+    },
+    "Keep agent status in sync": {
+      "source": "Keep agent status in sync",
+      "hash": "0c70d213f5d8918d"
+    },
+    "Keep each review tied to the same attempt": {
+      "source": "Keep each review tied to the same attempt",
+      "hash": "c61cc755b4926040"
+    },
+    "Keep voice recordings in their conversation": {
+      "source": "Keep voice recordings in their conversation",
+      "hash": "e4fd6ccaae0f1602"
+    },
+    "Navigate Tool access with your keyboard": {
+      "source": "Navigate Tool access with your keyboard",
+      "hash": "e191b358e5a3ddce"
+    },
+    "Review workflow fixes with consistent results": {
+      "source": "Review workflow fixes with consistent results",
+      "hash": "1fbbb15adf481168"
+    },
+    "See the right avatar expression and working status": {
+      "source": "See the right avatar expression and working status",
+      "hash": "89a8298dd2bf48d7"
+    },
+    "See which topics come up together": {
+      "source": "See which topics come up together",
+      "hash": "b65209be97aba97d"
+    },
+    "See who owns each workflow": {
+      "source": "See who owns each workflow",
+      "hash": "44ac7f4ea08ce30e"
+    },
+    "See workflow costs in credits": {
+      "source": "See workflow costs in credits",
+      "hash": "9f3600d2c4def054"
+    },
+    "Switch access options without a mouse": {
+      "source": "Switch access options without a mouse",
+      "hash": "8776b93df5d11b39"
+    },
+    "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.": {
+      "source": "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.",
+      "hash": "3dfafba7850d5fde"
+    },
+    "Understand workflow costs and credits": {
+      "source": "Understand workflow costs and credits",
+      "hash": "47dce6f73f4c9872"
+    },
+    "Use familiar names in workflow details": {
+      "source": "Use familiar names in workflow details",
+      "hash": "8519e1be696ce028"
+    },
+    "Use the arrow keys to move between All tools and Limited access, or Home and End to jump to either option. Keyboard focus follows your selection.": {
+      "source": "Use the arrow keys to move between All tools and Limited access, or Home and End to jump to either option. Keyboard focus follows your selection.",
+      "hash": "3d2f876d428af80f"
+    },
+    "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.": {
+      "source": "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.",
+      "hash": "aa790968a54f44c0"
+    },
+    "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.": {
+      "source": "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.",
+      "hash": "7021aaecf16fc259"
+    },
+    "Workflow setup and status cards now identify owners by the names used elsewhere in the app. The main agent appears as Ditto, and the app uses an unlisted owner’s name instead of an outdated label or raw ID.": {
+      "source": "Workflow setup and status cards now identify owners by the names used elsewhere in the app. The main agent appears as Ditto, and the app uses an unlisted owner’s name instead of an outdated label or raw ID.",
+      "hash": "d3bbb3a6d9a28389"
+    },
+    "Find every connection that needs attention": {
+      "hash": "9226977b40f21d87",
+      "source": "Find every connection that needs attention"
+    },
+    "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them.": {
+      "hash": "4910240667d0160d",
+      "source": "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them."
+    },
+    "Include Google Workspace in Needs attention": {
+      "hash": "5e871c13abd6befe",
+      "source": "Include Google Workspace in Needs attention"
     }
   }
 }

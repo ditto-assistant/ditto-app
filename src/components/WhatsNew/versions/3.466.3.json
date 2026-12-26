@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See who owns each workflow",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use familiar names in workflow details",
+          "description": "Workflow setup and status cards now identify owners by the names used elsewhere in the app. The main agent appears as Ditto, and the app uses an unlisted owner’s name instead of an outdated label or raw ID."
+        }
+      ]
+    }
+  ]
+}
