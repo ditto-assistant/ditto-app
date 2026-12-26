@@ -952,6 +952,7 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     session: Session,
     options?: {
+      beforeArchive?: () => () => void
       isMain?: boolean
       onOpen?: () => void
       onNavigate?: () => void
@@ -997,6 +998,7 @@ export function useSidebarContextMenus() {
     const archiveThread = async () => {
       if (archivingThreadIds.has(session.id)) return
       archivingThreadIds.add(session.id)
+      const onUndo = options?.beforeArchive?.()
       const wasPinned = Boolean(session.pinned)
       try {
         await deps.threads.updateThread(session.id, {
@@ -1011,6 +1013,7 @@ export function useSidebarContextMenus() {
           action: {
             label: t(msg("Undo")),
             onClick: () => {
+              onUndo?.()
               void deps.threads
                 .updateThread(session.id, {
                   status: "active",

@@ -89,6 +89,7 @@ const mocks = vi.hoisted(() => ({
   connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
+  laneSessions: undefined as (() => Session[]) | undefined,
   laneError: (): boolean => false,
   laneNext: vi.fn(),
   sessions: [] as Session[],
@@ -227,6 +228,7 @@ vi.mock("@/hooks/useThreads", () => ({
     registerThreadMetadata: mocks.register,
     unregisterThreadMetadata: mocks.unregister,
     setEditingSession: vi.fn(),
+    updateThread: vi.fn(async () => {}),
   }),
 }))
 vi.mock("@/hooks/useAgentShares", () => ({
@@ -280,7 +282,7 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
   }) => {
     mocks.laneOptions.push(options)
     return {
-      sessions: () => mocks.laneRows,
+      sessions: () => mocks.laneSessions?.() ?? mocks.laneRows,
       isPending: () => false,
       isFetching: () => false,
       isError: mocks.laneError,
@@ -422,6 +424,7 @@ describe("BotSidebar", () => {
     mocks.streaming = []
     mocks.activeThreadId = null
     mocks.laneOptions = []
+    mocks.laneSessions = undefined
     mocks.laneRows = []
     mocks.laneError = () => false
     mocks.foldThreads = false
@@ -3308,6 +3311,101 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each([
+    [false, "next"],
+    [true, "next"],
+    [false, "previous"],
+    [true, "last"],
+    [true, "moved"],
+    [false, "press"],
+    [true, "changed"],
+  ] as const)(
+    "returns chat history focus after Archive and Undo (mobile %s, %s)",
+    async (mobile, scenario) => {
+      mocks.realThreadMenu = true
+      const original = [thread("first"), thread("second"), thread("third")]
+      if (scenario === "last") original.splice(0, 1)
+      if (scenario === "last" || scenario === "previous") original.pop()
+      const [rows, setRows] = createSignal(original)
+      mocks.laneSessions = rows
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={mobile} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      setSidebarDrill({ kind: "agent", agent: agent("ops") })
+      flush()
+      const control = (id: string) => {
+        const open = document.querySelector<HTMLButtonElement>(
+          `[data-chat-thread-id="${id}"]`
+        )!
+        return mobile
+          ? open
+          : open.parentElement!.querySelector<HTMLButtonElement>(
+              ".thread-row-menu"
+            )!
+      }
+      const trigger = control("second")
+      trigger.focus()
+      fireEvent.keyDown(
+        trigger,
+        mobile ? { key: "F10", shiftKey: true } : { key: "Enter" }
+      )
+      flush()
+      const item = await screen.findByRole("menuitem", { name: "Archive" })
+      if (mobile) {
+        const menu = screen.getByRole("menu")
+        fireEvent.keyDown(menu, { key: "End" })
+        flush()
+        fireEvent.keyDown(menu, { key: "Enter" })
+      } else {
+        item.focus()
+        fireEvent.keyDown(item, { key: "Enter" })
+        fireEvent.keyUp(item, { key: "Enter" })
+      }
+      flush()
+      await waitFor(() =>
+        expect(mocks.toastSuccess).toHaveBeenCalledWith(
+          "Chat archived",
+          expect.anything()
+        )
+      )
+      await waitFor(() => expect(trigger).toHaveFocus())
+      const search = document.querySelector<HTMLInputElement>(
+        ".bot-threads__search"
+      )!
+      if (scenario === "moved") search.focus()
+      if (scenario === "press") fireEvent.pointerDown(document.body)
+      if (scenario === "changed")
+        setSidebarDrill({ kind: "agent", agent: agent("billing") })
+      setRows(original.filter((row) => row.id !== "second"))
+      flush()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "moved" || scenario === "last")
+        expect(search).toHaveFocus()
+      else if (scenario === "press" || scenario === "changed")
+        expect(document.body).toHaveFocus()
+      else
+        expect(
+          control(scenario === "previous" ? "first" : "third")
+        ).toHaveFocus()
+      if (scenario !== "next") return
+      const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+        action: { onClick: () => void }
+      }
+      const button = document.createElement("button")
+      document.body.append(button)
+      button.focus()
+      undo.action.onClick()
+      button.remove()
+      setRows(original)
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(control("second")).toHaveFocus()
+    }
+  )
   it("replaces per-row three-dots menus with touch long-press menus on mobile", () => {
     vi.useFakeTimers()
     try {
