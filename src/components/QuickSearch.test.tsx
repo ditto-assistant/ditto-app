@@ -19,6 +19,8 @@ const fileMocks = vi.hoisted(() => ({
     fileType: string
   }>,
   pending: false,
+  failed: (): boolean => false,
+  refetch: vi.fn(),
   reads: 0,
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
@@ -290,16 +292,18 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         return fileMocks.pending
       },
       get isSuccess() {
-        return !fileMocks.pending
+        return !fileMocks.pending && !fileMocks.failed()
       },
       isRefetchError: false,
-      isError: false,
+      get isError() {
+        return fileMocks.failed()
+      },
       get data() {
         fileMocks.reads++
         if (fileMocks.pending) throw new Error("Pending files read")
         return { pages: [{ items: fileMocks.files }] }
       },
-      refetch: vi.fn(),
+      refetch: fileMocks.refetch,
     }
   },
 }))
@@ -461,6 +465,40 @@ describe("QuickSearch keyboard navigation", () => {
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
     expect(mockOnClose).toHaveBeenCalledOnce()
   })
+  it.each(["keyboard", "pointer", "changed query"])(
+    "handles a file search failure with %s",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      fileMocks.failed = failed
+      fileMocks.refetch.mockImplementation(() => setFailed(false))
+      render(() => (
+        <QuickSearch
+          isOpen
+          onClose={mockOnClose}
+          sections={["files"]}
+          initialQuery="brief"
+        />
+      ))
+      await new Promise(requestAnimationFrame)
+      const input = searchInput()
+      const retry = screen.getByRole("button", { name: "Retry files" })
+      if (scenario === "changed query") {
+        fireEvent.input(input, { target: { value: "new" } })
+        flush()
+        expect(screen.getByText("Searching files…")).toBeVisible()
+        expect(retry.isConnected).toBe(false)
+        expect(screen.queryByText("Files could not be searched.")).toBeNull()
+        return
+      }
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "keyboard" ? 0 : 1 })
+      flush()
+      expect(fileMocks.refetch).toHaveBeenCalledOnce()
+      expect(retry.isConnected).toBe(false)
+      if (scenario === "keyboard") expect(input).toHaveFocus()
+      else expect(input).not.toHaveFocus()
+    }
+  )
   it("keeps pending file queries inside the search surface", () => {
     fileMocks.pending = true
     render(() => (
@@ -479,6 +517,8 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.enabled = undefined
     fileMocks.files = []
     fileMocks.pending = false
+    fileMocks.failed = () => false
+    fileMocks.refetch.mockReset()
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
     workflowMocks.openWorkflowTarget.mockReset()
