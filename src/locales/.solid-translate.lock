@@ -85553,6 +85553,30 @@
     "Stay focused while preferences save": {
       "hash": "62f682bd8f66dd4b",
       "source": "Stay focused while preferences save"
+    },
+    "Find and open agents more easily": {
+      "hash": "3efd3170439e7a09",
+      "source": "Find and open agents more easily"
+    },
+    "Get more results in mobile agent search": {
+      "hash": "6102b5f659837bfd",
+      "source": "Get more results in mobile agent search"
+    },
+    "Keep subject edits with the right memory": {
+      "hash": "8e75e8d8e9c26b6e",
+      "source": "Keep subject edits with the right memory"
+    },
+    "Keep unsaved edits separate when switching subjects": {
+      "hash": "a97683e5eb25d4c6",
+      "source": "Keep unsaved edits separate when switching subjects"
+    },
+    "Mobile search offers more agent results before showing an empty state, and screen readers announce full unread counts. If loading the agent directory fails, you can retry; keyboard focus returns to the results when the retry succeeds.": {
+      "hash": "51b7c1695d76efd6",
+      "source": "Mobile search offers more agent results before showing an empty state, and screen readers announce full unread counts. If loading the agent directory fails, you can retry; keyboard focus returns to the results when the retry succeeds."
+    },
+    "When you move to another memory subject, unsaved changes stay with the subject you were editing instead of appearing on the newly selected one.": {
+      "hash": "56379973e234e8c5",
+      "source": "When you move to another memory subject, unsaved changes stay with the subject you were editing instead of appearing on the newly selected one."
     }
   }
 }
