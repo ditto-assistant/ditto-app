@@ -85485,6 +85485,18 @@
     "When available for your account, agent email and publishing fields no longer trigger validation in the main agent editor. Save your agent details without unrelated settings blocking the update.": {
       "hash": "e32f5d8d87808c30",
       "source": "When available for your account, agent email and publishing fields no longer trigger validation in the main agent editor. Save your agent details without unrelated settings blocking the update."
+    },
+    "Keep student spaces focused on the selected thread": {
+      "hash": "87c6b41c313ea537",
+      "source": "Keep student spaces focused on the selected thread"
+    },
+    "Make student space navigation more reliable": {
+      "hash": "dfc4116be8e6e79d",
+      "source": "Make student space navigation more reliable"
+    },
+    "The student view now follows your latest thread selection, including when the sidebar layout changes, and keeps Main actions hidden. If Ditto can’t open a selected conversation, it reports the problem instead of silently redirecting you.": {
+      "hash": "c761c758f6fb0921",
+      "source": "The student view now follows your latest thread selection, including when the sidebar layout changes, and keeps Main actions hidden. If Ditto can’t open a selected conversation, it reports the problem instead of silently redirecting you."
     }
   }
 }
