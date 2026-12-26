@@ -96,6 +96,7 @@ const mocks = vi.hoisted(() => ({
   artifactsError: false,
   libraryError: false,
   driveItems: [] as LibraryItem[],
+  hideDriveItem: vi.fn(),
   docxEnabled: true,
   appDomainsEnabled: true,
   encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
@@ -134,7 +135,10 @@ const mocks = vi.hoisted(() => ({
 // without the Library API unless the test supplies Drive items.
 vi.mock("@/hooks/useLibraryItems", () => ({
   useLibraryItems: () => ({
-    items: () => mocks.driveItems,
+    items: () => {
+      mocks.feed.revision()
+      return mocks.driveItems
+    },
     sources: () => [],
     available: () => mocks.driveItems.length > 0,
     isError: () => {
@@ -144,7 +148,7 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     refetch: mocks.refetchLibrary,
     driveSource: () => undefined,
     setFavorite: async () => {},
-    setHidden: async () => {},
+    setHidden: mocks.hideDriveItem,
     setSourceEnabled: async () => {},
   }),
 }))
@@ -1420,6 +1424,68 @@ describe("FilesDirectory", () => {
       expect(mocks.feed.fetches).toBe(1)
       expect(older()).toBeNull()
     })
+
+    it.each(["next", "previous", "last", "moved", "press"])(
+      "keeps focus after hiding a Drive file (%s)",
+      async (scenario) => {
+        mocks.driveItems = ["First", "Second"].map((name) =>
+          LibraryItemSchema.parse({
+            id: name,
+            provider: "google_drive",
+            externalId: name,
+            name,
+            fileType: "document",
+            firstActivityAt: artifact.createdAt,
+            lastActivityAt: artifact.updatedAt,
+          })
+        )
+        if (scenario === "last") mocks.driveItems.pop()
+        const directory = setup()
+        directory.selectSourceFilter("google-drive")
+        flush()
+        const actions = (name: string) =>
+          screen.getByRole("button", { name: "File actions for " + name })
+        const entries = directory.libraryEntries()
+        const entry = scenario === "previous" ? entries[1] : entries[0]
+        const trigger = actions(entry.name)
+        trigger.focus()
+        fireEvent.keyDown(trigger, { key: "Enter" })
+        flush()
+        const hide = await screen.findByRole("menuitem", {
+          name: "Hide from Library",
+        })
+        hide.focus()
+        fireEvent.keyDown(hide, { key: "Enter" })
+        fireEvent.keyUp(hide, { key: "Enter" })
+        flush()
+        await waitFor(() =>
+          expect(mocks.hideDriveItem).toHaveBeenCalledWith(
+            expect.objectContaining({ name: entry.name }),
+            true
+          )
+        )
+        await waitFor(() => expect(trigger).toHaveFocus())
+        if (scenario === "moved") field().focus()
+        if (scenario === "press") fireEvent.pointerDown(document.body)
+        mocks.driveItems = mocks.driveItems.filter(
+          (item) => item.name !== entry.name
+        )
+        mocks.feed.bump()
+        flush()
+        expect(trigger.isConnected).toBe(false)
+        await new Promise(requestAnimationFrame)
+        if (scenario === "moved") expect(field()).toHaveFocus()
+        else if (scenario === "press") expect(document.body).toHaveFocus()
+        else if (scenario === "last")
+          await waitFor(() =>
+            expect(screen.getByRole("tab", { name: "All" })).toHaveFocus()
+          )
+        else
+          await waitFor(() =>
+            expect(actions(mocks.driveItems[0].name)).toHaveFocus()
+          )
+      }
+    )
 
     it("says the count is a minimum while more matches can load", () => {
       vi.useFakeTimers()

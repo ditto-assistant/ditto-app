@@ -1064,6 +1064,31 @@ function DriveItemMenu(props: {
   const t = useT()
   const directory = useFilesDirectory()
   const kgID = useActiveGraphKgID()
+  const toggleHidden = () => {
+    const item = props.item
+    if (!item.hidden && !directory.showHidden()) {
+      // The menu returns focus to its trigger, then the Drive refetch removes
+      // that row. Follow that removal once unless the user has moved on.
+      const row = document.querySelector(
+        `#v2-library-panel [data-layout-key="${CSS.escape(`drive:${item.id}`)}"]`
+      )
+      const tab = document.getElementById(
+        `v2-library-tab-${directory.libraryTab()}`
+      )
+      if (row && tab) {
+        const neighbor = row.nextElementSibling ?? row.previousElementSibling
+        const actions = neighbor?.querySelector<HTMLElement>(".file-row-menu")
+        let pending = true
+        holdFocusWhileDropped(() => {
+          if (!pending || row.isConnected) return
+          pending = false
+          if (tab.getAttribute("aria-selected") === "true")
+            return actions?.isConnected ? actions : tab
+        })
+      }
+    }
+    directory.setDriveItemHidden(item, !item.hidden)
+  }
   const copyLink = async (): Promise<void> => {
     const url = safeDriveURL(props.item.webUrl)
     if (!url) return
@@ -1121,11 +1146,7 @@ function DriveItemMenu(props: {
           <span>{t(msg("Copy link"))}</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() =>
-            directory.setDriveItemHidden(props.item, !props.item.hidden)
-          }
-        >
+        <DropdownMenuItem onSelect={toggleHidden}>
           <span class="library-menu-glyph">
             <BrandIcon name="eye" />
           </span>
