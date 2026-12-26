@@ -195,23 +195,23 @@ it("follows a card moved back from won't do", async () => {
   expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
 })
 
-it("focuses the title to edit, and Edit details after saving or cancelling", async () => {
+it("focuses the title to edit, and the edit button after saving or cancelling", async () => {
   press("button", "Details for Alpha")
   const edit = async () => {
-    press("button", "Edit details")
+    press("button", "Edit Alpha")
     const title = screen.getByLabelText("To-do title")
     await waitFor(() => expect(document.activeElement === title).toBe(true))
     return title
   }
   await edit()
   press("button", "Cancel")
-  await waitFor(() => expect(focusedName()).toBe("Edit details"))
+  await waitFor(() => expect(focusedName()).toBe("Edit Alpha"))
 
   type(await edit(), "Alpha two")
   const save = screen.getByRole("button", { name: "Save changes" })
   save.focus()
   fireEvent.submit(save.closest("form")!)
-  await waitFor(() => expect(focusedName()).toBe("Edit details"))
+  await waitFor(() => expect(focusedName()).toBe("Edit Alpha two"))
   expect(screen.getByText("Alpha two")).toBeTruthy()
 })
 

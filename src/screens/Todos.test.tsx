@@ -228,7 +228,7 @@ describe("Todos", () => {
   it("keeps the board quiet and exposes audit export through settings", () => {
     render(() => <Todos />)
     expect(screen.queryByText("Export audit log")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull()
     expect(
       screen.queryByRole("button", { name: "Delete Book the venue" })
     ).toBeNull()
@@ -244,7 +244,9 @@ describe("Todos", () => {
     expect(screen.queryByText("Export audit log")).toBeNull()
     expand("Book the venue")
     expect(
-      screen.getByRole("button", { name: "Edit details" }).querySelector("svg")
+      screen
+        .getByRole("button", { name: "Edit Book the venue" })
+        .querySelector("svg")
     ).toBeTruthy()
     expect(
       screen.getByText("Opens a draft for you to review and send.")
@@ -868,7 +870,7 @@ describe("Space to-dos", () => {
     render(() => <Todos />)
     expand("Planning")
     const edit = () => {
-      fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
+      fireEvent.click(screen.getByRole("button", { name: "Edit Planning" }))
       flush()
     }
     const title = () => screen.getByLabelText("To-do title")
@@ -915,7 +917,7 @@ describe("Space to-dos", () => {
     render(() => <Todos />)
     expand("Keep this")
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit Keep this" }))
     flush()
     const notes = screen.getByLabelText("Description") as HTMLTextAreaElement
     expect(notes.value).toBe("Before")
