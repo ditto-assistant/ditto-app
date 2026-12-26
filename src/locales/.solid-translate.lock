@@ -85757,6 +85757,42 @@
     "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension.": {
       "hash": "794af0fd5feeb6da",
       "source": "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension."
+    },
+    "Clearer document downloads": {
+      "source": "Clearer document downloads",
+      "hash": "57718c4fd7d5821c"
+    },
+    "Download new documents by name": {
+      "source": "Download new documents by name",
+      "hash": "c22a464f91d9c546"
+    },
+    "Edit workflow titles smoothly": {
+      "source": "Edit workflow titles smoothly",
+      "hash": "9a24eee7e45a248d"
+    },
+    "Keep typing with your preferred input method": {
+      "source": "Keep typing with your preferred input method",
+      "hash": "4f7d48503247ab1f"
+    },
+    "New documents now download using their document name instead of an internal identifier.": {
+      "source": "New documents now download using their document name instead of an internal identifier.",
+      "hash": "8e9ebd8dac4a9e5f"
+    },
+    "Workflow title edits now stay active while you compose text with an input method editor, so characters aren’t lost during composition.": {
+      "source": "Workflow title edits now stay active while you compose text with an input method editor, so characters aren’t lost during composition.",
+      "hash": "9a31be39e8d235e6"
+    },
+    "Dismiss input suggestions before closing a modal": {
+      "hash": "f99efb53c4f93934",
+      "source": "Dismiss input suggestions before closing a modal"
+    },
+    "Keep text composition uninterrupted": {
+      "hash": "d0b5d8956187dbd2",
+      "source": "Keep text composition uninterrupted"
+    },
+    "When you press Escape while composing text in a modal, your input method can now dismiss its suggestion list first without closing the modal.": {
+      "hash": "8af247f8f02a55f8",
+      "source": "When you press Escape while composing text in a modal, your input method can now dismiss its suggestion list first without closing the modal."
     }
   }
 }
