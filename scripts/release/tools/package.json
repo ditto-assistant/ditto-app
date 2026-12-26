@@ -12,5 +12,8 @@
     "opencode-ai": "1.19.3",
     "solid-translate": "3.0.0",
     "zod": "4.6.6"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }
