@@ -1085,7 +1085,7 @@ export const RecipeRunDetail: Component<{
                 <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <Metric
                     label={t(msg("Cost"))}
-                    value={fmtCost(r().costMillicents)}
+                    value={fmtCost(r().costMillicents, t)}
                   />
                   <Metric
                     label={t(msg("Input tokens"))}
@@ -1614,7 +1614,7 @@ const StepTechnical: Component<{
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
-        <span>{fmtCost(s().costMillicents)}</span>
+        <span>{fmtCost(s().costMillicents, t)}</span>
         <span>
           <T>
             <Var>{s().inputTokens.toLocaleString()}</Var> in

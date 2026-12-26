@@ -84997,6 +84997,14 @@
     "{{count}} private": {
       "hash": "d5228059eb5847dc",
       "source": "{{count}} private"
+    },
+    "Drafting can use credits.": {
+      "hash": "4a6bfa06d8a28e7c",
+      "source": "Drafting can use credits."
+    },
+    "Ditto used {{credits}} to draft this.": {
+      "hash": "871aee9e13866fe0",
+      "source": "Ditto used {{credits}} to draft this."
     }
   }
 }

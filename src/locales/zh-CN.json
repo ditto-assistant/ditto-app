@@ -21247,5 +21247,7 @@
   "{{name}} doesn't remember anything about that.": "{{name}} 不记得与此有关的任何内容。",
   "Only recent memories were searched.": "仅搜索了最近的记忆。",
   "What you tell {{name}} from now on shows up here.": "从现在起你告诉 {{name}} 的内容会显示在这里。",
-  "{{count}} private": "{{count}} 条私密"
+  "{{count}} private": "{{count}} 条私密",
+  "Drafting can use credits.": "起草可能会消耗积分。",
+  "Ditto used {{credits}} to draft this.": "Ditto 起草此内容消耗了 {{credits}}。"
 }

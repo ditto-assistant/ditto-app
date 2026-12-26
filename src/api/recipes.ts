@@ -1571,6 +1571,9 @@ export const RecipeSynthesisSchema = z.object({
     .nullish()
     .transform((v) => v ?? null),
   repaired: z.boolean().default(false),
+  // Credits this request took from the balance. 0 when nothing was charged, or
+  // from a backend that doesn't say.
+  chargedCredits: z.number().default(0),
   // The workflow as an outline. Set whenever there are steps.
   outline: outlineField,
   // The plan the steps were assembled from, when they were (`assembled`).

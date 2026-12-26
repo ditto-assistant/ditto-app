@@ -21247,5 +21247,7 @@
   "{{name}} doesn't remember anything about that.": "{{name}} non ricorda nulla al riguardo.",
   "Only recent memories were searched.": "La ricerca ha incluso solo i ricordi recenti.",
   "What you tell {{name}} from now on shows up here.": "Quello che dirai a {{name}} da ora in poi apparirà qui.",
-  "{{count}} private": "{{count}} privati"
+  "{{count}} private": "{{count}} privati",
+  "Drafting can use credits.": "Creare una bozza può usare crediti.",
+  "Ditto used {{credits}} to draft this.": "Ditto ha usato {{credits}} per questa bozza."
 }

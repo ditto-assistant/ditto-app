@@ -21247,5 +21247,7 @@
   "{{name}} doesn't remember anything about that.": "{{name}} doesn't remember anything about that.",
   "Only recent memories were searched.": "Only recent memories were searched.",
   "What you tell {{name}} from now on shows up here.": "What you tell {{name}} from now on shows up here.",
-  "{{count}} private": "{{count}} private"
+  "{{count}} private": "{{count}} private",
+  "Drafting can use credits.": "Drafting can use credits.",
+  "Ditto used {{credits}} to draft this.": "Ditto used {{credits}} to draft this."
 }

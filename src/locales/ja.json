@@ -21247,5 +21247,7 @@
   "{{name}} doesn't remember anything about that.": "{{name}} はそれについて何も覚えていません。",
   "Only recent memories were searched.": "最近の記憶のみを検索しました。",
   "What you tell {{name}} from now on shows up here.": "これから {{name}} に話したことがここに表示されます。",
-  "{{count}} private": "{{count}} 件は非公開"
+  "{{count}} private": "{{count}} 件は非公開",
+  "Drafting can use credits.": "下書きの作成にはクレジットを使用することがあります。",
+  "Ditto used {{credits}} to draft this.": "この下書きの作成に{{credits}}を使用しました。"
 }
