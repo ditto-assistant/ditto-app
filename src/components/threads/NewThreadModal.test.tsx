@@ -759,6 +759,44 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps IME confirmation from saving or adding a note (%o)",
+    async (composition) => {
+      mockCreateThread.mockResolvedValue({ id: "thread-ime" })
+      render(() => <NewThreadModal />)
+      const name = screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ })
+      const note = screen.getByLabelText("Add a note or instruction")
+      const search = screen.getByLabelText("Search subjects or memories")
+      const enter = (field: HTMLElement, modifiers: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          ...composition,
+          ...modifiers,
+        })
+        field.dispatchEvent(event)
+        flush()
+        expect
+          .soft(event.defaultPrevented)
+          .toBe(field !== note && composition.keyCode === 229)
+      }
+      fireEvent.input(name, { target: { value: "研究" } })
+      fireEvent.input(note, { target: { value: "資料" } })
+      flush()
+      enter(search)
+      enter(note, { ctrlKey: true })
+      enter(note, { metaKey: true })
+      expect.soft(note).toHaveValue("資料")
+      // A pending note would independently block a save.
+      fireEvent.input(note, { target: { value: "" } })
+      flush()
+      enter(name)
+      await Promise.resolve()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+    }
+  )
+
   it("moves keyboard focus to the note field after adding or removing a note (DITTO-4334)", () => {
     render(() => <NewThreadModal />)
     const field = screen.getByLabelText("Add a note or instruction")
@@ -1244,6 +1282,68 @@ describe("NewThreadModal", () => {
       "true"
     )
   })
+
+  it.each(["create", "edit"])(
+    "protects an unadded note on %s until explicitly added or cleared",
+    async (mode) => {
+      mockOpeningContext = "agent"
+      if (mode === "edit") mockEditingSession = editableAgent()
+      mockCreateThread.mockResolvedValue({ id: "research-agent" })
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+        target: { value: "Research analyst" },
+      })
+      const note = screen.getByRole("textbox", {
+        name: "Add a note or instruction",
+      })
+      const draft = "Check sources.\nInclude citations."
+      fireEvent.input(note, { target: { value: draft } })
+      flush()
+      const submit = screen.getByRole("button", {
+        name: mode === "create" ? "Create agent" : "Save Changes",
+      })
+      expect(submit).toBeEnabled()
+      fireEvent.click(submit)
+      flush()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+      expect(mockUpdateThread).not.toHaveBeenCalled()
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+      expect(note).toHaveValue(draft)
+      expect(note).toHaveFocus()
+      expect(note).toHaveAccessibleDescription(
+        "Add this note or clear it before saving."
+      )
+      if (mode === "create") {
+        fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      } else {
+        fireEvent.input(note, { target: { value: "" } })
+      }
+      flush()
+      expect(note).not.toHaveAttribute("aria-invalid")
+      expect(
+        screen.queryByText("Add this note or clear it before saving.")
+      ).toBeNull()
+      fireEvent.click(submit)
+      flush()
+      await vi.waitFor(() =>
+        expect(mockCreateCloseHandler).toHaveBeenCalledOnce()
+      )
+      if (mode === "create") {
+        expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            thoughtTrainItems: [
+              expect.objectContaining({ type: "note", content: draft }),
+            ],
+          })
+        )
+      } else {
+        expect(mockUpdateThread).toHaveBeenCalledOnce()
+        expect(mockFetch).not.toHaveBeenCalled()
+      }
+    }
+  )
 
   it("adds multiline instructions without treating a normal Enter as submission", async () => {
     mockOpeningContext = "agent"

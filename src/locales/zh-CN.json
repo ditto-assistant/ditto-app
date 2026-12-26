@@ -1369,6 +1369,7 @@
   "Add third-party MCP servers whose tools Ditto can use in your chats.": "添加第三方 MCP 服务器，Ditto 可以在你的聊天中使用它们的工具。",
   "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you.": "添加此项后，Ditto 就能自行完成双因素登录。不添加则会停止并等待你操作。",
   "Add this device with a passkey": "使用通行密钥添加此设备",
+  "Add this note or clear it before saving.": "请先添加这条笔记或清空内容，然后再保存。",
   "add to {{app}}": "添加到 {{app}}",
   "Add to {{field}}": "添加到 {{field}}",
   "Add to Discord": "添加到 Discord",

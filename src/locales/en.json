@@ -1369,6 +1369,7 @@
   "Add third-party MCP servers whose tools Ditto can use in your chats.": "Add third-party MCP servers whose tools Ditto can use in your chats.",
   "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you.": "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you.",
   "Add this device with a passkey": "Add this device with a passkey",
+  "Add this note or clear it before saving.": "Add this note or clear it before saving.",
   "add to {{app}}": "add to {{app}}",
   "Add to {{field}}": "Add to {{field}}",
   "Add to Discord": "Add to Discord",

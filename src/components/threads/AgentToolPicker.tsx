@@ -765,6 +765,14 @@ export function AgentToolPicker(props: {
                                     onInput={(event) =>
                                       setQuery(event.currentTarget.value)
                                     }
+                                    onKeyDown={(event) => {
+                                      // Filtering must not submit the agent editor.
+                                      if (
+                                        event.key === "Enter" &&
+                                        !event.isComposing
+                                      )
+                                        event.preventDefault()
+                                    }}
                                     placeholder={t(
                                       isConnectedAppSource(group.source)
                                         ? msg("Find an app or action…")

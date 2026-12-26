@@ -78322,6 +78322,10 @@
       "hash": "a14568737a7a6ac9",
       "source": "Add this device with a passkey"
     },
+    "Add this note or clear it before saving.": {
+      "hash": "1bec1e707d67d061",
+      "source": "Add this note or clear it before saving."
+    },
     "Add your first encrypted fact.": {
       "hash": "fb7a405948bd49bb",
       "source": "Add your first encrypted fact."

@@ -1369,6 +1369,7 @@
   "Add third-party MCP servers whose tools Ditto can use in your chats.": "Dittoがチャットで使えるツールを提供するサードパーティのMCPサーバーを追加します。",
   "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you.": "これを追加すると、Dittoが自動で二要素認証によるサインインを完了できます。追加しない場合は停止して、あなたの操作を待ちます。",
   "Add this device with a passkey": "パスキーでこのデバイスを追加",
+  "Add this note or clear it before saving.": "保存する前に、このメモを追加するか、入力内容を消去してください。",
   "add to {{app}}": "{{app}}に追加",
   "Add to {{field}}": "{{field}}に追加",
   "Add to Discord": "Discordに追加",
