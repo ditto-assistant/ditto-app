@@ -2456,11 +2456,11 @@ function BotThreads(props: {
   const emptyHistory = () =>
     !lane.isSearchPending() &&
     !lane.isPending() &&
-    !lane.isFetching() &&
     !lane.isError() &&
     !lane.hasNextPage() &&
     !rows().length
-  const noMatches = () => !!search().trim() && emptyHistory()
+  const noMatches = () =>
+    !!search().trim() && !lane.isFetching() && emptyHistory()
   // Snapshot the neighboring chats before the write can remove its own
   // trigger. Undo may run much later, after the history has changed.
   let releaseArchiveFocus: (() => void) | undefined

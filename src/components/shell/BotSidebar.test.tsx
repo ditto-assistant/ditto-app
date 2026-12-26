@@ -1703,6 +1703,9 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
     expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
     const field = screen.getByRole("searchbox")
     const status = field
       .closest(".bot-threads")!
