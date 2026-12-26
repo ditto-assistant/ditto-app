@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep reports and keyboard input working smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep report history available while it loads",
+          "description": "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports."
+        },
+        {
+          "type": "fixed",
+          "title": "Finish text composition before changing categories",
+          "description": "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid submitting workflow answers mid-composition",
+          "description": "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete."
+        }
+      ]
+    }
+  ]
+}

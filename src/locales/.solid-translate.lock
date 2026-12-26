@@ -84965,6 +84965,182 @@
     "Simpler email sign-up": {
       "hash": "b41b4616f2431a9c",
       "source": "Simpler email sign-up"
+    },
+    "After changing or resetting an agent’s model, keyboard focus now returns to the model control so you can continue editing without losing your place.": {
+      "source": "After changing or resetting an agent’s model, keyboard focus now returns to the model control so you can continue editing without losing your place.",
+      "hash": "d3f291697aea3583"
+    },
+    "Avoid duplicate keyboard shortcuts": {
+      "source": "Avoid duplicate keyboard shortcuts",
+      "hash": "83ff93ea6eda742c"
+    },
+    "Avoid submitting workflow answers mid-composition": {
+      "source": "Avoid submitting workflow answers mid-composition",
+      "hash": "47350565a639d4d5"
+    },
+    "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message.": {
+      "source": "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message.",
+      "hash": "66f8e12353d2bc47"
+    },
+    "Clear all dismissible notifications": {
+      "source": "Clear all dismissible notifications",
+      "hash": "a469637dce4024ee"
+    },
+    "Clear all dismissible notifications at once, including ones on older pages. Questions and approvals that still need your response remain in your inbox.": {
+      "source": "Clear all dismissible notifications at once, including ones on older pages. Questions and approvals that still need your response remain in your inbox.",
+      "hash": "31d4ce5b3f258060"
+    },
+    "Clear notifications in one step": {
+      "source": "Clear notifications in one step",
+      "hash": "850a3e7e6d3d8254"
+    },
+    "Ditto does not use your device’s location, so the Android app no longer requests coarse or precise location access.": {
+      "source": "Ditto does not use your device’s location, so the Android app no longer requests coarse or precise location access.",
+      "hash": "f128a301658ef191"
+    },
+    "Ditto no longer requests location permission": {
+      "source": "Ditto no longer requests location permission",
+      "hash": "86499d278b2b4213"
+    },
+    "Finish text composition before changing categories": {
+      "source": "Finish text composition before changing categories",
+      "hash": "10fe7e7c8224dbca"
+    },
+    "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.": {
+      "source": "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.",
+      "hash": "17a66ad796446bb4"
+    },
+    "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.": {
+      "source": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.",
+      "hash": "d1eebc613c986e0a"
+    },
+    "Keep editing after changing an agent model": {
+      "source": "Keep editing after changing an agent model",
+      "hash": "62623993b37863f6"
+    },
+    "Keep edits and shortcuts reliable": {
+      "source": "Keep edits and shortcuts reliable",
+      "hash": "eb0a9c479fd5aab7"
+    },
+    "Keep message drafts when opening an action": {
+      "source": "Keep message drafts when opening an action",
+      "hash": "a27ca4738f27eecd"
+    },
+    "Keep report history available while it loads": {
+      "source": "Keep report history available while it loads",
+      "hash": "df3d7284618c4b33"
+    },
+    "Keep reports and keyboard input working smoothly": {
+      "source": "Keep reports and keyboard input working smoothly",
+      "hash": "330103df7621ea20"
+    },
+    "Keep task edits when you collapse a task": {
+      "source": "Keep task edits when you collapse a task",
+      "hash": "8e56c00c73385e3c"
+    },
+    "Keep your drafts when opening an action": {
+      "source": "Keep your drafts when opening an action",
+      "hash": "a3711eaaab30b763"
+    },
+    "Navigate image previews with the keyboard": {
+      "source": "Navigate image previews with the keyboard",
+      "hash": "3d0f49aee6f70ca4"
+    },
+    "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.": {
+      "source": "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.",
+      "hash": "a2a857918860d583"
+    },
+    "Reach unsent image previews by keyboard": {
+      "source": "Reach unsent image previews by keyboard",
+      "hash": "b0712da23bb55b77"
+    },
+    "Reduce Android location access": {
+      "source": "Reduce Android location access",
+      "hash": "5bf041f9a762b8af"
+    },
+    "Report an image created by AI": {
+      "source": "Report an image created by AI",
+      "hash": "f799ad4f06ce2a94"
+    },
+    "Report generated images": {
+      "source": "Report generated images",
+      "hash": "23042b9a4a04c4fd"
+    },
+    "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.": {
+      "source": "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.",
+      "hash": "00e50f71dd4e2ff3"
+    },
+    "Restore focus after closing chat history": {
+      "source": "Restore focus after closing chat history",
+      "hash": "524fe696aa5b206c"
+    },
+    "Return focus to the model control": {
+      "source": "Return focus to the model control",
+      "hash": "73cc0a9b01a023b7"
+    },
+    "Return to your agents with the keyboard": {
+      "source": "Return to your agents with the keyboard",
+      "hash": "1b8b5e5e2636fd9b"
+    },
+    "See subscription errors where you need them": {
+      "source": "See subscription errors where you need them",
+      "hash": "6dd9718ff892f723"
+    },
+    "Show unknown handle errors beside the field": {
+      "source": "Show unknown handle errors beside the field",
+      "hash": "76d81e4d4e03ca48"
+    },
+    "Use the image menu in a preview, full-screen view, or Library to report an image created by AI that you believe needs review.": {
+      "source": "Use the image menu in a preview, full-screen view, or Library to report an image created by AI that you believe needs review.",
+      "hash": "4eff97e37a453613"
+    },
+    "When subscribing to a Space with an unrecognized handle, the error now appears next to the handle field so you can see what needs attention.": {
+      "source": "When subscribing to a Space with an unrecognized handle, the error now appears next to the handle field so you can see what needs attention.",
+      "hash": "b0ce2ac6cbf91d2f"
+    },
+    "When you return from chat history to your agents, keyboard focus now returns to the agent list so you can continue navigating without losing your place.": {
+      "source": "When you return from chat history to your agents, keyboard focus now returns to the agent list so you can continue navigating without losing your place.",
+      "hash": "941dca252cedce4c"
+    },
+    "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.": {
+      "source": "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.",
+      "hash": "3eb617e6072ff54f"
+    },
+    "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.": {
+      "source": "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.",
+      "hash": "f535de33d6e4ca41"
+    },
+    "Changing an agent's mode no longer clears your limited tool selection, so you can keep the tools you chose.": {
+      "hash": "971742b63bededdd",
+      "source": "Changing an agent's mode no longer clears your limited tool selection, so you can keep the tools you chose."
+    },
+    "Customize agents and their tools": {
+      "hash": "3f2940d213fa7c2c",
+      "source": "Customize agents and their tools"
+    },
+    "Keep selected tools when changing modes": {
+      "hash": "6ccc47d9ee6bebca",
+      "source": "Keep selected tools when changing modes"
+    },
+    "Refresh the avatar preview when renaming an agent": {
+      "hash": "706b50fcf0ae51f0",
+      "source": "Refresh the avatar preview when renaming an agent"
+    },
+    "Report temporary chat replies": {
+      "hash": "cf0ae5c7a679448a",
+      "source": "Report temporary chat replies"
+    },
+    "Send feedback about a temporary reply": {
+      "hash": "d2417d318a255855",
+      "source": "Send feedback about a temporary reply"
+    },
+    "When an agent uses an automatically generated avatar, changing its name now updates the preview to match.": {
+      "hash": "90113375dfdce4c1",
+      "source": "When an agent uses an automatically generated avatar, changing its name now updates the preview to match."
+    },
+    "You can now report a response in a temporary chat. The report includes the reply text as feedback, without saving it as a chat pair.": {
+      "hash": "67cc5747cc0c3678",
+      "source": "You can now report a response in a temporary chat. The report includes the reply text as feedback, without saving it as a chat pair."
     }
   }
 }
