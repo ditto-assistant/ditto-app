@@ -37,6 +37,14 @@ export interface ForegroundNotificationPresentation {
    * in place instead of being dropped as its duplicate.
    */
   provisional?: boolean
+  /**
+   * The inbox row this presentation stands for, when it has one. With it the
+   * drawer entry is server-backed: a later list reconciles it (keeping it only
+   * while that list predates its arrival) and reading it syncs to the server.
+   * Without it, a stand-in entry is local, so it outlives a dismissal made on
+   * another device and its read never leaves this one.
+   */
+  serverId?: string
 }
 
 /**
@@ -161,9 +169,11 @@ export function presentForegroundNotification(
       actions: { open: () => notification.onAction?.() },
     })
   }
+  const serverId = existing?.serverId ?? notification.serverId
   upsertNotification({
     ...existing,
     id,
+    ...(serverId ? { serverId } : {}),
     kind: kept?.kind ?? kindFromServerKind(notification.kind),
     serverKind: notification.kind,
     title: kept?.title ?? notification.title,
