@@ -98,7 +98,6 @@ describe("AgentSkillsDialog", () => {
         screen.queryByRole("dialog", { name: "Discard skill changes?" })
       ).toBeNull()
     )
-    await new Promise((resolve) => setTimeout(resolve, 0))
     await fireEvent.click(
       screen.getByRole("button", { name: "Reload saved skills" })
     )
@@ -110,7 +109,6 @@ describe("AgentSkillsDialog", () => {
         screen.queryByRole("dialog", { name: "Discard skill changes?" })
       ).toBeNull()
     )
-    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.closed).not.toHaveBeenCalled()
     expect(mocks.refetch).not.toHaveBeenCalled()
     expect(textarea).toHaveValue("Unsaved work")
@@ -141,6 +139,42 @@ describe("AgentSkillsDialog", () => {
     )
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it.each([true, false])(
+    "returns focus to the skill list after removal (has survivor: %s)",
+    async (hasSurvivor) => {
+      mocks.save.mockImplementation((_agent, _kg, view) =>
+        Promise.resolve(view)
+      )
+      show()
+      const add = await screen.findByRole("button", { name: "New skill" })
+      if (hasSurvivor) await fireEvent.click(add)
+      await fireEvent.input(
+        screen.getByLabelText("Required apps (comma separated)"),
+        {
+          target: { value: "gmail" },
+        }
+      )
+      await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+      const status = await screen.findByText(/^Saved\./)
+      const remove = screen.getByRole("button", { name: "Remove skill" })
+      await waitFor(() => expect(remove).toBeEnabled())
+      remove.focus()
+      expect(remove).toHaveFocus()
+      await fireEvent.click(remove, { detail: 0 })
+      const target = hasSurvivor
+        ? screen.getByRole("button", { name: "meeting-prep" })
+        : add
+      await waitFor(() => expect(target).toHaveFocus())
+      expect(status).not.toBeInTheDocument()
+      expect(mocks.save).toHaveBeenCalledOnce()
+      if (hasSurvivor) {
+        await fireEvent.click(target)
+        expect(
+          screen.getByLabelText("Required apps (comma separated)")
+        ).toHaveValue("jira")
+      }
+    }
+  )
   it("retains comma separators while typing and saves both required apps", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
     show()
@@ -161,7 +195,8 @@ describe("AgentSkillsDialog", () => {
             expect.objectContaining({ requiredApps: ["jira", "gmail"] }),
           ],
         }),
-        { uid: "user-a" }
+        { uid: "user-a" },
+        expect.any(AbortSignal)
       )
     )
   })
@@ -199,7 +234,8 @@ describe("AgentSkillsDialog", () => {
             }),
           ],
         }),
-        { uid: "user-a" }
+        { uid: "user-a" },
+        expect.any(AbortSignal)
       )
     )
     await screen.findByText("Saved. Available to this Ditto in all its chats.")
@@ -242,6 +278,72 @@ describe("AgentSkillsDialog", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("weekly-review")
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it("does not offer to discard a pending save and restores dismissal after failure", async () => {
+    const pending = Promise.withResolvers<AgentSkillsView>()
+    mocks.save.mockReturnValueOnce(pending.promise)
+    show()
+    const textarea = await screen.findByLabelText("Markdown instructions")
+    await fireEvent.input(textarea, { target: { value: "Draft" } })
+    const close = screen.getByRole("button", { name: /^Close$/ })
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+    expect.soft(close).toBeDisabled()
+    const escape = () => fireEvent.keyDown(document, { key: "Escape" })
+    await escape()
+    await new Promise(requestAnimationFrame)
+    expect.soft(screen.queryByText("Discard skill changes?")).toBeNull()
+    expect(mocks.closed).not.toHaveBeenCalled()
+
+    pending.reject(new Error("Save failed"))
+    await screen.findByText("Save failed")
+    expect(textarea).toHaveValue("Draft")
+    await waitFor(() => expect(close).toBeEnabled())
+    await escape()
+    await waitFor(() =>
+      expect(screen.getByText("Discard skill changes?")).toBeVisible()
+    )
+  })
+  it("recovers from a stalled save and ignores its late completion after reopening", async () => {
+    const pending = Promise.withResolvers<AgentSkillsView>()
+    mocks.save.mockReturnValueOnce(pending.promise)
+    show()
+    const textarea = await screen.findByLabelText("Markdown instructions")
+    await fireEvent.input(textarea, { target: { value: "Stalled draft" } })
+    const close = screen.getByRole("button", { name: /^Close$/ })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mocks.save).toHaveBeenCalledOnce()
+      expect(close).toBeDisabled()
+      await vi.advanceTimersByTimeAsync(30_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    await waitFor(() => expect(close).toBeEnabled())
+    expect(mocks.save.mock.calls[0]![4].aborted).toBe(true)
+    expect(textarea).toHaveValue("Stalled draft")
+    expect(
+      screen.getByText(/Couldn't confirm whether skills were saved/)
+    ).toBeVisible()
+    await fireEvent.click(close)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Discard changes" })
+    )
+    await waitFor(() => expect(mocks.closed).toHaveBeenCalledOnce())
+    cleanup()
+    show()
+    const fresh = await screen.findByLabelText("Markdown instructions")
+    await fireEvent.input(fresh, { target: { value: "New draft" } })
+    pending.resolve({ ...initial, revision: 8 })
+    await pending.promise
+    expect(fresh).toHaveValue("New draft")
+    expect(
+      screen.queryByText("Saved. Available to this Ditto in all its chats.")
+    ).toBeNull()
+    expect(mocks.save).toHaveBeenCalledOnce()
+  })
+
   it("closes on account changes and ignores a save completing for the old account", async () => {
     const [user, setUser] = createSignal({ uid: "user-a" })
     mocks.user = user

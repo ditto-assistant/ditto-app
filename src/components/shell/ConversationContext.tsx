@@ -18,6 +18,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import {
   fileGroup,
@@ -57,6 +58,34 @@ export default function ConversationContext(props: {
       setLimit(4)
     }
   )
+  const retry = async (event: MouseEvent, refetch: () => Promise<unknown>) => {
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const context = button.closest(".conversation-context")
+    const thread = props.threadId
+    const view = props.view
+    await refetch()
+    if (!keyboard) return
+    // A pending request can unmount Try again. Prefer a remaining retry,
+    // then the active tab so we never bring up the phone keyboard.
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        !context?.isConnected ||
+        context.closest("[hidden], [inert]") ||
+        thread !== props.threadId ||
+        view !== props.view
+      )
+        return
+      return (
+        context.querySelector<HTMLButtonElement>('[role="alert"] button') ??
+        context
+          .closest(".chat-search-media")
+          ?.querySelector<HTMLButtonElement>(
+            '.chat-search-media__tabs button[aria-pressed="true"]'
+          )
+      )
+    })
+  }
   const labels = {
     images: () => t(msg("Images")),
     pages: () => t(msg("Web pages")),
@@ -115,7 +144,10 @@ export default function ConversationContext(props: {
       <Show when={history.isError()}>
         <p class="context-note" role="alert">
           <T>Chat details could not load.</T>{" "}
-          <button type="button" onClick={() => history.refetch()}>
+          <button
+            type="button"
+            onClick={(event) => void retry(event, () => history.refetch())}
+          >
             <T>Try again</T>
           </button>
         </p>
@@ -123,7 +155,10 @@ export default function ConversationContext(props: {
       <Show when={!links() && stored.isError}>
         <p class="context-note" role="alert">
           <T>Couldn’t load this chat’s files.</T>{" "}
-          <button type="button" onClick={() => void stored.refetch()}>
+          <button
+            type="button"
+            onClick={(event) => void retry(event, () => stored.refetch())}
+          >
             <T>Try again</T>
           </button>
         </p>

@@ -1,5 +1,7 @@
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
+import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
+import { Flag } from "lucide-solid"
 import { createSignal, lazy, Loading, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -13,6 +15,7 @@ import {
   artifactActionCapabilities,
   getArtifactKindLabel,
   isAudioArtifact,
+  isGeneratedImageArtifact,
   isHtmlWrappedArtifact,
 } from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -44,8 +47,8 @@ import { msg, useT } from "@/i18n"
  * file rows. Lives as a sibling of the row button rather than inside it, so
  * the row stays a single tab stop and the menu gets its own.
  *
- * Space and path changes require confirmation. Deletion stays in the
- * file detail view, where they can confirm properly.
+ * Space, path and name changes and deletion each open their own dialog, loaded
+ * when asked for.
  */
 /**
  * Same descriptor prod builds, so the V2 dialog shows the identical fields
@@ -82,6 +85,16 @@ export function artifactDetails(artifact: AgentArtifact): ArtifactDetailsData {
 }
 
 const SpaceRecovery = lazy(() => import("./SpaceRecovery"))
+const FileRenameDialog = lazy(() =>
+  import("./FileRowDialogs").then((module) => ({
+    default: module.FileRenameDialog,
+  }))
+)
+const FileRowDeleteDialog = lazy(() =>
+  import("./FileRowDialogs").then((module) => ({
+    default: module.FileRowDeleteDialog,
+  }))
+)
 
 export default function FileRowMenu(props: {
   artifact: AgentArtifact
@@ -98,12 +111,27 @@ export default function FileRowMenu(props: {
 
   const [historyId, setHistoryId] = createSignal("")
   const [action, setAction] = createSignal<"move" | "copy" | null>(null)
+  const [reporting, setReporting] = createSignal(false)
+  const [managing, setManaging] = createSignal<"rename" | "delete" | null>(null)
+  let trigger: HTMLElement | undefined
   const openDetails = (): void => {
     setDetails(artifactDetails(props.artifact))
     track("files", { action: "details" })
   }
 
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
+  // The files of a Ditto Code project belong together, so only the ones the
+  // file view can edit are renamed or deleted one by one.
+  const canManage = (): boolean =>
+    activeGraph().ready &&
+    activeGraph().canWrite &&
+    (props.artifact.kgId ?? "") === activeGraph().kgID &&
+    props.artifact.revision > 0 &&
+    (props.artifact.editable || !props.artifact.metadata?.projectDir)
+  // Only an admin can move a Space's recording to its Trash.
+  const canDelete = (): boolean =>
+    canManage() &&
+    (!isAudio() || !activeGraph().kgID || activeGraph().canAdminister === true)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
   // List projections omit content, so a stored .html.md wrapper is recognized
@@ -179,6 +207,9 @@ export default function FileRowMenu(props: {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
+          ref={(element: HTMLElement) => {
+            trigger = element
+          }}
           class="file-row-menu"
           aria-label={t(msg("File actions for {{name}}"), {
             name: props.artifact.title || props.artifact.path,
@@ -250,6 +281,12 @@ export default function FileRowMenu(props: {
               </DropdownMenuItem>
             </Show>
           </Show>
+          <Show when={canManage()}>
+            <DropdownMenuItem onClick={() => setManaging("rename")}>
+              <BrandIcon name="edit" />
+              <span>{t(msg("Rename"))}</span>
+            </DropdownMenuItem>
+          </Show>
           <Show
             when={
               activeGraph().ready &&
@@ -272,6 +309,12 @@ export default function FileRowMenu(props: {
             <BrandIcon name="copy" />
             <span>Copy path</span>
           </DropdownMenuItem>
+          <Show when={isGeneratedImageArtifact(props.artifact)}>
+            <DropdownMenuItem onClick={() => setReporting(true)}>
+              <Flag class="size-5" aria-hidden="true" />
+              <span>{t(msg("Report image"))}</span>
+            </DropdownMenuItem>
+          </Show>
           <Show when={canDownload()}>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -282,6 +325,16 @@ export default function FileRowMenu(props: {
             >
               <BrandIcon name="down" />
               <span>Download</span>
+            </DropdownMenuItem>
+          </Show>
+          <Show when={canDelete()}>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => setManaging("delete")}
+            >
+              <BrandIcon name="trash" />
+              <span>{t(msg("Delete"))}</span>
             </DropdownMenuItem>
           </Show>
         </DropdownMenuContent>
@@ -312,6 +365,35 @@ export default function FileRowMenu(props: {
             onClose={() => setAction(null)}
           />
         )}
+      </Show>
+      <Show when={managing() === "rename"}>
+        <Loading>
+          <FileRenameDialog
+            file={props.artifact}
+            trigger={() => trigger}
+            onClose={() => setManaging(null)}
+          />
+        </Loading>
+      </Show>
+      <Show when={managing() === "delete"}>
+        <Loading>
+          <FileRowDeleteDialog
+            file={props.artifact}
+            trigger={() => trigger}
+            onClose={() => setManaging(null)}
+          />
+        </Loading>
+      </Show>
+      <Show when={reporting()}>
+        <GeneratedImageReportDialog
+          image={{
+            ...props.artifact,
+            // "" means Personal Main, so an unresolved graph must stay unknown.
+            kg: activeGraph().ready ? activeGraph().kgID : undefined,
+          }}
+          onClose={() => setReporting(false)}
+          returnFocus={() => trigger}
+        />
       </Show>
       <ArtifactDetailsDialog
         data={details()}

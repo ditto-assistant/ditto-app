@@ -200,3 +200,19 @@ shipped. The pbxproj `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` only show
 in Xcode's UI. Run the script with no arguments to print the resolved
 `versionName=` / `buildNumber=` lines; a future iOS release job can read those
 the way this workflow reads `:app:printVersion` (DITTO-1590).
+
+## Watch app
+
+The Wear OS app in `android/wear` ships under the same Play listing, package and
+upload key, but on its own track. Nothing releases it automatically. Run **Wear
+OS Release** (`wear-release.yml`) from `main`, with **publish** checked to upload
+to the watch's internal testing track (`wear:internal`).
+
+- Play Console must have the Wear OS form factor added first, under **Test and
+  release > Advanced settings > Form factors**.
+- It builds the newest `v<version>` tag, so a watch change on `main` ships only
+  after the next release. Play accepts each version once, and a
+  `wear/v<version>` tag records what was uploaded.
+- If the upload fails, check the watch's internal track. If the version isn't
+  there, delete the tag with `git push origin --delete refs/tags/wear/v<version>`
+  and run it again.

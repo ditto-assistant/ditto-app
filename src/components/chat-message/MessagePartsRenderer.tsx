@@ -5314,14 +5314,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               when={props.liveProgress}
               fallback={
                 <div
-                  class="chat-typing-dots not-prose"
-                  data-testid="chat-typing-dots"
+                  class="chat-typing-label not-prose"
+                  data-testid="chat-typing-label"
                   role="status"
                   aria-label={t(msg("Ditto is replying"))}
                 >
-                  <span />
-                  <span />
-                  <span />
+                  {t(msg("Thinking..."))}
                 </div>
               }
             >

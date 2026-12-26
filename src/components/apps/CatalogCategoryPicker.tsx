@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Check, ChevronDown } from "lucide-solid"
 import {
   Popover,
@@ -60,6 +67,19 @@ export default function CatalogCategoryPicker(props: {
         : (index + direction + buttons.length) % buttons.length
     ]?.focus()
   }
+  // Kobalte dismisses on document keydown. Keep a composing Escape at
+  // the input without cancelling the IME's own handling of the key.
+  const onSearchKeyDown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) {
+      if (event.key === "Escape") event.stopPropagation()
+      return
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      move(undefined, event.key === "ArrowDown" ? 1 : -1)
+    }
+  }
+  onCleanup(() => input?.removeEventListener("keydown", onSearchKeyDown))
   return (
     <Popover
       placement="bottom-end"
@@ -106,7 +126,9 @@ export default function CatalogCategoryPicker(props: {
           </h3>
           <Input
             ref={(element) => {
+              input?.removeEventListener("keydown", onSearchKeyDown)
               input = element
+              element.addEventListener("keydown", onSearchKeyDown)
             }}
             type="search"
             aria-label={t(msg("Find category"))}
@@ -114,12 +136,6 @@ export default function CatalogCategoryPicker(props: {
             value={search()}
             class="min-h-11 shrink-0"
             onInput={(event) => setSearch(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault()
-                move(undefined, event.key === "ArrowDown" ? 1 : -1)
-              }
-            }}
           />
           <div
             ref={(element) => {

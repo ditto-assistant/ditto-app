@@ -196,6 +196,7 @@ describe("chatCardState realtime mirroring and history hydration", () => {
     expect(genUIAnswerFor(UI_ID)).toEqual({
       label: "Confirm",
       response: "Ship it now.",
+      actionId: "confirm",
     })
     expect(hydratedCardState(UID, genUICardKey(UI_ID))?.status).toBe("answered")
   })

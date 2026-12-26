@@ -1299,7 +1299,10 @@ export function useUpdateAgentArtifactContent() {
   }))
 }
 
-export function useRenameAgentArtifact() {
+/** A caller with its own dialog up passes `onFailure`; see the delete below. */
+export function useRenameAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1345,9 +1348,20 @@ export function useRenameAgentArtifact() {
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
-      if (!input.silent) {
+      if (input.silent) return
+      if (!options.onFailure) {
         toast.error(t(msg("Failed to rename file")))
+        return
       }
+      options.onFailure(
+        hasErrorStatus(error, 409)
+          ? t(
+              msg(
+                "The file changed or that path is already taken. Refresh the Library or choose a different name."
+              )
+            )
+          : t(msg("Failed to rename file"))
+      )
     },
   }))
 }

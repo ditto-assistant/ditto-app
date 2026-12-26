@@ -588,7 +588,7 @@ function Board(props: {
                 <p class="text-xs text-muted-foreground">
                   <T>
                     Use 2–10 letters or digits, starting with a letter. Add the
-                    first issue to create the project.
+                    first to-do to create the project.
                   </T>
                 </p>
               </Show>
@@ -596,7 +596,7 @@ function Board(props: {
                 class="min-w-36 flex-1"
                 type="search"
                 aria-label={t(msg("Search to-dos"))}
-                placeholder={t(msg("Search issues, people or sources"))}
+                placeholder={t(msg("Search to-dos, people or sources"))}
                 value={filter()}
                 onInput={(e) => {
                   setFilter(e.currentTarget.value)
@@ -903,6 +903,7 @@ function TodoCard(props: {
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
+  const [editing, setEditing] = createSignal(false)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
   const [linkProblem, setLinkProblem] = createSignal<string>()
@@ -1157,16 +1158,29 @@ function TodoCard(props: {
           </Show>
         </div>
       </div>
-      <Show when={expanded()}>
+      {/* Keep the draft, conflict baseline and in-flight save together across
+          collapse. Activity and its history query remain expansion-only. */}
+      <Show when={expanded() || editing()}>
         <Show when={props.writable}>
-          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
-            <IssueEditor item={props.item} />
+          <div
+            hidden={!expanded()}
+            class={
+              expanded()
+                ? "mt-3 flex flex-wrap items-center gap-1 border-t pt-2"
+                : "hidden"
+            }
+          >
+            <IssueEditor
+              item={props.item}
+              editing={editing()}
+              onEditingChange={setEditing}
+            />
             <TodoAction
               ref={(el) => {
                 linkAction = el
               }}
               icon="link"
-              label={t(msg("Link {{title}} to an issue"), {
+              label={t(msg("Add link to {{title}}"), {
                 title: props.item.title,
               })}
               hint={t(msg("Add link"))}
@@ -1249,12 +1263,14 @@ function TodoCard(props: {
               <TodoAction
                 icon="trash"
                 label={t(msg("Delete {{title}}"), { title: props.item.title })}
-                hint={t(msg("Delete issue"))}
+                hint={t(msg("Delete to-do"))}
                 onClick={props.onDelete}
               />
             </div>
           </div>
         </Show>
+      </Show>
+      <Show when={expanded()}>
         <Show when={props.writable && props.item.key}>
           <CodeHandoff
             graph={props.graph}
@@ -1400,12 +1416,16 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   )
 }
 
-function IssueEditor(props: { item: Todo }) {
+function IssueEditor(props: {
+  item: Todo
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
-  const [editing, setEditing] = createSignal(false)
+  onCleanup(() => props.onEditingChange(false))
   const [title, setTitle] = createSignal("")
   const [notes, setNotes] = createSignal("")
   const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
@@ -1417,11 +1437,11 @@ function IssueEditor(props: { item: Todo }) {
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
-    setEditing(true)
+    props.onEditingChange(true)
     holdFocus(() => titleField, {})
   }
   const close = () => {
-    setEditing(false)
+    props.onEditingChange(false)
     holdFocus(() => editAction)
   }
   // While saving, the refreshed issue is this edit, not someone else's.
@@ -1460,7 +1480,7 @@ function IssueEditor(props: { item: Todo }) {
   }
   return (
     <Show
-      when={editing()}
+      when={props.editing}
       fallback={
         <TodoAction
           icon="pencil"
@@ -1474,7 +1494,7 @@ function IssueEditor(props: { item: Todo }) {
     >
       <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
         <label class="block">
-          <T>Issue title</T>
+          <T>To-do title</T>
           <textarea
             ref={(el) => {
               titleField = el
@@ -1498,7 +1518,7 @@ function IssueEditor(props: { item: Todo }) {
         </label>
         <Show when={conflict()}>
           <p role="alert">
-            <T>This issue changed. Copy your edits before reopening it.</T>
+            <T>This to-do changed. Copy your edits before reopening it.</T>
           </p>
         </Show>
         <div class="flex flex-wrap gap-2">

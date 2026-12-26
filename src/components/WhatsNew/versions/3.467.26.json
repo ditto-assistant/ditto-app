@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep About You edits safe while saving",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Protect corrections made during a save",
+          "description": "You can keep editing About You facts while a save is in progress, and your newer corrections stay intact. If saving fails, your new fact inputs stay available to edit and try again."
+        }
+      ]
+    }
+  ]
+}

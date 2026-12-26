@@ -1,3 +1,4 @@
+import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel } from "@/lib/memory-utils"
@@ -50,6 +51,9 @@ import {
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
+import ReplyPixel, { createPixelPlace } from "@/components/pixel3d/ReplyPixel"
+import { selectableReply } from "@/components/pixel3d/selectedReply"
+import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -153,6 +157,8 @@ interface ChatMessageProps {
     delete?: boolean
     feedback?: boolean
   }
+  /** Stores a report itself, for replies that are never saved as a pair. */
+  reportHandler?: ReportHandler
   /**
    * True only for the single latest user/assistant pair in the active thread
    * for the cost hint and the Edit action — editing an
@@ -161,6 +167,11 @@ interface ChatMessageProps {
    * streaming its assistant response.
    */
   isLatestMessagePair?: boolean
+  /**
+   * The newest reply in the chat. Pixel stands beside this one, and only this
+   * one can still wait for an answer.
+   */
+  isLatestReply?: boolean
   /**
    * True when this "user" row was not typed by the user: a finalized
    * one-sided pair saved by an agent (MCP save_memory, passport import…).
@@ -265,6 +276,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     rawProps
   )
   const isStreaming = () => props.isStreaming ?? props.isOptimistic
+  const cards = createWaiting()
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -555,7 +567,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     (() => void) | undefined
   >()
   const canReportResponse = () =>
-    !props.isUser && !rawProps.hideActions?.feedback && isWritable()
+    !props.isUser &&
+    (!!rawProps.reportHandler ||
+      (!rawProps.hideActions?.feedback && isWritable()))
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
@@ -806,6 +820,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       (part) => part.type !== "seed_memories" && part.type !== "token_usage"
     )
   )
+  const liveProgress = () =>
+    props.sessionId !== undefined && isStreaming() && isAssistantBubble()
+      ? (activeChatProgress(props.sessionId, props.kgID) ??
+        (isChatProgressSuppressed(props.sessionId, props.kgID)
+          ? undefined
+          : initialAppConnectedProgress(props.appConnectedLabel, t)))
+      : undefined
+  const hasAnswerText = createMemo(() =>
+    (props.outputParts ?? []).some(
+      (part) => part.type === "text" && !!part.content?.trim()
+    )
+  )
   // Leaving the phone layout unmounts the sheet without a close; forget it
   // was open (and any pending lift swallow) so returning does not reopen it
   // without a gesture or eat the next tap.
@@ -865,8 +891,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return engagement.observeReading(el, pairId)
     }
   )
+  // Pixel stands beside the reply's name, or beside the buttons under the reply
+  // while the name is out of view.
+  const pixelPlace = createPixelPlace()
+  const Pixel = (pixel: { underReply?: boolean }) => (
+    <ReplyPixel
+      onSlot={pixel.underReply ? undefined : pixelPlace.onSlot}
+      away={pixelPlace.nameInView() === !!pixel.underReply}
+      agentId={props.respondingAgent?.id}
+      replyId={props.menuProps.id}
+      latest={props.isLatestReply}
+      graphId={props.kgID}
+      sessionId={props.sessionId}
+      streaming={isStreaming()}
+      written={hasAnswerText()}
+      progress={liveProgress()}
+      waiting={!!props.isLatestReply && cards.waiting()}
+    />
+  )
   // In the phone's action sheet the sheet has its own Copy and Reply rows.
-  const MessageUtility = (utility: { inSheet?: boolean }) => (
+  const MessageUtility = (utility: { inSheet?: boolean; pixel?: boolean }) => (
     <div
       class={cn(
         "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
@@ -874,6 +918,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         usesCompactMessageMeta() && "is-compact-message-meta"
       )}
     >
+      <Show when={utility.pixel}>
+        <Pixel underReply />
+      </Show>
       {/* Avatar. Other-author rows (shared-graph group chat) get colored
             initials — we don't have the author's photo, and showing the
             VIEWER's avatar on someone else's message would be wrong. */}
@@ -972,6 +1019,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <MessageActions
               isUser={props.isUser}
               usage={usageInMenu() ? responseUsage() : undefined}
+              highInputTokens={highInputUsage()}
               // The phone sheet's rail is labelled icons; its More menu names
               // the model.
               showAutoModel={!utility.inSheet}
@@ -1014,6 +1062,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               tracksEngagement={isModelReply()}
               kgID={props.kgID}
               hideActions={props.hideActions}
+              reportHandler={rawProps.reportHandler}
               isOptimistic={props.isOptimistic}
               initialFeedbackType={props.feedbackType}
               initialFeedbackComment={props.feedbackComment}
@@ -1036,7 +1085,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     </div>
   )
 
-  return (
+  const row = () => (
     // Outer wrapper: stack messages vertically, align left/right
     <div
       ref={setRowElement}
@@ -1088,6 +1137,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               },
               { capture: true }
             )
+            if (!rawProps.isUser) {
+              selectableReply(element, () => props.menuProps.id)
+            }
           }}
           onContextMenu={(event: MouseEvent) => {
             // Android fires contextmenu for the same hold; the sheet owns it.
@@ -1303,25 +1355,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
-                                    liveProgress={
-                                      props.sessionId !== undefined &&
-                                      isStreaming() &&
-                                      isAssistantBubble()
-                                        ? (activeChatProgress(
-                                            props.sessionId,
-                                            props.kgID
-                                          ) ??
-                                          (isChatProgressSuppressed(
-                                            props.sessionId,
-                                            props.kgID
-                                          )
-                                            ? undefined
-                                            : initialAppConnectedProgress(
-                                                props.appConnectedLabel,
-                                                t
-                                              )))
-                                        : undefined
-                                    }
+                                    liveProgress={liveProgress()}
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
@@ -1350,6 +1384,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               props.respondingAgent?.id
                                             }
                                           >
+                                            <Show when={isAssistantBubble()}>
+                                              <Pixel />
+                                            </Show>
                                             <span>
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}
@@ -1396,7 +1433,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     footer={
                                       usesRendererFooter() &&
                                       !usesPhoneLayout() ? (
-                                        <MessageUtility />
+                                        <MessageUtility
+                                          pixel={isAssistantBubble()}
+                                        />
                                       ) : undefined
                                     }
                                   />
@@ -1493,19 +1532,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                               />
                             )}
                           </Show>
-                        </Show>
-                        <Show when={highInputUsage()}>
-                          {(tokens) => (
-                            <p class="not-prose mt-2 text-xs leading-relaxed text-muted-foreground">
-                              <T>
-                                This reply used{" "}
-                                <Var>{tokens().toLocaleString()}</Var> input
-                                tokens. Long chats can cost more because earlier
-                                messages and tool results may be sent again.
-                                Start a new chat to leave this history behind.
-                              </T>
-                            </p>
-                          )}
                         </Show>
                       </div>
                     </CardContent>
@@ -1654,4 +1680,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {props.afterReply}
     </div>
   )
+
+  return <WaitingContext value={cards.join}>{row()}</WaitingContext>
 }

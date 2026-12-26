@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep profile changes when saving",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve your name edits",
+          "description": "Saving account settings now preserves your profile edits, including a saved surname when your first name is missing."
+        }
+      ]
+    }
+  ]
+}

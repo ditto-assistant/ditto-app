@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { queryData } from "@/lib/queryData"
 import {
   ArrowRight,
@@ -220,6 +221,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     if (l === "error") return "error"
     return liveSatisfied() ? "applied" : "pending"
   })
+  useWaiting(() => status() === "pending")
 
   const onApply = () => {
     setLocal("applying")

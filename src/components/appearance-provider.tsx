@@ -8,7 +8,7 @@ import {
   useContext,
 } from "solid-js"
 import { queryData } from "@/lib/queryData"
-import { normalizeUserHandle } from "@/api/getUser"
+import { normalizeUserHandle, type User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -53,6 +53,10 @@ const AppearanceContext = createContext<AppearanceContextValue>()
 interface AppearanceSyncInput {
   next: Appearance
   revision: number
+}
+
+function mirrorsLegacyTheme(theme: Appearance["theme"]) {
+  return theme === "light" || theme === "dark" || theme === "system"
 }
 
 function timestampMs(value: Date | string | undefined | null): number {
@@ -114,18 +118,25 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         // Mirror into the legacy top-level `theme` so server-side readers and
         // older clients stay consistent. Only the legacy trio is valid there;
         // named presets leave it at their last value.
-        ...(next.theme === "light" ||
-        next.theme === "dark" ||
-        next.theme === "system"
-          ? { theme: next.theme }
-          : {}),
+        ...(mirrorsLegacyTheme(next.theme) ? { theme: next.theme } : {}),
       }),
     onSuccess: (updatedUser, variables) => {
-      queryClient.setQueryData(
-        ["user", authUser()?.uid],
-        normalizeUserHandle(updatedUser)
-      )
       if (variables.revision < latestSyncedRevision) return
+      // The full response can predate a successful Enter or profile save.
+      queryClient.setQueryData<User>(["user", authUser()?.uid], (current) => {
+        if (!current) return normalizeUserHandle(updatedUser)
+        const { appearance, appearanceUpdatedAt, theme } =
+          updatedUser.preferences
+        return {
+          ...current,
+          preferences: {
+            ...current.preferences,
+            appearance,
+            appearanceUpdatedAt,
+            ...(mirrorsLegacyTheme(variables.next.theme) ? { theme } : {}),
+          },
+        }
+      })
       latestSyncedRevision = variables.revision
       const serverUpdatedAt = timestampISO(
         updatedUser.preferences.appearanceUpdatedAt
@@ -143,7 +154,9 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         })
       }
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      // Focus can retry the same revision while its original save is in flight.
+      if (variables.revision <= latestSyncedRevision) return
       hasPendingLocal = true
       writeStoredAppearanceMeta({
         serverUpdatedAt: lastAppliedServerUpdatedAt,

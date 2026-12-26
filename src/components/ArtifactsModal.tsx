@@ -285,11 +285,17 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  copyDeployedAppLink,
+  openDeployedAppInNewTab,
+} from "@/lib/deployedAppUrl"
+import { useDeployedAppSrc } from "@/hooks/useDeployedAppSrc"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -654,6 +660,12 @@ export const reconcileArtifactEditorRead = (input: {
       ? input.currentBaseRevision
       : input.nextRevision,
   }
+}
+
+/** A plain page for an app the viewer may not open (DITTO-818). */
+function privateAppNotice(text: string): string {
+  const escaped = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  return `<!doctype html><body style="font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555">${escaped}</body>`
 }
 
 function extractHtmlFromCodeBlock(content: string): string {
@@ -7796,11 +7808,7 @@ ${instruction}`
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      if (await copyTextToClipboard(meta.serviceUrl as string)) {
-        toast.success(t(msg("App link copied to clipboard")))
-      } else {
-        toast.error(t(msg("Failed to copy app link")))
-      }
+      await copyDeployedAppLink(meta.serviceUrl as string, t)
       return null
     }
     return await publishArtifact(artifact, { visibility, handle })
@@ -8837,18 +8845,7 @@ ${instruction}`
                                           variant="ghost"
                                           class="h-8 min-w-0 px-2 text-xs md:h-7"
                                           onClick={() =>
-                                            void handleCopy(
-                                              url(),
-                                              t(msg("App URL")),
-                                              {
-                                                success: t(
-                                                  msg("App URL copied")
-                                                ),
-                                                failure: t(
-                                                  msg("Could not copy app URL")
-                                                ),
-                                              }
-                                            )
+                                            void copyDeployedAppLink(url(), t)
                                           }
                                         >
                                           <Link2 class="h-4 w-4" />
@@ -9399,16 +9396,7 @@ ${instruction}`
                                         variant="ghost"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7"
                                         onClick={() =>
-                                          void handleCopy(
-                                            url(),
-                                            t(msg("App URL")),
-                                            {
-                                              success: t(msg("App URL copied")),
-                                              failure: t(
-                                                msg("Could not copy app URL")
-                                              ),
-                                            }
-                                          )
+                                          void copyDeployedAppLink(url(), t)
                                         }
                                       >
                                         <Link2 class="h-4 w-4" />
@@ -12239,6 +12227,9 @@ export const ArtifactBody: Component<{
             props.artifact.metadata as Record<string, unknown> | undefined
           const projectDir = () =>
             deployableArtifactProjectTarget(props.artifact)?.projectDir
+          // A Space-only app refuses its own URL; it loads through a session
+          // the backend opens for a member (DITTO-818).
+          const liveSrc = useDeployedAppSrc(() => serviceUrl() ?? "")
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
@@ -12272,13 +12263,20 @@ export const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success(t(msg("App link copied")))
-                          }}
+                          onClick={() =>
+                            void copyDeployedAppLink(serviceUrl()!, t)
+                          }
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void openDeployedAppInNewTab(serviceUrl()!, t)
+                          }
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          <T>Open in new tab</T>
                         </DropdownMenuItem>
                         <Show when={props.onRedeployProject && projectDir()}>
                           <DropdownMenuItem
@@ -12315,14 +12313,15 @@ export const ArtifactBody: Component<{
               </div>
               {/* A srcdoc frame would share the app's origin, so inline HTML
                   never gets allow-same-origin. serviceUrl has already passed
-                  deployedAppFrameURL, so the live frame is always an https
-                  run.app URL with the supported deployment shape. These
-                  full-stack apps keep their origin for relative fetches,
-                  storage and cookies. One frame per mode, so a stale srcdoc never
-                  covers a live URL. */}
+                  deployedAppFrameURL. A public app loads that run.app URL; a
+                  Space-only one loads a member's session URL on the API
+                  (DITTO-818), which stays opaque because the API host is not
+                  the app's own origin. Public full-stack apps keep theirs for
+                  relative fetches, storage and cookies. One frame per
+                  address, so a stale srcdoc never covers a live URL and
+                  changed sandbox flags apply. */}
               <Show
                 when={serviceUrl()}
-                keyed
                 fallback={
                   <iframe
                     sandbox={legacyHtmlFrameSandbox()}
@@ -12332,14 +12331,39 @@ export const ArtifactBody: Component<{
                   />
                 }
               >
-                {(url) => (
-                  <iframe
-                    sandbox={legacyHtmlFrameSandbox(url)}
-                    class="flex-1 border-0 bg-white"
-                    src={url}
-                    title={t(msg("Live App"))}
-                  />
-                )}
+                <Switch>
+                  {/* While the address resolves there is nothing to load
+                      yet: say so rather than show an empty frame. */}
+                  <Match when={liveSrc() === undefined}>
+                    <div
+                      class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Opening the live app…</T>
+                    </div>
+                  </Match>
+                  <Match when={liveSrc() === null}>
+                    <iframe
+                      sandbox={legacyHtmlFrameSandbox()}
+                      class="flex-1 border-0 bg-white"
+                      srcdoc={privateAppNotice(
+                        t(msg("This app is private to its Space."))
+                      )}
+                      title={t(msg("Live App"))}
+                    />
+                  </Match>
+                  <Match when={liveSrc()} keyed>
+                    {(url) => (
+                      <iframe
+                        sandbox={legacyHtmlFrameSandbox(url)}
+                        class="flex-1 border-0 bg-white"
+                        src={url}
+                        title={t(msg("Live App"))}
+                      />
+                    )}
+                  </Match>
+                </Switch>
               </Show>
             </div>
           )
@@ -12502,7 +12526,7 @@ export const ArtifactBody: Component<{
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
               onClick={() =>
                 handleImageClick(openURL() || previewURL(), {
-                  filename: filename(),
+                  filename: previewTitle(props.artifact),
                   contentType: props.artifact.contentType,
                   artifact: { ...props.artifact, kg: activeKgID() },
                 })
@@ -12511,7 +12535,7 @@ export const ArtifactBody: Component<{
             >
               <img
                 src={previewURL()}
-                alt={filename()}
+                alt={previewTitle(props.artifact)}
                 class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
                 loading="lazy"
               />
@@ -13042,10 +13066,9 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success(t(msg("App URL copied")))
-                        }}
+                        onSelect={() =>
+                          void copyDeployedAppLink(project.serviceUrl, t)
+                        }
                       >
                         <ExternalLink class="h-4 w-4" />
                         <T>Copy app URL</T>

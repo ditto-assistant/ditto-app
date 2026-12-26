@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use consistent to-do language",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find clearer wording across To-dos",
+          "description": "The To-dos page now consistently calls each item a to-do, making task labels clearer throughout the page."
+        }
+      ]
+    }
+  ]
+}

@@ -179,14 +179,14 @@ export const AutomationDetail: Component<{
       [t(msg("Max turns")), String(x.maxTurns)],
       [
         t(msg("Per-run cost cap")),
-        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : t(msg("none")),
+        x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : t(msg("none")),
       ],
       [
         t(msg("Lifetime budget")),
         x.budgetMillicents
-          ? `${fmtCost(x.spentMillicents)} / ${fmtCost(x.budgetMillicents)}`
+          ? `${fmtCost(x.spentMillicents, t)} / ${fmtCost(x.budgetMillicents, t)}`
           : t(msg("{{spent}} spent (no cap)"), {
-              spent: fmtCost(x.spentMillicents),
+              spent: fmtCost(x.spentMillicents, t),
             }),
       ],
       [
@@ -198,7 +198,7 @@ export const AutomationDetail: Component<{
       [
         t(msg("Avg cost / run")),
         x.runCount > 0 && x.spentMillicents > 0
-          ? fmtCost(x.spentMillicents / x.runCount)
+          ? fmtCost(x.spentMillicents / x.runCount, t)
           : undefined,
       ],
       [
@@ -525,7 +525,7 @@ export const AutomationDetail: Component<{
                     </div>
                     <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span class="tabular-nums">
-                        {fmtCost(r.costMillicents)}
+                        {fmtCost(r.costMillicents, t)}
                       </span>
                       <ChevronRight size={14} />
                     </div>

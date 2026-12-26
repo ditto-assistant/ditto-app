@@ -17,6 +17,22 @@ export type FeedbackFlagReason =
   | "offensive"
   | "other"
 
+export interface ReportHandler {
+  /** Shown in the report dialog, before the person sends it. */
+  note?: string
+  /** Resolves true only once the server has stored the report. */
+  submit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
+}
+
+/** The stored form of a report. Reviewers find reports by the [FLAG] prefix. */
+export const flagComment = (
+  reason: FeedbackFlagReason,
+  details?: string
+): string => {
+  const trimmed = details?.trim()
+  return `[FLAG] Reason: ${reason}` + (trimmed ? `\nDetails: ${trimmed}` : "")
+}
+
 interface UsePairFeedbackOptions {
   pairId: string
   /** Immutable KG of the source message. Undefined legacy scope fails closed. */
@@ -197,10 +213,7 @@ export function usePairFeedback(
     if (kgID === null) return false
 
     const previousType = confirmedType()
-    const normalizedDetails = details?.trim()
-    const reportComment =
-      `[FLAG] Reason: ${reason}` +
-      (normalizedDetails ? `\nDetails: ${normalizedDetails}` : "")
+    const reportComment = flagComment(reason, details)
 
     setOptimisticType("dislike")
     setIsPending(true)

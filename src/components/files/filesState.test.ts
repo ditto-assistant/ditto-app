@@ -299,6 +299,7 @@ const chatAgent = (overrides: Partial<ChatAgent> = {}): ChatAgent =>
 describe("buildAgentFilterOptions", () => {
   it("lists an agent the server knows even when it owns no loaded file", () => {
     const options = buildAgentFilterOptions({
+      mainLabel: "Ditto",
       agents: [
         chatAgent({
           id: "external:slack-1",
@@ -312,14 +313,12 @@ describe("buildAgentFilterOptions", () => {
       artifactAgentIds: ["main", "main"],
     })
 
-    expect(options.map((option) => option.label)).toEqual([
-      "Main Agent",
-      "Slack",
-    ])
+    expect(options.map((option) => option.label)).toEqual(["Ditto", "Slack"])
   })
 
   it("folds a chat app's per-thread agents into one selectable row", () => {
     const options = buildAgentFilterOptions({
+      mainLabel: "Ditto",
       agents: [
         chatAgent({
           id: "external:telegram-1",
@@ -347,6 +346,7 @@ describe("buildAgentFilterOptions", () => {
     // Everything that is not a recognised chat app reports provider "ditto",
     // so folding on the provider merged cursor, mcp and ditto-code into one.
     const options = buildAgentFilterOptions({
+      mainLabel: "Ditto",
       agents: ["cursor", "mcp", "ditto-code"].map((name) =>
         chatAgent({
           id: `external:${name}`,
@@ -358,7 +358,7 @@ describe("buildAgentFilterOptions", () => {
     })
 
     expect(options.map((option) => option.label)).toEqual([
-      "Main Agent",
+      "Ditto",
       "cursor",
       "ditto-code",
       "mcp",
@@ -367,6 +367,7 @@ describe("buildAgentFilterOptions", () => {
 
   it("keeps a row for an agent that owns files but has left the roster", () => {
     const options = buildAgentFilterOptions({
+      mainLabel: "Ditto",
       agents: [],
       artifactAgentIds: ["retired-agent"],
       sessionTitles: new Map([["retired-agent", "Launch"]]),
@@ -381,6 +382,7 @@ describe("buildAgentFilterOptions", () => {
 
   it("skips archived and deleted agents", () => {
     const options = buildAgentFilterOptions({
+      mainLabel: "Ditto",
       agents: [
         chatAgent({ id: "gone", name: "Gone", status: "deleted" }),
         chatAgent({ id: "old", name: "Old", status: "archived" }),
@@ -388,9 +390,6 @@ describe("buildAgentFilterOptions", () => {
       ],
     })
 
-    expect(options.map((option) => option.label)).toEqual([
-      "Main Agent",
-      "Here",
-    ])
+    expect(options.map((option) => option.label)).toEqual(["Ditto", "Here"])
   })
 })

@@ -8,7 +8,9 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { clearActiveGroupChat, selectGroupChat } from "@/lib/groupChatState"
 import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
@@ -18,23 +20,40 @@ import {
   resetChatAppsPrefsForTests,
   setChatAppOrder,
 } from "./chatAppsPrefs"
+import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
+import type { Session } from "@/api/sessions"
+
+vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
+  ensureStudentPrivateThread: vi.fn(),
+}))
 
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
   agents: (() => []) as () => ChatAgent[],
+  graph: "" as string | undefined,
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
   sessions: [] as { id: string; metadata?: { provider?: string } }[],
   surface: "chat",
   openMainAgent: vi.fn(),
+  focusMainInput: vi.fn(),
+  focusOnSwitch: false,
   openThread: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSidebar: vi.fn(),
   openQuickSearch: vi.fn(),
   openNewAgent: vi.fn(),
+  directoryError: (): boolean => false,
+  retry: vi.fn(),
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+}))
+
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => mocks.graph,
 }))
 
 vi.mock("./agentPane", async (importOriginal) => {
@@ -46,7 +65,8 @@ vi.mock("./agentPane", async (importOriginal) => {
         agents: () => mocks.agents(),
         hasNextPage: () => mocks.hasNextPage,
         isFetching: () => false,
-        isError: () => false,
+        isError: () => mocks.directoryError(),
+        retry: mocks.retry,
         fetchNextPage: mocks.fetchNextPage,
       },
       agents: () => mocks.agents(),
@@ -84,7 +104,13 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({ createOpenHandler: () => mocks.openNewAgent }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
+}))
 vi.mock("@/hooks/usePendingAgentThread", () => ({
   pendingAgentThread: () => null,
 }))
@@ -104,7 +130,7 @@ vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
 const agent = (fields: Record<string, unknown>): ChatAgent =>
   ChatAgentSchema.parse(fields)
 
-const renderRail = () =>
+const renderRail = (student = false) =>
   render(() => (
     <ShellNavigationContext
       value={{
@@ -114,6 +140,8 @@ const renderRail = () =>
       }}
     >
       <StudioRail
+        student={student}
+        studentKgID={student ? "test-course" : undefined}
         account={<button type="button">Account menu</button>}
         settingsNav={() => (
           <nav role="tablist" aria-label="Settings sections" />
@@ -139,8 +167,11 @@ class FakeIntersectionObserver {
 
 let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
+  mocks.graph = ""
+  resetChatEmotes()
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+  mocks.directoryError = () => false
   mocks.hasNextPage = false
   const [agents, set] = createSignal<ChatAgent[]>([])
   mocks.agents = agents
@@ -171,11 +202,13 @@ beforeEach(() => {
   ]
   mocks.activeThreadId = "thread-romanee"
   mocks.sessions = []
+  mocks.focusOnSwitch = false
   mocks.surface = "chat"
 })
 
 afterEach(() => {
   cleanup()
+  clearActiveGroupChat()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   resetPixelStage()
@@ -184,6 +217,84 @@ afterEach(() => {
 })
 
 describe("StudioRail", () => {
+  it("scopes missing graph IDs to the active Space without overriding explicit IDs", () => {
+    mocks.graph = "work"
+    setAgents([
+      agent({ id: "main", kind: "main", name: "" }),
+      agent({ id: "ops", kind: "chat", name: "Ops", mainThreadId: "ops-main" }),
+      agent({ id: "custom", kind: "chat", name: "Custom", kgId: "other" }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    applyChatEmoteEvent("main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("custom", "work", { mood: "sleepy" })
+    flush()
+    expect.soft(faces()).toEqual(["calm", "calm", "calm"])
+    applyChatEmoteEvent("main:work", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("custom", "other", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy", "joy"])
+  })
+
+  it.each([
+    ["", "joy"],
+    [undefined, "calm"],
+  ] as const)(
+    "reads Personal Main only for a resolved Personal scope (%s)",
+    (scope, expected) => {
+      mocks.graph = scope
+      setAgents([agent({ id: "main", kind: "main", name: "" })])
+      applyChatEmoteEvent("main", "", { mood: "celebrate" })
+      const { container } = renderRail()
+      expect(
+        container.querySelector(".studio-rail__agent .pixel-avatar")
+      ).toHaveAttribute("data-pixel-face", expected)
+    }
+  )
+
+  it("keeps Main and custom agent moods live and scoped in the collapsed rail", () => {
+    setAgents([
+      agent({ id: "main:space-qa", kind: "main", name: "", kgId: "space-qa" }),
+      agent({
+        id: "romanee",
+        kind: "chat",
+        name: "Romanee",
+        kgId: "space-qa",
+        mainThreadId: "thread-romanee",
+      }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    expect(faces()).toEqual(["calm", "calm"])
+
+    applyChatEmoteEvent("main:space-qa", "another-space", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee-side", "space-qa", {
+      mood: "celebrate",
+    })
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+
+    // Main has no explicit thread id; use its Space-scoped canonical fallback.
+    applyChatEmoteEvent("main:space-qa", "space-qa", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "sleepy" })
+    flush()
+    expect(faces()).toEqual(["joy", "sleepy"])
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy"])
+    resetChatEmotes()
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+  })
+
   it("lists Ditto, the chat apps and the agents as named, badged icons", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
@@ -217,6 +328,24 @@ describe("StudioRail", () => {
     ).toBeNull()
   })
 
+  it("ignores a late private thread after a newer agent click", async () => {
+    mocks.focusOnSwitch = true
+    mocks.activeThreadId = "another-thread"
+    const first = Promise.withResolvers<{ ok: Session }>()
+    vi.mocked(ensureStudentPrivateThread)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
+    renderRail(true)
+    fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
+    fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    first.resolve({ ok: { id: "private-a" } as Session })
+    await first.promise
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    expect(mocks.focusMainInput).toHaveBeenCalledOnce()
+  })
+
   it("marks the open agent and opens an agent where it left off", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
@@ -239,6 +368,22 @@ describe("StudioRail", () => {
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
     // Code moved into the Tools launcher; the rail has no Code button.
     expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
+  })
+
+  it("keeps Main unselected during a group chat and restores it on return", () => {
+    // Opening a group clears the regular thread, just like personal Main.
+    mocks.activeThreadId = null
+    selectGroupChat("group:synthetic")
+    flush()
+    renderRail()
+    const ditto = screen.getByRole("button", { name: /^Ditto/ })
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(ditto.querySelector(".pixel-avatar--active")).toBeNull()
+
+    clearActiveGroupChat()
+    flush()
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector(".pixel-avatar--active")).not.toBeNull()
   })
 
   it("marks the chat app whose chat is open, as the pane does", () => {
@@ -276,6 +421,43 @@ describe("StudioRail", () => {
     expect(mocks.openSidebar).toHaveBeenCalledOnce()
   })
 
+  it("renews the page allowance for an equally sized cached Space, not a reorder", () => {
+    const [space, setSpace] = createSignal("space-a")
+    mocks.hasNextPage = true
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          studentKgID={space()}
+          account={null}
+          settingsNav={() => null}
+        />
+      </ShellNavigationContext>
+    ))
+
+    for (let i = 0; i < 6; i++) {
+      setNearEnd(true)
+      setNearEnd(false)
+    }
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+    setAgents([...mocks.agents()].reverse())
+    setNearEnd(true)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+    setNearEnd(false)
+
+    setSpace("space-b")
+    setAgents(
+      mocks.agents().map((row) => agent({ ...row, id: "other-" + row.id }))
+    )
+    setNearEnd(true)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(7)
+  })
+
   it("keeps built faces when activity reorders the directory", () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       agent({ id: `agent-${index}`, kind: "chat", name: `Agent ${index}` })
@@ -301,6 +483,70 @@ describe("StudioRail", () => {
     expect(faces()).toHaveLength(24)
     expect(new Set(faces())).toEqual(before)
   })
+
+  it("refocuses Retry when the first directory page fails again", async () => {
+    const [failed, setFailed] = createSignal(true)
+    mocks.directoryError = failed
+    setAgents([])
+    const page = Promise.withResolvers<void>()
+    mocks.retry.mockReturnValueOnce(page.promise)
+    renderRail()
+    const retry = screen.getByRole("button", { name: /Try again/ })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    setFailed(false)
+    flush()
+    expect(retry).not.toBeInTheDocument()
+    setFailed(true)
+    flush()
+    page.resolve()
+    await page.promise
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("button", { name: /Try again/ })).toHaveFocus()
+  })
+
+  it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
+    "handles focus after directory retry (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.directoryError = failed
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      renderRail()
+      const retry = screen.getByRole("button", { name: /Try again/ })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      const other = screen.getByRole("button", { name: "Search" })
+      if (scenario === "moved") other.focus()
+      if (scenario === "navigated") mocks.activeThreadId = "another-thread"
+      if (scenario === "unmounted") cleanup()
+      setFailed(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario !== "recover") expect(document.body).toHaveFocus()
+      else expect(screen.getByRole("button", { name: "Romanee" })).toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "offers retry for a failed directory page on the rail (loaded=%s)",
+    (loaded) => {
+      mocks.directoryError = () => true
+      mocks.hasNextPage = loaded
+      if (!loaded) setAgents([])
+      renderRail()
+      setNearEnd(true)
+      if (loaded)
+        expect(screen.getByRole("button", { name: "Romanee" })).toBeVisible()
+      expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+      expect(mocks.retry).toHaveBeenCalledOnce()
+    }
+  )
 
   it("keeps reading ahead while the end stays in reach, including pages that land then", () => {
     const page = (from: number, to: number) =>
@@ -420,4 +666,19 @@ describe("StudioRail", () => {
       "Telegram, 98 unread messages",
     ])
   })
+  it.each([false, true])(
+    "requests composer focus only on agent changes when enabled (flag=%s)",
+    (enabled) => {
+      mocks.focusOnSwitch = enabled
+      renderRail()
+      fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
+      expect(mocks.focusMainInput).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+      expect(mocks.openThread).toHaveBeenLastCalledWith("thread-subnet")
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 1 : 0)
+      fireEvent.click(screen.getByRole("button", { name: /^Ditto/ }))
+      expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 2 : 0)
+    }
+  )
 })

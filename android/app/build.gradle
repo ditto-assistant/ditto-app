@@ -183,6 +183,37 @@ tasks.register('printVersion') {
     }
 }
 
+// Ditto does not use location, and Play flags any bundle that declares it.
+// Dependencies can add the permission through manifest merging, so check the
+// merged manifest and fail the release build if one gets through (DITTO-4429).
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        def mergedManifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+        def check = tasks.register('checkReleaseLocationPermissions') {
+            inputs.file(mergedManifest)
+            doLast {
+                def forbidden = [
+                    'android.permission.ACCESS_COARSE_LOCATION',
+                    'android.permission.ACCESS_FINE_LOCATION',
+                    'android.permission.ACCESS_BACKGROUND_LOCATION',
+                    'android.permission.FOREGROUND_SERVICE_LOCATION',
+                ]
+                def android = new groovy.xml.Namespace('http://schemas.android.com/apk/res/android')
+                def found = new groovy.xml.XmlParser().parse(mergedManifest.get().asFile).children()
+                    .findAll { it.name() in ['uses-permission', 'uses-permission-sdk-23'] }
+                    .collect { it.attribute(android.name) }
+                    .findAll { it in forbidden }
+                if (found) {
+                    throw new GradleException("The merged release manifest declares ${found.join(', ')}. " +
+                        'Remove each with tools:node="remove" in app/src/main/AndroidManifest.xml; ' +
+                        'app/build/outputs/logs/manifest-merger-release-report.txt shows which dependency adds it.')
+                }
+            }
+        }
+        tasks.matching { it.name in ['bundleRelease', 'assembleRelease'] }.configureEach { dependsOn check }
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'

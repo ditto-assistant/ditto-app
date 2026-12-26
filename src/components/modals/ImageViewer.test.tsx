@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, onSettled } from "solid-js"
 import {
   cleanup,
@@ -16,6 +17,14 @@ const contentFetch = vi.hoisted(() => vi.fn())
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   fetchAgentArtifactContent: contentFetch,
+}))
+const submitPairFeedback = vi.hoisted(() => vi.fn())
+vi.mock("@/api/pairFeedback", () => ({
+  submitPairFeedback,
+  deletePairFeedback: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
 }))
 const closeViewer = vi.hoisted(() => vi.fn())
 const retryGallery = vi.fn()
@@ -123,6 +132,23 @@ function Controls() {
       </button>
       <button
         onClick={() =>
+          viewer.setMediaUrl("https://storage.example/bird.png", {
+            contentType: "image/png",
+            artifact: {
+              id: "image-3",
+              agentId: "main",
+              kg: "",
+              path: "generated-images/bird.png",
+              artifactType: "image_generation",
+              sourcePairID: "pair-3",
+            },
+          })
+        }
+      >
+        Open generated image
+      </button>
+      <button
+        onClick={() =>
           viewer.setMediaUrl("https://storage.example/expired.png", {
             contentType: "image/png",
             filename: "Other artifact",
@@ -218,6 +244,38 @@ describe("declaresNonImageType", () => {
     ["application/pdf", true],
   ])("treats Blob.type %j as a non-image declaration: %s", (type, expected) => {
     expect(declaresNonImageType(type)).toBe(expected)
+  })
+})
+
+describe("Reporting a generated image (DITTO-4430)", () => {
+  it("offers Report on a generated image and stores it on its chat turn", async () => {
+    submitPairFeedback.mockResolvedValue({ ok: { success: true } })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageViewerProvider>
+          <Controls />
+        </ImageViewerProvider>
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByText("Open artifact image"))
+    expect(
+      screen.queryByRole("button", { name: "Report image" })
+    ).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByText("Open generated image"))
+    await fireEvent.click(screen.getByRole("button", { name: "Report image" }))
+    await screen.findByRole("dialog", { name: "Report image" })
+    await fireEvent.click(screen.getByRole("button", { name: "Submit report" }))
+    await waitFor(() =>
+      expect(submitPairFeedback).toHaveBeenCalledExactlyOnceWith({
+        pairId: "pair-3",
+        kgId: "",
+        feedbackType: "dislike",
+        comment:
+          "[FLAG] Reason: inappropriate\nDetails: Generated image: generated-images/bird.png (artifact image-3, agent main)",
+      })
+    )
+    expect(closeViewer).not.toHaveBeenCalled()
   })
 })
 
@@ -665,7 +723,13 @@ describe("image and media viewing", () => {
         thumbnailURL: "https://storage.test/first-thumbnail.png",
         contentType: "image/png",
         sizeBytes: 1234,
-        artifact: { id: "first", agentId: "main", kg: "" },
+        artifact: {
+          id: "first",
+          agentId: "agent-1",
+          agentName: "Trip planner",
+          createdAt: "2026-11-29T12:00:00Z",
+          kg: "",
+        },
       },
       {
         url: "https://storage.test/shared.png?signature=secret",
@@ -722,6 +786,8 @@ describe("image and media viewing", () => {
     expect(panel).toHaveTextContent("1,600 × 900 px")
     expect(panel).toHaveTextContent("1,234 bytes")
     expect(panel).not.toHaveTextContent("signature")
+    expect(panel).toHaveTextContent("AgentTrip planner")
+    expect(panel).toHaveTextContent(/CreatedNov 29, 2026/)
     fireEvent.keyDown(panel, { key: "Escape" })
     flush()
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
@@ -737,6 +803,9 @@ describe("image and media viewing", () => {
     fireEvent.click(information)
     flush()
     expect(screen.queryByText("Size")).not.toBeInTheDocument()
+    // Nothing is known about where the second image came from.
+    expect(screen.queryByText("Agent")).not.toBeInTheDocument()
+    expect(screen.queryByText("Created")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close information" }))
     flush()
     expect(

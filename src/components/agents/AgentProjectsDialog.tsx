@@ -1,5 +1,5 @@
 import "@/components/code/Code.css"
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import { listAgentProjects, setAgentProjects } from "@/api/projects"
 import { Button } from "@/components/ui/button"
@@ -32,8 +32,11 @@ export function AgentProjectsDialog(props: {
   const t = useT()
   const kg = useActiveGraphKgID()
   const projects = useProjects()
+  const client = useQueryClient()
+  const attachmentKey = () =>
+    ["agent-projects", props.agentId, kg() ?? ""] as const
   const attached = useQuery(() => ({
-    queryKey: ["agent-projects", props.agentId, kg() ?? ""] as const,
+    queryKey: attachmentKey(),
     queryFn: () => listAgentProjects(props.agentId, kg() || undefined),
     enabled: kg() !== undefined,
     retry: false,
@@ -63,7 +66,14 @@ export function AgentProjectsDialog(props: {
     if (!ids || saving()) return
     setSaving(true)
     try {
-      await setAgentProjects(props.agentId, [...ids], kg() || undefined)
+      const queryKey = attachmentKey()
+      const saved = await setAgentProjects(
+        props.agentId,
+        [...ids],
+        kg() || undefined
+      )
+      // Reopening seeds from this cache. Don't recreate a cleared entry.
+      client.setQueriesData({ queryKey, exact: true }, saved)
       props.onClose()
     } catch (err) {
       notifyError(err, t, {

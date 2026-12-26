@@ -197,6 +197,52 @@ describe("AboutYouView", () => {
     expect(screen.queryByLabelText("Corrected value")).toBeNull()
   })
 
+  it("keeps another correction from starting while a save is pending", async () => {
+    const save = Promise.withResolvers<MemoryFact>()
+    state.save.mockReturnValueOnce(save.promise)
+    mount([fact({}), fact({ id: "f2", topic: "name", value: "River" })])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+    flush()
+    const input = screen.getByLabelText("Corrected value")
+    fireEvent.input(input, { target: { value: "Boulder" } })
+    flush()
+    const form = input.closest("form")!
+    fireEvent.submit(form)
+    flush()
+    const edit = screen.getByRole("button", { name: "Correct: River" })
+    expect.soft(edit).toBeDisabled()
+    expect
+      .soft(screen.getByRole("button", { name: "Remove: River" }))
+      .toBeDisabled()
+    fireEvent.submit(form)
+    flush()
+    expect.soft(state.save).toHaveBeenCalledTimes(1)
+    save.resolve(fact({ value: "Boulder" }))
+    await waitFor(() => expect(edit).toBeEnabled())
+    expect(screen.queryByLabelText("Corrected value")).toBeNull()
+  })
+
+  it("keeps the submitted correction available after Escape and a failed save", async () => {
+    const save = Promise.withResolvers<MemoryFact>()
+    state.save.mockReturnValueOnce(save.promise)
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+    flush()
+    const input = screen.getByLabelText("Corrected value")
+    fireEvent.input(input, { target: { value: "Boulder" } })
+    flush()
+    fireEvent.submit(input.closest("form")!)
+    flush()
+    expect.soft(input).toHaveAttribute("readonly")
+    fireEvent.keyDown(input, { key: "Escape" })
+    flush()
+    save.reject(new Error("offline"))
+    await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
+    expect(screen.getByLabelText("Corrected value")).toHaveValue("Boulder")
+    expect(input).not.toHaveAttribute("readonly")
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
+  })
+
   it("a failed correction leaves the old value in place", async () => {
     state.save.mockRejectedValue(new Error("boom"))
     mount([fact({ id: "h1", topic: "health", value: "astma" })])
@@ -253,6 +299,53 @@ describe("AboutYouView", () => {
         value: "Denver",
       })
     )
+  })
+
+  it("protects every submitted Add field until the save settles and permits retry", async () => {
+    const pending = Promise.withResolvers<MemoryFact>()
+    state.save.mockReturnValueOnce(pending.promise)
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
+    const form = screen.getByRole("form", { name: "Add something about you" })
+    const topic = within(form).getByLabelText("Topic")
+    const entity = within(form).getByLabelText("Who or what it's about")
+    const value = within(form).getByLabelText("What Ditto should know")
+    fireEvent.change(topic, { target: { value: "home" } })
+    fireEvent.input(entity, { target: { value: "friend" } })
+    fireEvent.input(value, { target: { value: "Boulder" } })
+    flush()
+    fireEvent.submit(form)
+    flush()
+    expect.soft(topic).toBeDisabled()
+    expect.soft(entity).toHaveAttribute("readonly")
+    expect.soft(value).toHaveAttribute("readonly")
+    expect(within(form).getByRole("button", { name: "Cancel" })).toBeDisabled()
+    fireEvent.submit(form)
+    flush()
+    expect(state.save).toHaveBeenCalledTimes(1)
+
+    pending.reject(new Error("offline"))
+    await waitFor(() =>
+      expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled()
+    )
+    expect(topic).toBeEnabled()
+    expect(state.notifyError).toHaveBeenCalledOnce()
+    expect(topic).toHaveValue("home")
+    expect(entity).toHaveValue("friend")
+    expect(value).toHaveValue("Boulder")
+    expect(entity).not.toHaveAttribute("readonly")
+    expect(value).not.toHaveAttribute("readonly")
+    fireEvent.input(value, { target: { value: "Aurora" } })
+    flush()
+    fireEvent.submit(form)
+    flush()
+    await waitFor(() => expect(form).not.toBeInTheDocument())
+    expect(state.save).toHaveBeenLastCalledWith({
+      topic: "home",
+      entity: "friend",
+      value: "Aurora",
+    })
   })
 
   it("reports a failed change and keeps the fact", async () => {

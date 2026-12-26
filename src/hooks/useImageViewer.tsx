@@ -21,7 +21,16 @@ export interface MediaMetadata {
    * saves through the authenticated content API instead of fetching its
    * display URL, which is a presigned storage URL that expires.
    */
-  artifact?: ArtifactFileDownloadTarget & { kg?: string }
+  artifact?: ArtifactFileDownloadTarget & {
+    kg?: string
+    kgId?: string
+    /** The chat turn behind a generated image, so a report can name it. */
+    sourcePairID?: string
+    /** When the file was saved, for the viewer's Information panel. */
+    createdAt?: string
+    /** Who made it, when the opener can name them. Never a raw id. */
+    agentName?: string
+  }
   /**
    * Custom download handler for media whose URL cannot be fetched directly by
    * the renderer (e.g., local desktop Discord CDN attachments fetched via IPC).

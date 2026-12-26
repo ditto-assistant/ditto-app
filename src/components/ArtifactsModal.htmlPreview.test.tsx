@@ -8,11 +8,24 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import {
   CROSS_ORIGIN_HTML_FRAME_SANDBOX,
   legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import { ArtifactBody } from "./ArtifactsModal"
+
+// The live frame loads whatever address watchDeployedAppUrl resolves
+// (DITTO-818). By default it resolves as a public app does, to the URL
+// itself; a test can make it resolve to a Space member's session URL.
+const live = vi.hoisted(() => ({ resolveTo: undefined as string | undefined }))
+vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deployedAppUrl")>()),
+  watchDeployedAppUrl: (url: string, onUrl: (url: string | null) => void) => {
+    onUrl(live.resolveTo ?? url)
+    return () => {}
+  },
+}))
 
 const mocks = vi.hoisted(() => ({
   download: vi.fn(),
@@ -56,7 +69,10 @@ beforeEach(() => {
   mocks.mintStreamToken.mockReset()
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  live.resolveTo = undefined
+})
 
 // What a Space member can plant: an HTML file whose script reaches for the
 // viewer's storage (kept inert here), optionally with a forged serviceUrl.
@@ -180,6 +196,20 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     )
     expect(frame.hasAttribute("srcdoc")).toBe(false)
     expectLiveAppSandbox(frame)
+  })
+
+  it("loads a Space-only app's session URL without the API's origin", () => {
+    const session =
+      new URL(getAPIBaseURL()).origin +
+      "/api/v2/apps/ditto-app-0123456789ab/~s." +
+      "a".repeat(64) +
+      "/"
+    live.resolveTo = session
+    renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
+    const frame = onlyFrame()
+    expect(frame.getAttribute("src")).toBe(session)
+    expect(sandboxTokens(frame)).toContain("allow-scripts")
+    expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
   })
 
   it("keeps inline HTML opaque while a deployed app keeps its origin", () => {

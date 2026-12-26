@@ -15,6 +15,7 @@ import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 import { shouldAllowNativeContextMenu } from "./guard"
 import { clampContextMenuPosition } from "./position"
@@ -411,7 +412,11 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const activateItem = (entry: ContextMenuItemEntry, key: string) => {
+  const activateItem = (
+    entry: ContextMenuItemEntry,
+    key: string,
+    keyboard: boolean
+  ) => {
     if (entry.disabled) return
     const confirmConfig = resolveConfirmConfig(entry)
     if (confirmConfig && armedKey() !== key) {
@@ -439,6 +444,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       void Promise.resolve(entry.onSelect()).catch((error) => {
         console.error("Context menu action failed:", error)
       })
+      if (keyboard && entry.keyboardFocusTarget)
+        scheduleRestoreFocusIfDropped(entry.keyboardFocusTarget)
     } catch (error) {
       console.error("Context menu action failed:", error)
     }
@@ -700,7 +707,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (target.kind === "submenu") {
         toggleSubmenu(target.entry.id)
       } else if (!target.entry.disabled) {
-        activateItem(target.entry, target.key)
+        activateItem(target.entry, target.key, true)
       }
       return
     }
@@ -789,7 +796,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          activateItem(entry, key)
+          activateItem(entry, key, event.detail === 0)
         }}
       >
         <Show when={entry.icon}>

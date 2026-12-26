@@ -29,6 +29,7 @@ import {
 } from "@/lib/autoModel"
 import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { isTEEModel, isTEEModelId } from "@/lib/tee"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -61,6 +62,14 @@ export const AgentModelField: Component<{
   const agents = useChatAgents()
   const [picking, setPicking] = createSignal(false)
   const [moving, setMoving] = createSignal(false)
+
+  let changeButton: HTMLButtonElement | undefined
+  const closePicker = () => {
+    setPicking(false)
+    // Selecting or resetting can remove the focused control. Respect focus
+    // moved elsewhere while the save was pending.
+    scheduleRestoreFocusIfDropped(() => changeButton)
+  }
 
   const isAllowedInTee = (id: string) => {
     const trimmed = id.trim()
@@ -105,7 +114,7 @@ export const AgentModelField: Component<{
       queryClient.setQueryData(key, next)
       void queryClient.invalidateQueries({ queryKey: [AGENT_MODEL_QUERY_KEY] })
       void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
-      setPicking(false)
+      closePicker()
       toast.success(
         next.source === "agent"
           ? t(msg("This agent now uses {{model}}"), {
@@ -123,7 +132,7 @@ export const AgentModelField: Component<{
     if (save.isPending) return
     if (teeOnly() && !isAllowedInTee(model)) return
     if (model === (view()?.agentModel ?? "")) {
-      setPicking(false)
+      closePicker()
       return
     }
     void save.mutate(model).catch(() => {})
@@ -252,6 +261,9 @@ export const AgentModelField: Component<{
                   type="button"
                   variant="outline"
                   size="sm"
+                  ref={(button) => {
+                    changeButton = button
+                  }}
                   aria-expanded={picking() ? "true" : "false"}
                   onClick={() => setPicking((open) => !open)}
                 >

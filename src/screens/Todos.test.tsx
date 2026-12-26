@@ -489,7 +489,7 @@ describe("Todos", () => {
     expect(mocks.removeLink).toHaveBeenCalledWith({ id: "k1", linkId: "l1" })
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Link Fix login to an issue" })
+      screen.getByRole("button", { name: "Add link to Fix login" })
     )
     flush()
     const field = screen.getByLabelText("Link URL") as HTMLInputElement
@@ -513,7 +513,7 @@ describe("Todos", () => {
     expand("Fix login")
     flush()
     fireEvent.click(
-      screen.getByRole("button", { name: "Link Fix login to an issue" })
+      screen.getByRole("button", { name: "Add link to Fix login" })
     )
     flush()
     const field = screen.getByLabelText("Link URL") as HTMLInputElement
@@ -859,6 +859,53 @@ describe("Space to-dos", () => {
     expect(screen.getByLabelText("Parent epic").textContent).toContain(
       "Migrated"
     )
+  })
+  it("keeps an issue edit across collapse until it is saved or cancelled", async () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc", title: "Planning", notes: "Before" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expand("Planning")
+    const edit = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
+      flush()
+    }
+    const title = () => screen.getByLabelText("To-do title")
+    const notes = () => screen.getByLabelText("Description")
+    edit()
+    fireEvent.input(title(), { target: { value: "Discard this" } })
+    flush()
+    expand("Planning")
+    const collapsedBar = title().closest("[hidden]")
+    expect(collapsedBar).toBeTruthy()
+    expect(collapsedBar).not.toHaveClass("flex")
+    expect(screen.queryByRole("textbox", { name: "To-do title" })).toBeNull()
+    expect(screen.queryByLabelText("Comment")).toBeNull()
+    expand("Planning")
+    expect(title()).toHaveValue("Discard this")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    edit()
+    expect(title()).toHaveValue("Planning")
+    const patch = { title: "Next steps", notes: "First line\nSecond line" }
+    fireEvent.input(title(), { target: { value: patch.title } })
+    fireEvent.input(notes(), { target: { value: patch.notes } })
+    flush()
+    expand("Planning")
+    expand("Planning")
+    expect(title()).toHaveValue(patch.title)
+    expect(notes()).toHaveValue(patch.notes)
+    expect(mocks.update).not.toHaveBeenCalled()
+    fireEvent.submit(notes().closest("form")!)
+    await Promise.resolve()
+    flush()
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      id: "abc",
+      expectedUserID: "alice",
+      patch,
+    })
+    expect(screen.queryByLabelText("To-do title")).toBeNull()
   })
   it("edits the full description without rewriting the title", () => {
     mocks.query.data = {

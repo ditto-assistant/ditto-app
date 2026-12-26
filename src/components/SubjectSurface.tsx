@@ -584,7 +584,19 @@ const SubjectList: Component<{
 // Subject Detail — shows all memories for a single subject
 // ---------------------------------------------------------------------------
 
-const SubjectDetail: Component<{
+// Keep inline drafts local to one subject, even when the directory stays
+// mounted. Saving a field changes the subject object but not this identity.
+const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
+  const { user } = useAuth()
+  const kg = useActiveGraphKgID()
+  return (
+    <Show keyed when={JSON.stringify([user()?.uid, kg(), props.subject.id])}>
+      {(_identity) => <SubjectDetailContent subject={props.subject} />}
+    </Show>
+  )
+}
+
+const SubjectDetailContent: Component<{
   subject: ActiveSubjectData
 }> = (props) => {
   const t = useT()
@@ -624,6 +636,7 @@ const SubjectDetail: Component<{
     return props.subject.privacy ?? "visible"
   }
 
+  let disposed = false
   let focusFrame: number | undefined
   const focusEditor = (element: HTMLElement): void => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
@@ -633,6 +646,7 @@ const SubjectDetail: Component<{
     })
   }
   onCleanup(() => {
+    disposed = true
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
   })
 
@@ -679,13 +693,22 @@ const SubjectDetail: Component<{
       return
     }
 
+    const subjectId = props.subject.id
+    const kg = activeKgID()
+    const uid = user()?.uid
+    const current = () =>
+      !disposed &&
+      activeSubjectData()?.id === subjectId &&
+      activeKgID() === kg &&
+      user()?.uid === uid
     setIsSaving(true)
     try {
       const result = await patchSubject({
-        subjectId: props.subject.id,
+        subjectId,
         updates: { [field]: value },
-        kg: activeKgID(),
+        kg,
       })
+      if (!current()) return
       if (result.err) {
         toast.error(
           t(msg("Failed to update: {{error}}"), { error: result.err.message })
@@ -706,13 +729,14 @@ const SubjectDetail: Component<{
         subjectText: updated.subjectText,
         description: updated.description,
       })
+      if (field === "subjectText") setEditingName(false)
+      else setEditingDesc(false)
       toast.success(t(msg("Subject updated")))
     } catch (e) {
+      if (!current()) return
       toast.error(t(msg("Failed to update: {{error}}"), { error: String(e) }))
     } finally {
       setIsSaving(false)
-      setEditingName(false)
-      setEditingDesc(false)
     }
   }
 
