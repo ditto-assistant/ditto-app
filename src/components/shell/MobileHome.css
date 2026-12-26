@@ -686,7 +686,8 @@
 /* All of them slide up. */
 .home-apps-overlay,
 [data-popper-positioner]:has(> .home-menu-sheet) {
-  --home-sheet-motion: 240ms var(--app-ease-out-quart);
+  --home-sheet-motion: 240ms
+    var(--app-ease-out-quart, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .home-apps-overlay {
   animation: home-sheet-fade var(--home-sheet-motion);
