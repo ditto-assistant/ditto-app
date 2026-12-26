@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make Ditto notifications clearer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize workflow updates as notifications",
+          "description": "Workflow reports and alerts in chat now say “Notification from Ditto” instead of implying Ditto saved them to memory. Activity previews also display as plain text."
+        }
+      ]
+    }
+  ]
+}
