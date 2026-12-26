@@ -11857,15 +11857,21 @@ export default function SendMessage(props: SendMessageProps) {
                     {(img, idx) => {
                       const imageUrl = () => imageUrls()[idx()]
                       return (
-                        <div
-                          class="composer-attachment-thumb composer-attachment-thumb--image"
-                          onClick={() => handleImagePreviewClick(imageUrl())}
-                        >
-                          <img
-                            src={imageUrl()}
-                            alt={attachmentNames()[idx()] ?? ""}
-                            class="composer-attachment-img"
-                          />
+                        <div class="composer-attachment-thumb composer-attachment-thumb--image">
+                          <button
+                            type="button"
+                            aria-label={t(msg("Open {{name}}"), {
+                              name: attachmentNames()[idx()] ?? "",
+                            })}
+                            class="h-full w-full cursor-pointer rounded-[inherit] p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            onClick={() => handleImagePreviewClick(imageUrl())}
+                          >
+                            <img
+                              src={imageUrl()}
+                              alt={attachmentNames()[idx()] ?? ""}
+                              class="composer-attachment-img"
+                            />
+                          </button>
                           <AttachmentUploadStatus
                             state={attachmentUploadState(img)}
                             deferred={attachmentUploadsDeferred()}
