@@ -351,6 +351,18 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
+  let addLinkButton: HTMLButtonElement | undefined
+  let linkList: HTMLDivElement | undefined
+  const focusLinkAfterEdit = (event: MouseEvent, index: number) => {
+    // Only keyboard activations should move into a field and open a keyboard.
+    if (event.detail !== 0) return
+    flush()
+    const titles =
+      linkList?.querySelectorAll<HTMLInputElement>("[data-link-title]")
+    const target = titles?.[Math.min(index, titles.length - 1)] ?? addLinkButton
+    target?.focus()
+  }
+
   const updateCachedUser = (patch: Partial<User>) => {
     queryClient.setQueryData<User>(userQueryKey(props.user.uid), (current) =>
       normalizeUserHandle({
@@ -688,22 +700,33 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               type="button"
               variant="ghost"
               size="sm"
+              ref={(element) => {
+                addLinkButton = element
+              }}
               disabled={!canAddLink()}
-              onClick={() =>
+              onClick={(event) => {
+                const index = profileForm.profileLinks.length
                 setProfileForm((form) => {
                   form.profileLinks.push(emptyProfileLink())
                 })
-              }
+                focusLinkAfterEdit(event, index)
+              }}
             >
               <Plus class="h-4 w-4" />
               <T>Add</T>
             </Button>
           </div>
-          <div class="space-y-2">
+          <div
+            class="space-y-2"
+            ref={(element) => {
+              linkList = element
+            }}
+          >
             <For each={profileForm.profileLinks}>
               {(link, index) => (
                 <div class="grid gap-2 rounded-md border bg-background/60 p-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                   <Input
+                    data-link-title=""
                     value={link.title}
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
@@ -737,11 +760,13 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     aria-label={t(msg("Remove link {{n}}"), {
                       n: index() + 1,
                     })}
-                    onClick={() =>
+                    onClick={(event) => {
+                      const i = index()
                       setProfileForm((form) => {
-                        form.profileLinks.splice(index(), 1)
+                        form.profileLinks.splice(i, 1)
                       })
-                    }
+                      focusLinkAfterEdit(event, i)
+                    }}
                   >
                     <X class="h-4 w-4" />
                   </Button>
