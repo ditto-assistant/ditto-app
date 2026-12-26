@@ -54,6 +54,21 @@ describe("artifactFileDownloadName", () => {
     expect(named("page.html.md")).toBe("page.html.md")
   })
 
+  it("leaves out the random ID in a new document's path", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    const id = "5641c4ac-5533-4e19-97a8-2e87861236c9"
+    expect(named(`Untitled document ${id}.md`)).toBe("Untitled document.md")
+    expect(named(`Docs/Untitled document ${id}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`Untitled document ${id.replaceAll("-", "")}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`${id}.md`)).toBe(`${id}.md`)
+    expect(named("Plan 2026-12-26.md")).toBe("Plan 2026-12-26.md")
+  })
+
   it("does not treat Hippius kind tokens as extensions", () => {
     expect(
       artifactFileDownloadName({

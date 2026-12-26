@@ -67,11 +67,16 @@ const importedTextName =
 export const importedTextExtension = (storedName: string): string =>
   importedTextName.exec(storedName)?.[2] ?? ""
 
+// A new document's path carries a random ID, so that two of them don't collide
+// ("Untitled document 5641c4ac-….md"). It isn't part of the name people see.
+const generatedPathID =
+  / (?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32})(?= |\.|$)/i
+
 /**
  * The name a browser should save an artifact under: the uploaded filename,
  * else the last path segment (without the suffix an imported text file is
- * stored with), else the title — with the extension implied by
- * the file/content type when the name has none. Empty when the artifact
+ * stored with, or a new document's random ID), else the title — with the
+ * extension implied by the file/content type when the name has none. Empty when the artifact
  * carries no usable name at all, so callers can fall back to the server's.
  */
 export const artifactFileDownloadName = (
@@ -82,7 +87,11 @@ export const artifactFileDownloadName = (
 ): string => {
   const candidates = [
     artifact.originalFilename,
-    artifact.path?.split("/").pop()?.replace(importedTextName, "$1"),
+    artifact.path
+      ?.split("/")
+      .pop()
+      ?.replace(importedTextName, "$1")
+      .replace(generatedPathID, ""),
     artifact.title,
   ]
   let name = ""
