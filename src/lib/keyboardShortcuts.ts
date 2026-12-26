@@ -249,7 +249,19 @@ export function setKeyboardShortcut(
   })
 }
 
-export function resetKeyboardShortcut(action: KeyboardShortcutAction): void {
+export function resetKeyboardShortcut(
+  action: KeyboardShortcutAction
+): KeyboardShortcutDefinition | undefined {
+  // The original chord may have been reassigned. Compare the platform keys
+  // so a recorded Alt+[KeyN] also occupies the logical default Alt+N.
+  const chord = (binding: string) =>
+    normalizeBinding(shortcutAriaKeyShortcuts(binding))
+  const target = chord(defaultKeyboardShortcut(action))
+  const conflict = KEYBOARD_SHORTCUT_DEFINITIONS.find(
+    ({ id }) => id !== action && chord(keyboardShortcut(id)) === target
+  )
+  if (conflict) return conflict
+
   setCustomBindings((current) => {
     if (!(action in current)) return current
     const next = { ...current }
@@ -257,6 +269,7 @@ export function resetKeyboardShortcut(action: KeyboardShortcutAction): void {
     persistCustomBindings(next)
     return next
   })
+  return undefined
 }
 
 export function resetAllKeyboardShortcuts(): void {
