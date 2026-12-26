@@ -85801,6 +85801,50 @@
     "Give agent names room beside sidebar actions": {
       "hash": "6c89c84c6bf7587b",
       "source": "Give agent names room beside sidebar actions"
+    },
+    "Clearer to-do editing": {
+      "source": "Clearer to-do editing",
+      "hash": "3024a7010864d057"
+    },
+    "Hear which to-do you’re editing": {
+      "source": "Hear which to-do you’re editing",
+      "hash": "4d9ac1b1608b8266"
+    },
+    "Keep Settings edits when you press Escape": {
+      "source": "Keep Settings edits when you press Escape",
+      "hash": "8240d6eca5678805"
+    },
+    "Keep text fields from closing Settings": {
+      "source": "Keep text fields from closing Settings",
+      "hash": "c709878250918170"
+    },
+    "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place.": {
+      "source": "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place.",
+      "hash": "dbec2927da6e3b45"
+    },
+    "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.": {
+      "source": "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.",
+      "hash": "db5f76f724689f71"
+    },
+    "Avoid showing outdated chats during search": {
+      "hash": "aa626c09e486ea40",
+      "source": "Avoid showing outdated chats during search"
+    },
+    "Keep section names intact while typing": {
+      "hash": "3b88283ae3f40e46",
+      "source": "Keep section names intact while typing"
+    },
+    "Keep the sidebar steady while you search and type": {
+      "hash": "a98d94ce33d81de1",
+      "source": "Keep the sidebar steady while you search and type"
+    },
+    "Sidebar section names no longer change while you’re composing text with an input method editor.": {
+      "hash": "32c4e8ffd9391b90",
+      "source": "Sidebar section names no longer change while you’re composing text with an input method editor."
+    },
+    "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search.": {
+      "hash": "694d2191f39992d6",
+      "source": "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search."
     }
   }
 }
