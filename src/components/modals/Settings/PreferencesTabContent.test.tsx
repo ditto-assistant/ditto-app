@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
   setAppearanceState: undefined as
     | undefined
     | ((patch: Record<string, unknown>) => void),
-  setEnterKeyBehavior: vi.fn(),
+  savePreferences: vi.fn(),
   setLocale: vi.fn(),
   showConfirmationDialog: vi.fn(),
 }))
@@ -96,10 +96,14 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useEnterKeyBehavior", () => ({
-  useEnterKeyBehavior: () => ({
-    enterKeyBehavior: () => "send",
-    setEnterKeyBehavior: mocks.setEnterKeyBehavior,
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    isPending: false,
+    isSuccess: true,
+    data: { preferences: { enterKeyBehavior: "send" } },
+  }),
+  useUserPreferences: () => ({
+    mutate: mocks.savePreferences,
     get isPending() {
       return mocks.enterKeyPending
     },
@@ -178,7 +182,9 @@ describe("PreferencesTabContent", () => {
     mocks.onTabChange.mockClear()
     mocks.setAppearance.mockClear()
     mocks.resetAppearance.mockClear()
-    mocks.setEnterKeyBehavior.mockClear()
+    mocks.savePreferences
+      .mockReset()
+      .mockResolvedValue({ preferences: { enterKeyBehavior: "newline" } })
     mocks.setLocale.mockClear()
     mocks.showConfirmationDialog.mockClear()
     mocks.resetAppearanceState?.()
@@ -186,6 +192,7 @@ describe("PreferencesTabContent", () => {
 
   afterEach(() => {
     cleanup()
+    localStorage.removeItem("ditto-enter-key-behavior")
   })
 
   it("hides prompt autocomplete before rollout access is granted", () => {
@@ -376,6 +383,36 @@ describe("PreferencesTabContent", () => {
     ).toBeVisible()
   })
 
+  it("does not announce a completed Enter change during a save", () => {
+    mocks.enterKeyPending = true
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(screen.getByRole("status")).not.toHaveTextContent(/changed/i)
+  })
+
+  it("keeps the confirmed Enter behavior after a rejected save", async () => {
+    const save = Promise.withResolvers<never>()
+    mocks.savePreferences.mockReturnValueOnce(save.promise)
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Enter key behavior" })
+    )
+    await fireEvent.click(
+      group.getByRole("radio", { name: "Enter starts a line" })
+    )
+    expect(mocks.savePreferences).toHaveBeenCalledOnce()
+    save.reject(new Error("offline"))
+    await expect(save.promise).rejects.toThrow("offline")
+    flush()
+    expect
+      .soft(screen.getByRole("status"))
+      .not.toHaveTextContent(/Enter key behavior changed/i)
+    expect.soft(localStorage.getItem("ditto-enter-key-behavior")).toBe("send")
+    expect(group.getByRole("radio", { name: "Enter sends" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+  })
+
   it("keeps language and Enter behavior as working controls", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
@@ -390,7 +427,10 @@ describe("PreferencesTabContent", () => {
     await fireEvent.click(
       enter.getByRole("radio", { name: "Enter starts a line" })
     )
-    expect(mocks.setEnterKeyBehavior).toHaveBeenCalledWith("newline")
+    expect(mocks.savePreferences).toHaveBeenCalledWith({
+      enterKeyBehavior: "newline",
+    })
+    expect(localStorage.getItem("ditto-enter-key-behavior")).toBe("newline")
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
         "Enter key behavior changed on this device"
