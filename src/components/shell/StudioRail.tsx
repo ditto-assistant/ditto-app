@@ -25,6 +25,7 @@ import {
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -55,6 +56,7 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
+  agentAvatarMood,
   APP_LABELS,
   isMainAgentActiveThread,
   isOtherAppsContainer,
@@ -182,6 +184,7 @@ function RailAgents(props: {
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  const kgID = useActiveGraphKgID()
   // The pane's rule, so the rail marks the same app as selected.
   const activeApp = useActiveAppProvider()
   const activeAIAppId = useActiveAIAppId()
@@ -487,6 +490,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
+              mood={agentAvatarMood(main(), kgID())}
             />
           </RailItem>
         )}
@@ -594,6 +598,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
+              mood={agentAvatarMood(agent(), kgID())}
             />
           </RailItem>
         )}
