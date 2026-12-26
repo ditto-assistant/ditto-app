@@ -78,6 +78,10 @@ const SHARE = 5
 const LATE = 0.018
 /** Sleeps until this long before the next round, so no screen refresh is missed. */
 const EARLY = 0.01
+/** Seconds between looks at which Pixels an open panel hides. */
+const LOOK = 0.3
+/** A background colour that lets some of what is behind it through. */
+const SEE_THROUGH = /^(rgba|transparent)|\//
 /** A figure with nothing going on stops moving after this many seconds. */
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
@@ -309,6 +313,7 @@ class Studio {
   private pause() {
     return this.late > 0.3 ? Math.max(FRAME, this.cost * SHARE) : FRAME
   }
+  private looked = 0
   private readonly tick = () => {
     this.frame = 0
     const now = this.now()
@@ -320,8 +325,16 @@ class Studio {
     const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
+    if (now - this.looked >= LOOK) {
+      this.looked = now
+      for (const seat of this.seats) if (seat.visible) seat.look()
+    }
     for (const seat of this.seats) {
       if (!seat.visible) continue
+      if (seat.covered) {
+        next = Math.min(next, LOOK)
+        continue
+      }
       next = Math.min(next, seat.step(now, dt))
     }
     this.handOver()
@@ -508,6 +521,8 @@ class Studio {
 /** One Pixel on the page. */
 class Seat {
   visible = true
+  /** Fully behind an open panel, so there is nothing to see. */
+  covered = false
   stale = true
   private shown?: HTMLCanvasElement
   private player?: Player
@@ -613,6 +628,23 @@ class Seat {
     this.feels = clamp(this.feels + (asked ? dt : -dt) / BLEND, 0, 1)
     if (!this.felt || !this.feels) return at
     return mixFrames(at, this.felt, smoothstep(this.feels, 0, 1))
+  }
+
+  /** Looks whether an open panel, such as New agent on a phone, hides it. */
+  look() {
+    this.covered = false
+    const box = this.canvas.getBoundingClientRect()
+    const panel = document
+      .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      ?.closest("[role=dialog]")
+    if (!panel || panel.contains(this.canvas)) return
+    const over = panel.getBoundingClientRect()
+    this.covered =
+      box.left >= over.left &&
+      box.right <= over.right &&
+      box.top >= over.top &&
+      box.bottom <= over.bottom &&
+      !SEE_THROUGH.test(getComputedStyle(panel).backgroundColor)
   }
 
   private refresh() {

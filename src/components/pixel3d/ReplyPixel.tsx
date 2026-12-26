@@ -22,10 +22,11 @@ const MOOD_HOLD_MS = 7500
 /**
  * Whether the usual place of a reply's Pixel, beside the reply's name, is on
  * screen. When a long reply has pushed it out of view, Pixel stands beside the
- * buttons under the reply instead. Narrow screens have no column for it there,
- * so on those Pixel always stays by the name.
+ * buttons under the reply instead, or just under the reply on a phone, which
+ * has no buttons there. Any other narrow screen has no room for it beside the
+ * buttons, so on those Pixel always stays by the name.
  */
-export function createPixelPlace(): {
+export function createPixelPlace(onPhone?: Accessor<boolean>): {
   onSlot: (element: HTMLElement) => void
   nameInView: Accessor<boolean>
 } {
@@ -46,7 +47,7 @@ export function createPixelPlace(): {
   })
   return {
     onSlot: (element) => setSlot(element),
-    nameInView: () => narrow() || seen(),
+    nameInView: () => (narrow() && !onPhone?.()) || seen(),
   }
 }
 

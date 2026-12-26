@@ -19,9 +19,27 @@
     margin: -16px 0 -7px -4px;
   }
 
-  .chat-assistant-who > .reply-pixel.is-empty,
+  /* Takes no room, but still tells whether the name is on screen. */
+  .chat-assistant-who > .reply-pixel.is-empty {
+    position: absolute;
+    margin: 0;
+  }
+
   .chat-message-meta > .reply-pixel {
     display: none;
+  }
+
+  /* Under the reply it hangs in the gap below, so nothing changes height. */
+  .reply-pixel-under {
+    position: relative;
+    height: 0;
+  }
+
+  .reply-pixel-under > .reply-pixel {
+    position: absolute;
+    top: -2px;
+    left: -4px;
+    pointer-events: none;
   }
 }
 

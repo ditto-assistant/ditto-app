@@ -165,42 +165,58 @@ describe("ReplyPixel", () => {
     expect(pixels()).toEqual([false, false, true])
   })
 
-  it("moves to the buttons under a reply while its name is out of view", () => {
-    let report: (ratio: number) => void = () => {}
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        constructor(private callback: (entries: object[]) => void) {}
-        observe(element: Element) {
-          // Every avatar watches itself as well.
-          if (element.matches(".reply-pixel"))
-            report = (intersectionRatio) =>
-              this.callback([{ intersectionRatio }])
+  it.each([
+    ["on a wide screen", false, undefined, true],
+    ["on a phone", true, true, true],
+    ["but not on any other narrow screen", true, false, false],
+  ])(
+    "goes under a reply while its name is out of view, %s",
+    (_, narrow, phone, moves) => {
+      let report: (ratio: number) => void = () => {}
+      vi.stubGlobal("matchMedia", () => ({
+        matches: narrow,
+        addEventListener() {},
+        removeEventListener() {},
+      }))
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(private callback: (entries: object[]) => void) {}
+          observe(element: Element) {
+            // Every avatar watches itself as well.
+            if (element.matches(".reply-pixel"))
+              report = (intersectionRatio) =>
+                this.callback([{ intersectionRatio }])
+          }
+          unobserve() {}
+          disconnect() {}
         }
-        unobserve() {}
-        disconnect() {}
-      }
-    )
-    const Reply = () => {
-      const place = createPixelPlace()
-      return (
-        <>
-          <ReplyPixel latest onSlot={place.onSlot} away={!place.nameInView()} />
-          <ReplyPixel latest away={place.nameInView()} />
-        </>
       )
+      const Reply = () => {
+        const place = createPixelPlace(() => !!phone)
+        return (
+          <>
+            <ReplyPixel
+              latest
+              onSlot={place.onSlot}
+              away={!place.nameInView()}
+            />
+            <ReplyPixel latest away={place.nameInView()} />
+          </>
+        )
+      }
+      render(() => <Reply />)
+      const pixels = () => {
+        flush()
+        return screen
+          .getAllByTestId("reply-pixel")
+          .map((slot) => !!slot.querySelector(".pixel-avatar"))
+      }
+      expect(pixels()).toEqual([true, false])
+      report(0)
+      expect(pixels()).toEqual([!moves, moves])
+      report(1)
+      expect(pixels()).toEqual([true, false])
     }
-    render(() => <Reply />)
-    const pixels = () => {
-      flush()
-      return screen
-        .getAllByTestId("reply-pixel")
-        .map((slot) => !!slot.querySelector(".pixel-avatar"))
-    }
-    expect(pixels()).toEqual([true, false])
-    report(0)
-    expect(pixels()).toEqual([false, true])
-    report(1)
-    expect(pixels()).toEqual([true, false])
-  })
+  )
 })

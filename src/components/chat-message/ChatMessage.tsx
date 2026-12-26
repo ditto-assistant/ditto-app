@@ -891,9 +891,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return engagement.observeReading(el, pairId)
     }
   )
-  // Pixel stands beside the reply's name, or beside the buttons under the reply
-  // while the name is out of view.
-  const pixelPlace = createPixelPlace()
+  // Pixel stands beside the reply's name, or under the reply while the name is
+  // out of view: beside the buttons, or on its own on a phone.
+  const pixelPlace = createPixelPlace(usesPhoneLayout)
   const Pixel = (pixel: { underReply?: boolean }) => (
     <ReplyPixel
       onSlot={pixel.underReply ? undefined : pixelPlace.onSlot}
@@ -1678,6 +1678,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         </MessageActionSheet>
       </Show>
       {props.afterReply}
+      <Show when={usesPhoneLayout()}>
+        <div class="reply-pixel-under">
+          <Pixel underReply />
+        </div>
+      </Show>
     </div>
   )
 
