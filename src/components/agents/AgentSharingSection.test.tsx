@@ -57,8 +57,13 @@ it("shares once without submitting the surrounding agent editor", () => {
 
 it("reserves Enter for sharing and lets the IME complete without sharing", () => {
   const { save, input } = renderEditor()
-  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
-  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })
+  expect(fireEvent.keyDown(input, { key: "Enter", isComposing: true })).toBe(
+    true
+  )
+  // The browser can submit the outer form unless this keydown is canceled.
+  expect(
+    fireEvent.keyDown(input, { key: "Enter", isComposing: false, keyCode: 229 })
+  ).toBe(false)
   expect(share).not.toHaveBeenCalled()
   expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false)
   expect(share).toHaveBeenCalledTimes(1)

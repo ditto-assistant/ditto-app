@@ -135,14 +135,11 @@ export const AgentSharingSection: Component<{
             value={target()}
             onInput={(e) => setTarget(e.currentTarget.value)}
             onKeyDown={(event) => {
-              if (
-                event.key !== "Enter" ||
-                event.isComposing ||
-                event.keyCode === 229
-              )
-                return
+              if (event.key !== "Enter" || event.isComposing) return
+              // IME confirmation can clear isComposing before keydown.
+              // Cancel implicit editor submission without sharing.
               event.preventDefault()
-              void handleShare()
+              if (event.keyCode !== 229) void handleShare()
             }}
             placeholder={t(msg("@username or email"))}
             aria-label={t(msg("Person's @username or email"))}
