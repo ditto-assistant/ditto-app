@@ -85457,6 +85457,18 @@
     "When you add or remove a profile link using the keyboard, focus moves to a useful link field or back to Add, so you can continue editing without losing your place.": {
       "hash": "60aad6e944880d34",
       "source": "When you add or remove a profile link using the keyboard, focus moves to a useful link field or back to Add, so you can continue editing without losing your place."
+    },
+    "After you save an agent’s project attachments, the updated list now appears when you reopen the project settings.": {
+      "hash": "8ea4d30625866360",
+      "source": "After you save an agent’s project attachments, the updated list now appears when you reopen the project settings."
+    },
+    "Keep agent project attachments up to date": {
+      "hash": "724da76de9e8e2d7",
+      "source": "Keep agent project attachments up to date"
+    },
+    "Refresh attachments after saving projects": {
+      "hash": "9486862601dac6f4",
+      "source": "Refresh attachments after saving projects"
     }
   }
 }
