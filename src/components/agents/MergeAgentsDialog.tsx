@@ -42,6 +42,8 @@ export const MergeAgentsDialog: Component<{
   currentKgID: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Called once the merge succeeded and the source agent is gone. */
+  onMerged?: () => void
 }> = (props) => {
   const t = useT()
   const merge = useMergeChatAgents()
@@ -86,7 +88,10 @@ export const MergeAgentsDialog: Component<{
         input: { sourceAgentIds: [props.agent.id] },
         kg: props.currentKgID || undefined,
       })
-      .then(() => props.onOpenChange(false))
+      .then(() => {
+        props.onMerged?.()
+        props.onOpenChange(false)
+      })
       .catch(() => {})
   }
 

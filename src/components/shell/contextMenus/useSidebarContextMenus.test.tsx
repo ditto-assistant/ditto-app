@@ -17,6 +17,10 @@ import {
   customizeAgentTarget,
 } from "@/components/agents/customizeAgentModalState"
 import {
+  agentActionTarget,
+  closeAgentActionModal,
+} from "@/components/agents/agentActionModalState"
+import {
   closeMoveAgentModal,
   moveAgentTarget,
 } from "@/components/agents/moveAgentModalState"
@@ -612,6 +616,77 @@ describe("useSidebarContextMenus", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Move to another Space…" })
     ).toBeNull()
+    canWriteSpace = true
+  })
+
+  it("offers Merge and Transfer with Move's rules, Merge only inside the active Space", () => {
+    closeAgentActionModal()
+    canWriteSpace = true
+    const { onNavigateAgent, onMovedAgent, otherSpaceAgent } = renderHarness()
+    const open = (testId: string) => {
+      fireEvent.keyDown(document, { key: "Escape" })
+      flush()
+      fireEvent.contextMenu(screen.getByTestId(testId), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+    }
+    const mergeItem = () =>
+      screen.queryByRole("menuitem", { name: "Merge into another agent…" })
+    const transferItem = () =>
+      screen.queryByRole("menuitem", { name: "Transfer to another account…" })
+
+    // The Main Agent can be neither merged away nor transferred.
+    open("main-agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
+
+    // A custom agent of the active Space offers both. A finished merge runs the
+    // row's navigation callback, as a move does.
+    open("agent-btn")
+    fireEvent.click(mergeItem()!)
+    flush()
+    expect(agentActionTarget()).toEqual({
+      kind: "merge",
+      agent: sampleAgent,
+      currentKgID: "",
+      onMerged: onNavigateAgent,
+    })
+    closeAgentActionModal()
+    open("agent-btn")
+    fireEvent.click(transferItem()!)
+    flush()
+    expect(agentActionTarget()).toEqual({
+      kind: "transfer",
+      agent: sampleAgent,
+      currentKgID: "",
+    })
+    closeAgentActionModal()
+
+    // An agent of another writable Space can be transferred from its own Space,
+    // but not merged: the merge targets and search are the active Space's.
+    open("other-space-agent-btn")
+    expect(mergeItem()).toBeNull()
+    fireEvent.click(transferItem()!)
+    flush()
+    expect(agentActionTarget()).toMatchObject({
+      kind: "transfer",
+      agent: otherSpaceAgent,
+      currentKgID: "app_other_u1",
+    })
+    expect(onMovedAgent).not.toHaveBeenCalled()
+    closeAgentActionModal()
+
+    // Neither is offered for an agent in a read-only Space, or when the active
+    // Space is read-only.
+    open("readonly-space-agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
+    canWriteSpace = false
+    open("agent-btn")
+    expect(mergeItem()).toBeNull()
+    expect(transferItem()).toBeNull()
     canWriteSpace = true
   })
 
