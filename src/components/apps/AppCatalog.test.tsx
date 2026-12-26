@@ -3348,7 +3348,7 @@ describe("AppCatalog", () => {
     }
   )
 
-  it("does not count a native aggregate twice when its issue is counted by the catalog", () => {
+  it("counts and lists a native group next to the service that needs review", () => {
     mocks.catalogApps = [issueApp()]
     render(() => (
       <AppCatalog
@@ -3361,18 +3361,20 @@ describe("AppCatalog", () => {
             categories: ["Productivity"],
             connected: false,
             status: "attention",
-            attentionCountedInCatalog: true,
+            groupsServices: true,
             onManage: vi.fn(),
           },
         ]}
       />
     ))
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention (2)" }))
+    flush()
     expect(
-      screen.getByRole("button", { name: "Needs attention (1)" })
+      screen.getByRole("button", { name: "Review Slack connection" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Needs attention (2)" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("button", { name: "Review Google connection" })
+    ).toBeInTheDocument()
   })
 
   it("returns to Connected when the last known native issue resolves", async () => {
