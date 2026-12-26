@@ -1,6 +1,6 @@
 import { useMessageBack } from "./useMessageBack"
 import { Flag } from "@/components/shell/AppIcons"
-import { Component, createSignal, For } from "solid-js"
+import { Component, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils"
 
 interface FeedbackFlagDialogProps {
   open: boolean
+  /** What is being reported. Defaults to a chat response. */
+  title?: string
   onSubmit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
   onClose: () => void
   /** Stable return target when opened from a menu item that unmounts. */
@@ -36,10 +38,12 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
     createSignal<FeedbackFlagReason>("inappropriate")
   const [details, setDetails] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
       props.onClose()
+      setFailed(false)
       setDetails("")
       setSelectedReason("inappropriate")
     }
@@ -47,11 +51,14 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
 
   const handleSubmit = async () => {
     setIsSubmitting(true)
+    setFailed(false)
     try {
       const success = await props.onSubmit(selectedReason(), details())
       if (success) {
         setDetails("")
         setSelectedReason("inappropriate")
+      } else {
+        setFailed(true)
       }
     } finally {
       setIsSubmitting(false)
@@ -73,7 +80,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Flag class="h-5 w-5 text-muted-foreground" />
-            <T>Report response</T>
+            {props.title ?? <T>Report response</T>}
           </DialogTitle>
           <DialogDescription>
             <T>
@@ -118,10 +125,20 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
           />
         </div>
 
+        {/* The open dialog covers toasts, so it shows its own failure. */}
+        <Show when={failed()}>
+          <p role="alert" class="text-sm text-destructive">
+            <T>Failed to submit report</T>
+          </p>
+        </Show>
+
         <DialogFooter class="flex-row gap-2 sm:flex-row">
           <Button
             variant="outline"
-            onClick={() => props.onClose()}
+            onClick={() => {
+              setFailed(false)
+              props.onClose()
+            }}
             disabled={isSubmitting()}
             class="flex-1"
           >

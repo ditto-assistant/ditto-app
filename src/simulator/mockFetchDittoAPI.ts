@@ -462,6 +462,28 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
     }
   ),
   makeArtifact(
+    "sim-generated-image",
+    "generated-images/memory-map-sketch.png",
+    "Generated memory map sketch",
+    "",
+    {
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
+      artifactType: "image_generation",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      downloadURL: "/assets/simulator/memory-map-sketch.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+      originalFilename: "memory-map-sketch.png",
+      sourcePairID: "sim-generated-image-qa-1",
+      metadata: { source: "simulator", kind: "generated" },
+    }
+  ),
+  makeArtifact(
     "sim-telegram-image",
     "telegram/generated/memory-map.png",
     "Telegram memory map",

@@ -12,6 +12,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -32,6 +33,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Flag,
   FolderOpen,
   Globe,
   Loader2,
@@ -108,6 +110,7 @@ import { DittoHandleForm } from "@/components/DittoHandleForm"
 import { requiresPersonalShareHandle } from "@/components/artifacts/artifactShareScope"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import DocumentWorkspace from "@/components/files/DocumentWorkspace"
+import GeneratedImageReportDialog from "@/components/files/GeneratedImageReportDialog"
 import { fileKind } from "@/components/files/FileDirectoryControls"
 import type { FilePreviewTarget } from "@/components/files/FilesDirectory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -147,6 +150,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { RecoverableArtifactImagePreview } from "@/components/files/RecoverableArtifactImagePreview"
 import { useFriends } from "@/hooks/useFriends"
+import type { ReportableImage } from "@/hooks/useGeneratedImageReport"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
@@ -156,6 +160,7 @@ import {
   deployedAppFrameURL,
   getArtifactKindLabel,
   htmlFrameSandbox,
+  isGeneratedImageArtifact,
   isSpreadsheetArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
@@ -284,6 +289,7 @@ export default function FilePreview(props: {
   const [documentOutlineHost, setDocumentOutlineHost] =
     createSignal<HTMLElement>()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+  const [reporting, setReporting] = createSignal<ReportableImage | null>(null)
   const [draftBaseRevision, setDraftBaseRevision] = createSignal<number | null>(
     props.target.artifact?.revision ?? null
   )
@@ -1598,6 +1604,7 @@ export default function FilePreview(props: {
         discussionKey() !== null ||
         confirmingDelete() ||
         details() !== null ||
+        reporting() !== null ||
         leaveOpen() ||
         !!document.querySelector(
           '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
@@ -2282,6 +2289,16 @@ export default function FilePreview(props: {
     track("files", { action: "details", entry: "v2_preview" })
   }
 
+  const canReport = () => {
+    const file = artifact()
+    return !!file && isGeneratedImageArtifact(file)
+  }
+  const openReport = (): void => {
+    const file = artifact()
+    // Detached, so a refetch or a new target can't redirect an open report.
+    if (file) setReporting({ ...snapshot(file), kg: activeKgID() })
+  }
+
   // A Space admin can trash a recording without editing its binary content.
   // Keep personal files on the existing editable-only deletion path.
   const canRemove = () => {
@@ -2624,6 +2641,13 @@ export default function FilePreview(props: {
                 }
               />
             )}
+          </Show>
+          <Show when={canReport()}>
+            <DrawerAction
+              icon={<Flag size={16} aria-hidden="true" />}
+              label={t(msg("Report image"))}
+              onSelect={openReport}
+            />
           </Show>
         </div>
         <Show when={canRemove()}>
@@ -3344,6 +3368,19 @@ export default function FilePreview(props: {
           restoreDialogFocus()
         }}
       />
+
+      <Show when={reporting()}>
+        {(image) => (
+          <GeneratedImageReportDialog
+            image={image()}
+            onClose={() => {
+              setReporting(null)
+              restoreDialogFocus()
+            }}
+            returnFocus={() => actionsTrigger}
+          />
+        )}
+      </Show>
 
       <Show when={confirmingDelete() && canRemove()}>
         <Dialog
