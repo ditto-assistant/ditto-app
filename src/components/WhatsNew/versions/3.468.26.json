@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while editing apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when editing apps",
+          "description": "Keyboard focus now moves into Edit apps when you open it and returns to the edit control when you finish, so you can continue navigating the sidebar without losing your place."
+        }
+      ]
+    }
+  ]
+}

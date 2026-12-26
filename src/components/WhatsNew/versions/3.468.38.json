@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find messages when chat is visible",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Disable chat search while Agents Home is open",
+          "description": "In-chat find is now unavailable while Agents Home covers the chat, so the search shortcut won’t open a hidden search panel."
+        }
+      ]
+    }
+  ]
+}
