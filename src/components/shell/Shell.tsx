@@ -19,6 +19,7 @@ import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
+import { agentActionTarget } from "@/components/agents/agentActionModalState"
 import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
 import { moveAgentTarget } from "@/components/agents/moveAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
@@ -194,6 +195,9 @@ const sidebarOpenGestureIntent = (
 // Always mounted below, so this loads as soon as the shell has rendered. Its
 // field is then there to take focus inside the tap that opens search.
 const QuickSearch = lazy(() => import("@/components/QuickSearch"))
+const AgentActionModalHost = lazy(
+  () => import("@/components/agents/AgentActionModalHost")
+)
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
 )
@@ -1594,6 +1598,11 @@ export default function Shell(props: ShellProps) {
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />
+      </Show>
+      <Show when={agentActionTarget()}>
+        <Loading fallback={null}>
+          <AgentActionModalHost />
+        </Loading>
       </Show>
     </ShellNavigationContext>
   )
