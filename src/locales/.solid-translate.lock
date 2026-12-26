@@ -84953,6 +84953,78 @@
     "Simpler email sign-up": {
       "hash": "b41b4616f2431a9c",
       "source": "Simpler email sign-up"
+    },
+    "Avoid duplicate keyboard shortcuts": {
+      "source": "Avoid duplicate keyboard shortcuts",
+      "hash": "83ff93ea6eda742c"
+    },
+    "Avoid submitting workflow answers mid-composition": {
+      "source": "Avoid submitting workflow answers mid-composition",
+      "hash": "47350565a639d4d5"
+    },
+    "Finish text composition before changing categories": {
+      "source": "Finish text composition before changing categories",
+      "hash": "10fe7e7c8224dbca"
+    },
+    "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.": {
+      "source": "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.",
+      "hash": "17a66ad796446bb4"
+    },
+    "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.": {
+      "source": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.",
+      "hash": "d1eebc613c986e0a"
+    },
+    "Keep edits and shortcuts reliable": {
+      "source": "Keep edits and shortcuts reliable",
+      "hash": "eb0a9c479fd5aab7"
+    },
+    "Keep report history available while it loads": {
+      "source": "Keep report history available while it loads",
+      "hash": "df3d7284618c4b33"
+    },
+    "Keep reports and keyboard input working smoothly": {
+      "source": "Keep reports and keyboard input working smoothly",
+      "hash": "330103df7621ea20"
+    },
+    "Keep task edits when you collapse a task": {
+      "source": "Keep task edits when you collapse a task",
+      "hash": "8e56c00c73385e3c"
+    },
+    "Navigate image previews with the keyboard": {
+      "source": "Navigate image previews with the keyboard",
+      "hash": "3d0f49aee6f70ca4"
+    },
+    "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.": {
+      "source": "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.",
+      "hash": "a2a857918860d583"
+    },
+    "Reach unsent image previews by keyboard": {
+      "source": "Reach unsent image previews by keyboard",
+      "hash": "b0712da23bb55b77"
+    },
+    "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.": {
+      "source": "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.",
+      "hash": "00e50f71dd4e2ff3"
+    },
+    "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.": {
+      "source": "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.",
+      "hash": "3eb617e6072ff54f"
+    },
+    "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.": {
+      "source": "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.",
+      "hash": "f535de33d6e4ca41"
+    },
+    "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message.": {
+      "hash": "66f8e12353d2bc47",
+      "source": "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message."
+    },
+    "Keep message drafts when opening an action": {
+      "hash": "a27ca4738f27eecd",
+      "source": "Keep message drafts when opening an action"
+    },
+    "Keep your drafts when opening an action": {
+      "hash": "a3711eaaab30b763",
+      "source": "Keep your drafts when opening an action"
     }
   }
 }
