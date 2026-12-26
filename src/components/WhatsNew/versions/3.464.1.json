@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate image previews with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reach unsent image previews by keyboard",
+          "description": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message."
+        }
+      ]
+    }
+  ]
+}
