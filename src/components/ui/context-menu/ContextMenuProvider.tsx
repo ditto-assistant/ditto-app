@@ -308,8 +308,13 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     setMenu(null)
     setActiveKey(null)
     setExpandedSubmenus(EMPTY_SUBMENU_SET)
-    if (options?.restoreFocus && current.returnFocusTo?.isConnected) {
+    if (!options?.restoreFocus) return
+    if (current.returnFocusTo?.isConnected) {
       current.returnFocusTo.focus({ preventScroll: true })
+    } else {
+      // The opener is gone. The menu leaves the page only on the next flush, so
+      // let go of focus now: a chosen action can then see it needs a new home.
+      menuRef?.blur()
     }
   }
 
@@ -489,6 +494,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (!current) return
 
       const measured = measureAndClamp(current.point)
+      // Take focus now: on a slow page the next frame can be hundreds of
+      // milliseconds away, and arrow keys pressed before it would be lost.
+      menuRef?.focus({ preventScroll: true })
       const frame = requestAnimationFrame(() => {
         if (!measured) measureAndClamp(current.point)
         menuRef?.focus({ preventScroll: true })
@@ -782,12 +790,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           "ditto-context-menu__item",
           isNested && "ditto-context-menu__item--nested"
         )}
-        onPointerEnter={() => {
-          if (!entry.disabled) {
-            if (armedKey() !== null && armedKey() !== key) clearArmed()
-            if (activeKey() !== key) setActiveKey(key)
-          }
-        }}
+        // Not pointerenter: that also fires when the menu opens or scrolls under
+        // a resting mouse, which would move the keyboard's starting point.
         onPointerMove={() => {
           if (!entry.disabled) {
             if (armedKey() !== null && armedKey() !== key) clearArmed()
@@ -913,11 +917,6 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                           data-context-menu-index={index()}
                           data-active={activeKey() === key ? "true" : undefined}
                           class="ditto-context-menu__item ditto-context-menu__submenu-trigger"
-                          onPointerEnter={() => {
-                            if (!entry.disabled && activeKey() !== key) {
-                              setActiveKey(key)
-                            }
-                          }}
                           onPointerMove={() => {
                             if (!entry.disabled && activeKey() !== key) {
                               setActiveKey(key)
