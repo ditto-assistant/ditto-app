@@ -883,6 +883,39 @@ describe("BotSidebar", () => {
     ).toContain("unfiled")
   })
 
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])(
+    "keeps the section name editable during IME $key ($keyCode)",
+    async (keys) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+      fireEvent.input(field, { target: { value: "仕事" } })
+      expect(fireEvent.keyDown(field, keys)).toBe(true)
+      flush()
+      expect(mocks.renameSection).not.toHaveBeenCalled()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("仕事")
+
+      fireEvent.keyDown(field, { key: keys.key })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      if (keys.key === "Enter")
+        expect(mocks.renameSection).toHaveBeenCalledWith("s1", "仕事")
+      else expect(mocks.renameSection).not.toHaveBeenCalled()
+    }
+  )
+
   it("restores rename focus on Escape and saves only changed names", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [

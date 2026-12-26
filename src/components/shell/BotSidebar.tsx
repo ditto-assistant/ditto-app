@@ -1613,6 +1613,11 @@ export default function BotSidebar(props: {
                             }
                             onBlur={saveSectionName}
                             onKeyDown={(event) => {
+                              if (event.isComposing || event.keyCode === 229) {
+                                if (event.key === "Escape")
+                                  event.stopPropagation()
+                                return
+                              }
                               if (event.key === "Enter")
                                 event.currentTarget.blur()
                               if (event.key === "Escape") {
