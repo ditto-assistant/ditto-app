@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent status consistent across Spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Match agent expressions and working labels to their Space",
+          "description": "Agent avatars now show the expression for the active Space, and working labels stay consistent between the sidebar and rail."
+        }
+      ]
+    }
+  ]
+}
