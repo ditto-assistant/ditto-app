@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Protect agent notes and prevent accidental saves",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep note drafts from being silently dropped",
+          "description": "Before saving agent changes, add a typed note to the agent or clear it. Ditto now keeps an unadded note visible instead of silently leaving it out."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid unintended submissions while editing",
+          "description": "Confirming text with an input method, or pressing Enter in model and tool searches, no longer submits the agent editor unexpectedly."
+        }
+      ]
+    }
+  ]
+}
