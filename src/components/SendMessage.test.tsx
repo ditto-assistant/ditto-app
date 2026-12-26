@@ -1220,6 +1220,8 @@ const mockLiveDictationPayload = vi.hoisted(() => ({
   text: null as string | null,
 }))
 
+const pendingVoice = vi.hoisted(() => vi.fn())
+
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
@@ -1240,6 +1242,10 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
       data-initial-text={props.initialText}
       data-send-disabled={props.sendDisabled ? "true" : "false"}
     >
+      <button
+        aria-label="Mock defer voice recording"
+        onClick={() => pendingVoice(props)}
+      />
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
@@ -8954,6 +8960,77 @@ describe("SendMessage", () => {
       expect(
         screen.queryByTestId("inline-voice-recorder")
       ).not.toBeInTheDocument()
+    })
+
+    const startPendingVoice = () => {
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
+      fireEvent.click(screen.getByLabelText("Mock defer voice recording"))
+      return pendingVoice.mock.lastCall![0]
+    }
+
+    it.each(["transcribe", "attach"])(
+      "ignores a late audio message %s after switching threads",
+      (action) => {
+        mockActiveThreadId[1]("thread-a")
+        renderSendMessage()
+        const pending = startPendingVoice()
+        mockActiveThreadId[1]("thread-b")
+        mockMessage[1]("Thread B draft")
+        flush()
+
+        if (action === "transcribe") pending.onTranscribe("From A")
+        else pending.onAttachAudio(createTestFile("memo.mp3", "audio/mpeg"))
+        flush()
+        expect(mockMessage[0]()).toBe("Thread B draft")
+        expect(toast.info).toHaveBeenCalledWith(
+          "Audio message canceled because the conversation changed."
+        )
+        expect(mockAudios[0]()).toEqual([])
+        expect(
+          screen.queryByTestId("inline-voice-recorder")
+        ).not.toBeInTheDocument()
+      }
+    )
+
+    it("attaches fallback audio after restoring the same draft during dictation", () => {
+      mockMessage[1]("Original")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock defer voice recording"))
+      const pending = pendingVoice.mock.lastCall![0]
+      const file = createTestFile("memo.mp3", "audio/mpeg")
+      pending.onRestoreText("Original")
+      flush()
+      pending.onAttachAudio(file)
+      flush()
+      expect(mockAudios[0]()).toEqual([file])
+      expect(mockMessage[0]()).toBe("Original")
+    })
+
+    it("isolates a new audio message from an earlier recorder after switching back", () => {
+      mockActiveThreadId[1]("thread-a")
+      renderSendMessage()
+      const old = startPendingVoice()
+      mockActiveThreadId[1]("thread-b")
+      flush()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      mockActiveThreadId[1]("thread-a")
+      flush()
+      const current = startPendingVoice()
+      old.onTranscribe("Stale")
+      flush()
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+      current.onTranscribe("Current")
+      flush()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("Current")
     })
 
     it("can transcribe after choosing the desktop audio-message button", () => {

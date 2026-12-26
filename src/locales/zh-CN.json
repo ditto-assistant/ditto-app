@@ -2355,6 +2355,7 @@
   "Audio level indicator": "音频电平指示器",
   "Audio level visualization": "音频电平可视化",
   "Audio message": "音频消息",
+  "Audio message canceled because the conversation changed.": "由于切换了对话，语音消息已取消。",
   "Audio playback error": "音频播放错误",
   "Audio player": "音频播放器",
   "Audio playing waveform": "音频播放波形",

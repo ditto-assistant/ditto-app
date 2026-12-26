@@ -2355,6 +2355,7 @@
   "Audio level indicator": "Indicador de nível de áudio",
   "Audio level visualization": "Visualização do nível de áudio",
   "Audio message": "Mensagem de áudio",
+  "Audio message canceled because the conversation changed.": "A mensagem de áudio foi cancelada porque você mudou de conversa.",
   "Audio playback error": "Erro de reprodução de áudio",
   "Audio player": "Reprodutor de áudio",
   "Audio playing waveform": "Forma de onda do áudio em reprodução",
