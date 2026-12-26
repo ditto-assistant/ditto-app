@@ -9,31 +9,55 @@ import {
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { T } from "@/i18n"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { cn } from "@/lib/utils"
 import type { NextStep } from "./runPresentation"
 
 /**
- * Sends a suggestion's request to Ditto. Inside a chat (the run card) it is
- * sent as the user's next message, so the follow-up happens right there and
- * goes through the usual cards and approvals. Elsewhere (the run page, or a
- * chat whose composer holds a draft) it opens chat with the request filled in
- * for the user to send.
+ * Only send from an idle chat. Preserve existing drafts and return true
+ * only when the composer accepts the request.
  */
 export function useAskDitto(opts: { inChat: boolean }) {
   const compose = useOptionalComposeContext()
-  return (prompt: string) => {
-    if (!compose) return
-    const idle = !compose.message().trim() && !compose.isWaitingForResponse()
-    if (opts.inChat && idle) {
-      compose.setMessage(prompt)
-      // Submission reads the composer immediately; publish the deferred write first.
-      flush()
-      void compose.handleSubmit()
-      return
+  const fillIfEmpty = (prompt: string) => {
+    if (!compose) return false
+    // Read the destination draft after navigation and any deferred edits.
+    flush()
+    if (
+      compose.message().trim() ||
+      compose.editingMessage() ||
+      compose.replyingTo() ||
+      compose.images().length ||
+      compose.documents().length ||
+      compose.audios().length ||
+      compose.isValidatingDocuments()
+    ) {
+      compose.focusMainInput()
+      return false
     }
-    if (!opts.inChat) requestMainAgent()
     compose.setMessage(prompt)
-    compose.focusMainInput()
+    return true
+  }
+  return async (prompt: string) => {
+    if (!compose) return false
+    if (!opts.inChat) {
+      // Leave approval can be asynchronous. Keep navigation and prefill
+      // together so cancellation or a newer destination drops both.
+      runAfterSurfaceLeave(() => {
+        requestMainAgent()
+        if (fillIfEmpty(prompt)) compose.focusMainInput()
+      })
+      return false
+    }
+    if (!fillIfEmpty(prompt)) return false
+    if (compose.isWaitingForResponse()) {
+      compose.focusMainInput()
+      return false
+    }
+    // Submission reads the composer immediately.
+    flush()
+    const { status } = await compose.handleSubmit()
+    return status === "started" || status === "queued" || status === "completed"
   }
 }
 
@@ -47,9 +71,15 @@ export const NextStepsList: Component<{
 }> = (props) => {
   const ask = useAskDitto({ inChat: props.inChat })
   const [sent, setSent] = createSignal<ReadonlySet<string>>(new Set())
-  const doIt = (s: NextStep) => {
-    ask(s.prompt)
-    setSent((prev) => new Set(prev).add(s.title))
+  const [submitting, setSubmitting] = createSignal(false)
+  const doIt = async (s: NextStep) => {
+    if (submitting()) return
+    setSubmitting(true)
+    try {
+      if (await ask(s.prompt)) setSent((prev) => new Set(prev).add(s.title))
+    } finally {
+      setSubmitting(false)
+    }
   }
   return (
     <Show when={props.steps.length > 0}>
@@ -78,7 +108,11 @@ export const NextStepsList: Component<{
                     </span>
                   }
                 >
-                  <SecondaryAction class="shrink-0" onClick={() => doIt(s)}>
+                  <SecondaryAction
+                    class="shrink-0"
+                    disabled={submitting()}
+                    onClick={() => void doIt(s)}
+                  >
                     <T>Do it</T>
                   </SecondaryAction>
                 </Show>
