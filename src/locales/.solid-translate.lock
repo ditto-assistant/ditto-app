@@ -85193,6 +85193,42 @@
     "Restore keyboard focus after retrying chat details": {
       "hash": "fea77f988988e416",
       "source": "Restore keyboard focus after retrying chat details"
+    },
+    "Agent avatars now reflect the active Space, even when an agent’s directory entry omits its Space. The sidebar and Studio Rail also show agent expressions and Working labels consistently.": {
+      "source": "Agent avatars now reflect the active Space, even when an agent’s directory entry omits its Space. The sidebar and Studio Rail also show agent expressions and Working labels consistently.",
+      "hash": "c7586c1ff7649510"
+    },
+    "Keep agent status in sync": {
+      "source": "Keep agent status in sync",
+      "hash": "0c70d213f5d8918d"
+    },
+    "Navigate Tool access with your keyboard": {
+      "source": "Navigate Tool access with your keyboard",
+      "hash": "e191b358e5a3ddce"
+    },
+    "See the right avatar expression and working status": {
+      "source": "See the right avatar expression and working status",
+      "hash": "89a8298dd2bf48d7"
+    },
+    "Switch access options without a mouse": {
+      "source": "Switch access options without a mouse",
+      "hash": "8776b93df5d11b39"
+    },
+    "Use the arrow keys to move between All tools and Limited access, or Home and End to jump to either option. Keyboard focus follows your selection.": {
+      "source": "Use the arrow keys to move between All tools and Limited access, or Home and End to jump to either option. Keyboard focus follows your selection.",
+      "hash": "3d2f876d428af80f"
+    },
+    "See who owns each workflow": {
+      "hash": "44ac7f4ea08ce30e",
+      "source": "See who owns each workflow"
+    },
+    "Use familiar names in workflow details": {
+      "hash": "8519e1be696ce028",
+      "source": "Use familiar names in workflow details"
+    },
+    "Workflow setup and status cards now identify owners by the names used elsewhere in the app. The main agent appears as Ditto, and the app uses an unlisted owner’s name instead of an outdated label or raw ID.": {
+      "hash": "d3bbb3a6d9a28389",
+      "source": "Workflow setup and status cards now identify owners by the names used elsewhere in the app. The main agent appears as Ditto, and the app uses an unlisted owner’s name instead of an outdated label or raw ID."
     }
   }
 }
