@@ -34,6 +34,7 @@ import {
   resetPixelStage,
 } from "@/lib/pixelStage"
 import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -63,7 +64,17 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
     ...extra,
   }) as Session
 
+vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
+  ensureStudentPrivateThread: vi.fn(),
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
+}))
 const mocks = vi.hoisted(() => ({
+  notifyError: vi.fn(),
   agents: (() => []) as () => ChatAgent[],
   pending: false,
   error: false,
@@ -2739,24 +2750,6 @@ describe("BotSidebar", () => {
         screen.queryByRole("button", { name: "Agent actions for Ops agent" })
       ).toBeNull()
 
-      const makeTouchPointer = (
-        type: string,
-        init: { pointerId?: number; clientX?: number; clientY?: number } = {}
-      ) => {
-        const event = new Event(type, {
-          bubbles: true,
-          cancelable: true,
-        }) as PointerEvent
-        Object.defineProperties(event, {
-          pointerId: { value: init.pointerId ?? 1 },
-          pointerType: { value: "touch" },
-          isPrimary: { value: true },
-          clientX: { value: init.clientX ?? 120 },
-          clientY: { value: init.clientY ?? 180 },
-        })
-        return event
-      }
-
       // Long-pressing an agent row opens its consolidated context menu
       // (with Move to… submenu and Archive agent) and suppresses the trailing click.
       const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
@@ -3323,6 +3316,230 @@ describe("BotSidebar", () => {
     )
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  const makeTouchPointer = (
+    type: string,
+    init: { pointerId?: number; clientX?: number; clientY?: number } = {}
+  ) => {
+    const event = new Event(type, {
+      bubbles: true,
+      cancelable: true,
+    }) as PointerEvent
+    Object.defineProperties(event, {
+      pointerId: { value: init.pointerId ?? 1 },
+      pointerType: { value: "touch" },
+      isPrimary: { value: true },
+      clientX: { value: init.clientX ?? 120 },
+      clientY: { value: init.clientY ?? 180 },
+    })
+    return event
+  }
+
+  it.each(["right click", "Shift+F10", "long press"])(
+    "keeps student Main navigable without a menu on %s",
+    async (gesture) => {
+      vi.useFakeTimers()
+      try {
+        const kgID = "app_test-course_owner"
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID,
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          canChat: true,
+          canAdminister: false,
+          role: "student",
+          isStudent: true,
+          ready: true,
+        }
+
+        mocks.agents = () => [
+          agent("main", {
+            kind: "main",
+            name: "",
+            kgId: kgID,
+          }),
+        ]
+        mocks.sessions = [
+          thread("private-main", {
+            agentId: "main",
+            visibility: "private",
+            kgID,
+          }),
+        ]
+        render(() => (
+          <QueryClientProvider client={new QueryClient()}>
+            <ContextMenuProvider>
+              <BotSidebar mobile={gesture !== "right click"} />
+            </ContextMenuProvider>
+          </QueryClientProvider>
+        ))
+        const main = screen.getByRole("button", { name: "Ditto" })
+        if (gesture === "right click")
+          fireEvent.contextMenu(main, { button: 2 })
+        else if (gesture === "Shift+F10")
+          fireEvent.keyDown(main, { key: "F10", shiftKey: true })
+        else {
+          main.dispatchEvent(makeTouchPointer("pointerdown"))
+          vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+          window.dispatchEvent(makeTouchPointer("pointerup"))
+        }
+        flush()
+        expect(screen.queryByTestId("ditto-context-menu")).toBeNull()
+        expect(main).not.toHaveAttribute("aria-keyshortcuts")
+        fireEvent.click(main)
+        // Mobile opens after the next paint, desktop in a microtask.
+        await vi.advanceTimersByTimeAsync(20)
+        expect(mocks.openThread).toHaveBeenCalledWith("private-main")
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("reports a failed private thread after navigating within the same Space", async () => {
+    const first = Promise.withResolvers<{ err: Error }>()
+    vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    mocks.activeThreadId = "recent"
+    const err = new Error("Could not open private chat")
+    first.resolve({ err })
+    await first.promise
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      err,
+      expect.anything(),
+      expect.objectContaining({ where: "Sidebar" })
+    )
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it.each(["pending", "existing", "repeated", "unmounted"] as const)(
+    "keeps a newer rail selection ahead of an expanded sidebar request (%s)",
+    async (scenario) => {
+      const first = Promise.withResolvers<{ ok: Session }>()
+      const second = Promise.withResolvers<{ ok: Session }>()
+      vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+      if (scenario !== "existing")
+        vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(
+          scenario === "repeated" ? first.promise : second.promise
+        )
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID: "app_test-course_owner",
+        status: "resolved",
+        label: "Test Course",
+        canWrite: false,
+        canChat: true,
+        canAdminister: false,
+        role: "student",
+        isStudent: true,
+        ready: true,
+      }
+      mocks.agents = () => [agent("First"), agent("Second")]
+      if (scenario === "existing") {
+        mocks.sessions = [
+          thread("private-b", {
+            agentId: "Second",
+            kgID: "app_test-course_owner",
+            visibility: "private",
+          }),
+        ]
+        mocks.activeThreadId = "private-b"
+      }
+      if (scenario !== "unmounted")
+        mocks.openThread.mockImplementationOnce((id: string) => {
+          mocks.activeThreadId = id
+        })
+      const expanded = render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "First" }))
+      await Promise.resolve()
+      // Collapsing keeps the expanded pane mounted behind the rail.
+      expanded.container.hidden = true
+      const rail = render(() => (
+        <ShellNavigationContext
+          value={{
+            openSidebar: vi.fn(),
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <StudioRail
+            student
+            studentKgID="app_test-course_owner"
+            account={<button type="button">Account</button>}
+            settingsNav={() => <nav />}
+          />
+        </ShellNavigationContext>
+      ))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: scenario === "repeated" ? "First" : "Second",
+        })
+      )
+      expect(ensureStudentPrivateThread).toHaveBeenCalledTimes(
+        scenario === "existing" ? 1 : 2
+      )
+      if (scenario === "unmounted") rail.unmount()
+      first.resolve({ ok: { id: "private-a" } as Session })
+      await first.promise
+      await Promise.resolve()
+      second.resolve({ ok: { id: "private-b" } as Session })
+      await second.promise
+      if (scenario === "unmounted")
+        expect(mocks.openThread).not.toHaveBeenCalled()
+      else
+        expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith(
+          scenario === "repeated" ? "private-a" : "private-b"
+        )
+    }
+  )
+
+  it("ignores a late private thread after a newer agent click", async () => {
+    const first = Promise.withResolvers<{ ok: Session }>()
+    vi.mocked(ensureStudentPrivateThread)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    fireEvent.click(screen.getByRole("button", { name: "Second" }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    first.resolve({ ok: { id: "private-a" } as Session })
+    await first.promise
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
   })
 
   it("hides New agent and routes student agent clicks to their private thread", async () => {

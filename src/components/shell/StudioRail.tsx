@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   Loading,
+  onCleanup,
   Show,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -22,6 +23,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import {
+  beginStudentThreadSelection,
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
@@ -221,6 +223,15 @@ function RailAgents(props: {
     )
   })
 
+  // A private thread can finish loading after a newer selection or unmount.
+  let openGeneration = 0
+  let finishSelection: (() => void) | undefined
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    finishSelection?.()
+    openGeneration++
+  })
   const studentScopeKg = (agent: ChatAgent): string | undefined =>
     props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
@@ -254,6 +265,8 @@ function RailAgents(props: {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    finishSelection?.()
+    const generation = ++openGeneration
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     const switchingAgent = !isActive(agent)
     const focusAfterSwitch = () => {
@@ -262,6 +275,9 @@ function RailAgents(props: {
     }
     if (isStudent()) {
       const kg = studentScopeKg(agent)
+      const thread = threads.activeThreadId()
+      const selection = kg ? beginStudentThreadSelection(kg, thread) : undefined
+      finishSelection = selection?.finish
       const existing = findStudentPrivateSessionForAgent(
         agent.id,
         threads.sessions(),
@@ -270,23 +286,35 @@ function RailAgents(props: {
       if (existing) {
         threads.registerThreadMetadata(existing, [agent])
         surfaces.openThread(existing.id)
+        selection?.finish()
         focusAfterSwitch()
         return
       }
-      if (kg) {
-        void ensureStudentPrivateThread(kg, agent.id).then((res) => {
-          if (!res.ok) {
-            notifyError(res.err, t, {
-              operation: t(msg("Couldn't open this chat")),
-              where: "Sidebar",
-            })
-            return
-          }
-          threads.registerThreadMetadata(res.ok, [agent])
-          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
-          surfaces.openThread(res.ok.id)
-          focusAfterSwitch()
-        })
+      if (kg && selection) {
+        const surface = mainSurface()
+        void ensureStudentPrivateThread(kg, agent.id)
+          .then((res) => {
+            if (disposed || !isStudent() || studentScopeKg(agent) !== kg) return
+            if (!res.ok) {
+              notifyError(res.err, t, {
+                operation: t(msg("Couldn't open this chat")),
+                where: "Sidebar",
+              })
+              return
+            }
+            if (
+              generation !== openGeneration ||
+              !selection.isCurrent() ||
+              mainSurface() !== surface ||
+              threads.activeThreadId() !== thread
+            )
+              return
+            threads.registerThreadMetadata(res.ok, [agent])
+            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+            surfaces.openThread(res.ok.id)
+            focusAfterSwitch()
+          })
+          .finally(selection.finish)
         return
       }
     }
@@ -496,12 +524,16 @@ function RailAgents(props: {
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
-            onContextMenu={(event) =>
+            onContextMenu={(event) => {
+              if (isStudent()) {
+                event.preventDefault()
+                return
+              }
               contextMenus.openAgentContextMenu(event, main(), {
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={main()}
@@ -604,6 +636,10 @@ function RailAgents(props: {
             badge={status(agent())}
             onClick={() => openBot(agent())}
             onContextMenu={(event) => {
+              if (isStudent()) {
+                event.preventDefault()
+                return
+              }
               if (isOptimisticAgentId(agent().id)) return
               contextMenus.openAgentContextMenu(event, agent(), {
                 onShowHistory: () => openAgentHistory(agent()),
@@ -622,17 +658,19 @@ function RailAgents(props: {
         )}
       </For>
       <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
-      <RailItem
-        class="studio-rail__new-agent"
-        label={t(msg("New agent"))}
-        onClick={() => {
-          // The pane's New agent: the same sheet.
-          threads.setEditingSession(null)
-          modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-        }}
-      >
-        <BrandIcon name="plus" />
-      </RailItem>
+      <Show when={!isStudent()}>
+        <RailItem
+          class="studio-rail__new-agent"
+          label={t(msg("New agent"))}
+          onClick={() => {
+            // The pane's New agent: the same sheet.
+            threads.setEditingSession(null)
+            modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+          }}
+        >
+          <BrandIcon name="plus" />
+        </RailItem>
+      </Show>
     </>
   )
 }

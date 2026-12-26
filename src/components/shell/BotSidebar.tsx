@@ -36,6 +36,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
 import {
   activeGraphIsStudent,
+  beginStudentThreadSelection,
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
@@ -692,7 +693,18 @@ export default function BotSidebar(props: {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
+  // A private thread can finish loading long after the scheduled open runs.
+  let openGeneration = 0
+  let selection: ReturnType<typeof beginStudentThreadSelection> | undefined
+  let disposed = false
   const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
+    selection?.finish()
+    // The redirect can settle before the scheduled open, especially on mobile.
+    const kg = isStudent() && kgID()
+    selection = kg
+      ? beginStudentThreadSelection(kg, threads.activeThreadId())
+      : undefined
+    openGeneration++
     pendingOpen = open
     atClick = navigationState()
     // Queue navigation before the preview signals schedule Solid's flush.
@@ -706,7 +718,10 @@ export default function BotSidebar(props: {
       cancelPendingOpen = undefined
       let committed = false
       try {
-        if (navigationState() === atClick) {
+        if (
+          navigationState() === atClick &&
+          (!selection || selection.isCurrent())
+        ) {
           run?.()
           committed = true
         }
@@ -718,6 +733,7 @@ export default function BotSidebar(props: {
           // clears.
           queueMicrotask(() => clearPendingPixelStage(token))
         } else {
+          selection?.finish()
           clearPendingPixelStage(token)
           const active = agents().find(isActive)
           announceSidebarBurrowIfSwitching(
@@ -732,6 +748,8 @@ export default function BotSidebar(props: {
   // Any other open from this pane supersedes a pending agent open;
   // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
+    selection?.finish()
+    openGeneration++
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
     pendingOpen = undefined
@@ -741,6 +759,9 @@ export default function BotSidebar(props: {
     clearPendingPixelStage(token)
   }
   onCleanup(() => {
+    disposed = true
+    selection?.finish()
+    openGeneration++
     cancelPendingOpen?.()
     if (pendingStageToken !== undefined) {
       clearPendingPixelStage(pendingStageToken)
@@ -808,6 +829,7 @@ export default function BotSidebar(props: {
         if (existing) {
           threads.registerThreadMetadata(existing, [agent])
           surfaces.openThread(existing.id)
+          selection?.finish()
           props.onNavigate?.()
           if (switchingAgent && focusComposerOnAgentSwitch()) {
             compose?.focusMainInput()
@@ -815,25 +837,37 @@ export default function BotSidebar(props: {
           return
         }
         if (currentKg) {
-          void ensureStudentPrivateThread(currentKg, agent.id).then((res) => {
-            if (!res.ok) {
-              notifyError(res.err, t, {
-                operation: t(msg("Couldn't open this chat")),
-                where: "Sidebar",
-              })
-              return
-            }
-            threads.registerThreadMetadata(res.ok, [agent])
-            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
-            surfaces.openThread(res.ok.id)
-            props.onNavigate?.()
-            if (switchingAgent && focusComposerOnAgentSwitch()) {
-              compose?.focusMainInput()
-            }
-          })
+          const generation = openGeneration
+          const requestSelection = selection
+          void ensureStudentPrivateThread(currentKg, agent.id)
+            .then((res) => {
+              if (disposed || !isStudent() || kgID() !== currentKg) return
+              if (!res.ok) {
+                notifyError(res.err, t, {
+                  operation: t(msg("Couldn't open this chat")),
+                  where: "Sidebar",
+                })
+                return
+              }
+              if (
+                generation !== openGeneration ||
+                (requestSelection && !requestSelection.isCurrent()) ||
+                navigationState() !== atClick
+              )
+                return
+              threads.registerThreadMetadata(res.ok, [agent])
+              invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+              surfaces.openThread(res.ok.id)
+              props.onNavigate?.()
+              if (switchingAgent && focusComposerOnAgentSwitch()) {
+                compose?.focusMainInput()
+              }
+            })
+            .finally(requestSelection?.finish)
           return
         }
       }
+      selection?.finish()
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
@@ -1353,12 +1387,14 @@ export default function BotSidebar(props: {
             }
           >
             {(main) => {
-              const mainPress = longPress.rowHandlers((trigger) =>
-                contextMenus.openAgentContextMenu(trigger, main(), {
-                  onShowHistory: () =>
-                    setSidebarDrill({ kind: "agent", agent: main() }),
-                  onNavigate: props.onNavigate,
-                })
+              const mainPress = longPress.rowHandlers(
+                (trigger) =>
+                  contextMenus.openAgentContextMenu(trigger, main(), {
+                    onShowHistory: () =>
+                      setSidebarDrill({ kind: "agent", agent: main() }),
+                    onNavigate: props.onNavigate,
+                  }),
+                { enabled: () => !isStudent() }
               )
               return (
                 <>
@@ -1375,7 +1411,9 @@ export default function BotSidebar(props: {
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
-                      aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                      aria-keyshortcuts={
+                        props.mobile && !isStudent() ? "Shift+F10" : undefined
+                      }
                       onPointerDown={mainPress.onPointerDown}
                       onPointerMove={mainPress.onPointerMove}
                       onPointerUp={mainPress.onPointerUp}
