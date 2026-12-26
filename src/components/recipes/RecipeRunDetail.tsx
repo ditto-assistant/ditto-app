@@ -791,6 +791,41 @@ export const RecipeRunDetail: Component<{
               )}
             </Show>
 
+            {/* What it comes down to, before the whole result. */}
+            <Show when={r().status === "completed" ? r().brief : undefined}>
+              {(brief) => (
+                <section
+                  aria-label={t(msg("In short"))}
+                  data-run-brief
+                  class="space-y-3"
+                >
+                  <p class="text-lg font-medium leading-snug break-words">
+                    {brief().headline}
+                  </p>
+                  <Show when={brief().changes.length > 0}>
+                    <div>
+                      <h3 class={cn(sectionHeading, "mb-1.5")}>
+                        <T>Changed since the last run</T>
+                      </h3>
+                      <ul class="list-disc space-y-1 pl-5 text-sm">
+                        <For each={brief().changes}>
+                          {(change) => <li class="break-words">{change}</li>}
+                        </For>
+                      </ul>
+                    </div>
+                  </Show>
+                  <Show when={brief().next}>
+                    <p class="text-sm break-words">
+                      <span class="font-medium">
+                        <T>Next step:</T>
+                      </span>{" "}
+                      {brief().next}
+                    </p>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
             {/* The result, first. */}
             <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">

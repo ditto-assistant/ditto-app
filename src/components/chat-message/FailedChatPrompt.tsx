@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { useOrgSpendLimitsLink } from "@/hooks/useOrgSpendLimitsLink"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
@@ -28,7 +29,9 @@ import {
   sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
+import { orgSpendLimitsURL } from "@/lib/orgSpendLimits"
 import { openProviderKeys } from "@/lib/providerKeys"
+import { failedAgainAfterRetry } from "@/lib/retryFailedTurn"
 import { formatChatTimestamp } from "@/lib/time"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
@@ -87,11 +90,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isOutOfCreditsFailure = createMemo(() =>
     isOutOfCreditsErrorCode(props.message.code)
   )
-  // The org's monthly spending limit is used up: an owner raises it, so the
-  // card points at Usage settings rather than asking for feedback.
+  // The org's monthly spending limit is used up: its funding owner raises it in
+  // the Admin console, so the card opens that rather than asking for feedback.
   const isSpendLimitFailure = createMemo(() =>
     isSpendLimitErrorCode(props.message.code)
   )
+  const canOpenSpendLimits = useOrgSpendLimitsLink()
   const isProviderCreditFailure = createMemo(() =>
     isProviderKeyFundsErrorCode(props.message.code)
   )
@@ -137,6 +141,13 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       },
       t
     )
+  )
+  // A plain retry did not clear it, so stop suggesting that waiting will.
+  const failedAgain = createMemo(
+    () =>
+      failure().retryable &&
+      failure().reportable &&
+      failedAgainAfterRetry(props.message)
   )
   // A failed card stays in the thread until it is retried or dismissed, so it
   // can be reported weeks later. The report carries when the turn failed, not
@@ -280,7 +291,13 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                         ),
                         { provider: providerName() }
                       )
-                    : failure().message}
+                    : failedAgain()
+                      ? t(
+                          msg(
+                            "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+                          )
+                        )
+                      : failure().message}
               </p>
             </CardContent>
 
@@ -305,12 +322,15 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Connect API key</T>
                 </Button>
               </Show>
-              <Show when={isSpendLimitFailure()}>
+              <Show when={isSpendLimitFailure() && canOpenSpendLimits()}>
                 <Button
+                  as="a"
                   variant="default"
                   class="h-11"
                   data-testid="failed-prompt-spend-limit"
-                  onClick={openBillingSettings}
+                  href={orgSpendLimitsURL(props.message.spendLimitCompanyId)}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
                   <Coins aria-hidden="true" class="size-4" />
                   <T>Review spending limits</T>

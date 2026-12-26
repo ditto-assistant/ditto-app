@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use computer settings on a phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep computer actions within their cards",
+          "description": "On narrow screens, computer actions now move below the computer details and wrap within the card, so buttons like Revoke stay easy to reach."
+        }
+      ]
+    }
+  ]
+}

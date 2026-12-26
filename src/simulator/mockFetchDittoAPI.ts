@@ -65,6 +65,7 @@ import {
   simulatorAgentAccountList,
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
+import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
@@ -131,6 +132,7 @@ import {
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
   listSimulatorConnectorMessages,
+  listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
   listSimulatorMutedThreads,
   listSimulatorSessions,
@@ -5697,6 +5699,18 @@ const handleSimulatorRequest = (
       ),
     }
   }
+  const connectorSendOriginsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/send-origins(?:\?|$)/
+  )
+  if (method === "GET" && connectorSendOriginsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorConnectorSendOrigins(
+        decodeURIComponent(connectorSendOriginsMatch[1])
+      ),
+    }
+  }
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -8801,11 +8815,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) =>
-            (p.fileCount as number) >= 2 ||
-            managedRepositories.has(p.projectDir as string)
-        ),
+        projects: [
+          ...simulatorTemplateProjects.values(),
+          ...[...byDir.values()].filter(
+            (p) =>
+              (p.fileCount as number) >= 2 ||
+              managedRepositories.has(p.projectDir as string)
+          ),
+        ],
       },
     }
   }
@@ -8901,9 +8918,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
-        ),
+        projects: [
+          ...[...simulatorTemplateProjects.values()].filter(
+            (p) => p.agentId === projectsAgentId
+          ),
+          ...[...byDir.values()].filter(
+            (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+          ),
+        ],
       },
     }
   }

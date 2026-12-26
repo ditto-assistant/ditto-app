@@ -1,13 +1,11 @@
 #!/usr/bin/env bun
 /**
- * Switching between Dittos (selected sidebar avatar + bottom-right PixelCompanion)
- * must stay purely client-side even when /conversations and secondary fetches
- * are slow.
+ * Switching between Dittos (the selected sidebar row and its avatar) must stay
+ * purely client-side even when /conversations and secondary fetches are slow.
  *
  * SIMULATOR_URL=http://127.0.0.1:4173 bun scripts/tests/simulator-ditto-switch.ts
  *   SWITCH_SLOW_MS=1200   network delay on slowed endpoints
- *   SWITCH_MAX_MS=250     max allowed click -> avatar & companion agent switch
- *   SWITCH_ZOOT_MAX_MS=400 max allowed click -> companion pop-up ("zooting")
+ *   SWITCH_MAX_MS=250     max allowed click -> sidebar row & avatar switch
  */
 import { type Browser, chromium } from "playwright"
 
@@ -17,17 +15,11 @@ const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
 )
 const SLOW = Number(process.env.SWITCH_SLOW_MS ?? "1200")
 const MAX_MS = Number(process.env.SWITCH_MAX_MS ?? "250")
-const ZOOT_MAX_MS = Number(process.env.SWITCH_ZOOT_MAX_MS ?? "400")
 
 interface SwitchMetrics {
-  before: string
-  targetName: string
   sidebarMs: number
   avatarMs: number
-  compAgentMs: number
-  compZootMs: number
   avatarTransitions: string[]
-  afterAgent: string
   afterAvatar: string
 }
 
@@ -53,9 +45,6 @@ async function runExpandedSuite(browser: Browser) {
   })
   await page.goto(`${BASE}/chat?${query}`, { waitUntil: "domcontentloaded" })
   await page.waitForSelector(".bot-primary__card", { timeout: 15_000 })
-  await page.waitForSelector('[data-testid="pixel-companion"]', {
-    timeout: 15_000,
-  })
   await page.waitForSelector(".bot-row__open:has(.pixel-avatar)", {
     timeout: 15_000,
   })
@@ -66,7 +55,6 @@ async function runExpandedSuite(browser: Browser) {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 2,
       desc: "Ditto->Research",
-      expectedAgent: "sim-chat-agent",
       expectedAvatar: "Research agent",
       waitAfter: 600,
     },
@@ -74,7 +62,6 @@ async function runExpandedSuite(browser: Browser) {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 0,
       desc: "Research->Ops",
-      expectedAgent: "sim-chat-agent-ops",
       expectedAvatar: "Ops agent",
       waitAfter: 600,
     },
@@ -82,7 +69,6 @@ async function runExpandedSuite(browser: Browser) {
       sel: ".bot-primary__card",
       nth: 0,
       desc: "Ops->Ditto",
-      expectedAgent: "main",
       expectedAvatar: "Ditto",
       waitAfter: SLOW + 200,
     },
@@ -90,7 +76,6 @@ async function runExpandedSuite(browser: Browser) {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 1,
       desc: "Ditto(settled)->Planning",
-      expectedAgent: "sim-chat-agent-planning",
       expectedAvatar: "Planning agent",
       waitAfter: 600,
     },
@@ -103,14 +88,7 @@ async function runExpandedSuite(browser: Browser) {
           | HTMLElement
           | undefined
         if (!btn) throw new Error(`Missing ${sel}[${nth}]`)
-        const targetName =
-          btn
-            .querySelector(".bot-row__name, .bot-primary__name")
-            ?.textContent?.trim() ?? "?"
         const read = () => {
-          const comp = document.querySelector(
-            '[data-testid="pixel-companion"]'
-          ) as HTMLElement | null
           const activeBtn = document.querySelector(
             '.bot-sidebar [aria-current="page"]'
           ) as HTMLElement | null
@@ -130,8 +108,6 @@ async function runExpandedSuite(browser: Browser) {
                 ?.textContent?.trim() ?? "?"
           )
           return {
-            compAgent: comp?.getAttribute("data-pixel-agent") ?? "none",
-            compStage: comp?.getAttribute("data-pixel-stage") ?? "none",
             activeName,
             avatarKey: selectedAvatars.join(","),
           }
@@ -140,8 +116,6 @@ async function runExpandedSuite(browser: Browser) {
         const t0 = performance.now()
         let sidebarMs = -1
         let avatarMs = -1
-        let compAgentMs = -1
-        let compZootMs = -1
         const avatarTransitions: string[] = []
         let lastAvatar = before.avatarKey
         const check = () => {
@@ -154,20 +128,13 @@ async function runExpandedSuite(browser: Browser) {
             lastAvatar = st.avatarKey
             if (avatarMs < 0) avatarMs = dt
           }
-          if (compAgentMs < 0 && st.compAgent !== before.compAgent)
-            compAgentMs = dt
-          if (compZootMs < 0 && st.compStage === "zooting") compZootMs = dt
         }
         const obs = new MutationObserver(check)
         obs.observe(document.body, {
           subtree: true,
           attributes: true,
           childList: true,
-          attributeFilter: [
-            "aria-current",
-            "data-pixel-agent",
-            "data-pixel-stage",
-          ],
+          attributeFilter: ["aria-current", "data-departed"],
         })
         btn.click()
         check()
@@ -176,7 +143,9 @@ async function runExpandedSuite(browser: Browser) {
           const tick = () => {
             check()
             if (
-              (compZootMs >= 0 && performance.now() - t0 > compZootMs + 40) ||
+              (sidebarMs >= 0 &&
+                avatarMs >= 0 &&
+                performance.now() - t0 > avatarMs + 400) ||
               performance.now() >= deadline
             ) {
               obs.disconnect()
@@ -189,14 +158,9 @@ async function runExpandedSuite(browser: Browser) {
         })
         const finalState = read()
         return {
-          before: before.compAgent,
-          targetName,
           sidebarMs,
           avatarMs,
-          compAgentMs,
-          compZootMs,
           avatarTransitions,
-          afterAgent: finalState.compAgent,
           afterAvatar: finalState.avatarKey,
         }
       },
@@ -204,18 +168,10 @@ async function runExpandedSuite(browser: Browser) {
     )) as SwitchMetrics
 
     console.log(
-      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms avatar=${metrics.avatarMs}ms comp=${metrics.compAgentMs}ms zoot=${metrics.compZootMs}ms afterAgent=${metrics.afterAgent} avatarTransitions=${JSON.stringify(metrics.avatarTransitions)}`
+      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms avatar=${metrics.avatarMs}ms avatarTransitions=${JSON.stringify(metrics.avatarTransitions)}`
     )
     assertBelow(`${step.desc} sidebar`, metrics.sidebarMs, MAX_MS)
     assertBelow(`${step.desc} avatar`, metrics.avatarMs, MAX_MS)
-    assertBelow(`${step.desc} compAgent`, metrics.compAgentMs, MAX_MS)
-    assertBelow(`${step.desc} compZoot`, metrics.compZootMs, ZOOT_MAX_MS)
-    if (metrics.afterAgent !== step.expectedAgent) {
-      console.error(
-        `FAIL ${step.desc} companion agent: expected ${step.expectedAgent}, got ${metrics.afterAgent}`
-      )
-      failures += 1
-    }
     if (metrics.afterAvatar !== step.expectedAvatar) {
       console.error(
         `FAIL ${step.desc} sidebar avatar: expected ${step.expectedAvatar}, got ${metrics.afterAvatar}`
@@ -245,30 +201,8 @@ async function runExpandedSuite(browser: Browser) {
       )[2] as HTMLElement,
       document.querySelectorAll(".bot-primary__card")[0] as HTMLElement,
     ]
-    const observed: { avatar: string; comp: string }[] = []
-    let lastComp =
-      document
-        .querySelector('[data-testid="pixel-companion"]')
-        ?.getAttribute("data-pixel-agent") ?? "none"
-    for (const btn of btns) {
-      btn.click()
-      const comp = await new Promise<string>((resolve) => {
-        const started = performance.now()
-        const tick = () => {
-          const value =
-            document
-              .querySelector('[data-testid="pixel-companion"]')
-              ?.getAttribute("data-pixel-agent") ?? "none"
-          if (value !== lastComp || performance.now() - started > 200) {
-            resolve(value)
-            return
-          }
-          requestAnimationFrame(tick)
-        }
-        requestAnimationFrame(tick)
-      })
-      lastComp = comp
-      const avatar = Array.from(
+    const read = () =>
+      Array.from(
         document.querySelectorAll(
           '.bot-sidebar [aria-current="page"] .pixel-avatar:not([data-departed="true"])'
         )
@@ -281,14 +215,29 @@ async function runExpandedSuite(browser: Browser) {
               ?.textContent?.trim() ?? "?"
         )
         .join(",")
-      observed.push({ avatar, comp })
+    const observed: string[] = []
+    let last = read()
+    for (const btn of btns) {
+      btn.click()
+      last = await new Promise<string>((resolve) => {
+        const started = performance.now()
+        const tick = () => {
+          const value = read()
+          if (value !== last || performance.now() - started > 200) {
+            resolve(value)
+            return
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      observed.push(last)
       await new Promise((r) => setTimeout(r, 35))
     }
     return observed
   })
   console.log(`[rapid-burst] ${JSON.stringify(rapid)}`)
-  const uniqueAgents = new Set(rapid.map((r) => r.comp))
-  if (uniqueAgents.size !== 4 || rapid[3]?.comp !== "main") {
+  if (new Set(rapid).size !== 4 || rapid[3] !== "Ditto") {
     console.error(
       `FAIL rapid-burst did not track all 4 clicks client-side: ${JSON.stringify(rapid)}`
     )
@@ -311,9 +260,6 @@ async function runCollapsedRailSuite(browser: Browser) {
   })
   await page.goto(`${BASE}/chat?${query}`, { waitUntil: "domcontentloaded" })
   await page.waitForSelector(".bot-primary__card", { timeout: 15_000 })
-  await page.waitForSelector('[data-testid="pixel-companion"]', {
-    timeout: 15_000,
-  })
   await page.waitForTimeout(500)
 
   const collapseBtn = page
@@ -329,40 +275,27 @@ async function runCollapsedRailSuite(browser: Browser) {
       document.querySelectorAll(".studio-rail__agent")
     ) as HTMLElement[]
     const read = () => {
-      const comp = document.querySelector(
-        '[data-testid="pixel-companion"]'
-      ) as HTMLElement | null
-      const avatar = Array.from(
+      return Array.from(
         document.querySelectorAll(
           '.studio-rail [aria-current="page"] .pixel-avatar:not([data-departed="true"])'
         )
       )
         .map((el) => el.closest("button")?.getAttribute("aria-label") ?? "?")
         .join(",")
-      return {
-        compAgent: comp?.getAttribute("data-pixel-agent") ?? "none",
-        compStage: comp?.getAttribute("data-pixel-stage") ?? "none",
-        avatar,
-      }
     }
     const before = read()
     const t0 = performance.now()
     let avatarMs = -1
-    let compMs = -1
-    let zootMs = -1
     const check = () => {
       const dt = Math.round(performance.now() - t0)
-      const st = read()
-      if (avatarMs < 0 && st.avatar !== before.avatar) avatarMs = dt
-      if (compMs < 0 && st.compAgent !== before.compAgent) compMs = dt
-      if (zootMs < 0 && st.compStage === "zooting") zootMs = dt
+      if (avatarMs < 0 && read() !== before) avatarMs = dt
     }
     const obs = new MutationObserver(check)
     obs.observe(document.body, {
       subtree: true,
       attributes: true,
       childList: true,
-      attributeFilter: ["aria-current", "data-pixel-agent", "data-pixel-stage"],
+      attributeFilter: ["aria-current", "data-departed"],
     })
     agents[1]!.click()
     check()
@@ -370,7 +303,7 @@ async function runCollapsedRailSuite(browser: Browser) {
       const deadline = performance.now() + slowMs + 600
       const tick = () => {
         check()
-        if (zootMs >= 0 || performance.now() >= deadline) {
+        if (avatarMs >= 0 || performance.now() >= deadline) {
           obs.disconnect()
           resolve()
           return
@@ -379,28 +312,13 @@ async function runCollapsedRailSuite(browser: Browser) {
       }
       requestAnimationFrame(tick)
     })
-    const after = read()
-    return {
-      avatarMs,
-      compMs,
-      zootMs,
-      afterAgent: after.compAgent,
-      afterAvatar: after.avatar,
-    }
+    return { avatarMs, afterAvatar: read() }
   }, SLOW)
 
   console.log(
-    `[collapsed-rail] Ditto->RailAg1: avatar=${rail.avatarMs}ms comp=${rail.compMs}ms zoot=${rail.zootMs}ms afterAgent=${rail.afterAgent} afterAvatar=${rail.afterAvatar}`
+    `[collapsed-rail] Ditto->RailAg1: avatar=${rail.avatarMs}ms afterAvatar=${rail.afterAvatar}`
   )
   assertBelow("collapsed-rail avatar", rail.avatarMs, MAX_MS)
-  assertBelow("collapsed-rail comp", rail.compMs, MAX_MS)
-  assertBelow("collapsed-rail zoot", rail.zootMs, ZOOT_MAX_MS)
-  if (rail.afterAgent !== "sim-chat-agent-ops") {
-    console.error(
-      `FAIL collapsed-rail companion agent: expected sim-chat-agent-ops, got ${rail.afterAgent}`
-    )
-    failures += 1
-  }
   if (!rail.afterAvatar.startsWith("Ops agent")) {
     console.error(
       `FAIL collapsed-rail avatar: expected prefix "Ops agent", got ${rail.afterAvatar}`

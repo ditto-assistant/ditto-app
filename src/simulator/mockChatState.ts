@@ -3351,6 +3351,47 @@ export const listSimulatorConnectorMessages = (
   }
 }
 
+/**
+ * Which agent sent the owner's messages in one thread, as
+ * GET .../connector-threads/{id}/send-origins returns it. The first own message
+ * was typed by hand; the rest take turns so every label can be seen.
+ */
+export const listSimulatorConnectorSendOrigins = (sessionId: string) => {
+  const senders = [
+    {
+      kind: "agent",
+      name: "Research agent",
+      agentId: "sim-chat-agent",
+      threadId: "sim-agent-research-main",
+      authorization: "approved",
+    },
+    {
+      kind: "workflow",
+      name: "Launch updates",
+      authorization: "always_allowed",
+    },
+    {
+      kind: "agent",
+      agentId: "main",
+      threadId: "main",
+      authorization: "not_held",
+    },
+  ]
+  const own = (simulatorConnectorThreadMessages.get(sessionId) ?? []).filter(
+    (message) => message.isFromSelf
+  )
+  return {
+    origins: Object.fromEntries(
+      own
+        .slice(1)
+        .map((message, index) => [
+          message.messageId,
+          senders[index % senders.length],
+        ])
+    ),
+  }
+}
+
 /** Resolve selected rows in one loaded thread, independently of history pages. */
 export const selectSimulatorConnectorMessages = (
   sessionId: string,

@@ -184,7 +184,7 @@ html:is(.dark, :not(.dark))
 }
 
 /* Read-aloud audio bar above the composer: match the composer rail and stay
-   clear of the desktop context deck and Pixel companion. */
+   clear of the desktop context deck. */
 html .product-shell.studio-shell .audio-controls-overlay {
   position: relative;
   z-index: 3;
@@ -212,24 +212,6 @@ html .product-shell.studio-shell .audio-controls-overlay {
     ) {
     margin-bottom: 64px;
   }
-}
-
-html
-  .product-shell.studio-shell
-  .audio-controls-overlay
-  + .composer-form-body
-  > :is(.pixel-companion-clip, .pixel-companion-ledge) {
-  opacity: 0 !important;
-  pointer-events: none;
-}
-
-html
-  .product-shell.studio-shell
-  .audio-controls-overlay
-  + .composer-form-body
-  > .pixel-companion-clip
-  .pixel-companion-dismiss {
-  visibility: hidden;
 }
 
 /* In-card attachment previews */
@@ -810,12 +792,12 @@ html .product-shell.studio-shell {
 }
 
 /* One reading rail for messages and the composer. Preserve the list's block
-   padding: it provides bottom clearance for Pixel peeking above the composer
-   (and for a growing mobile draft). Publish the resolved value so the latest
+   padding: it keeps the latest reply clear of the composer (and of a growing
+   mobile draft). Publish the resolved value so the latest
    turn's send buffer stays within the live viewport. */
 html .product-shell.studio-shell .messages-list {
   --chat-feed-list-bottom-padding: max(
-    156px,
+    88px,
     var(--app-mobile-bottom-clearance),
     var(--chat-feed-bottom-reserve, 0px)
   );
@@ -829,7 +811,7 @@ html .product-shell.studio-shell .messages-list {
 @media (max-width: 767px) {
   html .product-shell.studio-shell .messages-list {
     --chat-feed-list-bottom-padding: max(
-      124px,
+      88px,
       var(--app-mobile-bottom-clearance),
       var(--chat-feed-bottom-reserve, 0px)
     );
@@ -1181,14 +1163,14 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
     .chat-message-meta {
     opacity: 1;
   }
-  /* Copy stays visible. Secondary controls keep their space and keyboard
+  /* Copy and the cost hint stay visible. Other controls keep their space and keyboard
      targets, and remain visible while a menu or the details panel is open. */
   html
     .product-shell.studio-shell
     .message-pair:not([data-streaming="true"])
     .chat-message-row.is-assistant:not(.is-agent-memory)
     :is(
-      .response-actions > [aria-haspopup],
+      .response-actions > [aria-haspopup]:not(.response-usage-hint),
       .chat-response-utility-row > [data-slot="collapsible-trigger"],
       .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
@@ -1204,7 +1186,7 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
       :has([aria-expanded="true"])
     )
     :is(
-      .response-actions > [aria-haspopup],
+      .response-actions > [aria-haspopup]:not(.response-usage-hint),
       .chat-response-utility-row > [data-slot="collapsible-trigger"],
       .chat-response-utility-row > [data-save-as-workflow-slot]
     ) {
@@ -1251,6 +1233,35 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
 @media (max-width: 1279px) {
   .studio-shell .response-actions .response-save-document {
     min-height: 44px;
+  }
+}
+
+/* The model Auto used, as quiet text beside the actions. It gives way first on
+   a narrow row; the icon targets never do. */
+html .product-shell.studio-shell .response-actions > .response-model {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: auto !important;
+  min-width: 0;
+  max-width: 14rem;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 8px !important;
+  border-radius: 7px !important;
+  color: var(--app-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+html .product-shell.studio-shell .response-actions > .response-model > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  html .product-shell.studio-shell .response-actions > .response-model {
+    height: 32px !important;
+    min-height: 32px !important;
   }
 }
 
@@ -1318,7 +1329,7 @@ html
   .product-shell.studio-shell
   .has-compact-message-meta
   .response-actions
-  > button:not(.response-save-document) {
+  > button:not(.response-save-document, .response-model) {
   width: 44px !important;
   height: 44px !important;
   min-width: 44px;
@@ -1345,7 +1356,7 @@ html
     .product-shell.studio-shell
     .has-compact-message-meta
     .response-actions
-    > button:not(.response-save-document) {
+    > button:not(.response-save-document, .response-model) {
     width: 32px !important;
     height: 32px !important;
     min-width: 32px;

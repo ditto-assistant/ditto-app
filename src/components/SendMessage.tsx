@@ -262,19 +262,8 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
-import { PixelCompanion } from "@/components/chat/PixelCompanion"
-import {
-  pixelCompanionEnabled,
-  setPixelCompanionEnabled,
-} from "@/lib/pixelCompanionPreference"
-import { desktopOverlayOpen } from "@/desktop/liveLauncherState"
-import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
-import {
-  PIXEL_PALETTES,
-  pixelLookFor,
-  storedPixelLook,
-} from "@/components/shell/PixelAvatar"
+import { pixelLookFor, storedPixelLook } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
@@ -282,11 +271,7 @@ import {
   clearChatProgress,
   pauseChatProgressForContent,
 } from "@/lib/chatProgress"
-import {
-  agentHasKnownMessages,
-  pendingPixelStage,
-  pixelStageKeyFor,
-} from "@/lib/pixelStage"
+import { pendingPixelStage } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -414,7 +399,7 @@ import {
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
+import { activeBotFor } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -2001,8 +1986,6 @@ export default function SendMessage(props: SendMessageProps) {
     safeAreaBottom,
   } = getPlatformInfo()
   const {
-    messages: conversationMessages,
-    isLoading: isConversationLoading,
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
@@ -4477,20 +4460,6 @@ export default function SendMessage(props: SendMessageProps) {
   // When the call has its own controls, Send takes the place of the
   // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
-  // Pixel's X: hide it on this device, record the dismissal, and offer Undo
-  // plus the way back in Settings → General → Appearance.
-  const dismissPixelCompanion = () => {
-    setPixelCompanionEnabled(false, "composer")
-    toast(t(msg("Pixel hidden")), {
-      description: t(
-        msg("Turn it back on in Settings → General → Appearance.")
-      ),
-      action: {
-        label: t(msg("Undo")),
-        onClick: () => setPixelCompanionEnabled(true, "undo"),
-      },
-    })
-  }
   const liveDockOwnsVoice = () =>
     !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
@@ -4537,7 +4506,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return activeBotFor(activeThreadId(), threadSessions(), list)
   })
-  const activePixelStage = createMemo(() => {
+  const activePixelColor = createMemo(() => {
     const bot = activePixelAgent()
     if (
       !bot ||
@@ -4558,14 +4527,7 @@ export default function SendMessage(props: SendMessageProps) {
         name: mainAgent?.name,
         pixelLook: storedPixelLook(mainAgent?.metadata.avatar),
       })
-      const mainPalette = PIXEL_PALETTES[mainLook.color]
-      return {
-        agentKey: "main",
-        color: mainLook.color,
-        shape: mainLook.shape,
-        tint: mainPalette.accent,
-        headColor: mainPalette.compactTop,
-      }
+      return mainLook.color
     }
     const look = pixelLookFor({
       id: bot.id,
@@ -4578,85 +4540,11 @@ export default function SendMessage(props: SendMessageProps) {
       paperLook: storedPaperLook(bot.metadata.avatar),
       pixelLook: storedPixelLook(bot.metadata.avatar),
     })
-    const palette = PIXEL_PALETTES[look.color]
-    return {
-      agentKey: pixelStageKeyFor(bot),
-      color: look.color,
-      shape: look.shape,
-      tint: palette.accent,
-      headColor: palette.compactTop,
-    }
+    return look.color
   })
   const composerActionPalette = createMemo(() =>
-    composerAgentActionColors(activePixelStage().color)
+    composerAgentActionColors(activePixelColor())
   )
-  const cachedFeedHasMessages = (
-    sessionId: string,
-    kgID = resolvedActiveKgID()
-  ): boolean | undefined => {
-    const uid = authUser()?.uid
-    if (!uid || kgID === undefined) return undefined
-    const entry =
-      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
-        "conversations",
-        uid,
-        kgID,
-        sessionId,
-        "connector-private",
-      ]) ??
-      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
-        "conversations",
-        uid,
-        kgID,
-        sessionId,
-      ])
-    if (!entry) return undefined
-    return (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
-  }
-  const pixelCompanionHasMessages = createMemo(() => {
-    const preview = pendingPixelStage()
-    if (preview) {
-      // Check the target thread's cached feed (in the preview bot's own graph)
-      // before falling back to directory metadata so a cached chat with
-      // messages never flashes bashful and an uncached chat never inherits the
-      // previous thread's messages.
-      const previewKgID =
-        preview.bot !== undefined
-          ? preview.bot.kgId
-          : ((sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
-              ?.kgId ??
-            resolvedActiveKgID() ??
-            activeGraph().kgID ??
-            "")
-      const cached = cachedFeedHasMessages(preview.threadId, previewKgID)
-      if (cached !== undefined) return cached
-      return preview.hasKnownMessages
-    }
-    const active = activeThreadId()
-    const loading =
-      typeof isConversationLoading === "function" && isConversationLoading()
-    if (loading) {
-      const targetSession = active ?? MAIN_SESSION_ID
-      const cached = cachedFeedHasMessages(targetSession)
-      if (cached !== undefined) return cached
-      // Only consult agent-level metadata for the agent's main chat so a new
-      // empty secondary thread never inherits activity from another thread.
-      const bot = activePixelAgent()
-      const onMainChat =
-        !active ||
-        active === MAIN_SESSION_ID ||
-        (!!bot && isBotMainThread(bot, active))
-      if (!onMainChat) return false
-      const mainBot =
-        bot ?? (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
-      return agentHasKnownMessages(mainBot)
-    }
-    return (
-      typeof conversationMessages === "function" &&
-      (conversationMessages()?.length ?? 0) > 0
-    )
-  })
-
   // The bot this composer talks to, by name (including a custom name given to
   // Main Ditto, e.g. "Charles"): "Message Ditto" misdirects when talking to
   // another bot or a renamed Main Ditto.
@@ -9044,6 +8932,7 @@ export default function SendMessage(props: SendMessageProps) {
         a2uiAction,
         sessionId,
         uiId,
+        actionId,
         cardTitle,
         actionLabel,
       }) => {
@@ -9161,6 +9050,7 @@ export default function SendMessage(props: SendMessageProps) {
             registerGenUIAnswer(uiId, {
               label: actionLabel ?? "",
               response,
+              actionId,
             })
           }
           return receipt
@@ -11550,41 +11440,6 @@ export default function SendMessage(props: SendMessageProps) {
               : composerActionPalette().ink,
           }}
         >
-          <Show
-            when={
-              !accountTransitionMasked() &&
-              !codeChromeActive() &&
-              // Ditto Desktop's floating Pixel window is the one avatar while
-              // it is open; a second Pixel here would mirror it.
-              !desktopOverlayOpen() &&
-              pixelCompanionEnabled() &&
-              resolvedActiveKgID() !== undefined
-            }
-          >
-            <PixelCompanion
-              onDismiss={dismissPixelCompanion}
-              graphId={resolvedActiveKgID()!}
-              sessionId={pixelEmoteSessionId()}
-              agentKey={activePixelStage().agentKey}
-              shape={activePixelStage().shape}
-              tint={activePixelStage().tint}
-              headColor={activePixelStage().headColor}
-              composerFocused={isTextareaFocused()}
-              draftText={composerText()}
-              isStreaming={pixelEmoteStreaming()}
-              hasMessages={pixelCompanionHasMessages()}
-              liveCallActive={liveMode.isActive()}
-              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
-              liveActing={
-                liveDockView() === "pixel" && !!liveMode.desktopActing?.()
-              }
-            />
-            {/* A minimized call's controls grow out of Pixel's side rather
-              than floating as an orb over it (useLiveDockView). */}
-            <Show when={liveDockView() === "pixel"}>
-              <PixelLiveControls tint={activePixelStage().tint} />
-            </Show>
-          </Show>
           <Show when={stopRequestHere()}>
             <p
               class="col-span-full px-2 py-1 text-sm text-muted-foreground"

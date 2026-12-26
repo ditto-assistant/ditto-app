@@ -7,6 +7,7 @@ import {
   untrack,
 } from "solid-js"
 
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import { msg, useT } from "@/i18n"
 import {
   AUTO_EFFORT_LEVELS,
@@ -63,7 +64,7 @@ function ReasoningMeter(props: { level: number }) {
   )
 }
 
-/** Three square dots pulsing in turn: Ditto is on it. */
+/** Three square dots pulsing in turn, where Pixel can't be drawn in 3D. */
 function TypingDots() {
   return (
     <span
@@ -140,10 +141,10 @@ function AutoChoice(props: { decision: AutoDecision; reducedMotion: boolean }) {
 }
 
 /**
- * How a reply starts: typing dots at once, then Auto's choice when it
+ * How a reply starts: a thinking Pixel at once, then Auto's choice when it
  * lands, all on one quiet line at the head of the reply. Once the agent
  * starts, the line collapses away: the chat stays clean, and the ⋯ menu keeps
- * the details. A model picked by hand shows only the dots.
+ * the details. A model picked by hand shows only Pixel.
  */
 export default function ReplyStartLine(props: ReplyStartLineProps) {
   const t = useT()
@@ -209,7 +210,9 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
         data-leaving={phase() === "leaving" ? "" : undefined}
       >
         <div class="chat-reply-start-row">
-          <TypingDots />
+          <PixelTyping>
+            <TypingDots />
+          </PixelTyping>
           <Show when={!props.decision}>
             <span class="chat-reply-start-label" role="status">
               {t(msg("{{name}} is thinking…"), { name: thinkingAgentName() })}

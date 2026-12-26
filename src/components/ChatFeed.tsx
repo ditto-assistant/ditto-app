@@ -18,10 +18,19 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
-import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import {
+  type GenUIAnswer,
+  genUIAnswerFor,
+  registerGenUIAnswer,
+} from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
+import {
+  resolvePixelLookForThread,
+  threadOfAgent,
+} from "@/components/live/livePixelLook"
+import { TypingPixelLookContext } from "@/components/pixel3d/PixelTyping"
 import {
   type Component,
   createEffect,
@@ -148,6 +157,7 @@ import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
+  browserMinimized,
   browserOpen,
   mainSurface,
   requestedThread,
@@ -317,7 +327,7 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
-import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -1156,32 +1166,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!topic || !messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    // Retry re-runs the same turn in place. Reset its live row (keeping the
-    // prompt) so the new attempt streams into it, not after the previous
-    // attempt's error text. Done before sending: the `queued` frame can remove
-    // the failed card before the ack resolves, and while the turn is still
-    // failed the timeline hides this row anyway.
-    const promptText = row.content.replaceAll("\u200b", "").trim()
-    conversationHistory.restartCommandMessage(
-      promptText ? [{ type: "text", content: promptText }] : [],
-      activeThreadId() ?? null,
-      graph.kgID,
-      messageID
-    )
-    const result = await retryChatQueueMessage({
+    await retryFailedTurn({
+      event: row,
       client: chatSocket.client(),
+      queryClient,
+      conversation: conversationHistory,
       topic,
       agentID,
+      sessionID: activeThreadId() ?? null,
       graphID: graph.kgID,
-      messageID,
-      allowRestFallback: true,
     })
-    if (result.event) {
-      queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(graph.kgID, agentID),
-        (state) => applyQueueMessageEvent(state, agentID, result.event!)
-      )
-    }
   }
 
   // Persistent card selection is account + graph scoped, while action receipts
@@ -1985,7 +1979,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const collectedAttentionCards = createMemo<{
     cards: AttentionCard[]
     freshCardIDs: string[]
-    answers: { uiId: string; label: string; response: string }[]
+    answers: (GenUIAnswer & { uiId: string })[]
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
@@ -2082,7 +2076,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       })
     }
 
-    const answers: { uiId: string; label: string; response: string }[] = []
+    const answers: (GenUIAnswer & { uiId: string })[] = []
     const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
       // "Fresh" = the turn landed after this surface mounted. History
@@ -2103,6 +2097,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             uiId: part.a2ui.uiId,
             label: part.a2ui.actionLabel ?? "",
             response: part.content,
+            actionId: part.a2ui.actionId,
           })
         }
       }
@@ -2139,8 +2134,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       const answers = JSON.parse(serialized) as ReturnType<
         typeof collectedAttentionCards
       >["answers"]
-      for (const { uiId, label, response } of answers) {
-        registerGenUIAnswer(uiId, { label, response })
+      for (const { uiId, ...answer } of answers) {
+        registerGenUIAnswer(uiId, answer)
         // A cached card has no new notice batch when its answer arrives.
         const id = `genui:${uiId}`
         if (getNotification(id)) removeNotification(id)
@@ -3109,6 +3104,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               >
                 {(task) => <BackgroundTaskIndicator label={task().label} />}
               </Show>
+              {/* Room for the minimized live computer, so it never covers the
+                  chat or the message box. BrowserSurface draws over it. */}
+              <Show when={showBrowser() && browserMinimized()}>
+                <div
+                  class="computer-strip-slot"
+                  data-computer-strip-slot=""
+                  aria-hidden="true"
+                />
+              </Show>
               <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -3185,6 +3189,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
+  const lookFor = (threadId: string | null | undefined) =>
+    resolvePixelLookForThread(
+      threadId,
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
+  const chatLook = createMemo(() => lookFor(activeThreadId()))
+  const typingLook = (agentId?: string) => {
+    if (!agentId) return chatLook()
+    const thread = threadOfAgent(agentId, sidebarAgents())
+    return thread ? lookFor(thread) : chatLook()
+  }
   // A Ditto Code task is a chat thread that reads as one document, so its
   // replies stay flat; every other chat frames Ditto's replies as bubbles
   // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:
@@ -3206,81 +3223,83 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <AssistantFrameContext value={assistantFrame}>
-        <Show
-          when={
-            !privacyPending() &&
-            (!personal() ||
-              (privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall !== true))
-          }
-          fallback={
-            <Show
-              when={
-                personal() &&
-                privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall === true
-              }
-              fallback={
-                <Show
-                  when={personal() && privateStatus.isError}
-                  fallback={
-                    <p role="status" class="p-4">
-                      <Show
-                        when={
-                          privacyPending() &&
-                          privacyGraph().status === "missing"
-                        }
-                        fallback={
+      <TypingPixelLookContext value={typingLook}>
+        <AssistantFrameContext value={assistantFrame}>
+          <Show
+            when={
+              !privacyPending() &&
+              (!personal() ||
+                (privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall !== true))
+            }
+            fallback={
+              <Show
+                when={
+                  personal() &&
+                  privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall === true
+                }
+                fallback={
+                  <Show
+                    when={personal() && privateStatus.isError}
+                    fallback={
+                      <p role="status" class="p-4">
+                        <Show
+                          when={
+                            privacyPending() &&
+                            privacyGraph().status === "missing"
+                          }
+                          fallback={
+                            <T>
+                              Checking memory privacy. Chat is paused until
+                              Ditto can verify your settings.
+                            </T>
+                          }
+                        >
                           <T>
-                            Checking memory privacy. Chat is paused until Ditto
-                            can verify your settings.
+                            This Space is unavailable. Select another Space in
+                            the sidebar to continue.
                           </T>
-                        }
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <div role="alert" class="p-4">
+                      <T>
+                        Chat is paused because Ditto could not verify memory
+                        privacy.
+                      </T>
+                      <RetryPrivacyButton
+                        onClick={() => void privateStatus.refetch()}
                       >
-                        <T>
-                          This Space is unavailable. Select another Space in the
-                          sidebar to continue.
-                        </T>
-                      </Show>
-                    </p>
-                  }
-                >
-                  <div role="alert" class="p-4">
-                    <T>
-                      Chat is paused because Ditto could not verify memory
-                      privacy.
-                    </T>
-                    <RetryPrivacyButton
-                      onClick={() => void privateStatus.refetch()}
-                    >
-                      <T>Try again</T>
-                    </RetryPrivacyButton>
-                  </div>
-                </Show>
-              }
-            >
-              <Loading>
-                <Show
-                  when={props.canSendSovereign}
-                  fallback={
-                    <p role="status">
-                      <T>Finish account setup before sending a message.</T>
-                    </p>
-                  }
-                >
-                  <PrivateChat
-                    thread={activeThreadId() || MAIN_SESSION_ID}
-                    uid={authUser()?.uid ?? ""}
-                  />
-                </Show>
-              </Loading>
-            </Show>
-          }
-        >
-          <ChatFeedSurface {...props} />
-        </Show>
-      </AssistantFrameContext>
+                        <T>Try again</T>
+                      </RetryPrivacyButton>
+                    </div>
+                  </Show>
+                }
+              >
+                <Loading>
+                  <Show
+                    when={props.canSendSovereign}
+                    fallback={
+                      <p role="status">
+                        <T>Finish account setup before sending a message.</T>
+                      </p>
+                    }
+                  >
+                    <PrivateChat
+                      thread={activeThreadId() || MAIN_SESSION_ID}
+                      uid={authUser()?.uid ?? ""}
+                    />
+                  </Show>
+                </Loading>
+              </Show>
+            }
+          >
+            <ChatFeedSurface {...props} />
+          </Show>
+        </AssistantFrameContext>
+      </TypingPixelLookContext>
     </ThinkingAgentNameContext>
   )
 }
@@ -4143,6 +4162,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       pendingModerationText={live()?.pendingModerationText}
       timestamp={props.message.timestamp}
       isUser={false}
+      isLatestReply={isPending() || props.message.id === props.latestMessageId}
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}

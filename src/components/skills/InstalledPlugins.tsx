@@ -23,6 +23,7 @@ import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 import { Disclosure, LicenseBadge, SourceLink } from "./PluginParts"
 import { PluginDetails } from "./PluginReview"
+import { controlNameFor } from "./pluginLabels"
 import { PluginUpdateDialog } from "./PluginUpdateDialog"
 
 const SHOWN_SKILLS = 8
@@ -239,7 +240,10 @@ function InstalledPluginRow(props: {
       </div>
       <Show when={outline()}>
         {(plugin) => (
-          <Disclosure summary={<T>Details</T>}>
+          <Disclosure
+            summary={<T>Details</T>}
+            label={controlNameFor(t(msg("Details")), props.installed.name, t)}
+          >
             <PluginDetails plugin={plugin()} showHeader={false} />
           </Disclosure>
         )}

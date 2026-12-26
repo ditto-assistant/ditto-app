@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardCopy,
   FileText,
+  Info,
   Link2,
   Loader2,
   Reply,
@@ -35,6 +36,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
@@ -78,6 +85,17 @@ interface MessageActionsProps {
    * full breakdown; nothing about cost is drawn on the reply itself.
    */
   usage?: TokenUsage
+  /**
+   * Input tokens of a reply that used unusually many. Adds an info button that
+   * explains why long chats cost more; the feed itself carries no text for it.
+   */
+  highInputTokens?: number
+  /**
+   * Name the model that answered beside the actions when Auto chose it. The
+   * user did not pick that model, so nothing else on the reply says which it
+   * was. The name opens the usage details; it never carries a cost.
+   */
+  showAutoModel?: boolean
   /** Ordinary user messages keep Copy and Edit in the single More menu. */
   compactUser?: boolean
   /** Ordinary replies offer document actions once, through More. */
@@ -232,12 +250,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
+  const answeringModel = () => {
+    const usage = props.usage
+    return usage
+      ? readModelName(usage.execution?.finalModel ?? usage.model)
+      : ""
+  }
   const usageSummary = () => {
     const usage = props.usage
-    if (!usage) return ""
-    const model = usage.execution?.finalModel ?? usage.model
-    return `${readModelName(model)} · ${usageCostLabel(usage, t)}`
+    return usage ? `${answeringModel()} · ${usageCostLabel(usage, t)}` : ""
   }
+  // The model that answered, not the one Auto asked for: they differ when a
+  // fallback served the turn.
+  const autoModelName = () =>
+    props.showAutoModel && !props.isUser && savedAutoDecision(props.usage)
+      ? answeringModel()
+      : ""
   // How Ditto tuned the request, when Auto did: the reply no longer carries it.
   const tunedSummary = () => {
     const decision = savedAutoDecision(props.usage)
@@ -265,6 +293,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const canLinkMemory = () => linkableRow() && !linkStillSaving()
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
+  let autoModelTrigger: HTMLButtonElement | undefined
+  let usageFromModel = false
   let editFromMenu = false
   let replyFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
@@ -602,6 +632,59 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
+        {/* Ahead of the overflow button, which a mouse user only sees on hover:
+            after it, the name would float past an empty gap. */}
+        <Show when={autoModelName()}>
+          <button
+            ref={(element) => {
+              autoModelTrigger = element
+            }}
+            type="button"
+            class="response-model"
+            data-testid="message-auto-model"
+            onClick={() => {
+              triggerLightHaptic()
+              usageFromModel = true
+              setUsageDialogOpen(true)
+            }}
+          >
+            <span>{autoModelName()}</span>{" "}
+            <span class="sr-only">
+              <T>Usage details</T>
+            </span>
+          </button>
+        </Show>
+
+        <Show when={props.highInputTokens}>
+          {(tokens) => (
+            <Popover placement="top-start" onOpenChange={triggerLightHaptic}>
+              <PopoverTrigger
+                as={Button}
+                variant="ghost"
+                size="icon"
+                class="response-usage-hint h-11 w-11 text-foreground/70 hover:bg-background/20 data-[expanded]:bg-background/30 data-[expanded]:text-foreground transition-colors"
+                data-testid="message-usage-hint"
+                aria-label={t(msg("Understand long-chat costs"))}
+              >
+                <Info size={16} aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverPortal>
+                <PopoverContent
+                  class="p-3 text-xs leading-relaxed"
+                  aria-label={t(msg("Understand long-chat costs"))}
+                >
+                  <T>
+                    This reply used <Var>{tokens().toLocaleString()}</Var> input
+                    tokens. Long chats can cost more because earlier messages
+                    and tool results may be sent again. Start a new chat to
+                    leave this history behind.
+                  </T>
+                </PopoverContent>
+              </PopoverPortal>
+            </Popover>
+          )}
+        </Show>
+
         {/* Overflow menu - secondary actions. When opened inside a modal dialog
             or phone action sheet, keep modal={true} so the menu un-hides itself
             from the parent dialog's aria-hide-outside isolation. */}
@@ -648,7 +731,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <DropdownMenuItem
                 class="chat-message-menu-metadata gap-2 text-xs text-muted-foreground"
                 data-testid="message-usage-menu-item"
-                onSelect={() => setUsageDialogOpen(true)}
+                onSelect={() => {
+                  usageFromModel = false
+                  setUsageDialogOpen(true)
+                }}
               >
                 <span class="min-w-0 flex-1 space-y-1">
                   <Show when={props.timestampLabel}>
@@ -984,7 +1070,11 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 open={usageDialogOpen()}
                 usage={usage()}
                 onClose={() => setUsageDialogOpen(false)}
-                returnFocus={() => moreActionsTrigger}
+                returnFocus={() =>
+                  usageFromModel && autoModelTrigger?.isConnected
+                    ? autoModelTrigger
+                    : moreActionsTrigger
+                }
               />
             </Loading>
           </OptionalLazyBoundary>

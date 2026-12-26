@@ -295,6 +295,7 @@
 }
 
 .live-orb-pixel-host {
+  position: relative;
   transform: scale(calc(1 + var(--live-level) * 0.08));
   transition:
     transform 90ms linear,

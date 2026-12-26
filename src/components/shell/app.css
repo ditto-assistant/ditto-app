@@ -5765,6 +5765,31 @@ button.search-result {
   outline-offset: 2px;
 }
 
+.gen-ui-skip {
+  min-height: 44px;
+  justify-self: center;
+  align-self: center;
+  padding: 0 16px;
+  border-radius: var(--app-radius-pill);
+  color: var(--app-chat-card-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.gen-ui-skip:not(:disabled):hover {
+  color: var(--app-chat-card-ink);
+}
+
+.gen-ui-skip:disabled {
+  cursor: default;
+  opacity: 0.54;
+}
+
+.gen-ui-skip:focus-visible {
+  outline: 2px solid var(--app-chat-card-ink);
+  outline-offset: 2px;
+}
+
 .gen-ui-action .brand-icon {
   width: 17px;
   height: 17px;
@@ -21228,6 +21253,68 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     width: 52px;
     height: 44px;
   }
+}
+
+/* Live app bar above a deployed Ditto Code project's files (DITTO-818). */
+.live-app-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border-bottom: 1px solid var(--app-line);
+  padding: 8px 14px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 13px;
+}
+
+.live-app-label {
+  font-weight: 600;
+}
+
+.live-app-access {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+  font-size: 12px;
+}
+
+.live-app-access[data-access="space"] {
+  background: color-mix(in srgb, #059669 14%, transparent);
+}
+
+.live-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.live-app-actions button {
+  min-height: 44px;
+  border: 1px solid color-mix(in oklab, var(--app-ink) 50%, transparent);
+  border-radius: var(--app-radius-control);
+  padding: 4px 12px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.live-app-actions button.is-primary {
+  border-color: var(--app-ink);
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+.live-app-actions button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.live-app-actions button:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
 }
 
 /* Standalone text actions need a visible boundary at rest, including outside

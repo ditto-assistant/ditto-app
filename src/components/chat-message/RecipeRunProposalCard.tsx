@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   ArrowRight,
   Check,
@@ -156,6 +157,7 @@ export const RecipeRunProposalCard: Component<{
     }
     return localState()
   }
+  useWaiting(() => state() === "pending")
   // Started by picking it in the composer: the card is the run, so it leads
   // with the run and leaves out the steps and the "started" line.
   const startedWithCard = () => !!props.proposal.runId

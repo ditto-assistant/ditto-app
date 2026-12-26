@@ -318,6 +318,40 @@
   text-align: right;
 }
 
+/* Which agent sent the owner's message. A note to the owner, not part of what
+   the other person received, so it stays outside the bubble. */
+.connector-sent-by {
+  max-width: 100%;
+  padding: 2px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+button.connector-sent-by {
+  min-height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button.connector-sent-by:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+button.connector-sent-by:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  button.connector-sent-by {
+    min-height: 44px;
+  }
+}
+
 /* Hover timestamp for continuation bubbles (Discord-style, applied to all
    platforms since it never fights the layout). */
 .connector-hover-time {

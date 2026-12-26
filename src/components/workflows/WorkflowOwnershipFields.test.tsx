@@ -187,4 +187,39 @@ describe("WorkflowOwnershipFields", () => {
     const values = [...ownerSelect.options].map((o) => o.value)
     expect(values).toEqual(["main", "agent-triage"])
   })
+
+  it("sets when a workflow interrupts and keeps it through other edits", () => {
+    const [routing, setRouting] = createSignal<
+      WorkflowOutputRouting | undefined
+    >(undefined)
+    render(() => (
+      <WorkflowOwnershipFields
+        outputRouting={routing()}
+        notifyWhenUnset="every"
+        onChangeOwner={vi.fn()}
+        onChangeRouting={setRouting}
+      />
+    ))
+    const select = screen.getByTestId(
+      "workflow-notify-select"
+    ) as HTMLSelectElement
+    // Saved before the setting existed: it interrupts on every run.
+    expect(select.value).toBe("every")
+    expect(screen.queryByTestId("workflow-notify-about-input")).toBeNull()
+
+    fireEvent.change(select, { target: { value: "matters" } })
+    flush()
+    fireEvent.input(screen.getByTestId("workflow-notify-about-input"), {
+      target: { value: "a flight under $400" },
+    })
+    flush()
+    fireEvent.change(screen.getByTestId("workflow-destination-select"), {
+      target: { value: "inbox" },
+    })
+    flush()
+    expect(routing()).toMatchObject({
+      destination: { kind: "inbox" },
+      notify: { when: "matters", about: "a flight under $400" },
+    })
+  })
 })

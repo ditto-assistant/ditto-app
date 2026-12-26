@@ -730,4 +730,25 @@ describe("a run whose decision step decided what happened", () => {
     ).not.toBeNull()
     expect(screen.queryByText("Finished, but found nothing")).toBeNull()
   })
+
+  it("opens a finished run with what it comes down to and what changed", () => {
+    mocks.run = run({
+      brief: {
+        headline: "Two PRs are waiting on your review",
+        next: "Review the billing PR first.",
+        changes: ["The login PR merged"],
+        needsYou: true,
+      },
+      stepRuns: [step({ output: "The full digest" })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    const headline = screen.getByText("Two PRs are waiting on your review")
+    expect(screen.getByText("The login PR merged")).toBeVisible()
+    expect(screen.getByText("Review the billing PR first.")).toBeVisible()
+    expect(
+      headline.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Result" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
 })

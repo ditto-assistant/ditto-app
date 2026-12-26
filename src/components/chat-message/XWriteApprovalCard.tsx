@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -1201,6 +1202,7 @@ export const XWriteApprovalCard: Component<{
     reportOutcome("dismissed", safeOutcomeTitle())
   }
 
+  useWaiting(() => cardState() === "pending")
   const canCollapse = createMemo(
     () =>
       cardState() === "sent" ||

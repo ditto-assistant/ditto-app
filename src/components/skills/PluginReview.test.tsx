@@ -163,4 +163,42 @@ describe("PluginReview", () => {
     expect(screen.queryByRole("radio")).toBeNull()
     expect(screen.getByTestId("plugin-install")).toBeDisabled()
   })
+
+  it("names each skill in its own controls and reads organizations apart", () => {
+    const [weekly] = plugin.skills
+    render(() => (
+      <PluginReview
+        plugin={{
+          ...plugin,
+          skills: [
+            weekly!,
+            {
+              ...weekly!,
+              name: "monthly",
+              files: [{ path: "a.md", digest: "sha256:a", text: "A" }],
+              notCarried: ["run.sh", "check.sh"],
+            },
+          ],
+        }}
+        install={{ kind: "pin", pin }}
+        organizations={[company("acme", "Acme")]}
+        onInstalled={mocks.installed}
+        onChanged={vi.fn()}
+      />
+    ))
+    const summary = (name: string) =>
+      document.querySelector(`summary[aria-label="${name}"]`)
+    expect(summary("Show SKILL.md for weekly")).toHaveTextContent(
+      /^Show SKILL\.md$/
+    )
+    expect(summary("Show SKILL.md for monthly")).not.toBeNull()
+    expect(
+      summary("1 reference file, loaded when needed for monthly")
+    ).not.toBeNull()
+    expect(summary("2 files left behind for monthly")).not.toBeNull()
+    expect(
+      screen.getByRole("radio", { name: "Acme, Organization" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "My account" })).toBeChecked()
+  })
 })
