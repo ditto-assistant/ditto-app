@@ -894,6 +894,62 @@ describe("AccountTabContent", () => {
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 
+  it("focuses each new profile link title from the keyboard, including the last slot", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const add = screen.getByRole("button", { name: "Add" })
+    for (let n = 2; n <= 8; n++) {
+      add.focus()
+      await fireEvent.click(add, { detail: 0 })
+      expect(screen.getByLabelText(`Link ${n} title`)).toHaveFocus()
+    }
+    expect(add).toBeDisabled()
+  })
+
+  it("moves focus to the next link, previous link, then Add after keyboard removal", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const add = screen.getByRole("button", { name: "Add" })
+    await fireEvent.click(add)
+    await fireEvent.click(add)
+    const first = screen.getByLabelText("Link 1 title")
+    const third = screen.getByLabelText("Link 3 title")
+    const remove = async (n: number) => {
+      const button = screen.getByRole("button", { name: `Remove link ${n}` })
+      button.focus()
+      await fireEvent.click(button, { detail: 0 })
+    }
+    await remove(2)
+    expect(third).toHaveFocus()
+    await remove(2)
+    expect(first).toHaveFocus()
+    await remove(1)
+    expect(add).toHaveFocus()
+  })
+
+  it("does not open the software keyboard when tapping a profile link action", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }), {
+      detail: 1,
+    })
+    expect(screen.getByLabelText("Link 2 title")).not.toHaveFocus()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove link 2" }),
+      { detail: 1 }
+    )
+    expect(screen.getByLabelText("Link 1 title")).not.toHaveFocus()
+  })
+
   it("moves focus to the first profile field after Reset changes (DITTO-3864)", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
