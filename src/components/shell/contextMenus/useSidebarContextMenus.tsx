@@ -569,8 +569,13 @@ export function useSidebarContextMenus() {
     const deps = getDeps()
     const trigger =
       "currentTarget" in event ? event.currentTarget : event.returnFocusTo
-    const sidebar =
-      trigger instanceof Element ? trigger.closest(".bot-sidebar") : null
+    const origin = trigger instanceof Element ? trigger : null
+    const pane = origin?.closest(".bot-sidebar")
+    // Expanding the panel removes the rail. Keep its own persistent host
+    // so keyboard selection can find the newly visible history there.
+    const railHost = origin
+      ?.closest(".studio-rail")
+      ?.closest(".studio-sidebar.is-paned")
     const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
@@ -756,6 +761,7 @@ export function useSidebarContextMenus() {
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
               keyboardFocusTarget: () => {
+                const sidebar = pane ?? railHost?.querySelector(".bot-sidebar")
                 const current = sidebarDrill()
                 if (
                   !sidebar?.isConnected ||
