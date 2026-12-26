@@ -242,7 +242,7 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
-  it("points a reached spending limit at Usage settings, not add credits", () => {
+  it("says who can raise a reached spending limit, and for which organization", () => {
     const ue = toUserFacingError({
       type: "error",
       code: "resource_spend_limit_reached",
@@ -251,9 +251,12 @@ describe("toUserFacingError", () => {
       retryable: true,
       ref: "ref-cap",
       message: RAW,
+      params: { companyId: "org-1" },
     })
+    expect(ue.spendLimitCompanyId).toBe("org-1")
     expect(ue.title).toBe("Monthly spending limit reached")
-    expect(ue.message).toContain("raise it in Usage settings")
+    expect(ue.message).toContain("Only the owner who funds the organization")
+    expect(ue.message).not.toMatch(/admin can|Usage settings/)
     expect(ue.message).not.toMatch(/out of credits|add credits/i)
     expect(ue.action).toBe("update_settings")
     expect(ue.reportable).toBe(false)

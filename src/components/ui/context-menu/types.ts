@@ -29,6 +29,8 @@ export type ContextMenuItemEntry = {
    */
   confirm?: boolean | ContextMenuConfirmOptions
   onSelect: () => void | Promise<void>
+  /** Fallback when a keyboard action replaces its own menu trigger. */
+  keyboardFocusTarget?: () => HTMLElement | null | undefined
 }
 
 export type ContextMenuSeparatorEntry = {

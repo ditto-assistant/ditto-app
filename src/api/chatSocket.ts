@@ -201,6 +201,8 @@ export const ChatSocketEventSchema = z.object({
   // The turn failed on the person's own API key in a way Ditto billing
   // fallback would answer; the failure card may offer to turn it on.
   byokFallback: z.boolean().optional(),
+  // The organization whose monthly spending limit refused the turn.
+  spendLimitCompanyId: z.string().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
   failedAt: z.string().optional(),

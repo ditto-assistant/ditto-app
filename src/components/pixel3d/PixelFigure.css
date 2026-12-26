@@ -1,0 +1,4 @@
+.pixel-figure {
+  position: absolute;
+  pointer-events: none;
+}

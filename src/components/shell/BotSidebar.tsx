@@ -59,7 +59,6 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote } from "@/lib/chatEmote"
 import {
   announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
@@ -105,6 +104,7 @@ import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import "@/desktop/discord-channel-pins.css"
 import "./DiscordDirectory.css"
 import {
+  agentAvatarMood,
   APP_LABELS,
   createAgentMembership,
   isMainAgentActiveThread,
@@ -1312,15 +1312,15 @@ export default function BotSidebar(props: {
                         agent={agent()}
                         size={84}
                         working={isWorking(agent())}
-                        mood={
-                          activeChatEmote(
-                            agent().kgId || null,
-                            mainThreadOf(agent())
-                          )?.mood
-                        }
+                        mood={agentAvatarMood(agent(), kgID())}
                       />
                       <span class="home-pin__caption">
                         <span class="home-pin__name">{agentName(agent())}</span>
+                        <Show when={isWorking(agent())}>
+                          <span class="sr-only">
+                            {" · " + t(msg("Working"))}
+                          </span>
+                        </Show>
                         <NeedsYou agent={agent()} />
                         <UnreadCount agent={agent()} />
                       </span>
@@ -1372,6 +1372,7 @@ export default function BotSidebar(props: {
                     <button
                       type="button"
                       class="bot-primary__card"
+                      data-agent-thread={mainThreadOf(main())}
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
@@ -1392,12 +1393,7 @@ export default function BotSidebar(props: {
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
-                        mood={
-                          activeChatEmote(
-                            main().kgId || null,
-                            mainThreadOf(main())
-                          )?.mood
-                        }
+                        mood={agentAvatarMood(main(), kgID())}
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
@@ -1617,10 +1613,9 @@ export default function BotSidebar(props: {
                             ).finally(() => {
                               queueMicrotask(() => {
                                 if (
-                                  !sidebar ||
+                                  !sidebar?.isConnected ||
                                   (document.activeElement &&
-                                    document.activeElement !== document.body &&
-                                    sidebar.contains(document.activeElement))
+                                    document.activeElement !== document.body)
                                 ) {
                                   return
                                 }
@@ -1762,6 +1757,7 @@ export default function BotSidebar(props: {
                                   }
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
+                                  mood={agentAvatarMood(agent(), kgID())}
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
@@ -2357,7 +2353,14 @@ function BotThreads(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <BackToAgents onBack={props.onBack} />
+        <BackToAgents
+          onBack={props.onBack}
+          returnToThread={
+            props.drill.kind === "agent"
+              ? mainThreadIdOf(props.drill.agent)
+              : undefined
+          }
+        />
         <span class="bot-threads__spacer" />
         <Show when={agent()}>
           {(current) => (

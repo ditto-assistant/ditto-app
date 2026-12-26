@@ -46,10 +46,12 @@ export function CustomizeAgentModal() {
 
   const [name, setName] = createSignal("")
   const [initialName, setInitialName] = createSignal("")
-  const [color, setColor] = createSignal<PixelColor>("tide")
-  const [shape, setShape] = createSignal<PixelShape>("round")
-  const [initialColor, setInitialColor] = createSignal<PixelColor>("tide")
-  const [initialShape, setInitialShape] = createSignal<PixelShape>("round")
+  const [pickedColor, setColor] = createSignal<PixelColor | undefined>(
+    undefined
+  )
+  const [pickedShape, setShape] = createSignal<PixelShape | undefined>(
+    undefined
+  )
   const [saving, setSaving] = createSignal(false)
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -69,21 +71,8 @@ export function CustomizeAgentModal() {
         : agent.name
       setName(seedName)
       setInitialName(main ? seedName || "Main Ditto" : seedName.trim())
-      const look = pixelLookFor({
-        id: agent.id,
-        kind: agent.kind,
-        name: agent.name,
-        description:
-          typeof agent.metadata.description === "string"
-            ? agent.metadata.description
-            : "",
-        paperLook: storedPaperLook(agent.metadata.avatar),
-        pixelLook: storedPixelLook(agent.metadata.avatar),
-      })
-      setColor(look.color)
-      setShape(look.shape)
-      setInitialColor(look.color)
-      setInitialShape(look.shape)
+      setColor(undefined)
+      setShape(undefined)
       setSaving(false)
 
       if (focusField === "name") {
@@ -102,8 +91,28 @@ export function CustomizeAgentModal() {
     return isMain() ? trimmed || "Main Ditto" : trimmed
   }
   const nameChanged = () => nextName() !== initialName()
+  // A rename can change automatic role colors and shapes. Derive the look
+  // a name-only save would produce, then overlay just the user's picks.
+  const defaultLook = createMemo(() => {
+    const agent = target()?.agent
+    if (!agent) return undefined
+    return pixelLookFor({
+      id: agent.id,
+      kind: agent.kind,
+      name: name(),
+      description:
+        typeof agent.metadata.description === "string"
+          ? agent.metadata.description
+          : "",
+      paperLook: storedPaperLook(agent.metadata.avatar),
+      pixelLook: storedPixelLook(agent.metadata.avatar),
+    })
+  })
+  const color = () => pickedColor() ?? defaultLook()?.color ?? "tide"
+  const shape = () => pickedShape() ?? defaultLook()?.shape ?? "round"
   const avatarChanged = () =>
-    isPixelAgent() && (color() !== initialColor() || shape() !== initialShape())
+    isPixelAgent() &&
+    (color() !== defaultLook()?.color || shape() !== defaultLook()?.shape)
 
   // Save stays disabled until something actually changed, and (for regular
   // agents) while the name is empty, matching the Edit agent dialog.

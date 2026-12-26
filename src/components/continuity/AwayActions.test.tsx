@@ -1,7 +1,12 @@
 import { render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { describe, expect, it, vi } from "vitest"
-import AwayActions from "./AwayActions"
+import AwayActions, { digestSchema } from "./AwayActions"
+
+const openWorkflowTarget = vi.hoisted(() => vi.fn())
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget,
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -19,6 +24,15 @@ vi.mock("@/components/chat-message/feedCards", () => ({
 function mount(snapshot: {
   awaySince: string
   actions: { kind: "reply"; id: string; provider?: string }[]
+  workflows?: {
+    recipeId: string
+    runId: string
+    name: string
+    headline: string
+    runs: number
+    failures?: number
+    failing?: boolean
+  }[]
   dismissed: boolean
 }) {
   const client = new QueryClient()
@@ -68,5 +82,41 @@ describe("AwayActions", () => {
     expect(container.querySelector("section")!.className).toContain("border")
     expect(screen.getByRole("button", { name: "Hide summary" })).toBeTruthy()
     unmount()
+  })
+
+  it("lists the workflows that ran and opens a run", () => {
+    const { unmount } = mount({
+      awaySince: "2026-12-22T12:00:00Z",
+      actions: [],
+      workflows: [
+        {
+          recipeId: "r1",
+          runId: "run-1",
+          name: "Inbox triage",
+          headline: "Gmail needs reconnecting",
+          runs: 3,
+          failures: 3,
+          failing: true,
+        },
+      ],
+      dismissed: false,
+    })
+    expect(screen.getByText("Failed 3 times in a row")).toBeTruthy()
+    screen.getByRole("button", { name: /Inbox triage/ }).click()
+    expect(openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "r1",
+      runId: "run-1",
+    })
+    unmount()
+  })
+
+  it("keeps the decisions when the workflow list is unreadable", () => {
+    const parsed = digestSchema.parse({
+      awaySince: "2026-12-22T12:00:00Z",
+      actions: [{ kind: "reply", id: "t1" }],
+      workflows: "soon",
+    })
+    expect(parsed.actions).toHaveLength(1)
+    expect(parsed.workflows).toBeUndefined()
   })
 })

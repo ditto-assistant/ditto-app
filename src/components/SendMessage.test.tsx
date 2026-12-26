@@ -1220,6 +1220,8 @@ const mockLiveDictationPayload = vi.hoisted(() => ({
   text: null as string | null,
 }))
 
+const pendingVoice = vi.hoisted(() => vi.fn())
+
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
     audioAttachmentDisabledReason?: string
@@ -1240,6 +1242,10 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
       data-initial-text={props.initialText}
       data-send-disabled={props.sendDisabled ? "true" : "false"}
     >
+      <button
+        aria-label="Mock defer voice recording"
+        onClick={() => pendingVoice(props)}
+      />
       <button
         aria-label="Mock transcribe voice recording"
         onClick={() => props.onTranscribe("Transcribed voice message")}
@@ -3534,6 +3540,28 @@ describe("SendMessage", () => {
     textarea.remove()
     await transition
     expect(switched).toBe(true)
+  })
+
+  it("offers a focusable preview button for each unsent image attachment", () => {
+    mockImages[1](["https://a.test/first.png", "https://a.test/second.png"])
+    renderSendMessage()
+    flush()
+    const preview = screen.getByRole("button", { name: "Open Image 2" })
+    const remove = screen.getByRole("button", { name: "Remove Image 2" })
+    expect(preview.tagName).toBe("BUTTON")
+    expect(preview).toHaveAttribute("type", "button")
+    expect(preview.tabIndex).toBe(0)
+    expect(preview).not.toContainElement(remove)
+    preview.focus()
+    expect(document.activeElement).toBe(preview)
+    fireEvent.click(preview, { detail: 0 })
+    expect(mockSetMediaUrl).toHaveBeenCalledWith("https://a.test/second.png")
+    expect(mockModalCreateOpenHandler).toHaveBeenCalledWith(1)
+    expect(
+      mockModalCreateOpenHandler.mock.results.at(-1)?.value
+    ).toHaveBeenCalledOnce()
+    fireEvent.click(remove)
+    expect(mockSetMediaUrl).toHaveBeenCalledOnce()
   })
 
   it("names each attachment's remove button and keeps focus in the composer after a removal", async () => {
@@ -5862,7 +5890,7 @@ describe("SendMessage", () => {
       expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
     })
 
-    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+    const cacheMentionSpaces = () => {
       mockCacheClient.setQueryData(
         ["accessibleKnowledgeGraphs", "test-user-123"],
         {
@@ -5901,7 +5929,10 @@ describe("SendMessage", () => {
           ],
         }
       )
+    }
 
+    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+      cacheMentionSpaces()
       // Flag off: no spaces offered and no scope chip.
       spaceMentionsFeature.enabled = false
       const { unmount } = renderSendMessage()
@@ -5956,6 +5987,66 @@ describe("SendMessage", () => {
       flush()
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
+
+    it.each(["Enter", "Space", "pointer", "moved", "disabled"])(
+      "preserves the draft and keyboard focus on space scope removal (%s)",
+      async (action) => {
+        cacheMentionSpaces()
+        spaceMentionsFeature.enabled = true
+        renderSendMessage()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        fireEvent.input(editor, {
+          target: { value: "draft @crm", selectionStart: 10 },
+        })
+        flush()
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)![0]
+        const space = picker.items.find((item) => item.kind === "space")
+        picker.onSelect(space!)
+        flush()
+        await new Promise(requestAnimationFrame)
+        const remove = screen.getByRole("button", {
+          name: "Remove space scope",
+        })
+        remove.focus()
+        if (action === "disabled") editor.setAttribute("disabled", "")
+        const key = action === "Space" ? " " : "Enter"
+        if (action !== "pointer") fireEvent.keyDown(remove, { key })
+        fireEvent.click(remove, { detail: action === "pointer" ? 1 : 0 })
+        flush()
+        const other = document.createElement("button")
+        document.body.append(other)
+        try {
+          if (action === "moved") other.focus()
+          if (action === "disabled") {
+            await new Promise(requestAnimationFrame)
+            expect(editor).not.toHaveFocus()
+            editor.removeAttribute("disabled")
+          }
+          await new Promise(requestAnimationFrame)
+          expect(remove).not.toBeInTheDocument()
+          expect(mockMessage[0]()).toBe("draft ")
+          if (action === "pointer") expect(editor).not.toHaveFocus()
+          else if (action === "moved") expect(other).toHaveFocus()
+          else {
+            expect(editor).toHaveFocus()
+            if (action === "Enter") {
+              const repeat = new KeyboardEvent("keydown", {
+                key,
+                repeat: true,
+                bubbles: true,
+                cancelable: true,
+              })
+              editor.dispatchEvent(repeat)
+              expect(repeat.defaultPrevented).toBe(true)
+            }
+          }
+          expect(mockPrompt).not.toHaveBeenCalled()
+        } finally {
+          fireEvent.keyUp(document, { key })
+          other.remove()
+        }
+      }
+    )
 
     it("warms scoped mentions on editor press but not agent autofocus", async () => {
       const sources = await import("@/lib/prefetchMentionSources")
@@ -7239,45 +7330,19 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Dictate message")).toBe(mic)
     })
 
-    it("leaves a live call's voice controls to Pixel on mobile (DITTO-3042)", () => {
+    it("leaves a live call's voice controls to its dock on mobile (DITTO-3042)", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
-      // jsdom has no layout; report Pixel as on screen the way a browser would.
-      vi.stubGlobal(
-        "IntersectionObserver",
-        class {
-          constructor(
-            private cb: (entries: { isIntersecting: boolean }[]) => void
-          ) {}
-          observe() {
-            this.cb([{ isIntersecting: true }])
-          }
-          disconnect() {}
-        }
-      )
       try {
         renderSendMessage()
         liveCall[1]("live")
         flush()
-        // Pixel's live controls mute and end the call (no floating
-        // orb over Pixel); the composer still texts.
-        const controls = screen.getByTestId("pixel-live-controls")
-        expect(controls).toContainElement(
-          screen.getByLabelText("Mute microphone")
-        )
-        expect(controls).toContainElement(
-          screen.getByLabelText("End live mode")
-        )
-        expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
-          "data-pixel-mood",
-          "warm"
-        )
+        // The dock mutes and ends the call; the composer still texts.
         expect(screen.queryByLabelText("Dictate message")).toBeNull()
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Send message")).toBeInTheDocument()
 
         liveCall[1]("meeting")
         flush()
-        expect(screen.queryByTestId("pixel-live-controls")).toBeNull()
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Dictate message")).toBeDisabled()
 
@@ -8958,6 +9023,77 @@ describe("SendMessage", () => {
       expect(
         screen.queryByTestId("inline-voice-recorder")
       ).not.toBeInTheDocument()
+    })
+
+    const startPendingVoice = () => {
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
+      fireEvent.click(screen.getByLabelText("Mock defer voice recording"))
+      return pendingVoice.mock.lastCall![0]
+    }
+
+    it.each(["transcribe", "attach"])(
+      "ignores a late audio message %s after switching threads",
+      (action) => {
+        mockActiveThreadId[1]("thread-a")
+        renderSendMessage()
+        const pending = startPendingVoice()
+        mockActiveThreadId[1]("thread-b")
+        mockMessage[1]("Thread B draft")
+        flush()
+
+        if (action === "transcribe") pending.onTranscribe("From A")
+        else pending.onAttachAudio(createTestFile("memo.mp3", "audio/mpeg"))
+        flush()
+        expect(mockMessage[0]()).toBe("Thread B draft")
+        expect(toast.info).toHaveBeenCalledWith(
+          "Audio message canceled because the conversation changed."
+        )
+        expect(mockAudios[0]()).toEqual([])
+        expect(
+          screen.queryByTestId("inline-voice-recorder")
+        ).not.toBeInTheDocument()
+      }
+    )
+
+    it("attaches fallback audio after restoring the same draft during dictation", () => {
+      mockMessage[1]("Original")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Dictate message"))
+      fireEvent.click(screen.getByLabelText("Mock defer voice recording"))
+      const pending = pendingVoice.mock.lastCall![0]
+      const file = createTestFile("memo.mp3", "audio/mpeg")
+      pending.onRestoreText("Original")
+      flush()
+      pending.onAttachAudio(file)
+      flush()
+      expect(mockAudios[0]()).toEqual([file])
+      expect(mockMessage[0]()).toBe("Original")
+    })
+
+    it("isolates a new audio message from an earlier recorder after switching back", () => {
+      mockActiveThreadId[1]("thread-a")
+      renderSendMessage()
+      const old = startPendingVoice()
+      mockActiveThreadId[1]("thread-b")
+      flush()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+      mockActiveThreadId[1]("thread-a")
+      flush()
+      const current = startPendingVoice()
+      old.onTranscribe("Stale")
+      flush()
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+      current.onTranscribe("Current")
+      flush()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("Current")
     })
 
     it("can transcribe after choosing the desktop audio-message button", () => {

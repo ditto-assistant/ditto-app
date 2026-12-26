@@ -21,6 +21,7 @@ import {
   untrack,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
+import { formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
@@ -144,6 +145,7 @@ import {
   type WorkflowPlan,
   writeSpecOwner,
 } from "@/api/recipes"
+import { InterruptReplay } from "./InterruptReplay"
 import {
   isWorkflowRoutingValid,
   WorkflowOwnershipFields,
@@ -162,6 +164,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { userQueryKey } from "@/hooks/useUser"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -408,6 +411,8 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  const savedWorkflow = () => isEdit() && !props.existing?.draft
+  const savedNotifyAbout = untrack(outputRouting)?.notify?.about ?? ""
   // A draft opened again ("Continue editing"): it is kept already, but it was
   // never created, so the page still reads as a new workflow.
   const continuing = () => !!props.existing?.draft
@@ -602,6 +607,8 @@ export const WorkflowEditor: Component<{
   const [changing, setChanging] = createSignal(false)
   // What the check fixed before the draft was shown, in Ditto's words.
   const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
+  // Credits the last draft took from the balance; 0 when it took none.
+  const [draftCredits, setDraftCredits] = createSignal(0)
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -688,6 +695,9 @@ export const WorkflowEditor: Component<{
     setUnmet([])
     setPlan(null)
     setFixedNotes([])
+    setDraftCredits(0)
+    // Every pass that answers says what it charged.
+    let charged = 0
     // A new request is built in passes (plan, write, check). A change to the
     // workflow in the editor, or a redraft from a chat, is a single pass.
     const multipass = !change && !chat
@@ -837,6 +847,7 @@ export const WorkflowEditor: Component<{
         return
       }
       let reply = res.ok
+      charged += reply.chargedCredits
       // The last pass: check the draft against the request. Ditto may hand
       // back a repaired draft; that is the one to show. A backend without the
       // check simply keeps the draft it built.
@@ -846,6 +857,7 @@ export const WorkflowEditor: Component<{
           checkRecipe(uid, desc, reply, { clarifications, signal })
         )
         if (stale() || wasStopped(checked)) return
+        charged += checked.ok?.chargedCredits ?? 0
         if (checked.ok && checked.ok.steps.length > 0) {
           reply = checked.ok
           if (reply.repaired && reply.review) {
@@ -962,7 +974,10 @@ export const WorkflowEditor: Component<{
     } finally {
       clearTimeout(timer)
       if (genAttempt === attempt) genAttempt = undefined
+      // A draft that failed or was refused can have been charged too.
+      void queryClient.invalidateQueries({ queryKey: userQueryKey(uid) })
       if (!disposed) {
+        setDraftCredits(charged)
         setGenerating(false)
         setPendingBlock(null)
         setStage(null)
@@ -1527,10 +1542,21 @@ export const WorkflowEditor: Component<{
     const spec = recipeSpec()
     return spec ? rehearsalKey(spec) : ""
   })
+  // Everything said about a try is about the draft that is on screen. When a
+  // fix came back and hasn't been taken, that is the first try; the result's
+  // own status, steps, held and limits are the fixed draft's (see fixTry).
+  const reportsFirstTry = () => {
+    const r = rehearsal.result()
+    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
+  }
+  const shownTry = () => {
+    const r = rehearsal.result()
+    return reportsFirstTry() ? r!.firstTry! : r
+  }
   // What each block of the outline came back with, once the workflow as it
   // stands has been tried. A change since the try says nothing about it.
   const triedResult = createMemo(() => {
-    const r = rehearsal.result()
+    const r = shownTry()
     if (!r || rehearsal.phase() !== "done") return undefined
     if (rehearsal.triedKey() !== currentKey()) return undefined
     const names = (recipeSpec()?.steps ?? []).map((s) => s.name ?? "")
@@ -1678,26 +1704,17 @@ export const WorkflowEditor: Component<{
   const stepChanged = (i: number) => !!usedFix()?.changed.includes(i)
 
   const verdict = (status: string): RehearsalView["status"] =>
-    status === "passed" || status === "partial" || status === "failed"
+    status === "running" ||
+    status === "passed" ||
+    status === "partial" ||
+    status === "failed"
       ? status
       : "partial"
-  // What the status line reports: the try of the draft that is on screen.
-  // When a fix came back and hasn't been taken, that is the first try; the
-  // result's own status and steps are the fixed draft's (see fixTry).
-  const reportsFirstTry = () => {
-    const r = rehearsal.result()
-    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
-  }
   const tryView = createMemo((): RehearsalView | undefined => {
-    const r = rehearsal.result()
-    if (!r) return undefined
-    if (reportsFirstTry())
-      return {
-        status: verdict(r.firstTry!.status),
-        summary: r.firstTry!.summary,
-        steps: r.firstTry!.steps ?? [],
-      }
-    return { status: r.status, summary: r.summary, steps: r.steps }
+    const r = shownTry()
+    return r
+      ? { status: verdict(r.status), summary: r.summary, steps: r.steps }
+      : undefined
   })
   // What the fix on offer did when Ditto tried it, for "Show what happened".
   const fixTry = () => {
@@ -3160,8 +3177,8 @@ export const WorkflowEditor: Component<{
             <RehearsalStatus
               phase={rehearsal.phase()}
               view={tryView()}
-              held={rehearsal.result()?.held}
-              limits={rehearsal.result()?.limits}
+              held={shownTry()?.held}
+              limits={shownTry()?.limits}
               stale={tryStale()}
               fix={
                 offeredFix()
@@ -3429,6 +3446,18 @@ export const WorkflowEditor: Component<{
                   </SecondaryAction>
                 </Show>
               </ActionRow>
+              <Show when={!generating()}>
+                <p class={helperText} data-testid="workflow-draft-cost">
+                  <Show
+                    when={draftCredits() > 0}
+                    fallback={<T>Drafting can use credits.</T>}
+                  >
+                    {t(msg("Ditto used {{credits}} to draft this."), {
+                      credits: formatCredits(draftCredits(), t),
+                    })}
+                  </Show>
+                </p>
+              </Show>
             </div>
             <Show when={genError()}>
               <p class="mt-2 text-xs text-destructive">{genError()}</p>
@@ -3755,6 +3784,26 @@ export const WorkflowEditor: Component<{
             <WorkflowOwnershipFields
               owner={owner()}
               outputRouting={outputRouting()}
+              notifyWhenUnset={savedWorkflow() ? "every" : "matters"}
+              notifyReplay={
+                // The runs were judged by the saved note, so a new one has
+                // no history to show.
+                <Show
+                  when={
+                    savedWorkflow() &&
+                    (outputRouting()?.notify?.about ?? "") === savedNotifyAbout
+                      ? props.existing?.recipeId
+                      : undefined
+                  }
+                >
+                  {(recipeId) => (
+                    <InterruptReplay
+                      recipeId={recipeId()}
+                      when={outputRouting()?.notify?.when ?? "every"}
+                    />
+                  )}
+                </Show>
+              }
               onChangeOwner={(next) => {
                 setOwner(next)
                 if (isEdit()) setUnsaved(true)

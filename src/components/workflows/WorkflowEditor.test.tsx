@@ -47,6 +47,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -76,6 +77,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
     return { isPending: false, mutate: state.promote }
@@ -387,6 +389,37 @@ describe("describing a workflow", () => {
       ],
     })
     expect(screen.queryByTestId("workflow-question")).toBeNull()
+  })
+
+  it("says how many credits a draft used, and only for that draft", async () => {
+    state.synthesize
+      .mockResolvedValueOnce(
+        draftReply({
+          chargedCredits: 153_400_000,
+          steps: [{ key: "a", kind: "agentic", goal: "Say hello" }],
+        })
+      )
+      .mockResolvedValueOnce(
+        draftReply({
+          steps: [{ key: "a", kind: "agentic", goal: "Say goodbye" }],
+        })
+      )
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-cost")).toHaveTextContent(
+      "Drafting can use credits."
+    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(await screen.findByDisplayValue("Say hello")).toBeVisible()
+    expect(
+      await screen.findByText("Ditto used 153.4M credits to draft this.")
+    ).toBeVisible()
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Say goodbye"
+    )
+    expect(await screen.findByDisplayValue("Say goodbye")).toBeVisible()
+    expect(await screen.findByText("Drafting can use credits.")).toBeVisible()
   })
 
   it("says what is missing instead of drafting, and keeps the request to reword", async () => {

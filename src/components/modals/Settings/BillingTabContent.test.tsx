@@ -12,6 +12,7 @@ import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
 vi.mock("./UsageForecast", () => ({ default: () => null }))
+vi.mock("./OrgSpendLimitsLinks", () => ({ default: () => null }))
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({

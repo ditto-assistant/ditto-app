@@ -246,6 +246,26 @@ describe("MessageActions - More menu", () => {
     expect(within(dialog).getByText("Total tokens")).toBeInTheDocument()
   })
 
+  it("explains high token use from an info button, not in the feed", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} highInputTokens={84_000} />
+    ))
+    expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Understand long-chat costs" })
+    )
+    const note = await screen.findByRole("dialog")
+    expect(note).toHaveTextContent(
+      `This reply used ${(84_000).toLocaleString()} input tokens. Long chats can cost more`
+    )
+  })
+
+  it("has no info button when token use is ordinary", () => {
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    expect(screen.queryByTestId("message-usage-hint")).toBeNull()
+  })
+
   it("says in More how Ditto tuned an Auto reply", async () => {
     render(() => (
       <MessageActions
@@ -528,6 +548,30 @@ describe("MessageActions - More menu", () => {
     expect(
       within(menu).getByRole("menuitem", { name: "Report response" })
     ).toBeInTheDocument()
+  })
+
+  it("offers Report response on an unsaved reply that brings its own report handler", async () => {
+    const submit = vi.fn().mockResolvedValue(true)
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        hideActions={{ delete: true, feedback: true }}
+        reportHandler={{ note: "Shared with the team.", submit }}
+      />
+    ))
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+    flush()
+    expect(await screen.findByText(/Shared with the team/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Submit report" }))
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith("inappropriate", "")
+    )
   })
 
   it("does not offer Report response on the user's own message", async () => {

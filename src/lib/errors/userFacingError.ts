@@ -51,6 +51,8 @@ export type UserFacingError = {
   reportable: boolean
   code?: string
   status?: number
+  /** The organization whose spending limit refused the work, when known. */
+  spendLimitCompanyId?: string
   /** The backend `ref` (request id). Finds the log line and error_events row. */
   referenceId?: string
   /**
@@ -185,7 +187,7 @@ export function isRequestCancelledError(error: unknown, depth = 0): boolean {
 
 type Verdict = Omit<
   UserFacingError,
-  "code" | "status" | "referenceId" | "technical"
+  "code" | "status" | "spendLimitCompanyId" | "referenceId" | "technical"
 >
 
 const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
@@ -215,6 +217,18 @@ export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
  */
 export function isSpendLimitErrorCode(code: string | undefined): boolean {
   return code === "resource_spend_limit_reached"
+}
+
+/**
+ * The organization whose limit was reached: `params.companyId` on an API
+ * error, `spendLimitCompanyId` on a failed chat turn.
+ */
+function spendLimitCompanyOf(
+  payload: Record<string, unknown> | undefined
+): string | undefined {
+  const id =
+    payload?.spendLimitCompanyId ?? asRecord(payload?.params)?.companyId
+  return typeof id === "string" && id ? id : undefined
 }
 
 /**
@@ -288,6 +302,9 @@ export function toUserFacingError(
     reportable: verdict.reportable && !isUserFixable(action),
     code,
     status,
+    ...(isSpendLimitErrorCode(code)
+      ? { spendLimitCompanyId: spendLimitCompanyOf(payload) }
+      : {}),
     referenceId: getErrorReference(error),
     technical: technicalOf(error),
   }
@@ -520,14 +537,14 @@ function classify(
     }
   }
   // An org's monthly spending limit (or this member's share of it) is used
-  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
-  // raises the limit. Before the 402 fallback below.
+  // up. Credits may remain, so "add credits" would be wrong; only the owner
+  // whose plan funds the org can raise it (admins can't). Before the 402 fallback below.
   if (isSpendLimitErrorCode(code)) {
     return {
       title: t(msg("Monthly spending limit reached")),
       message: t(
         msg(
-          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+          "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period."
         )
       ),
       action: "update_settings",
@@ -857,7 +874,7 @@ function classify(
       title: t(msg("Ditto couldn't respond")),
       message: t(
         msg(
-          "Your message is saved. Try again, or send feedback if it keeps happening."
+          "This may be temporary. Your message is saved, so you can try again."
         )
       ),
       action: "retry",

@@ -189,6 +189,7 @@ const GenUIComboBox: Component<
             settle()
           }}
           onKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) return
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault()
               setOpen(true)
