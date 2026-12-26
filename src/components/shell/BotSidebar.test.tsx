@@ -275,6 +275,7 @@ vi.mock("@/hooks/useModal", () => ({
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: (options: {
     agentId?: () => string
+    search: () => string
     enabled?: () => boolean
   }) => {
     mocks.laneOptions.push(options)
@@ -285,7 +286,7 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
       isError: mocks.laneError,
       hasNextPage: () => false,
       fetchNextPage: mocks.laneNext,
-      isSearchPending: () => false,
+      isSearchPending: () => !!options.search().trim(),
       refetch: vi.fn(),
     }
   },
@@ -1622,6 +1623,28 @@ describe("BotSidebar", () => {
     mocks.graphAlias = "team-space"
     render(() => <BotSidebar />)
     expect(document.querySelector(".bot-primary__card")).toBeNull()
+  })
+
+  it("removes stale chats and retry while a history search is debouncing", () => {
+    mocks.laneRows = [thread("cached")]
+    mocks.laneError = () => true
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const search = screen.getByRole("searchbox")
+    const row = screen.getByRole("button", { name: /^cached/ })
+    const retry = screen.getByRole("button", { name: "Retry loading chats" })
+    search.focus()
+    fireEvent.input(search, { target: { value: "unrelated" } })
+    flush()
+    expect(row).not.toBeInTheDocument()
+    expect(retry).not.toBeInTheDocument()
+    expect(search).toHaveFocus()
+    expect(screen.queryByText("No chats match.")).toBeNull()
+    fireEvent.input(search, { target: { value: "" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^cached/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("cached")
   })
 
   it("keeps cached history visible and retries only on request", () => {

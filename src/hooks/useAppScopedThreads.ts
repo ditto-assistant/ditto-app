@@ -73,17 +73,15 @@ export function useAppScopedThreads(options: {
   const [debounced, setDebounced] = createSignal("")
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  createEffect(
-    () => options.search().trim().slice(0, 128),
-    (next) => {
-      clearTimeout(timer)
-      if (!next) {
-        setDebounced("")
-        return
-      }
-      timer = setTimeout(() => setDebounced(next), 250)
+  const searchText = () => options.search().trim().slice(0, 128)
+  createEffect(searchText, (next) => {
+    clearTimeout(timer)
+    if (!next) {
+      setDebounced("")
+      return
     }
-  )
+    timer = setTimeout(() => setDebounced(next), 250)
+  })
   onCleanup(() => clearTimeout(timer))
 
   const provider = () => options.provider().trim()
@@ -243,6 +241,6 @@ export function useAppScopedThreads(options: {
         ? query.refetch()
         : query.fetchNextPage(),
     refetch: () => query.refetch(),
-    isSearchPending: () => options.search().trim() !== debounced(),
+    isSearchPending: () => searchText() !== debounced(),
   }
 }
