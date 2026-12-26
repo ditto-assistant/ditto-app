@@ -28,6 +28,7 @@ function mountPane() {
     element.getBoundingClientRect = () => ({ top: 70 + index * 50 }) as DOMRect
   })
   const host = document.querySelector<HTMLElement>(".host")!
+  host.animate = () => ({ cancel() {} }) as Animation
   let height = 0
   Object.defineProperty(host, "offsetHeight", { get: () => height })
   foldInlineMenu({ pushUp: true })(host)
@@ -35,6 +36,8 @@ function mountPane() {
     list,
     above,
     grow: (to: number) => {
+      if (to > height) host.innerHTML = "<div></div>"
+      else host.innerHTML = ""
       height = to
       resize()
     },
@@ -84,6 +87,21 @@ describe("foldInlineMenu with pushUp", () => {
     expect(held()).toHaveLength(3)
     grow(0)
     expect(list.scrollTop).toBe(30)
+    expect(held()).toEqual([])
+  })
+
+  it("eases to where a list scrolled meanwhile ends up", async () => {
+    const { list, grow } = mountPane()
+    // The pane starts listening for scrolls once it is attached.
+    await Promise.resolve()
+    grow(200)
+    list.scrollTop += 90
+    list.dispatchEvent(new Event("scroll", { bubbles: true }))
+    grow(100)
+    // Halfway: 45 of the 90 px, except Ditto's row, which sticks to the top.
+    expect(held()).toEqual(["0px", "15px", "65px"])
+    grow(0)
+    expect(list.scrollTop).toBe(90)
     expect(held()).toEqual([])
   })
 })

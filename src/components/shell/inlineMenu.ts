@@ -55,9 +55,12 @@ const FOLD: KeyframeAnimationOptions = {
 /**
  * Holds what is above the agents (Ditto, Chat apps, the heading) where it is
  * while the list scrolls up for a menu, so only the agents move, under it.
- * Returns how to let go: by then the list is back and nothing shifts.
+ *
+ * When the person scrolls the list meanwhile, it does not end where it began.
+ * `fold` then eases what is held over to where that leaves it, as the menu
+ * goes from `open` of 1 to 0, so that nothing jumps on `release`.
  */
-function holdAboveAgents(list: Element): () => void {
+function holdAboveAgents(list: Element, startedAt: number) {
   const heading = list.querySelector(".bot-sidebar > .bot-heading")
   const listTop = list.getBoundingClientRect().top
   const above: { element: HTMLElement; top: number }[] = []
@@ -75,11 +78,24 @@ function holdAboveAgents(list: Element): () => void {
     element.style.setProperty("--held-top", `${top}px`)
     element.setAttribute("data-held", "")
   }
-  return () => {
-    for (const { element } of above) {
-      element.removeAttribute("data-held")
-      element.style.removeProperty("--held-top")
-    }
+  return {
+    fold: (open: number, endsAt: number) => {
+      const moved = Math.max(0, endsAt - startedAt) * (1 - open)
+      for (const { element, top } of above) {
+        // Ditto's row sticks to the top of the list by itself.
+        const least = element.matches(".bot-primary__sticky") ? 0 : -Infinity
+        element.style.setProperty(
+          "--held-top",
+          `${Math.max(least, top - moved)}px`
+        )
+      }
+    },
+    release: () => {
+      for (const { element } of above) {
+        element.removeAttribute("data-held")
+        element.style.removeProperty("--held-top")
+      }
+    },
   }
 }
 
@@ -100,7 +116,8 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
     // Where each list was before the resize. The browser may already have
     // clamped a list that was scrolled to its end when the slot gives room back.
     const positions = new WeakMap<Element, number>()
-    let letGo: (() => void) | undefined
+    let openHeight = 0
+    let held: ReturnType<typeof holdAboveAgents> | undefined
     const pane = () => host.closest(".studio-panel")
     const scrollLists = (by: number) => {
       if (!options?.pushUp) return
@@ -110,9 +127,12 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
         ) ?? []
       for (const list of lists) {
         if (!list.clientHeight) continue
-        if (by > 0) letGo ??= holdAboveAgents(list)
-        list.scrollTop = (positions.get(list) ?? list.scrollTop) + by
+        const from = positions.get(list) ?? list.scrollTop
+        if (by > 0) held ??= holdAboveAgents(list, from)
+        list.scrollTop = from + by
         positions.set(list, list.scrollTop)
+        const left = height + by
+        held?.fold(left / openHeight, list.scrollTop - left)
       }
     }
     const stopClosing = () => {
@@ -154,11 +174,12 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
     }).observe(host, { childList: true })
     new ResizeObserver(() => {
       const next = host.offsetHeight
+      if (host.childElementCount) openHeight = next
       scrollLists(next - height)
       height = next
       if (height === 0) {
-        letGo?.()
-        letGo = undefined
+        held?.release()
+        held = undefined
       }
     }).observe(host)
   }
