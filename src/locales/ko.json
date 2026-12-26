@@ -18142,6 +18142,7 @@
   "The Terms of Service changed since this page opened. Review them, then agree again.": "이 페이지를 연 후 서비스 약관이 변경되었습니다. 약관을 검토한 다음 다시 동의하세요.",
   "The Terms of Service couldn't load. Check your connection and try again.": "서비스 약관을 불러올 수 없습니다. 연결을 확인한 후 다시 시도해 주세요.",
   "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": "이제 약관 화면에는 현재 버전에 아직 동의해야 할 때만 '약관이 변경되었습니다'라고 표시됩니다. 동의한 후 돌아가도 다시 동의해야 하는 것처럼 보이지 않습니다.",
+  "The text of this reply is sent to the Ditto team.": "이 답변의 텍스트가 Ditto 팀으로 전송됩니다.",
   "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.": "이제 메시지 작업 메뉴의 정보 버튼을 누르면 토큰 비용 안내를 볼 수 있습니다. 답변 자체는 더 깔끔하게 유지하면서도 세부 정보는 쉽게 찾을 수 있습니다.",
   "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up, and closing it brings you back here.": "토큰은 Secrets에 암호화되어 저장되므로 먼저 Secrets에 암호가 필요합니다. 암호를 설정하면 토큰 양식이 Secrets에서 열리고, 양식을 닫으면 여기로 돌아옵니다.",
   "The token is stored encrypted in Secrets, which needs a passphrase first. Set one here; the token field follows.": "토큰은 Secrets에 암호화되어 저장되며, 먼저 암호가 필요합니다. 여기에서 암호를 설정하세요. 그러면 토큰 입력란이 표시됩니다.",

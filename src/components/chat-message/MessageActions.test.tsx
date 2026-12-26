@@ -550,6 +550,30 @@ describe("MessageActions - More menu", () => {
     ).toBeInTheDocument()
   })
 
+  it("offers Report response on an unsaved reply that brings its own report handler", async () => {
+    const submit = vi.fn().mockResolvedValue(true)
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        hideActions={{ delete: true, feedback: true }}
+        reportHandler={{ note: "Shared with the team.", submit }}
+      />
+    ))
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+    flush()
+    expect(await screen.findByText(/Shared with the team/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Submit report" }))
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith("inappropriate", "")
+    )
+  })
+
   it("does not offer Report response on the user's own message", async () => {
     render(() => <MessageActions {...baseProps} isUser />)
     const menu = await openMoreMenu()

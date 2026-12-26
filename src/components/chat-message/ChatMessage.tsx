@@ -1,3 +1,4 @@
+import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel } from "@/lib/memory-utils"
@@ -156,6 +157,8 @@ interface ChatMessageProps {
     delete?: boolean
     feedback?: boolean
   }
+  /** Stores a report itself, for replies that are never saved as a pair. */
+  reportHandler?: ReportHandler
   /**
    * True only for the single latest user/assistant pair in the active thread
    * for the cost hint and the Edit action — editing an
@@ -564,7 +567,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     (() => void) | undefined
   >()
   const canReportResponse = () =>
-    !props.isUser && !rawProps.hideActions?.feedback && isWritable()
+    !props.isUser &&
+    (!!rawProps.reportHandler ||
+      (!rawProps.hideActions?.feedback && isWritable()))
   let press: { pointerId: number; x: number; y: number; timer: number } | null =
     null
   let swallowNextClick = false
@@ -1057,6 +1062,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               tracksEngagement={isModelReply()}
               kgID={props.kgID}
               hideActions={props.hideActions}
+              reportHandler={rawProps.reportHandler}
               isOptimistic={props.isOptimistic}
               initialFeedbackType={props.feedbackType}
               initialFeedbackComment={props.feedbackComment}
