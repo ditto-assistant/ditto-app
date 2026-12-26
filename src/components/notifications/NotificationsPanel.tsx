@@ -47,6 +47,7 @@ import {
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
+  hasClearableNotifications,
   isNotificationActionPending,
   isNotificationPending,
   isNotificationUnread,
@@ -78,6 +79,7 @@ import { NotificationPreview } from "./NotificationPreview"
 import { PanelDivider } from "@/components/shell/PanelDivider"
 import { notificationsDock } from "@/lib/notificationsDock"
 import {
+  clearInboxNotifications,
   dismissInboxNotification,
   forgetOlderNotifications,
   hasOlderNotifications,
@@ -1427,8 +1429,34 @@ export const NotificationsPopover: Component<{
             onDismiss={dismissInboxNotification}
           />
         </Loading>
+        <Show when={hasClearableNotifications()}>
+          <footer class="notifications-footer">
+            <ClearAllButton focusAfter={() => panelRef ?? null} />
+          </footer>
+        </Show>
       </Show>
     </section>
+  )
+}
+
+/** Clearing removes this button, so keyboard focus moves to the list. */
+const ClearAllButton: Component<{ focusAfter: () => HTMLElement | null }> = (
+  props
+) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      class="notifications-view-all"
+      onClick={() => {
+        clearInboxNotifications(t)
+        scheduleRestoreFocusIfDropped(props.focusAfter, {
+          preventScroll: true,
+        })
+      }}
+    >
+      {t(msg("Clear all"))}
+    </button>
   )
 }
 
@@ -1560,14 +1588,21 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             count: needsYouList().length,
           })}
         </span>
-        <button
-          type="button"
-          class="notifications-view-all"
-          disabled={!unreadNotificationCount()}
-          onClick={() => markAllNotificationsSeen()}
-        >
-          {t(msg("Mark all read"))}
-        </button>
+        <div class="notifications-header-actions">
+          <button
+            type="button"
+            class="notifications-view-all"
+            disabled={!unreadNotificationCount()}
+            onClick={() => markAllNotificationsSeen()}
+          >
+            {t(msg("Mark all read"))}
+          </button>
+          <Show when={tab() === "all" && hasClearableNotifications()}>
+            <ClearAllButton
+              focusAfter={() => document.getElementById("notifications-panel")}
+            />
+          </Show>
+        </div>
       </div>
       <div
         id="notifications-panel"

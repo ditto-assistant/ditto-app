@@ -197,6 +197,19 @@ export function dismissNotification(id: string) {
   )
 }
 
+/**
+ * `DELETE /api/v5/notifications`: dismiss everything up to and including
+ * `through`, the createdAt of the newest loaded row. Rows on older pages go
+ * too. The server keeps whatever still waits for an answer.
+ */
+export function clearNotifications(through: string) {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/notifications?through=${encodeURIComponent(through)}`,
+    z.object({ ok: z.boolean() }).partial(),
+    { method: "DELETE" }
+  )
+}
+
 export const NotificationPreferencesSchema = z.object({
   // ONLY explicit rows come back. An absent kind means enabled — the client
   // resolves that default from its own kind list, so the server can add a kind

@@ -4932,6 +4932,7 @@
   "Couldn’t check your YouTube connection.": "YouTube への接続を確認できませんでした。",
   "Couldn't claim the address": "アドレスを取得できませんでした",
   "Couldn't claim your handle": "ハンドルを取得できませんでした",
+  "Couldn't clear notifications": "通知をクリアできませんでした",
   "Couldn't complete desktop sign-in. Try again.": "デスクトップでのサインインを完了できませんでした。もう一度お試しください。",
   "Couldn't complete the browser action": "ブラウザ操作を完了できませんでした",
   "Couldn’t complete the local search. Check its status and try again.": "ローカル検索を完了できませんでした。ステータスを確認して、もう一度お試しください。",
