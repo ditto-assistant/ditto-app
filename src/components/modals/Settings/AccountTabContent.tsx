@@ -24,6 +24,7 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  flush,
   For,
   onSettled,
   Show,
@@ -114,11 +115,17 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(left)) ===
   JSON.stringify(cleanProfileLinks(right))
 
+const profileName = (user: User) =>
+  [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
+
+// Match useProfileNameSync: only backfill when the first name is missing.
+// A saved first name with no last name is already a complete profile.
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  user.firstName || firstNameFromDisplayName(displayName)
+  user.firstName?.trim() || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  user.lastName || lastNameFromDisplayName(displayName)
+  user.lastName?.trim() ||
+  (user.firstName?.trim() ? "" : lastNameFromDisplayName(displayName))
 
 const userHandle = (user: User) => user.handle || user.username || ""
 
@@ -440,8 +447,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           // A refused handle is the person's to fix, so say why next to the
           // field. Anything else is a fault: toast it with a reference.
           const refusal = handleRefusalMessage(error, t)
-          if (refusal) setHandleError(refusal)
-          else
+          if (refusal) {
+            if (profileForm.handle.trim() === handle) setHandleError(refusal)
+          } else
             notifyError(error, t, {
               operation: t(msg("Couldn't update your handle")),
               where: "Settings › Profile",
@@ -465,6 +473,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         }
         updateCachedUser({ profileDescription, profileLinks })
       }
+      // Publish the saved baseline before checking for edits made in flight.
+      // Closing the standalone editor would discard those newer changes.
+      flush()
+      if (canSave()) return
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
           ? t(msg("Profile updated"))
@@ -1046,10 +1058,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const showNativeIOSLegalLinks = isNativeIOSPlatform()
   const displayName = () => {
     const profile = user()
-    if (profile?.firstName && profile.lastName) {
-      return `${profile.firstName} ${profile.lastName}`
-    }
-    return authUser()?.displayName || t(msg("No name"))
+    return (
+      (profile && profileName(profile)) ||
+      authUser()?.displayName ||
+      t(msg("No name"))
+    )
   }
   const accountLabel = (account: {
     displayName: string | null
