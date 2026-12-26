@@ -98,11 +98,12 @@ describe("shared Settings navigation", () => {
       "On this computer",
       "Workflows",
       "Connectors",
+      "Email sequences",
       "General",
     ])
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
     // One entry per page, not per tab.
-    expect(screen.getAllByRole("tab")).toHaveLength(14)
+    expect(screen.getAllByRole("tab")).toHaveLength(15)
     expect(screen.queryByRole("tab", { name: "Ditto Code" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
