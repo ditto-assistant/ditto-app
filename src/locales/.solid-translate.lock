@@ -85857,6 +85857,30 @@
     "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing.": {
       "hash": "266354c4cf4ad010",
       "source": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
+    },
+    "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": {
+      "source": "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.",
+      "hash": "ebea47ab41b1b48c"
+    },
+    "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.": {
+      "source": "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.",
+      "hash": "e6eafbea08f3f051"
+    },
+    "Keep keyboard focus after archiving an agent": {
+      "source": "Keep keyboard focus after archiving an agent",
+      "hash": "242decd6b19b6bc6"
+    },
+    "Keep keyboard focus after pinning an agent": {
+      "source": "Keep keyboard focus after pinning an agent",
+      "hash": "f91e945e4836f51b"
+    },
+    "Keep your place in the sidebar": {
+      "source": "Keep your place in the sidebar",
+      "hash": "9484295e49be0229"
+    },
+    "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.": {
+      "hash": "231a52430e8a552e",
+      "source": "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it."
     }
   }
 }
