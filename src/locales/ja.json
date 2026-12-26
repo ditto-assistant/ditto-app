@@ -18141,6 +18141,7 @@
   "The Terms of Service changed since this page opened. Review them, then agree again.": "このページを開いてから利用規約が変更されました。内容を確認して、もう一度同意してください。",
   "The Terms of Service couldn't load. Check your connection and try again.": "利用規約を読み込めませんでした。接続を確認して、もう一度お試しください。",
   "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": "利用規約の画面で「利用規約が変更されました」と表示されるのは、現行版への同意がまだ必要な場合のみになりました。同意した後に戻っても、再度同意が必要であるかのように表示されなくなりました。",
+  "The text of this reply is sent to the Ditto team.": "この返信のテキストはDittoチームに送信されます。",
   "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.": "トークンコストの注記は、メッセージのアクション内の情報ボタンの背後に移動しました。これにより、返信自体がすっきりしつつ、詳細も簡単に確認できます。",
   "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up, and closing it brings you back here.": "トークンはSecretsに暗号化して保存されるため、まずSecretsにパスフレーズを設定する必要があります。設定するとトークン入力フォームがそこで開き、閉じるとここに戻ります。",
   "The token is stored encrypted in Secrets, which needs a passphrase first. Set one here; the token field follows.": "トークンはSecretsに暗号化して保存されますが、最初にパスフレーズが必要です。ここで設定してください。続いてトークン欄が表示されます。",

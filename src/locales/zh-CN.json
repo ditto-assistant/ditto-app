@@ -18141,6 +18141,7 @@
   "The Terms of Service changed since this page opened. Review them, then agree again.": "服务条款自此页面打开后已发生变化。请查看条款，然后再次同意。",
   "The Terms of Service couldn't load. Check your connection and try again.": "服务条款无法加载。请检查网络连接后重试。",
   "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": "条款页面现在仅在您仍需接受当前版本时显示“条款已更改”。接受条款后返回，不会再让人误以为需要重新同意。",
+  "The text of this reply is sent to the Ditto team.": "此回复的文本将发送给 Ditto 团队。",
   "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.": "令牌费用说明现在隐藏在消息操作中的信息按钮后面，让回复内容更加简洁，同时仍可轻松找到详细信息。",
   "The token is stored encrypted in Secrets, so Secrets needs a passphrase first. The token form opens there once it is set up, and closing it brings you back here.": "令牌会以加密形式存储在 Secrets 中，因此需要先为 Secrets 设置密码短语。设置完成后，令牌表单会在那里打开，关闭表单后会返回此处。",
   "The token is stored encrypted in Secrets, which needs a passphrase first. Set one here; the token field follows.": "令牌以加密形式存储在 Secrets 中，而 Secrets 需要先设置密码短语。请在此处设置密码短语；随后会显示令牌字段。",

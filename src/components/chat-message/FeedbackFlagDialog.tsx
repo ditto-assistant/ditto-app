@@ -18,6 +18,8 @@ interface FeedbackFlagDialogProps {
   open: boolean
   /** What is being reported. Defaults to a chat response. */
   title?: string
+  /** Anything the reader should know before sending, e.g. what is shared. */
+  note?: string
   onSubmit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
   onClose: () => void
   /** Stable return target when opened from a menu item that unmounts. */
@@ -86,6 +88,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
             <T>
               Report content that may be inappropriate, harmful, or offensive.
             </T>
+            <Show when={props.note}> {props.note}</Show>
           </DialogDescription>
         </DialogHeader>
 

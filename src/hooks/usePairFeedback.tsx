@@ -17,6 +17,13 @@ export type FeedbackFlagReason =
   | "offensive"
   | "other"
 
+export interface ReportHandler {
+  /** Shown in the report dialog, before the person sends it. */
+  note?: string
+  /** Resolves true only once the server has stored the report. */
+  submit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
+}
+
 /** The stored form of a report. Reviewers find reports by the [FLAG] prefix. */
 export const flagComment = (
   reason: FeedbackFlagReason,
