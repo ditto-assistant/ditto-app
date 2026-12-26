@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explore what each agent remembers",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse an agent’s memories from chat details",
+          "description": "Open Memory in an agent’s chat details to explore the topics its conversations cover, browse the memories in each topic, and search across them."
+        }
+      ]
+    }
+  ]
+}
