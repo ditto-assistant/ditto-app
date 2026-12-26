@@ -19,6 +19,7 @@ import {
   candidates,
   eligible,
   fetchReviewThreads,
+  ignoredNotice,
   isReviewBotOnlyThread,
   loadSnapshot,
   recoveryTitle,
@@ -127,9 +128,13 @@ test("complete generated translations merge with notes or on their own; malforme
   s.files.push({ filename: "src/locales/es.json", status: "modified" })
   s.pr.changed_files++
   assert.equal(assess(s).action, "merge")
+  // An incomplete catalog never merges; it is rebuilt from main instead.
   const partial = structuredClone(s)
   partial.translations["src/locales/es.json"] = {}
-  assert.equal(assess(partial).action, "ignore")
+  assert.equal(assess(partial).action, "regenerate")
+  const malformed = structuredClone(s)
+  malformed.translations["src/locales/es.json"] = ["Hola"]
+  assert.equal(assess(malformed).action, "ignore")
   s.files = s.files.slice(2)
   s.pr.changed_files = 1
   s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
@@ -1531,4 +1536,84 @@ test("tagRef caches verified release tags per client without caching 404 misses"
     "refs/tags/v2.5.2"
   )
   assert.equal(calls, 4)
+})
+
+test("main's new source strings merged by a branch update regenerate instead of stalling", async () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["es"] }
+  s.translations = {
+    // The update brought main's new "Bye" into the source; the generated lock
+    // and catalog still describe the pre-update source (#3768, #3774).
+    "src/locales/en.json": { Hello: "Hello", Bye: "Bye" },
+    "src/locales/es.json": { Hello: "Hola" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.baseTranslations = { "src/locales/es.json": {} }
+  s.files.push({ filename: "src/locales/es.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "regenerate")
+  const sent = []
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return s.pr
+    },
+  })
+  assert.equal(result.action, "regeneration-requested")
+  assert.match(sent.at(-1).endpoint, /release-notes.yml\/dispatches$/)
+
+  // Recovery stays bounded on each main revision.
+  s.recoveryRuns = [1, 2, 3].map(() => ({
+    head_branch: "main",
+    head_sha: base,
+    display_title: recoveryTitle(123, head),
+    status: "completed",
+    conclusion: "failure",
+  }))
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("a stalled generated PR is announced; ordinary PRs stay quiet", () => {
+  const s = fixture()
+  s.files.push({ filename: "src/evil.ts", status: "added" })
+  s.pr.changed_files++
+  const decision = assess(s)
+  assert.equal(decision.action, "ignore")
+  const notice = ignoredNotice(123, s, decision)
+  assert.ok(notice)
+  assert.equal(
+    notice.annotation,
+    "::warning title=Release notes auto-merge::#123 is stalled and needs a repair: not a new release-notes JSON: src/evil.ts"
+  )
+  assert.match(notice.summary, /^- #123 \(aaaaaaa\) is stalled/)
+
+  // A reason carrying untrusted catalog text cannot open a second command.
+  const injected = ignoredNotice(123, s, {
+    action: "ignore",
+    reason: "invalid translation lock entry: x\n::error::forged 100%",
+  })
+  assert.equal(injected.annotation.split("\n").length, 1)
+  assert.doesNotMatch(injected.annotation, /%(?!25|0A|0D)/)
+
+  assert.equal(ignoredNotice(123, s, { action: "wait", reason: "x" }), null)
+  const other = fixture()
+  other.pr.user = { id: 1, type: "User", login: "someone" }
+  assert.equal(
+    ignoredNotice(123, other, {
+      action: "ignore",
+      reason: "not an open, first-party generated release-notes PR",
+    }),
+    null
+  )
 })

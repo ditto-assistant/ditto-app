@@ -27,17 +27,39 @@ const dictionary = (value) =>
     (text) => typeof text === "string" && text.trim().length > 0
   )
 
+const lockHash = (text) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 16)
+const lockEntryProblem = (entry) =>
+  !entry ||
+  typeof entry !== "object" ||
+  Array.isArray(entry) ||
+  typeof entry.source !== "string" ||
+  entry.hash !== lockHash(entry.source) ||
+  Object.keys(entry).some(
+    (field) => !["hash", "source", "context"].includes(field)
+  ) ||
+  (entry.context !== undefined && typeof entry.context !== "string")
+
 /**
+ * `requireComplete: false` is the recovery scope. It still rejects anything
+ * malformed or forged, but tolerates drift between catalogs that are each
+ * well formed: source keys missing from the lock or a target, stale or retired
+ * lock entries, and a target locale that does not exist yet. A branch update
+ * that brings in main's new source strings produces exactly that, and
+ * regenerating from main is what repairs it. Merging always requires complete.
+ *
  * @param {{ filename: string, status: string }[]} files
  * @param {Record<string, any>} contents
  * @param {{ sourceLocale: string, targetLocales: string[], localesDir?: string }} config
  * @param {Record<string, Record<string, unknown>> | null} [baseContents]
+ * @param {{ requireComplete?: boolean }} [options]
  */
 export function translationProblem(
   files,
   contents,
   config,
-  baseContents = null
+  baseContents = null,
+  { requireComplete = true } = {}
 ) {
   const changed = files.filter((file) =>
     isTranslationFile(file.filename, config)
@@ -60,32 +82,34 @@ export function translationProblem(
     lock?.version !== 1 ||
     lock.sourceLocale !== config.sourceLocale ||
     !lock.keys ||
+    typeof lock.keys !== "object" ||
     Array.isArray(lock.keys)
   )
     return "invalid translation lock"
-  if (
-    Object.keys(source).sort().join("\0") !==
-    Object.keys(lock.keys).sort().join("\0")
-  )
-    return "source and lock keys differ"
-  for (const [key, text] of Object.entries(source)) {
-    const entry = lock.keys[key]
+  if (!requireComplete) {
+    for (const [key, entry] of Object.entries(lock.keys))
+      if (lockEntryProblem(entry))
+        return `invalid translation lock entry: ${key}`
+  } else {
     if (
-      !entry ||
-      entry.source !== text ||
-      entry.hash !==
-        createHash("sha256").update(text).digest("hex").slice(0, 16) ||
-      Object.keys(entry).some(
-        (field) => !["hash", "source", "context"].includes(field)
-      ) ||
-      (entry.context !== undefined && typeof entry.context !== "string")
+      Object.keys(source).sort().join("\0") !==
+      Object.keys(lock.keys).sort().join("\0")
     )
-      return `invalid translation lock entry: ${key}`
+      return "source and lock keys differ"
+    for (const [key, text] of Object.entries(source)) {
+      const entry = lock.keys[key]
+      if (lockEntryProblem(entry) || entry.source !== text)
+        return `invalid translation lock entry: ${key}`
+    }
   }
   for (const locale of config.targetLocales) {
     const filename = `src/locales/${locale}.json`
     const target = contents[filename]
-    if (
+    if (!requireComplete) {
+      if (target == null) continue
+      if (!dictionary(target))
+        return `invalid translation dictionary: ${filename}`
+    } else if (
       !dictionary(target) ||
       Object.keys(target).length !== Object.keys(source).length ||
       Object.keys(source).some((key) => !Object.hasOwn(target, key))
@@ -97,7 +121,8 @@ export function translationProblem(
     if (baseContents) {
       const baseTarget = baseContents[filename] ?? {}
       for (const [key, text] of Object.entries(source)) {
-        if (baseTarget[key] === target[key]) continue
+        if (!Object.hasOwn(target, key) || baseTarget[key] === target[key])
+          continue
         const quality = translationValueProblem(locale, text, target[key])
         if (quality) return `invalid translation (${locale}): ${quality}`
       }
