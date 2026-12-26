@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep the sidebar steady while you search and type",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid showing outdated chats during search",
+          "description": "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep section names intact while typing",
+          "description": "Sidebar section names no longer change while you’re composing text with an input method editor."
+        }
+      ]
+    }
+  ]
+}
