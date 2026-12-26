@@ -18037,6 +18037,7 @@
   "The delete confirmation now opens correctly in the installed Android app, so you can confirm or cancel a memory deletion as expected.": "删除确认现在可以在已安装的 Android 应用中正常打开，因此你可以按预期确认或取消删除记忆。",
   "The delete didn't go through": "删除未成功",
   "The deposit preview expired. Preview the deposit again.": "押金预览已过期。请重新预览押金。",
+  "The description wasn't saved. Add it again from Edit agent.": "说明未保存。请从“编辑代理”中重新添加。",
   "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience.": "桌面应用现在为服务器和私信提供更完整的本地 Discord 目录，并提供与其他对话体验一致的聊天操作。",
   "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel.": "桌面应用现在只有在你明确发送时才会发送 Discord 消息，有助于防止搜索或其他操作意外地将消息发布到频道。",
   "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell.": "桌面应用现在采用 Ditto 的通用界面，将熟悉的聊天和导航体验带到本地桌面外壳中。",

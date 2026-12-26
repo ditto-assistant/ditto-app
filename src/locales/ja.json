@@ -18037,6 +18037,7 @@
   "The delete confirmation now opens correctly in the installed Android app, so you can confirm or cancel a memory deletion as expected.": "インストール済みの Android アプリで削除確認が正しく開くようになり、メモリの削除を想定どおり確定またはキャンセルできるようになりました。",
   "The delete didn't go through": "削除できませんでした",
   "The deposit preview expired. Preview the deposit again.": "デポジットのプレビューの有効期限が切れました。もう一度デポジットをプレビューしてください。",
+  "The description wasn't saved. Add it again from Edit agent.": "説明を保存できませんでした。「エージェントを編集」からもう一度追加してください。",
   "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience.": "デスクトップアプリで、サーバーとダイレクトメッセージのローカルDiscordディレクトリがより充実し、会話の他の部分と一貫したチャット操作を利用できるようになりました。",
   "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel.": "デスクトップアプリでは、明示的に送信した場合にのみ Discord メッセージが送信されるようになり、検索やその他の操作によって誤ってチャンネルに投稿されるのを防ぎやすくなりました。",
   "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell.": "デスクトップアプリが Ditto のユニバーサルインターフェースを採用し、使い慣れたチャットとナビゲーションをローカルのデスクトップシェルで利用できるようになりました。",
