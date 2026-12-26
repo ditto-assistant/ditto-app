@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate menus with the keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use arrow keys as soon as a menu opens",
+          "description": "The first arrow key now moves through menu items reliably, even when the menu opens during a slow frame or the pointer is resting over an item."
+        }
+      ]
+    }
+  ]
+}

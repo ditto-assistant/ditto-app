@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow drafts tidy",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid empty workflows when Ditto declines a draft",
+          "description": "When Ditto declines to draft a workflow, it no longer creates an empty workflow containing only a suggested name."
+        }
+      ]
+    }
+  ]
+}
