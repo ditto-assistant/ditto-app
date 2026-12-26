@@ -510,7 +510,7 @@ describe("ChatMessage", () => {
       screen.queryByRole("img", { name: "User message" })
     ).not.toBeInTheDocument()
     const mark = screen.getByRole("img", {
-      name: "Saved to memory by notification",
+      name: "Notification from Ditto",
     })
     const row = mark.closest(".chat-message-row")
     expect(row).toHaveClass("items-start")

@@ -196,6 +196,7 @@ import {
   agentSaveSourceLabel,
   getMemoryText,
   isAgentSavedMemoryPair,
+  isDittoNotice,
 } from "@/lib/memory-utils"
 import {
   type AgentActivityNoteKind,
@@ -4132,6 +4133,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     const event = discordEvent()
     if (event) return discordEventTitle(t, event)
     if (noteKind() === "saved") {
+      if (isDittoNotice(props.message)) return t(msg("Notification from Ditto"))
       return t(msg("Saved to memory by {{agent}}"), {
         agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
       })
@@ -4485,6 +4487,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             kind={kind()}
             label={noteLabel()}
             preview={agentActivityPreview(notePreview())}
+            notice={kind() === "saved" && isDittoNotice(props.message)}
             discord={discordNote()}
             pairId={props.message.id}
             live={isLiveStreaming()}
@@ -4849,5 +4852,6 @@ function agentActivitySender(message: Memory): string {
   if (discordEventOf(message)) return "Discord"
   if (message.messageOrigin === "mcp")
     return mcpSenderName(message.metadata) ?? ""
+  if (isDittoNotice(message)) return "Ditto"
   return agentSaveSourceLabel(message, "")
 }

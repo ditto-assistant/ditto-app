@@ -23482,6 +23482,18 @@
       "hash": "10c6b6482952091e",
       "source": "Ditto couldn't respond"
     },
+    "Notification from Ditto": {
+      "hash": "fe29a054b666824c",
+      "source": "Notification from Ditto"
+    },
+    "Open the notification": {
+      "hash": "063be402fb3e48cd",
+      "source": "Open the notification"
+    },
+    "Ditto posted this to let you know. It isn't part of your conversation.": {
+      "hash": "fe934ffbaf4d6bcf",
+      "source": "Ditto posted this to let you know. It isn't part of your conversation."
+    },
     "Ditto couldn't respond to a workflow": {
       "hash": "e96c720834a404d1",
       "source": "Ditto couldn't respond to a workflow"
