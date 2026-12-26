@@ -85885,6 +85885,106 @@
     "You're out of credits, so Ditto may not be able to draft this until you add some.": {
       "hash": "ee9bdcbac54d64f3",
       "source": "You're out of credits, so Ditto may not be able to draft this until you add some."
+    },
+    "Add credits when a run can’t start": {
+      "source": "Add credits when a run can’t start",
+      "hash": "2c894b64836ff4ad"
+    },
+    "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.": {
+      "source": "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.",
+      "hash": "fba7093503ec27a2"
+    },
+    "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": {
+      "source": "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.",
+      "hash": "ebea47ab41b1b48c"
+    },
+    "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.": {
+      "source": "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.",
+      "hash": "e6eafbea08f3f051"
+    },
+    "Before drafting, Ditto now warns when a single workflow draft could cost more than your remaining credits. If Ditto declines a draft because you lack credits, it tells you why and shows a way to add credits.": {
+      "source": "Before drafting, Ditto now warns when a single workflow draft could cost more than your remaining credits. If Ditto declines a draft because you lack credits, it tells you why and shows a way to add credits.",
+      "hash": "77ba22129b1e8285"
+    },
+    "Get help when a workflow run needs credits": {
+      "source": "Get help when a workflow run needs credits",
+      "hash": "bd17eaef2675c03e"
+    },
+    "Keep keyboard focus after archiving a chat": {
+      "source": "Keep keyboard focus after archiving a chat",
+      "hash": "bea4084790f43fb7"
+    },
+    "Keep keyboard focus after archiving an agent": {
+      "source": "Keep keyboard focus after archiving an agent",
+      "hash": "242decd6b19b6bc6"
+    },
+    "Keep keyboard focus after hiding a Drive file": {
+      "source": "Keep keyboard focus after hiding a Drive file",
+      "hash": "80be66b03dacc1a7"
+    },
+    "Keep keyboard focus after pinning an agent": {
+      "source": "Keep keyboard focus after pinning an agent",
+      "hash": "f91e945e4836f51b"
+    },
+    "Keep keyboard focus when editing apps": {
+      "source": "Keep keyboard focus when editing apps",
+      "hash": "6920b8ec0c3b1593"
+    },
+    "Keep the first arrow key in an opened menu": {
+      "source": "Keep the first arrow key in an opened menu",
+      "hash": "0ba4138c4683cc02"
+    },
+    "Keep your place in the sidebar": {
+      "source": "Keep your place in the sidebar",
+      "hash": "9484295e49be0229"
+    },
+    "Keep your place while editing apps": {
+      "source": "Keep your place while editing apps",
+      "hash": "579a437d229ef87b"
+    },
+    "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.": {
+      "source": "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.",
+      "hash": "231a52430e8a552e"
+    },
+    "Keyboard focus now moves into Edit apps when you open it and returns to the edit control when you finish, so you can continue navigating the sidebar without losing your place.": {
+      "source": "Keyboard focus now moves into Edit apps when you open it and returns to the edit control when you finish, so you can continue navigating the sidebar without losing your place.",
+      "hash": "100e9382940025bd"
+    },
+    "Menus now receive keyboard focus as soon as they open, so your first arrow key moves through the menu instead of going to the trigger. A resting pointer no longer changes which item keyboard navigation starts from.": {
+      "source": "Menus now receive keyboard focus as soon as they open, so your first arrow key moves through the menu instead of going to the trigger. A resting pointer no longer changes which item keyboard navigation starts from.",
+      "hash": "23700bb5a16c6659"
+    },
+    "Navigate menus with the keyboard": {
+      "source": "Navigate menus with the keyboard",
+      "hash": "db30766708bcc9d3"
+    },
+    "See when a workflow draft could exceed your balance": {
+      "source": "See when a workflow draft could exceed your balance",
+      "hash": "c79f6b02cf605980"
+    },
+    "Understand workflow draft costs": {
+      "source": "Understand workflow draft costs",
+      "hash": "4ed8cd261828d7a5"
+    },
+    "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain.": {
+      "source": "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain.",
+      "hash": "a3ae2e35caae3c55"
+    },
+    "When your balance is empty, Ditto now offers a direct way to add credits from the run details and chat card, and tells you why the run couldn’t start.": {
+      "source": "When your balance is empty, Ditto now offers a direct way to add credits from the run details and chat card, and tells you why the run couldn’t start.",
+      "hash": "a73f615da9c323e1"
+    },
+    "Get the right guidance when a workflow report fails": {
+      "hash": "fe46b65d4bb25f6d",
+      "source": "Get the right guidance when a workflow report fails"
+    },
+    "If Ditto can’t respond with a workflow result, chat now explains that Ditto couldn’t respond instead of showing the report as your unsent message. The message and its notification link to the workflow run.": {
+      "hash": "27b14705a67bd8ab",
+      "source": "If Ditto can’t respond with a workflow result, chat now explains that Ditto couldn’t respond instead of showing the report as your unsent message. The message and its notification link to the workflow run."
+    },
+    "Understand when Ditto can’t report a workflow": {
+      "hash": "bb54dc05fed83806",
+      "source": "Understand when Ditto can’t report a workflow"
     }
   }
 }
