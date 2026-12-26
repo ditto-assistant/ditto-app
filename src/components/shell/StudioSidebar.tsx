@@ -56,6 +56,7 @@ import BotSidebar from "./BotSidebar"
 import MobileHomeSearch from "./MobileHomeSearch"
 import { sidebarDrill } from "./agentPane"
 import Launcher from "./Launcher"
+import MenuSheetHeader, { MENU_SHEET_CLASS } from "./MenuSheetHeader"
 import StudioRail from "./StudioRail"
 import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import {
@@ -155,7 +156,7 @@ export default function StudioSidebar(props: {
           }
         >
           <div class="mobile-home__space">
-            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+            <SidebarSpaceSwitcher sheet onNavigate={props.onNavigate} />
           </div>
         </Show>
         <div class="mobile-home__actions">
@@ -657,7 +658,7 @@ function StudioSidebarSettings(props: {
  */
 function StudioAccount(props: {
   collapsed?: boolean
-  /** The phone home's header: just the avatar, its menu dropping down. */
+  /** The phone home's header: just the avatar, its menu a sheet. */
   compact?: boolean
   /** Opens the menu inside this element, in the page's flow, as Tools does,
       instead of floating it over the pane. */
@@ -796,7 +797,7 @@ function StudioAccount(props: {
       <DropdownMenuContent
         class={
           props.compact
-            ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
+            ? `portal-scope studio-account-menu ${MENU_SHEET_CLASS}`
             : props.inline
               ? "studio-account-menu studio-inline-menu"
               : "floating-menu portal-scope studio-account-menu"
@@ -808,6 +809,9 @@ function StudioAccount(props: {
           event.preventDefault()
         }}
       >
+        <Show when={props.compact}>
+          <MenuSheetHeader onClose={() => setMenuOpen(false)} />
+        </Show>
         {/* Every signed-in account, the active one checked, and Add
             another account (DITTO-2482). Replaces the identity header: the
             checked row is the current account. */}

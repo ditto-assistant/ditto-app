@@ -240,7 +240,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("closes from the sheet header's close button", () => {
-    render(() => <WorkspaceStrip />)
+    render(() => <WorkspaceStrip sheet />)
     openMenu()
 
     const menu = screen.getByRole("menu")

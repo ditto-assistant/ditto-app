@@ -10,17 +10,6 @@
   padding: 8px;
 }
 
-.launcher.floating-menu.is-mobile-home-menu {
-  max-height: min(
-    560px,
-    calc(
-      100dvh - 168px - env(safe-area-inset-top, 0px) -
-        env(safe-area-inset-bottom, 0px)
-    ),
-    var(--kb-popper-content-available-height, 100dvh)
-  );
-}
-
 .launcher__group + .launcher__group {
   margin-top: 4px;
 }
