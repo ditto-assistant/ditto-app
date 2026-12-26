@@ -1326,6 +1326,7 @@ export const NotificationsPopover: Component<{
 }> = (props) => {
   const t = useT()
   let panelRef: HTMLElement | undefined
+  let viewAllRef: HTMLButtonElement | undefined
   let focusRevision = 0
   // The docked panel leaves a notch for the header's own actions, as wide as
   // they are: the bell alone, or with Live beside it.
@@ -1375,7 +1376,12 @@ export const NotificationsPopover: Component<{
     // first, and on /chat the composer editor consumes Escape (ProseMirror
     // prevents default), so the drawer never closed (DITTO-4089).
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented
+      )
         return
       // A modal above the drawer owns Escape (it closes first).
       if (hasActiveModalRoot()) return
@@ -1460,7 +1466,12 @@ export const NotificationsPopover: Component<{
             <button
               type="button"
               class="notifications-view-all"
-              onClick={() => markAllNotificationsSeen()}
+              onClick={(event) => {
+                // Marking everything read removes this button.
+                if (document.activeElement === event.currentTarget)
+                  viewAllRef?.focus({ preventScroll: true })
+                markAllNotificationsSeen()
+              }}
             >
               Mark all read
             </button>
@@ -1468,6 +1479,9 @@ export const NotificationsPopover: Component<{
           <button
             type="button"
             class="notifications-view-all"
+            ref={(button) => {
+              viewAllRef = button
+            }}
             onClick={() => {
               toggleNotificationsPopover(false)
               showCards()
@@ -1655,7 +1669,18 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             type="button"
             class="notifications-view-all"
             disabled={!unreadNotificationCount()}
-            onClick={() => markAllNotificationsSeen()}
+            onClick={(event) => {
+              // Move focus within this toolbar before the button disables.
+              const button = event.currentTarget
+              if (document.activeElement === button)
+                button
+                  .closest(".notifications-toolbar")
+                  ?.querySelector<HTMLElement>(
+                    '[role="tab"][aria-selected="true"]'
+                  )
+                  ?.focus({ preventScroll: true })
+              markAllNotificationsSeen()
+            }}
           >
             {t(msg("Mark all read"))}
           </button>
