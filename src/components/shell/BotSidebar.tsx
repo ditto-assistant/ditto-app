@@ -2453,6 +2453,14 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  const emptyHistory = () =>
+    !lane.isSearchPending() &&
+    !lane.isPending() &&
+    !lane.isFetching() &&
+    !lane.isError() &&
+    !lane.hasNextPage() &&
+    !rows().length
+  const noMatches = () => !!search().trim() && emptyHistory()
   // Snapshot the neighboring chats before the write can remove its own
   // trigger. Undo may run much later, after the history has changed.
   let releaseArchiveFocus: (() => void) | undefined
@@ -2669,17 +2677,19 @@ function BotThreads(props: {
         />
         <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
+      {/* Keep the status mounted while the query changes so its update is announced. */}
+      <p role="status" class={noMatches() ? "bot-status" : "sr-only"}>
+        <Show when={noMatches()}>
+          <T>No chats match.</T>
+        </Show>
+      </p>
       <Show
         when={!lane.isSearchPending() && (!lane.isPending() || rows().length)}
         fallback={<BotSkeleton />}
       >
-        <Show when={!rows().length && !lane.isError()}>
+        <Show when={!search().trim() && emptyHistory()}>
           <p class="bot-status">
-            {search().trim() ? (
-              <T>No chats match.</T>
-            ) : (
-              <T>No other chats yet.</T>
-            )}
+            <T>No other chats yet.</T>
           </p>
         </Show>
         <ul class="bot-list" aria-label={t(msg("Chats"))}>
