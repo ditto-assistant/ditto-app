@@ -3,7 +3,11 @@
  * Memory view in chat details. The Research agent has plenty, the Ops agent a
  * few, and every other agent has none.
  */
-import type { AgentMemoryItem, AgentMemoryTopic } from "@/api/agentMemory"
+import type {
+  AgentMemoryGroup,
+  AgentMemoryItem,
+  AgentMemoryTopic,
+} from "@/api/agentMemory"
 import { route, type SimulatorRoute } from "./router"
 
 type Memory = Omit<AgentMemoryItem, "id" | "timestamp"> & {
@@ -20,39 +24,62 @@ const DESCRIPTIONS: Record<string, string> = {
   "Solar panels": "Sizing a roof array for the house in Lisbon.",
 }
 
-const SUBJECTS: Array<[string, number]> = [
-  ["Battery storage", 23],
-  ["Heat pumps", 17],
-  ["Solar panels", 14],
-  ["Installer quotes", 11],
-  ["Grid tariffs", 9],
-  ["Lisbon house", 8],
-  ["Subsidies", 6],
-  ["Maria", 5],
-  ["Insulation", 4],
-  ["EV charger", 4],
-  ["Noise limits", 3],
-  ["Warranty", 2],
-  ["Roof survey", 2],
-  ["Neighbours", 1],
+/** Subjects that come up together, and how many memories each group has. */
+const GROUPS: Array<{ memories: number; subjects: string[] }> = [
+  {
+    memories: 24,
+    subjects: [
+      "Battery storage",
+      "Solar panels",
+      "Installer quotes",
+      "Roof survey",
+      "Inverters",
+      "Warranty",
+      "Panel layout",
+      "Backup power",
+      "Delivery dates",
+    ],
+  },
+  {
+    memories: 17,
+    subjects: [
+      "Heat pumps",
+      "Insulation",
+      "Noise limits",
+      "Radiators",
+      "Hot water tank",
+      "Boiler removal",
+    ],
+  },
+  {
+    memories: 12,
+    subjects: ["Subsidies", "Paperwork", "Tax credit", "Maria", "Deadlines"],
+  },
+  {
+    memories: 9,
+    subjects: ["Grid tariffs", "EV charger", "Night rate", "Smart meter"],
+  },
+  { memories: 5, subjects: ["Lisbon house", "Neighbours", "Permits"] },
 ]
 
 function researchMemories(): Memory[] {
-  const total = 46
-  return Array.from({ length: total }, (_, index) => {
-    // Spreads each topic over the list, so topics overlap as real ones do.
-    const topics = SUBJECTS.filter(
-      ([, count], order) => (index * 7 + order * 11) % total < count
-    ).map(([name]) => name)
-    const about = topics[0] ?? "Lisbon house"
-    return {
-      title: `${about}: note ${index + 1}`,
-      text: `You compared options for ${about.toLowerCase()} and asked to keep the total under €9,000.`,
-      private: index < 12,
-      daysAgo: index * 2,
-      topics,
-    }
-  })
+  return GROUPS.flatMap(({ memories, subjects }, group) =>
+    Array.from({ length: memories }, (_, index): Memory => {
+      // The first subject is in most memories and later ones in fewer.
+      const topics = subjects.filter(
+        (_name, order) => (index + order * 2) % (order + 2) === 0
+      )
+      if (!topics.length) topics.push(subjects[0])
+      const about = topics[index % topics.length]
+      return {
+        title: `${about}: note ${index + 1}`,
+        text: `You compared options for ${about.toLowerCase()} and asked to keep the total under €9,000.`,
+        private: index < 3,
+        daysAgo: index * 3 + group,
+        topics,
+      }
+    })
+  ).sort((a, b) => a.daysAgo - b.daysAgo)
 }
 
 const MEMORIES: Record<string, Memory[]> = {
@@ -75,10 +102,10 @@ const MEMORIES: Record<string, Memory[]> = {
   ],
 }
 
-function countTopics(memories: Memory[], except?: string): AgentMemoryTopic[] {
+function countTopics(memories: Memory[]): AgentMemoryTopic[] {
   const counts = new Map<string, number>()
   for (const name of memories.flatMap((memory) => memory.topics))
-    if (name !== except) counts.set(name, (counts.get(name) ?? 0) + 1)
+    counts.set(name, (counts.get(name) ?? 0) + 1)
   return [...counts]
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({
@@ -89,21 +116,52 @@ function countTopics(memories: Memory[], except?: string): AgentMemoryTopic[] {
     }))
 }
 
+/** Subjects of one group in `GROUPS`, or all of them for another agent. */
+function groupTopics(memories: Memory[]): AgentMemoryGroup[] {
+  const topicIds = countTopics(memories).map((topic) => topic.id)
+  const known = GROUPS.map(({ subjects }) =>
+    topicIds.filter((id) => subjects.includes(id))
+  ).filter((ids) => ids.length)
+  return (known.length ? known : topicIds.length ? [topicIds] : []).map(
+    (ids) => ({
+      name: ids[0],
+      topicIds: ids,
+      links: ids
+        .flatMap((a, index) =>
+          ids.slice(index + 1).map((b) => ({
+            a,
+            b,
+            count: memories.filter(
+              ({ topics }) => topics.includes(a) && topics.includes(b)
+            ).length,
+          }))
+        )
+        .filter((link) => link.count > 0)
+        .sort((x, y) => y.count - x.count),
+      count: memories.filter(({ topics }) =>
+        topics.some((id) => ids.includes(id))
+      ).length,
+    })
+  )
+}
+
 export const agentMemoryRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/chat-agents/:agentId/memory", ({ params }) => {
     const memories = MEMORIES[params.agentId] ?? []
     return {
       topics: countTopics(memories),
+      groups: groupTopics(memories),
       total: memories.length,
       privateTotal: memories.filter((memory) => memory.private).length,
     }
   }),
   route("GET", "/api/v5/chat-agents/:agentId/memories", ({ params, query }) => {
-    const subjectId = query.get("subjectId")
+    const subjectIds = query.getAll("subjectId")
     const words = (query.get("q") ?? "").toLowerCase().split(/\s+/)
     const memories = (MEMORIES[params.agentId] ?? []).filter(
       (memory) =>
-        (!subjectId || memory.topics.includes(subjectId)) &&
+        (!subjectIds.length ||
+          memory.topics.some((id) => subjectIds.includes(id))) &&
         words.every((word) =>
           `${memory.title} ${memory.text}`.toLowerCase().includes(word)
         )
@@ -116,7 +174,6 @@ export const agentMemoryRoutes: SimulatorRoute[] = [
         private: memory.private,
         timestamp: new Date(NOW - memory.daysAgo * DAY_MS).toISOString(),
       })),
-      related: subjectId ? countTopics(memories, subjectId).slice(0, 6) : [],
       partial: false,
     }
   }),
