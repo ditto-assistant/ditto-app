@@ -206,7 +206,7 @@ the way this workflow reads `:app:printVersion` (DITTO-1590).
 The Wear OS app in `android/wear` ships under the same Play listing, package and
 upload key, but on its own track. Nothing releases it automatically. Run **Wear
 OS Release** (`wear-release.yml`) from `main`, with **publish** checked to upload
-to the watch's internal testing track (`wear:qa`).
+to the watch's internal testing track (`wear:internal`).
 
 - Play Console must have the Wear OS form factor added first, under **Test and
   release > Advanced settings > Form factors**.
