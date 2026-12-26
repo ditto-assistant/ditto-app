@@ -4161,7 +4161,7 @@ async function main() {
       },
       {
         // The organize menu is gone (DITTO-1753). The panel header's
-        // launcher is the chat pane's one menu: it opens over an open chat
+        // launcher opens its tools inside the pane, beside an open chat
         // without replacing it, Escape returns focus to it, and an item
         // navigates (Archive here) while the chat shell stays mounted.
         id: "v2-desktop-chats-sidebar-menu",
@@ -4181,21 +4181,22 @@ async function main() {
             .getByRole("button", { name: /^Tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
+          const tools = sidebar.getByRole("group", { name: "Tools" })
           const items = ["Library", "Archive"]
           for (const name of items)
-            await page
-              .getByRole("menuitem", { name, exact: true })
+            await tools
+              .getByRole("button", { name, exact: true })
               .waitFor({ state: "visible" })
           // Customize is a part of Settings, not a launcher place (DITTO-2472).
           if (
-            await page
-              .getByRole("menuitem", { name: "Customize", exact: true })
+            await tools
+              .getByRole("button", { name: "Customize", exact: true })
               .count()
           )
             throw new Error("The launcher still offers Customize")
           await page.keyboard.press("Escape")
-          await page
-            .getByRole("menuitem", { name: "Library", exact: true })
+          await tools
+            .getByRole("button", { name: "Library", exact: true })
             .waitFor({ state: "detached" })
           if (
             !(await trigger.evaluate((node) => node === document.activeElement))
@@ -4208,8 +4209,8 @@ async function main() {
           )
             throw new Error("Opening the launcher changed the open chat")
           await trigger.click()
-          await page
-            .getByRole("menuitem", { name: "Archive", exact: true })
+          await tools
+            .getByRole("button", { name: "Archive", exact: true })
             .click()
           await page
             .locator('[data-main-surface="archived"]')

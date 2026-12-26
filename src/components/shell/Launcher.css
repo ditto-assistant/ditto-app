@@ -72,3 +72,54 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Inside the open sidebar: part of the pane, so it has no surface or shadow of
+   its own, and a short window scrolls it rather than losing the agents. */
+.launcher--inline {
+  min-height: 0;
+  max-height: min(400px, 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--app-line);
+  animation: studio-inline-menu-fade-in var(--studio-inline-menu-motion)
+    var(--app-ease-out-quart);
+}
+
+.launcher--inline .launcher__cell {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+}
+
+/* The pane shares the icons' raised colour, so they need a step up here. */
+.launcher--inline .launcher__icon {
+  background: color-mix(in srgb, var(--app-ink) 7%, transparent);
+}
+
+/* A narrow pane wraps a long name instead of cutting it. */
+.launcher--inline .launcher__label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.studio-panel-head .launcher__trigger[aria-expanded="true"] {
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
+}
+
+.launcher--inline .launcher__cell:hover {
+  background: var(--app-control-hover);
+}
+
+.launcher--inline .launcher__cell:focus-visible {
+  outline: 2px solid var(--app-focus, var(--app-action));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher--inline {
+    animation: none;
+  }
+}

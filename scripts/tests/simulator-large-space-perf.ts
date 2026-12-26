@@ -1086,7 +1086,10 @@ async function oneRun(
             .getByRole("button", { name: /^Tools/ })
             .first()
             .click()
-          await page.getByRole("menu").waitFor({ state: "visible" })
+          await page
+            .locator(".launcher__label:visible")
+            .first()
+            .waitFor({ state: "visible" })
           await closeLauncher(page)
           bootstrapEnd = Date.now()
         },
@@ -1198,7 +1201,10 @@ async function oneRun(
       await phase(page, cdp, "pane", run, async () => {
         // Code is in the Tools launcher (DITTO-4076).
         await page.locator(".launcher__trigger:visible").first().click()
-        await page.getByRole("menuitem", { name: "Code", exact: true }).click()
+        await page
+          .locator(".launcher__cell:visible")
+          .filter({ hasText: /^\s*Code\s*$/ })
+          .click()
         const toggle = page.locator(
           ".code-routers-section .studio-section-toggle:visible"
         )

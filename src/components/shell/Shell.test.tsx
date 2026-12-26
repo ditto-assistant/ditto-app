@@ -4235,11 +4235,13 @@ describe("Shell desktop sidebar", () => {
       within(sidebar).queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
     // The destinations are back in reach through the launcher.
-    const menu = await openMenu(expectDesktopLauncher())
+    await fireEvent.click(expectDesktopLauncher())
+    flush()
+    const tools = within(pane).getByRole("group", { name: "Tools" })
     expect(
-      within(menu).queryByRole("menuitem", { name: "Customize" })
+      within(tools).queryByRole("button", { name: "Customize" })
     ).toBeNull()
-    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+    await choose(within(tools).getByRole("button", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
   })
 
