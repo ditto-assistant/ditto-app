@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See who sent connected-chat messages",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check an agent’s message and approval",
+          "description": "Messages an agent sends through a connected chat now show you which agent sent them and their approval status. Open the note beneath a message to view the chat it came from."
+        }
+      ]
+    }
+  ]
+}
