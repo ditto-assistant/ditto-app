@@ -21190,5 +21190,11 @@
   "Skipping…": "Omitiendo…",
   "You skipped this": "Omitiste esto",
   "Ditto could not skip this question.": "Ditto no pudo omitir esta pregunta.",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "Omito esta pregunta. No adivines mis respuestas ni la vuelvas a hacer."
+  "I'm skipping this question. Don't guess my answers or ask it again.": "Omito esta pregunta. No adivines mis respuestas ni la vuelvas a hacer.",
+  "Open the chat that sent this": "Abrir el chat que envió esto",
+  "Sent by {{name}}": "Enviado por {{name}}",
+  "Sent without asking": "Enviado sin preguntar",
+  "Sent by a workflow": "Enviado por un flujo de trabajo",
+  "Sent by an app using your API key": "Enviado por una app que usa tu clave de API",
+  "Sent by an agent": "Enviado por un agente"
 }

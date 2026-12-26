@@ -21190,5 +21190,11 @@
   "Skipping…": "건너뛰는 중…",
   "You skipped this": "이 질문을 건너뛰었습니다",
   "Ditto could not skip this question.": "Ditto가 이 질문을 건너뛰지 못했습니다.",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "이 질문은 건너뛸게요. 제 답을 추측하거나 다시 묻지 마세요."
+  "I'm skipping this question. Don't guess my answers or ask it again.": "이 질문은 건너뛸게요. 제 답을 추측하거나 다시 묻지 마세요.",
+  "Open the chat that sent this": "이 메시지를 보낸 채팅 열기",
+  "Sent by {{name}}": "{{name}}이(가) 보냄",
+  "Sent without asking": "확인 없이 보냄",
+  "Sent by a workflow": "워크플로가 보냄",
+  "Sent by an app using your API key": "내 API 키를 사용하는 앱이 보냄",
+  "Sent by an agent": "에이전트가 보냄"
 }

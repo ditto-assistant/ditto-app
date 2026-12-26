@@ -21190,5 +21190,11 @@
   "Skipping…": "Passage en cours…",
   "You skipped this": "Vous avez passé cette question",
   "Ditto could not skip this question.": "Ditto n’a pas pu passer cette question.",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "Je passe cette question. Ne devinez pas mes réponses et ne la reposez pas."
+  "I'm skipping this question. Don't guess my answers or ask it again.": "Je passe cette question. Ne devinez pas mes réponses et ne la reposez pas.",
+  "Open the chat that sent this": "Ouvrir le chat qui a envoyé ceci",
+  "Sent by {{name}}": "Envoyé par {{name}}",
+  "Sent without asking": "Envoyé sans demander",
+  "Sent by a workflow": "Envoyé par un workflow",
+  "Sent by an app using your API key": "Envoyé par une application utilisant votre clé API",
+  "Sent by an agent": "Envoyé par un agent"
 }

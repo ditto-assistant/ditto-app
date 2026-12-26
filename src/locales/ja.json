@@ -21190,5 +21190,11 @@
   "Skipping…": "スキップ中…",
   "You skipped this": "この質問をスキップしました",
   "Ditto could not skip this question.": "Dittoはこの質問をスキップできませんでした。",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "この質問はスキップします。回答を推測したり、同じ質問を繰り返したりしないでください。"
+  "I'm skipping this question. Don't guess my answers or ask it again.": "この質問はスキップします。回答を推測したり、同じ質問を繰り返したりしないでください。",
+  "Open the chat that sent this": "これを送信したチャットを開く",
+  "Sent by {{name}}": "{{name}}が送信",
+  "Sent without asking": "確認なしで送信",
+  "Sent by a workflow": "ワークフローが送信",
+  "Sent by an app using your API key": "あなたのAPIキーを使うアプリが送信",
+  "Sent by an agent": "エージェントが送信"
 }

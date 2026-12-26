@@ -21190,5 +21190,11 @@
   "Skipping…": "Pulando…",
   "You skipped this": "Você pulou isto",
   "Ditto could not skip this question.": "O Ditto não conseguiu pular esta pergunta.",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "Vou pular esta pergunta. Não adivinhe minhas respostas nem pergunte de novo."
+  "I'm skipping this question. Don't guess my answers or ask it again.": "Vou pular esta pergunta. Não adivinhe minhas respostas nem pergunte de novo.",
+  "Open the chat that sent this": "Abrir o chat que enviou isto",
+  "Sent by {{name}}": "Enviado por {{name}}",
+  "Sent without asking": "Enviado sem perguntar",
+  "Sent by a workflow": "Enviado por um fluxo de trabalho",
+  "Sent by an app using your API key": "Enviado por um app que usa sua chave de API",
+  "Sent by an agent": "Enviado por um agente"
 }

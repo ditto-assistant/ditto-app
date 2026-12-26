@@ -84769,6 +84769,30 @@
     "I'm skipping this question. Don't guess my answers or ask it again.": {
       "hash": "d31ffac65cb22760",
       "source": "I'm skipping this question. Don't guess my answers or ask it again."
+    },
+    "Open the chat that sent this": {
+      "hash": "6636205832a17a32",
+      "source": "Open the chat that sent this"
+    },
+    "Sent by {{name}}": {
+      "hash": "291c2fe4047d1937",
+      "source": "Sent by {{name}}"
+    },
+    "Sent without asking": {
+      "hash": "ef12b075c6fb86a2",
+      "source": "Sent without asking"
+    },
+    "Sent by a workflow": {
+      "hash": "5373256aea3939ff",
+      "source": "Sent by a workflow"
+    },
+    "Sent by an app using your API key": {
+      "hash": "c3d287a555d8fcc9",
+      "source": "Sent by an app using your API key"
+    },
+    "Sent by an agent": {
+      "hash": "8b0a8dbd01dbd75e",
+      "source": "Sent by an agent"
     }
   }
 }

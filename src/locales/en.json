@@ -21190,5 +21190,11 @@
   "Skipping…": "Skipping…",
   "You skipped this": "You skipped this",
   "Ditto could not skip this question.": "Ditto could not skip this question.",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "I'm skipping this question. Don't guess my answers or ask it again."
+  "I'm skipping this question. Don't guess my answers or ask it again.": "I'm skipping this question. Don't guess my answers or ask it again.",
+  "Open the chat that sent this": "Open the chat that sent this",
+  "Sent by {{name}}": "Sent by {{name}}",
+  "Sent without asking": "Sent without asking",
+  "Sent by a workflow": "Sent by a workflow",
+  "Sent by an app using your API key": "Sent by an app using your API key",
+  "Sent by an agent": "Sent by an agent"
 }

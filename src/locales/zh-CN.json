@@ -21190,5 +21190,11 @@
   "Skipping…": "正在跳过…",
   "You skipped this": "你已跳过此问题",
   "Ditto could not skip this question.": "Ditto 无法跳过此问题。",
-  "I'm skipping this question. Don't guess my answers or ask it again.": "我跳过这个问题。请不要猜测我的答案，也不要再次询问。"
+  "I'm skipping this question. Don't guess my answers or ask it again.": "我跳过这个问题。请不要猜测我的答案，也不要再次询问。",
+  "Open the chat that sent this": "打开发送此消息的聊天",
+  "Sent by {{name}}": "由 {{name}} 发送",
+  "Sent without asking": "未经询问即发送",
+  "Sent by a workflow": "由工作流发送",
+  "Sent by an app using your API key": "由使用你的 API 密钥的应用发送",
+  "Sent by an agent": "由代理发送"
 }
