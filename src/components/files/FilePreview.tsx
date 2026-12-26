@@ -1599,7 +1599,12 @@ export default function FilePreview(props: {
       previewReturnOrigin?.scope ??
       null
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.key !== "Escape"
+      )
         return
       // A dialog, modal lightbox, or share sheet on top owns Escape first.
       if (
@@ -2342,6 +2347,7 @@ export default function FilePreview(props: {
         value={renameValue(artifact())}
         aria-label={t(msg("File name"))}
         onKeyDown={(event) => {
+          if (event.isComposing || event.keyCode === 229) return
           if (event.key === "Enter") {
             event.preventDefault()
             returnFocusAfterRename = true

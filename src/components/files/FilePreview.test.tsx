@@ -2781,6 +2781,24 @@ describe("FilePreview", () => {
     })
   })
 
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])("keeps a rename open for IME $key ($keyCode)", async (keys) => {
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Project brief" })
+    )
+    const input = screen.getByRole("textbox", { name: "File name" })
+    await fireEvent.input(input, { target: { value: "資料" } })
+    await fireEvent.keyDown(input, keys)
+    expect(mocks.rename).not.toHaveBeenCalled()
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue("資料")
+  })
+
   it("abandons a rename on Escape", async () => {
     renderPreview()
     await fireEvent.click(
