@@ -36,6 +36,8 @@ const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 // inert; we capture before isolating and restore after releasing.
 
 interface ActivateModalFocusTrapOptions {
+  /** Honor `initialFocusTarget` while an entrance animation holds it offscreen. */
+  allowOffscreenInitialFocus?: boolean
   initialFocusTarget?: HTMLElement | null
   modalElement: HTMLElement
   onClose: () => void
@@ -404,6 +406,7 @@ function isTopmostModalElement(element: HTMLElement) {
 }
 
 export function activateModalFocusTrap({
+  allowOffscreenInitialFocus = false,
   initialFocusTarget,
   modalElement,
   onClose,
@@ -429,7 +432,7 @@ export function activateModalFocusTrap({
       // Honor an explicit container target instead of selecting its first action.
       isElementVisibleForFocus(
         initialFocusTarget,
-        initialFocusTarget === modalElement
+        allowOffscreenInitialFocus || initialFocusTarget === modalElement
       )
         ? initialFocusTarget
         : null

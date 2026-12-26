@@ -191,6 +191,24 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     return opener
   }
 
+  it("starts a new agent in its name field, but not an existing one", async () => {
+    mockEditingSession = null
+    mountWithOpener()
+    await screen.findByRole("dialog", { name: "New agent" })
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    await waitFor(() => expect(name).toHaveFocus())
+
+    setModalOpen(false)
+    flush()
+    mockEditingSession = editSession
+    setModalOpen(true)
+    flush()
+    await screen.findByRole("dialog", { name: "Edit agent" })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus()
+    )
+  })
+
   it("closes immediately on Escape when clean and returns focus to opener", async () => {
     const opener = mountWithOpener()
     await screen.findByRole("dialog", { name: "Edit agent" })
