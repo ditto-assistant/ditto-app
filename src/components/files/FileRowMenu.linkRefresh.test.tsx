@@ -92,11 +92,34 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
     vi.restoreAllMocks()
   })
 
-  it("keeps window.open behavior when artifact_link_refresh is off", async () => {
+  it.each([
+    ["an image", { fileType: "png", contentType: "image/png" }],
+    ["a text file", { fileType: "markdown", contentType: "text/markdown" }],
+  ])(
+    "saves %s kept in storage instead of opening its link, without the flag",
+    async (_label, type) => {
+      const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
+      const stored = { ...pdfArtifact, ...type }
+
+      render(() => <FileRowMenu artifact={stored} onOpen={vi.fn()} />)
+      await openRowMenu(/file actions for quarterly report/i)
+      await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+
+      expect(mocks.download).toHaveBeenCalledExactlyOnceWith(stored)
+      expect(openSpy).not.toHaveBeenCalled()
+    }
+  )
+
+  it("opens the link of a row without a storage key when artifact_link_refresh is off", async () => {
     mocks.flags[FLAG_ARTIFACT_LINK_REFRESH] = false
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null)
 
-    render(() => <FileRowMenu artifact={pdfArtifact} onOpen={vi.fn()} />)
+    render(() => (
+      <FileRowMenu
+        artifact={{ ...pdfArtifact, storageKey: "" }}
+        onOpen={vi.fn()}
+      />
+    ))
     await openRowMenu(/file actions for quarterly report/i)
     await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
 

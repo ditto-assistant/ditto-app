@@ -134,17 +134,15 @@ export default function FileRowMenu(props: {
     (!isAudio() || !activeGraph().kgID || activeGraph().canAdminister === true)
   const canDownloadAudio = (): boolean =>
     isAudio() && activeGraph().canAdminister === true
-  // List projections omit content, so a stored .html.md wrapper is recognized
-  // from its path and storage key instead.
-  const isStoredHtmlWrapperRow = (): boolean =>
-    /\.html?\.md$/i.test(props.artifact.path || "") &&
-    Boolean(props.artifact.storageKey)
+  // A stored file downloads the way it does inside the open file: its bytes,
+  // saved under its current name. Opening the storage link instead shows the
+  // file in a tab, under the name it was uploaded with.
   const useAuthenticatedDownload = (): boolean =>
-    linkRefreshEnabled() &&
     !isAudio() &&
-    (artifactActionCapabilities(props.artifact).canDownloadFile ||
-      isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? "") ||
-      isStoredHtmlWrapperRow())
+    (Boolean(props.artifact.storageKey) ||
+      (linkRefreshEnabled() &&
+        (artifactActionCapabilities(props.artifact).canDownloadFile ||
+          isHtmlWrappedArtifact(props.artifact, props.artifact.content ?? ""))))
   const downloadURL = (): string =>
     isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>

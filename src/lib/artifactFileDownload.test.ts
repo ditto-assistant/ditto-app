@@ -45,6 +45,15 @@ describe("artifactFileDownloadName", () => {
     ).toBe("sheet.csv.md")
   })
 
+  it("drops the suffix an imported text file is stored with", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    expect(named("Docs/zebra-move.txt.md")).toBe("zebra-move.txt")
+    expect(named("data.json.md")).toBe("data.json")
+    expect(named("README.en.md")).toBe("README.en.md")
+    expect(named("page.html.md")).toBe("page.html.md")
+  })
+
   it("does not treat Hippius kind tokens as extensions", () => {
     expect(
       artifactFileDownloadName({
