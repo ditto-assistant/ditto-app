@@ -15,6 +15,8 @@ interface QueryState {
 }
 
 const mocks = vi.hoisted(() => ({
+  update: vi.fn(),
+  create: vi.fn(),
   keys: {} as QueryState,
   grants: {} as QueryState,
   agents: {} as QueryState,
@@ -40,8 +42,8 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useOAuthGrants: () => mocks.grants,
   useChatAgents: () => mocks.agents,
   useRevokeOAuthGrant: () => ({ mutate: vi.fn() }),
-  useUpdateOAuthGrant: () => ({ mutate: vi.fn(), isPending: false }),
-  useCreateChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
+  useUpdateOAuthGrant: () => ({ mutate: mocks.update, isPending: false }),
+  useCreateChatAgent: () => ({ mutate: mocks.create, isPending: false }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
@@ -50,7 +52,20 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/components/agents/AgentConnectionForm", () => ({
   MAIN_AGENT_ID: "main",
   NEW_AGENT_ID: "new",
-  AgentPicker: () => <span>Agent picker</span>,
+  AgentPicker: (props: {
+    onAgent: (id: string) => void
+    onNewAgentName: (value: string) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        props.onAgent("new")
+        props.onNewAgentName("Research")
+      }}
+    >
+      Agent picker
+    </button>
+  ),
 }))
 
 const key = {
@@ -225,6 +240,44 @@ describe("Apps connected to your memory: loading and recovery", () => {
     }
   )
 
+  it("hands keyboard focus to the name and back to the same row on Cancel", async () => {
+    const { setGrants } = setup()
+    setGrants({
+      data: {
+        grants: [grant, { ...grant, id: "second", name: "Work laptop" }],
+      },
+    })
+    render(() => <AgentConnectionsCard />)
+    const edit = () => screen.getByRole("button", { name: "Edit Work laptop" })
+    edit().focus()
+    await fireEvent.click(edit(), { detail: 0 })
+    const name = screen.getByLabelText("Connection name")
+    await new Promise(requestAnimationFrame)
+    expect.soft(name).toHaveFocus()
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    await fireEvent.click(cancel, { detail: 0 })
+    await new Promise(requestAnimationFrame)
+    expect(edit()).toHaveFocus()
+  })
+
+  it("respects focus moved elsewhere after opening the editor", async () => {
+    const { setGrants } = setup()
+    setGrants({
+      data: {
+        grants: [grant, { ...grant, id: "second", name: "Work laptop" }],
+      },
+    })
+    render(() => <AgentConnectionsCard />)
+    const first = screen.getByRole("button", { name: "Edit Claude Desktop" })
+    first.focus()
+    await fireEvent.click(first, { detail: 0 })
+    const next = screen.getByRole("button", { name: "Edit Work laptop" })
+    next.focus()
+    await new Promise(requestAnimationFrame)
+    expect(next).toHaveFocus()
+  })
+
   it("preserves an inline edit during a background query failure", async () => {
     const { setGrants } = setup()
     setGrants({ data: { grants: [grant] } })
@@ -342,5 +395,179 @@ describe("Apps connected to your memory: chat apps (DITTO-2804)", () => {
       screen.queryByRole("button", { name: "Chat apps for Cursor" })
     ).toBeNull()
     expect(screen.getByText(/Reads 1 chat apps/)).toBeInTheDocument()
+  })
+})
+
+describe("connection edit ownership", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it.each(["keyboard", "moved", "pointer"])(
+    "restores dropped focus only after a successful keyboard save (%s)",
+    async (action) => {
+      const { setGrants } = setup()
+      setGrants({
+        data: {
+          grants: [
+            { ...grant, scope: "mcp:read" },
+            { ...grant, scope: "mcp:read", id: "second", name: "Work laptop" },
+          ],
+        },
+      })
+      const saved = Promise.withResolvers<void>()
+      mocks.update.mockReturnValueOnce(saved.promise)
+      render(() => <AgentConnectionsCard />)
+      const edit = () =>
+        screen.getByRole("button", { name: "Edit Work laptop" })
+      await fireEvent.click(edit(), { detail: 1 })
+      const save = screen.getByRole("button", { name: "Save" })
+      save.focus()
+      await fireEvent.click(save, { detail: action === "pointer" ? 1 : 0 })
+      const first = screen.getByRole("button", { name: "Edit Claude Desktop" })
+      if (action === "moved") first.focus()
+      await new Promise(requestAnimationFrame)
+      expect(save).toBeInTheDocument()
+      saved.resolve()
+      await saved.promise
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(save).not.toBeInTheDocument()
+      if (action === "keyboard") expect(edit()).toHaveFocus()
+      if (action === "moved") expect(first).toHaveFocus()
+      if (action === "pointer") expect(edit()).not.toHaveFocus()
+    }
+  )
+
+  it.each(["switch", "reopen", "continue"])(
+    "preserves the new draft after a late save (%s)",
+    async (action) => {
+      const { setGrants } = setup()
+      setGrants({
+        data: {
+          grants: [
+            { ...grant, scope: "mcp:read" },
+            { ...grant, scope: "mcp:read", id: "second", name: "Editor" },
+          ],
+        },
+      })
+      const created = Promise.withResolvers<{ id: string }>()
+      const saved = Promise.withResolvers<void>()
+      mocks.create.mockReturnValueOnce(created.promise)
+      mocks.update.mockReturnValueOnce(saved.promise)
+      render(() => <AgentConnectionsCard />)
+      const click = async (name: string) => {
+        await fireEvent.click(screen.getByRole("button", { name }))
+        flush()
+      }
+      const typeName = async (value: string) => {
+        await fireEvent.input(screen.getByLabelText("Connection name"), {
+          target: { value },
+        })
+        flush()
+      }
+      await click("Edit Claude Desktop")
+      await typeName("  First draft  ")
+      await click("Agent picker")
+      await click("Save")
+      expect(mocks.create).toHaveBeenCalledWith({ name: "Research" })
+      if (action === "reopen") await click("Cancel")
+      if (action !== "continue")
+        await click(action === "switch" ? "Edit Editor" : "Edit Claude Desktop")
+      await typeName("New draft")
+      created.resolve({ id: "created" })
+      await created.promise
+      expect.soft(mocks.update).toHaveBeenCalledExactlyOnceWith({
+        grantId: grant.id,
+        input: { name: "First draft", agentId: "created" },
+      })
+      saved.resolve()
+      await saved.promise
+      flush()
+      expect(screen.queryByLabelText("Connection name")).toHaveValue(
+        "New draft"
+      )
+      if (action === "continue") {
+        await click("Save")
+        expect(mocks.create).toHaveBeenCalledTimes(1)
+        expect(mocks.update).toHaveBeenLastCalledWith({
+          grantId: grant.id,
+          input: { name: "New draft", agentId: "created" },
+        })
+      }
+    }
+  )
+
+  it.each(["creation", "update", "reopen", "account"])(
+    "retries only unfinished work for the same connection draft (%s)",
+    async (scenario) => {
+      mocks.create.mockReset()
+      const { setGrants, setUid } = setup()
+      setGrants({ data: { grants: [{ ...grant, scope: "mcp:read" }] } })
+      const created = Promise.withResolvers<{ id: string }>()
+      const saved = Promise.withResolvers<void>()
+      mocks.create.mockReturnValueOnce(created.promise)
+      if (scenario !== "account")
+        mocks.create.mockResolvedValueOnce({ id: "second" })
+      if (scenario !== "creation" && scenario !== "account")
+        mocks.update.mockReturnValueOnce(saved.promise)
+      render(() => <AgentConnectionsCard />)
+      const click = async (name: string) => {
+        await fireEvent.click(screen.getByRole("button", { name }))
+        flush()
+      }
+      await click("Edit Claude Desktop")
+      await click("Agent picker")
+      await click("Save")
+      if (scenario === "account") setUid("user-2")
+      if (scenario === "creation") created.reject(failed.error)
+      else created.resolve({ id: "first" })
+      await created.promise.catch(() => {})
+      flush()
+      if (scenario === "account") {
+        expect(mocks.update).not.toHaveBeenCalled()
+        expect(screen.queryByLabelText("Connection name")).toBeNull()
+        return
+      }
+      if (scenario !== "creation") {
+        expect(mocks.update).toHaveBeenCalledOnce()
+        if (scenario === "reopen") {
+          await click("Cancel")
+          await click("Edit Claude Desktop")
+          await click("Agent picker")
+        }
+        saved.reject(failed.error)
+        await saved.promise.catch(() => {})
+        flush()
+      }
+      await click("Save")
+      expect(mocks.create).toHaveBeenCalledTimes(scenario === "update" ? 1 : 2)
+      expect(mocks.update).toHaveBeenLastCalledWith({
+        grantId: grant.id,
+        input: {
+          name: grant.name,
+          agentId: scenario === "update" ? "first" : "second",
+        },
+      })
+    }
+  )
+
+  it("retains a new picker choice made while updating the same row", async () => {
+    const { setGrants } = setup()
+    setGrants({ data: { grants: [{ ...grant, scope: "mcp:read" }] } })
+    const saved = Promise.withResolvers<void>()
+    mocks.update.mockReturnValueOnce(saved.promise)
+    mocks.create.mockResolvedValueOnce({ id: "created" })
+    render(() => <AgentConnectionsCard />)
+    const click = async (name: string) => {
+      await fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+    }
+    await click("Edit Claude Desktop")
+    await click("Save")
+    await click("Agent picker")
+    saved.resolve()
+    await saved.promise
+    flush()
+    await click("Save")
+    expect(mocks.create).toHaveBeenCalledWith({ name: "Research" })
   })
 })
