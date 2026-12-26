@@ -25,6 +25,7 @@ import {
 } from "@/lib/restoreFocusIfDropped"
 import {
   APP_LABELS,
+  followAppHistory,
   isOtherAppsContainer,
   setSidebarDrill,
   sidebarAppDisplayName,
@@ -896,6 +897,8 @@ export default function ChatAppsSection(props: {
                               return
                             }
                             if (longPress.consumeSuppressedClick(event)) return
+                            if (entry().kind === "messaging")
+                              followAppHistory(event, entry().provider)
                             openEntry(
                               entry(),
                               event.currentTarget instanceof HTMLElement

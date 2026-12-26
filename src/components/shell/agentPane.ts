@@ -247,7 +247,7 @@ export function isCodingClient(agent: ChatAgent): boolean {
 
 export type SidebarDrill =
   | { kind: "agent"; agent: ChatAgent }
-  | { kind: "app"; provider: string }
+  | { kind: "app"; provider: string; fromSearch?: boolean }
   // Desktop only: chats from a service signed in on this computer.
   | { kind: "local"; service: LocalService }
 
@@ -258,6 +258,37 @@ export const sidebarDrill = drill
 export const setSidebarDrill = (next: SidebarDrill | null): void => {
   setDrill(next)
 }
+// A phone sheet normally returns focus to its opener. When a keyboard user
+// drills into an app, continue into the new list instead.
+export function followAppHistory(event: MouseEvent, provider: string): void {
+  const button = event.currentTarget
+  if (
+    event.detail !== 0 ||
+    !(button instanceof HTMLElement) ||
+    document.activeElement !== button
+  )
+    return
+  const home = button.closest(".is-mobile-home")
+  const pane = home ?? button.closest(".bot-sidebar")
+  if (!pane) return
+  const opener = home?.querySelector(
+    button.closest(".mobile-home-search")
+      ? ".mobile-home__search"
+      : ".launcher__trigger"
+  )
+  scheduleRestoreFocusIfDropped(
+    () => {
+      const current = sidebarDrill()
+      if (current?.kind !== "app" || current.provider !== provider) return
+      const back = pane.querySelector<HTMLButtonElement>(
+        ".bot-sidebar .bot-threads__back"
+      )
+      if (back?.isConnected && !back.closest("[hidden], [inert]")) return back
+    },
+    { extraDropped: (active) => active === opener }
+  )
+}
+
 // An agent belongs to the space that listed it. Left open across a space
 // switch, its drill kept the pane on the old space's agent (asking the new
 // space for that agent's chats) instead of the new space's agents, until a
