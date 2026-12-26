@@ -17894,6 +17894,10 @@
       "hash": "98715e5663078b64",
       "source": "Every model id your harness sent, with what Ditto ran. Map any of them to a different model, e.g. route the Haiku classifier calls to a cheaper model."
     },
+    "Every other Google service is connected.": {
+      "hash": "5821ce374fbf2054",
+      "source": "Every other Google service is connected."
+    },
     "Expired": {
       "hash": "424a2551d356754c",
       "source": "Expired"
@@ -40742,6 +40746,10 @@
       "hash": "25ef5873767fbd8c",
       "source": "{{service}} on this Mac"
     },
+    "{{service}}: {{reason}}": {
+      "hash": "4254dd4c9804f2a8",
+      "source": "{{service}}: {{reason}}"
+    },
     "A browser for this account that Ditto Code can also use. Its sign-ins are kept apart from other accounts.": {
       "hash": "9cba5fe6ec864290",
       "source": "A browser for this account that Ditto Code can also use. Its sign-ins are kept apart from other accounts."
@@ -44374,6 +44382,10 @@
       "hash": "c7edf14e5e5b9782",
       "source": "Review the selected permissions, then try again."
     },
+    "Review the services that need it. Your other Google connections keep working.": {
+      "hash": "0da2749539304162",
+      "source": "Review the services that need it. Your other Google connections keep working."
+    },
     "Room for your next idea.": {
       "hash": "43c40873dca26279",
       "source": "Room for your next idea."
@@ -45789,6 +45801,10 @@
     "{{account}}, current account": {
       "hash": "86d0436f71302f8e",
       "source": "{{account}}, current account"
+    },
+    "{{account}}: {{reason}}": {
+      "hash": "80b0e4a36a111a26",
+      "source": "{{account}}: {{reason}}"
     },
     "Choose an account from the sidebar": {
       "hash": "c25e27ecf4bcf5c6",
@@ -50829,6 +50845,10 @@
     "Needs review": {
       "source": "Needs review",
       "hash": "07297fa94a997d0f"
+    },
+    "Needs review: {{services}}.": {
+      "hash": "16fd7249e6370b4f",
+      "source": "Needs review: {{services}}."
     },
     "New host": {
       "source": "New host",
@@ -57786,6 +57806,10 @@
       "hash": "ff2b8855e60624a4",
       "source": "Sign-in timed out. Try again."
     },
+    "Sign-in was rejected.": {
+      "hash": "6a3c0d5802ba9204",
+      "source": "Sign-in was rejected."
+    },
     "Signature request declined in your wallet. Try again when you're ready.": {
       "hash": "b149a8a8b5c5941f",
       "source": "Signature request declined in your wallet. Try again when you're ready."
@@ -60405,6 +60429,10 @@
     "Review Google Messages actions in chat": {
       "hash": "f9668f322c5aaa9f",
       "source": "Review Google Messages actions in chat"
+    },
+    "Review Google Workspace": {
+      "hash": "a415bd307130171f",
+      "source": "Review Google Workspace"
     },
     "Say “Hey Ditto” to begin": {
       "hash": "d2b313684b4a0a3e",

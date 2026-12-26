@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   Show,
@@ -40,6 +41,8 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
+import { connectionAccountName } from "./ConnectionAccountIdentity"
+import { appConnectionIssue, connectionIssue } from "./connectionIssue"
 import {
   GOOGLE_SUPER_SLUG,
   GOOGLE_WORKSPACE_SLUGS,
@@ -116,6 +119,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
   onOpenChange: (open: boolean) => void
   /** Fired once per run that connected at least one Google service. */
   onConnected?: () => void
+  /** Open one service's account manager, to reconnect or remove an account. */
+  onReview: (slug: string) => void
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -123,6 +128,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const connect = useConnectComposioApp()
+  const reviewHeadingId = createUniqueId()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
   // popup, not this one. Mirror it into a signal and follow its updates.
@@ -215,11 +221,23 @@ export const GoogleWorkspaceBundleDialog: Component<{
     }
   })
 
+  // Connecting one of these again would add a second account beside the broken
+  // one, so they are reviewed in their own account manager and are not offered
+  // in the lists below.
+  const reviewApps = createMemo(() =>
+    props.bundle
+      .summary()
+      .attentionApps.filter((app) => app.connections.length > 0)
+  )
+  const otherApps = createMemo(() => {
+    const review = new Set(reviewApps().map((app) => app.slug))
+    return props.bundle.summary().apps.filter((app) => !review.has(app.slug))
+  })
   const superApp = createMemo(() =>
-    props.bundle.summary().apps.find((app) => app.slug === GOOGLE_SUPER_SLUG)
+    otherApps().find((app) => app.slug === GOOGLE_SUPER_SLUG)
   )
   const apps = createMemo(() =>
-    props.bundle.summary().apps.filter((app) => app.slug !== GOOGLE_SUPER_SLUG)
+    otherApps().filter((app) => app.slug !== GOOGLE_SUPER_SLUG)
   )
   const hasIndividual = () =>
     apps().some((app) => app.connectionStatus === "connected")
@@ -381,13 +399,28 @@ export const GoogleWorkspaceBundleDialog: Component<{
       <DialogContent class="max-h-[min(48rem,calc(100dvh-2rem))] overflow-y-auto sm:max-w-2xl">
         <DialogHeader class="pr-8">
           <DialogTitle>
-            <T>Connect Google Workspace</T>
+            <Show
+              when={reviewApps().length > 0}
+              fallback={<T>Connect Google Workspace</T>}
+            >
+              <T>Review Google Workspace</T>
+            </Show>
           </DialogTitle>
           <DialogDescription class="text-pretty">
-            <T>
-              Connecting is optional. Review the permissions in Google before
-              granting access.
-            </T>
+            <Show
+              when={reviewApps().length > 0}
+              fallback={
+                <T>
+                  Connecting is optional. Review the permissions in Google
+                  before granting access.
+                </T>
+              }
+            >
+              <T>
+                Review the services that need it. Your other Google connections
+                keep working.
+              </T>
+            </Show>
           </DialogDescription>
         </DialogHeader>
 
@@ -419,6 +452,24 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             }
           >
+            <Show when={reviewApps().length > 0}>
+              <section class="space-y-2" aria-labelledby={reviewHeadingId}>
+                <h3 id={reviewHeadingId} class="font-medium">
+                  <T>Needs attention</T>
+                </h3>
+                <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                  <For each={reviewApps()}>
+                    {(app) => (
+                      <GoogleServiceReviewRow
+                        app={app}
+                        disabled={running()}
+                        onReview={() => props.onReview(app.slug)}
+                      />
+                    )}
+                  </For>
+                </div>
+              </section>
+            </Show>
             <Show
               when={
                 superApp() &&
@@ -509,7 +560,14 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 <p class="text-xs text-muted-foreground" aria-live="polite">
                   <Show
                     when={connectable().length > 0}
-                    fallback={<T>Every Google service is connected.</T>}
+                    fallback={
+                      <Show
+                        when={reviewApps().length > 0}
+                        fallback={<T>Every Google service is connected.</T>}
+                      >
+                        <T>Every other Google service is connected.</T>
+                      </Show>
+                    }
                   >
                     <Plural
                       n={selectedApps().length}
@@ -579,7 +637,11 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 </Button>
               </Show>
               <Show
-                when={running() || selectedApps().length > 0 || !superApp()}
+                when={
+                  running() ||
+                  selectedApps().length > 0 ||
+                  (!superApp() && reviewApps().length === 0)
+                }
               >
                 <Button
                   type="button"
@@ -609,6 +671,70 @@ export const GoogleWorkspaceBundleDialog: Component<{
         </Show>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A service whose account needs review: which account, and what is wrong. */
+const GoogleServiceReviewRow: Component<{
+  app: ComposioApp
+  disabled: boolean
+  onReview: () => void
+}> = (props) => {
+  const t = useT()
+  const issues = createMemo(() => {
+    const broken = props.app.connections
+      .map((connection, index) => ({
+        // The names the account manager uses; it keeps emails behind a reveal.
+        account: connectionAccountName(
+          connection,
+          index > 0
+            ? t(msg("{{app}} account {{number}}"), {
+                app: props.app.name,
+                number: index + 1,
+              })
+            : props.app.connections.length > 1
+              ? t(msg("{{app}} account"), { app: props.app.name })
+              : ""
+        ),
+        reason: connectionIssue(connection, t),
+      }))
+      .filter((issue) => issue.reason)
+      .map(({ account, reason }) =>
+        account
+          ? t(msg("{{account}}: {{reason}}"), { account, reason })
+          : reason
+      )
+    return broken.length > 0
+      ? [...new Set(broken)]
+      : [appConnectionIssue(props.app, t)]
+  })
+
+  return (
+    <div class="flex items-center gap-3 p-3">
+      <AppIcon url={props.app.iconUrl} alt="" class="h-9 w-9 shrink-0" />
+      <div class="min-w-0 flex-1">
+        <span class="block text-sm font-medium text-foreground">
+          {props.app.name}
+        </span>
+        <For each={issues()}>
+          {(issue) => (
+            <span class="block text-xs text-destructive [overflow-wrap:anywhere]">
+              {issue}
+            </span>
+          )}
+        </For>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        class="min-h-11 shrink-0"
+        disabled={props.disabled}
+        aria-label={t(msg("Review {{name}}"), { name: props.app.name })}
+        onClick={() => props.onReview()}
+      >
+        <T>Review</T>
+      </Button>
+    </div>
   )
 }
 

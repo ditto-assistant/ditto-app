@@ -236,6 +236,7 @@ vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
       apps: state.workspaceConnected.map((slug) => ({ slug })),
       accounts: [],
       connectedSlugs: state.workspaceConnected,
+      attentionApps: [],
       needsAttention: false,
     }),
     isError: () => false,

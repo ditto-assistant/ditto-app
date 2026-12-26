@@ -3318,6 +3318,44 @@ describe("AppCatalog", () => {
     expect(mocks.attentionOptions?.().category ?? "").toBe("")
   })
 
+  it("opens the account manager for an app another surface asks to manage", () => {
+    mocks.catalogApps = []
+    const onClose = vi.fn()
+    const [app, setApp] = createSignal<ComposioApp | undefined>()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        manageApp={app()}
+        onCloseManageApp={() => {
+          onClose()
+          setApp(undefined)
+        }}
+      />
+    ))
+    flush()
+    expect(onClose).not.toHaveBeenCalled()
+    setApp(issueApp())
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Manage Slack accounts" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Reconnect/ })).toBeEnabled()
+
+    // The manager follows the caller's data once the account works again.
+    setApp({
+      ...issueApp("ACTIVE"),
+      connectionStatus: "connected",
+    })
+    flush()
+    expect(screen.queryByRole("button", { name: /Reconnect/ })).toBeNull()
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    flush()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ["EXPIRED", "Sign-in expired."],
     ["REVOKED", "Access was revoked."],
