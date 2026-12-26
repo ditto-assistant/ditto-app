@@ -1952,6 +1952,29 @@ describe("Shell desktop sidebar", () => {
     expect(mocks.openNewChat).not.toHaveBeenCalled()
   })
 
+  const findThisChatHotkey = () =>
+    mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "F" && shortcut.mod && !shortcut.shift
+    })
+
+  it("disables Mod+F while the mobile agents home covers the chat", async () => {
+    setIsDesktop(false)
+    flush()
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "chat-1"
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const options = findThisChatHotkey()?.[2] as () => { enabled: boolean }
+    expect(options().enabled).toBe(true)
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const drawer = await screen.findByRole("dialog", { name: "App menu" })
+    expect(options().enabled).toBe(false)
+    await fireEvent.keyDown(drawer, { key: "Escape" })
+    await waitFor(() => expect(options().enabled).toBe(true))
+  })
+
   it("opens this chat's search with Mod+F instead of a top-bar button", async () => {
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "chat-1"
@@ -1960,12 +1983,7 @@ describe("Shell desktop sidebar", () => {
       screen.queryByRole("button", { name: "Search this chat" })
     ).toBeNull()
 
-    const thisChatHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
-      const shortcut = (
-        binding as () => { key: string; mod?: boolean; shift?: boolean }
-      )()
-      return shortcut.key === "F" && shortcut.mod && !shortcut.shift
-    })
+    const thisChatHotkey = findThisChatHotkey()
     expect(thisChatHotkey).toBeDefined()
     const options = thisChatHotkey?.[2] as () => {
       enabled: boolean
