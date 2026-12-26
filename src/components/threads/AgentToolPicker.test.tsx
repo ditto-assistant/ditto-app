@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { AgentToolsResponse } from "@/api/agentTools"
-import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
+import {
+  type AgentToolMode,
+  AgentToolPicker,
+} from "@/components/threads/AgentToolPicker"
 
 const memberCatalog: AgentToolsResponse = {
   workspaceKind: "company",
@@ -19,6 +23,49 @@ const memberCatalog: AgentToolsResponse = {
     },
   ],
 }
+
+describe("Tool access keyboard navigation", () => {
+  it.each([
+    ["ArrowLeft", "ArrowRight"],
+    ["ArrowDown", "ArrowUp"],
+    ["Home", "End"],
+  ])(
+    "moves focus and selection with %s and %s without resetting the subset",
+    (first, second) => {
+      const [mode, setMode] = createSignal<AgentToolMode>("custom")
+      const selected = vi.fn()
+      render(() => (
+        <AgentToolPicker
+          catalog={memberCatalog}
+          loading={false}
+          error={false}
+          mode={mode()}
+          selected={["search_web"]}
+          onModeChange={setMode}
+          onSelectedChange={selected}
+        />
+      ))
+      const all = screen.getByRole("radio", { name: /All tools/ })
+      const limited = screen.getByRole("radio", { name: /Limited access/ })
+      limited.focus()
+      expect.soft(all.tabIndex).toBe(-1)
+      expect(limited.tabIndex).toBe(0)
+      fireEvent.keyDown(limited, { key: first })
+      flush()
+      expect(all).toHaveFocus()
+      expect(all).toHaveAttribute("aria-checked", "true")
+      expect(all.tabIndex).toBe(0)
+      expect(limited.tabIndex).toBe(-1)
+      fireEvent.keyDown(all, { key: second })
+      flush()
+      expect(limited).toHaveFocus()
+      expect(limited).toHaveAttribute("aria-checked", "true")
+      expect(all.tabIndex).toBe(-1)
+      expect(limited.tabIndex).toBe(0)
+      expect(selected).not.toHaveBeenCalled()
+    }
+  )
+})
 
 describe("AgentToolPicker company MCP access", () => {
   it("lets a partner select a catalogued partner tool", async () => {

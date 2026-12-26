@@ -15,13 +15,24 @@ vi.mock("@/i18n", () => ({
   T: (props: { children: unknown }) => props.children,
 }))
 
+const lookedUpOwners = vi.hoisted(() => vi.fn())
+
 vi.mock("@/hooks/useChatAgents", () => ({
+  useArtifactOwnerAgents: (ids: () => readonly string[]) => ({
+    isSuccess: true,
+    get data() {
+      lookedUpOwners(ids())
+      return ids().includes("agent-old")
+        ? [{ id: "agent-old", name: "Archived Bot", status: "archived" }]
+        : []
+    },
+  }),
   useChatAgents: () => ({
     isSuccess: true,
     isPending: false,
     data: {
       agents: [
-        { id: "main", kind: "main", name: "Ditto", status: "active" },
+        { id: "main", kind: "main", name: "Main Agent", status: "active" },
         {
           id: "agent-triage",
           kind: "chat",
@@ -170,7 +181,7 @@ describe("WorkflowOwnershipFields", () => {
     })
   })
 
-  it("normalizes space main agent IDs to the Main Agent option without adding a duplicate raw entry", () => {
+  it("normalizes space main agent IDs to the Ditto option without adding a duplicate raw entry", () => {
     render(() => (
       <WorkflowOwnershipFields
         owner={{ agentId: "main:app_team_u1", agentUserId: "u1" }}
@@ -186,6 +197,30 @@ describe("WorkflowOwnershipFields", () => {
     expect(ownerSelect.value).toBe("main")
     const values = [...ownerSelect.options].map((o) => o.value)
     expect(values).toEqual(["main", "agent-triage"])
+  })
+
+  it.each([
+    ["agent-old", "Archived Bot"],
+    ["agent-gone", "agent-gone"],
+  ])("keeps an owner that is no longer listed: %s as %s", (agentId, label) => {
+    render(() => (
+      <WorkflowOwnershipFields
+        owner={{ agentId, agentUserId: "" }}
+        onChangeOwner={vi.fn()}
+        onChangeRouting={vi.fn()}
+      />
+    ))
+
+    const ownerSelect = screen.getByTestId(
+      "workflow-owner-select"
+    ) as HTMLSelectElement
+    expect(ownerSelect.value).toBe(agentId)
+    expect([...ownerSelect.options].map((o) => o.textContent)).toEqual([
+      "Ditto",
+      "Inbox Triage",
+      label,
+    ])
+    expect(lookedUpOwners).toHaveBeenLastCalledWith([agentId])
   })
 
   it("sets when a workflow interrupts and keeps it through other edits", () => {
