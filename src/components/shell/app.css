@@ -19041,7 +19041,8 @@ html.dark
   outline-offset: 2px;
 }
 
-.personalization-settings .interface-segment:disabled {
+.personalization-settings .interface-segment:disabled,
+.personalization-settings .interface-segment[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.58;
 }

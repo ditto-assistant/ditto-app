@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -18,7 +18,8 @@ vi.mock("./InstructionExtensionsSection", () => ({
 const mocks = vi.hoisted(() => ({
   locale: "en",
   reducedMotion: false,
-  enterKeyPending: false,
+  enterKeyPending: (): boolean => false,
+  remoteControlPending: (): boolean => false,
   promptAutocompleteAvailable: false,
   promptAutocompleteEnabled: true,
   promptAutocompleteReady: true,
@@ -105,7 +106,7 @@ vi.mock("@/hooks/useUser", () => ({
   useUserPreferences: () => ({
     mutate: mocks.savePreferences,
     get isPending() {
-      return mocks.enterKeyPending
+      return mocks.enterKeyPending()
     },
   }),
 }))
@@ -136,7 +137,7 @@ vi.mock("@/hooks/useRemoteControlDeliveryPreference", () => ({
   useRemoteControlDeliveryPreference: () => ({
     mode: () => mocks.remoteControlMode,
     ready: () => mocks.remoteControlReady,
-    isPending: () => false,
+    isPending: () => mocks.remoteControlPending(),
     setMode: mocks.setRemoteControlMode,
   }),
 }))
@@ -166,7 +167,8 @@ describe("PreferencesTabContent", () => {
     flush()
     mocks.locale = "en"
     mocks.reducedMotion = false
-    mocks.enterKeyPending = false
+    mocks.enterKeyPending = () => false
+    mocks.remoteControlPending = () => false
     mocks.promptAutocompleteAvailable = false
     mocks.promptAutocompleteEnabled = true
     mocks.promptAutocompleteReady = true
@@ -384,10 +386,66 @@ describe("PreferencesTabContent", () => {
   })
 
   it("does not announce a completed Enter change during a save", () => {
-    mocks.enterKeyPending = true
+    mocks.enterKeyPending = () => true
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(screen.getByRole("status")).not.toHaveTextContent(/changed/i)
   })
+
+  it.each([
+    [
+      "Enter sends",
+      "Enter starts a line",
+      "enterKeyPending",
+      "savePreferences",
+    ],
+    [
+      "Send normally",
+      "Send now",
+      "remoteControlPending",
+      "setRemoteControlMode",
+    ],
+  ] as const)(
+    "keeps focus on %s group choices and blocks repeated saves while pending",
+    async (first, second, pendingKey, saveKey) => {
+      const [pending, setPending] = createSignal(false)
+      mocks[pendingKey] = pending
+      const save = Promise.withResolvers<void>()
+      mocks[saveKey].mockImplementation(() => {
+        setPending(true)
+        return save.promise
+      })
+      render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+      const initial = screen.getByRole("radio", { name: first })
+      const target = screen.getByRole("radio", { name: second })
+      initial.focus()
+      await fireEvent.keyDown(initial, { key: "ArrowRight" })
+      flush()
+      const status = screen.getByRole("status")
+      expect(status).toHaveAttribute("aria-live", "polite")
+      expect(status).toHaveTextContent("Saving…")
+      // Native disabled would blur the radio in a browser.
+      expect.soft(target).toBeEnabled()
+      expect.soft(target).toHaveAttribute("aria-disabled", "true")
+      expect.soft(target).toHaveFocus()
+      await fireEvent.keyDown(target, { key: "ArrowLeft" })
+      await fireEvent.click(initial)
+      expect.soft(mocks[saveKey]).toHaveBeenCalledOnce()
+      expect.soft(target).toHaveFocus()
+
+      // A user can Tab away before the response arrives.
+      const elsewhere = screen.getByLabelText("App language")
+      elsewhere.focus()
+      save.resolve()
+      await save.promise
+      setPending(false)
+      flush()
+      expect(status).not.toHaveTextContent("Saving…")
+      expect(elsewhere).toHaveFocus()
+      expect(target).not.toHaveAttribute("aria-disabled", "true")
+      await fireEvent.click(target)
+      expect(mocks[saveKey]).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it("keeps the confirmed Enter behavior after a rejected save", async () => {
     const save = Promise.withResolvers<never>()
