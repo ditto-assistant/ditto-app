@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to your agents with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Restore focus after closing chat history",
+          "description": "When you return from chat history to your agents, keyboard focus now returns to the agent list so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}
