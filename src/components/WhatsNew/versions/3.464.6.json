@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reduce Android location access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Ditto no longer requests location permission",
+          "description": "Ditto does not use your device’s location, so the Android app no longer requests coarse or precise location access."
+        }
+      ]
+    }
+  ]
+}
