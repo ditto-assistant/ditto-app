@@ -163,6 +163,25 @@ export default function ChatAppsSection(props: {
     setEditing(false)
   }
 
+  const restoreEditButton = () =>
+    scheduleRestoreFocusIfDropped(() =>
+      sectionRef?.querySelector<HTMLButtonElement>(".bot-apps-head__btn")
+    )
+
+  // Each edit control is replaced on activation. Follow the keyboard press
+  // into the new mode unless focus has already moved elsewhere.
+  const toggleEditing = (event: MouseEvent): void => {
+    const follow =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    if (editing()) {
+      exitEditing()
+      if (follow) restoreEditButton()
+    } else {
+      setEditing(true)
+      if (follow) scheduleRestoreFocusIfDropped(() => doneRef)
+    }
+  }
+
   onCleanup(() => {
     longPress.dispose()
     cancelActiveDrag()
@@ -562,9 +581,7 @@ export default function ChatAppsSection(props: {
         register(() => {
           if (draggingKey() !== null) return
           exitEditing()
-          scheduleRestoreFocusIfDropped(() =>
-            sectionRef?.querySelector<HTMLButtonElement>(".bot-apps-head__btn")
-          )
+          restoreEditButton()
         })
         return () => register(undefined)
       }
@@ -572,7 +589,9 @@ export default function ChatAppsSection(props: {
         if (event.key !== "Escape") return
         if (draggingKey() !== null) return
         event.preventDefault()
+        const inEditor = sectionRef?.contains(document.activeElement)
         exitEditing()
+        if (inEditor) restoreEditButton()
       }
       window.addEventListener("keydown", onWindowKeyDown)
       return () => {
@@ -655,7 +674,7 @@ export default function ChatAppsSection(props: {
                 aria-label={t(msg("Show {{count}} hidden apps"), {
                   count: hiddenEntries().length,
                 })}
-                onClick={() => setEditing(true)}
+                onClick={toggleEditing}
               >
                 {t(msg("{{count}} hidden"), { count: hiddenEntries().length })}
               </button>
@@ -675,7 +694,7 @@ export default function ChatAppsSection(props: {
                     aria-expanded="false"
                     aria-label={t(msg("Edit apps"))}
                     title={props.mobile ? t(msg("Edit apps")) : undefined}
-                    onClick={() => setEditing(true)}
+                    onClick={toggleEditing}
                   >
                     <SlidersHorizontal size={14} aria-hidden="true" />
                   </TooltipTrigger>
@@ -691,7 +710,7 @@ export default function ChatAppsSection(props: {
                 class="bot-apps-head__done"
                 data-testid="apps-edit-toggle"
                 aria-expanded="true"
-                onClick={() => exitEditing()}
+                onClick={toggleEditing}
               >
                 <T>Done</T>
               </button>
@@ -710,7 +729,7 @@ export default function ChatAppsSection(props: {
                 <button
                   type="button"
                   class="bot-apps-empty__show"
-                  onClick={() => setEditing(true)}
+                  onClick={toggleEditing}
                 >
                   <T>Manage</T>
                 </button>
