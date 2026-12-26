@@ -85553,6 +85553,42 @@
     "Stay focused while preferences save": {
       "hash": "62f682bd8f66dd4b",
       "source": "Stay focused while preferences save"
+    },
+    "Find and open agents more easily": {
+      "source": "Find and open agents more easily",
+      "hash": "3efd3170439e7a09"
+    },
+    "Get more results in mobile agent search": {
+      "source": "Get more results in mobile agent search",
+      "hash": "6102b5f659837bfd"
+    },
+    "Keep subject edits with the right memory": {
+      "source": "Keep subject edits with the right memory",
+      "hash": "8e75e8d8e9c26b6e"
+    },
+    "Keep unsaved edits separate when switching subjects": {
+      "source": "Keep unsaved edits separate when switching subjects",
+      "hash": "a97683e5eb25d4c6"
+    },
+    "Mobile search offers more agent results before showing an empty state, and screen readers announce full unread counts. If loading the agent directory fails, you can retry; keyboard focus returns to the results when the retry succeeds.": {
+      "source": "Mobile search offers more agent results before showing an empty state, and screen readers announce full unread counts. If loading the agent directory fails, you can retry; keyboard focus returns to the results when the retry succeeds.",
+      "hash": "51b7c1695d76efd6"
+    },
+    "When you move to another memory subject, unsaved changes stay with the subject you were editing instead of appearing on the newly selected one.": {
+      "source": "When you move to another memory subject, unsaved changes stay with the subject you were editing instead of appearing on the newly selected one.",
+      "hash": "56379973e234e8c5"
+    },
+    "Keep About You edits safe while saving": {
+      "hash": "2b4aab58137e8256",
+      "source": "Keep About You edits safe while saving"
+    },
+    "Protect corrections made during a save": {
+      "hash": "0bf4ec68b68ee099",
+      "source": "Protect corrections made during a save"
+    },
+    "You can keep editing About You facts while a save is in progress, and your newer corrections stay intact. If saving fails, your new fact inputs stay available to edit and try again.": {
+      "hash": "ea4b6826f73323fd",
+      "source": "You can keep editing About You facts while a save is in progress, and your newer corrections stay intact. If saving fails, your new fact inputs stay available to edit and try again."
     }
   }
 }
