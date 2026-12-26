@@ -4,6 +4,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   emptyRunTone,
   findNextSteps,
   findSavedFiles,
@@ -35,6 +36,7 @@ import {
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
+import { AddCreditsAction } from "./AddCreditsAction"
 import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunUnavailable } from "./RunUnavailable"
 import { RunQuestionForm } from "./RunQuestionForm"
@@ -196,6 +198,10 @@ export const InlineRunStatus: Component<{
   const reconnect = () => {
     const f = failure()
     return f && reconnectTarget(f)
+  }
+  const needsCredits = () => {
+    const f = failure()
+    return !!f && addCreditsFixes(f)
   }
 
   // A run this account can't read (deleted, another account's, or failing to
@@ -399,6 +405,9 @@ export const InlineRunStatus: Component<{
           <span class="flex shrink-0 items-center gap-2">
             <Show when={reconnect()}>
               {(target) => <ReconnectAppAction target={target()} />}
+            </Show>
+            <Show when={needsCredits()}>
+              <AddCreditsAction />
             </Show>
             <Show when={empty() && !quietEmpty()}>
               <SecondaryAction onClick={fix}>

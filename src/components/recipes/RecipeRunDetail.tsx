@@ -79,6 +79,7 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -94,6 +95,7 @@ import {
 } from "./RecipeCanvas"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   elapsedMs,
   emptyRunTone,
   findNextSteps,
@@ -926,47 +928,67 @@ export const RecipeRunDetail: Component<{
                     </Show>
                   </p>
                   <Show
-                    when={runAgainFixes(f())}
+                    when={addCreditsFixes(f())}
                     fallback={
                       <Show
-                        when={reconnectTarget(f())}
+                        when={runAgainFixes(f())}
                         fallback={
-                          <Show when={props.onBack}>
-                            <ActionRow class="mt-3">
-                              <PrimaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </PrimaryAction>
-                            </ActionRow>
+                          <Show
+                            when={reconnectTarget(f())}
+                            fallback={
+                              <Show when={props.onBack}>
+                                <ActionRow class="mt-3">
+                                  <PrimaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </PrimaryAction>
+                                </ActionRow>
+                              </Show>
+                            }
+                          >
+                            {(target) => (
+                              // Nothing in the workflow needs fixing: the app's
+                              // connection does.
+                              <ActionRow class="mt-3">
+                                <ReconnectAppAction target={target()} primary />
+                                <Show when={props.onBack}>
+                                  <SecondaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </SecondaryAction>
+                                </Show>
+                              </ActionRow>
+                            )}
                           </Show>
                         }
                       >
-                        {(target) => (
-                          // Nothing in the workflow needs fixing: the app's
-                          // connection does.
-                          <ActionRow class="mt-3">
-                            <ReconnectAppAction target={target()} primary />
-                            <Show when={props.onBack}>
-                              <SecondaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </SecondaryAction>
-                            </Show>
-                          </ActionRow>
-                        )}
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
+                            onClick={runAgain}
+                            disabled={rerun.isPending}
+                          >
+                            <T>Run again</T>
+                          </PrimaryAction>
+                          <Show when={props.onBack}>
+                            <SecondaryAction onClick={() => props.onBack?.()}>
+                              <T>Open workflow</T>
+                            </SecondaryAction>
+                          </Show>
+                        </ActionRow>
                       </Show>
                     }
                   >
+                    {/* The workflow is fine: the account can't pay for it. */}
                     <ActionRow class="mt-3">
-                      <PrimaryAction
+                      <AddCreditsAction primary />
+                      <SecondaryAction
                         onClick={runAgain}
                         disabled={rerun.isPending}
                       >
                         <T>Run again</T>
-                      </PrimaryAction>
-                      <Show when={props.onBack}>
-                        <SecondaryAction onClick={() => props.onBack?.()}>
-                          <T>Open workflow</T>
-                        </SecondaryAction>
-                      </Show>
+                      </SecondaryAction>
                     </ActionRow>
                   </Show>
                   <Show when={f().detail}>
