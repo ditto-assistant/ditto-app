@@ -61,8 +61,7 @@ export const AgentSharingSection: Component<{
     () => queryData(sharesQuery)?.invites ?? []
   )
 
-  const handleShare = async (event: SubmitEvent) => {
-    event.preventDefault()
+  const handleShare = async () => {
     const value = target().trim()
     const agentId = props.agentId
     if (!value || !agentId || shareMutation.isPending) return
@@ -129,18 +128,27 @@ export const AgentSharingSection: Component<{
           </div>
         </div>
 
-        <form onSubmit={handleShare} class="flex items-center gap-2">
+        {/* Sharing is independent of the surrounding Edit agent form. */}
+        <div class="flex items-center gap-2">
           <input
             type="text"
             value={target()}
             onInput={(e) => setTarget(e.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.isComposing) return
+              // IME confirmation can clear isComposing before keydown.
+              // Cancel implicit editor submission without sharing.
+              event.preventDefault()
+              if (event.keyCode !== 229) void handleShare()
+            }}
             placeholder={t(msg("@username or email"))}
             aria-label={t(msg("Person's @username or email"))}
             class={inputClass}
             disabled={shareMutation.isPending}
           />
           <Button
-            type="submit"
+            type="button"
+            onClick={() => void handleShare()}
             size="sm"
             disabled={!target().trim() || shareMutation.isPending}
             class="shrink-0 gap-1.5"
@@ -148,7 +156,7 @@ export const AgentSharingSection: Component<{
             <UserPlus class="size-3.5" />
             <T>Share</T>
           </Button>
-        </form>
+        </div>
 
         <Show when={shares().length > 0 || invites().length > 0}>
           <ul class="divide-y divide-border/60 rounded-lg border border-border/60 bg-background">
