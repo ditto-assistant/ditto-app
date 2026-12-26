@@ -1,5 +1,6 @@
 package ai.omniaura.ditto.wear
 
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -174,6 +175,15 @@ class DittoClientTest {
             Overview(listOf(Waiting("send_email", "To Sam"), Waiting("Sam", null))),
             runBlocking { client.overview() },
         )
+    }
+
+    @Test fun `an answer it cannot read is a failed request`() {
+        server.enqueue(MockResponse().setBody("<html>"))
+        server.enqueue(MockResponse().setBody("<html>"))
+        val asked = assertThrows(DittoException::class.java) { runBlocking { client.ask(Target(), "hi", "id").collect() } }
+        assertEquals(Problem.GENERIC, asked.problem)
+        val listed = assertThrows(DittoException::class.java) { runBlocking { client.agents(Space.Personal) } }
+        assertEquals(Problem.GENERIC, listed.problem)
     }
 
     @Test fun `reads a saved reply aloud`() {

@@ -26,7 +26,9 @@ class AskComplicationService : SuspendingComplicationDataSourceService() {
         val listen = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_LISTEN, true),
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_LISTEN, true)
+                .putExtra(MainActivity.EXTRA_KEY, (application as DittoWearApp).tileKey),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return when (type) {

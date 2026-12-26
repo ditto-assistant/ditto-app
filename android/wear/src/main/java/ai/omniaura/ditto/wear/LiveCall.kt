@@ -18,6 +18,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -47,7 +48,8 @@ interface CallAudio {
     val level: StateFlow<Float>
     var muted: Boolean
 
-    fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit)
+    /** [onLost] means another app took the microphone; [onFailed], that sound stopped working. */
+    fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit, onFailed: () -> Unit)
     fun play(sound: ByteArray)
     /** Drops everything not yet heard. */
     fun hush()
@@ -110,7 +112,11 @@ class LiveCall(
         _state.value = CallState(to)
         audio.muted = false
         try {
-            audio.start(::sendSound) { scope.launch { setMuted(true) } }
+            audio.start(
+                ::sendSound,
+                onLost = { scope.launch { setMuted(true) } },
+                onFailed = { scope.launch { if (_state.value != null) finish(Problem.GENERIC) } },
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Call audio failed to start: ${e.javaClass.simpleName}")
             finish(Problem.GENERIC)
@@ -215,7 +221,11 @@ class LiveCall(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = onCurrent(webSocket) {
-            handle(JSONObject(text), reconnect)
+            try {
+                handle(JSONObject(text), reconnect)
+            } catch (e: JSONException) {
+                Log.w(TAG, "Unreadable call message")
+            }
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

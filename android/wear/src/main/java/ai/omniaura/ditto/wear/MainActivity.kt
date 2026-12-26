@@ -176,9 +176,9 @@ class MainActivity : ComponentActivity() {
     /** The tiles and the watch face shortcut go straight to what was tapped. */
     private fun openWhatWasAsked(intent: Intent) {
         if (!app.auth.signedIn || app.call.state.value != null) return
-        if (intent.getBooleanExtra(EXTRA_LISTEN, false)) startListening(Target())
-        // Any app can open this screen, but only the tile may turn on the microphone.
+        // Any app can open this screen, but only Ditto's own shortcuts may turn on the microphone.
         if (intent.getStringExtra(EXTRA_KEY) != app.tileKey) return
+        if (intent.getBooleanExtra(EXTRA_LISTEN, false)) startListening(Target())
         when (intent.getStringExtra(EXTRA_OPEN)) {
             OPEN_TALK -> startListening(app.lastTarget.load())
             OPEN_LIVE -> startCall(app.lastTarget.load())

@@ -77,7 +77,9 @@ private fun paperProp(avatar: JSONObject): PixelProp? {
 private inline fun <reified T : Enum<T>> named(value: String): T? =
     enumValues<T>().firstOrNull { it.name.equals(value, ignoreCase = true) }
 
-private fun JSONObject.index(key: String): Int? = (opt(key) as? Int)?.takeIf { it >= 0 }
+// JSON may write a whole number as 4.0.
+private fun JSONObject.index(key: String): Int? =
+    (opt(key) as? Number)?.toDouble()?.takeIf { it >= 0 && it % 1 == 0.0 }?.toInt()
 
 private fun fnv1a(text: String): Long {
     var hash = 0x811C9DC5.toInt()

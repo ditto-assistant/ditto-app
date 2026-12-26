@@ -32,7 +32,7 @@ class AskTileService : TileService() {
         Futures.immediateFuture(
             Tile.Builder()
                 .setResourcesVersion(RESOURCES_VERSION)
-                .setTileTimeline(Timeline.fromLayoutElement(askTileLayout(packageName, getString(R.string.ask_ditto))))
+                .setTileTimeline(Timeline.fromLayoutElement(askTileLayout(packageName, getString(R.string.ask_ditto), (application as DittoWearApp).tileKey)))
                 .build(),
         )
 
@@ -58,7 +58,7 @@ class AskTileService : TileService() {
 private const val RESOURCES_VERSION = "1"
 private const val MIC = "mic"
 
-fun askTileLayout(packageName: String, label: String): LayoutElement {
+fun askTileLayout(packageName: String, label: String, key: String): LayoutElement {
     val listen = Clickable.Builder()
         .setId("ask")
         .setOnClick(
@@ -68,6 +68,7 @@ fun askTileLayout(packageName: String, label: String): LayoutElement {
                         .setPackageName(packageName)
                         .setClassName(MainActivity::class.java.name)
                         .addKeyToExtraMapping(MainActivity.EXTRA_LISTEN, ActionBuilders.booleanExtra(true))
+                        .addKeyToExtraMapping(MainActivity.EXTRA_KEY, ActionBuilders.stringExtra(key))
                         .build(),
                 )
                 .build(),

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,6 +96,8 @@ class ReadAloud(
                 throw e
             } catch (e: Exception) {
                 audio.fail(IOException(e))
+                // Stopping closes the stream, which ends a waiting read the same way.
+                ensureActive()
                 _state.value = ReadingState.FAILED
             }
         }

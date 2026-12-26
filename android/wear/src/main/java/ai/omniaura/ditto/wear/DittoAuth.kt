@@ -8,9 +8,12 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.tasks.await
+import java.io.IOException
 
 /** Google sign-in on the watch itself, into the same Firebase account as the phone. */
 class DittoAuth(private val auth: FirebaseAuth = FirebaseAuth.getInstance()) {
@@ -44,6 +47,13 @@ class DittoAuth(private val auth: FirebaseAuth = FirebaseAuth.getInstance()) {
         }
     }
 
-    suspend fun token(forceRefresh: Boolean): String? =
+    /** Null once the account has to sign in again. */
+    suspend fun token(forceRefresh: Boolean): String? = try {
         auth.currentUser?.getIdToken(forceRefresh)?.await()?.token
+    } catch (_: FirebaseAuthInvalidUserException) {
+        null
+    } catch (e: FirebaseException) {
+        // Callers treat it as any other failed request.
+        throw IOException(e)
+    }
 }

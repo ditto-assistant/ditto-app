@@ -34,7 +34,7 @@ class WatchCallAudio(context: Context) : CallAudio {
     private var session: Session? = null
     private var focus: AudioFocusRequest? = null
 
-    override fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit) {
+    override fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit, onFailed: () -> Unit) {
         stop()
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
         if (Build.VERSION.SDK_INT >= 31) {
@@ -50,7 +50,7 @@ class WatchCallAudio(context: Context) : CallAudio {
             }
             .build()
             .also(manager::requestAudioFocus)
-        session = Session(onSound)
+        session = Session(onSound, onFailed)
     }
 
     override fun play(sound: ByteArray) {
@@ -77,7 +77,7 @@ class WatchCallAudio(context: Context) : CallAudio {
     }
 
     /** One call's threads. Each owns and releases its own device. */
-    private inner class Session(private val onSound: (ByteArray) -> Unit) {
+    private inner class Session(private val onSound: (ByteArray) -> Unit, private val onFailed: () -> Unit) {
         @Volatile var open = true
         @Volatile var hushed = false
         val queue = LinkedBlockingQueue<ByteArray>()
@@ -98,8 +98,12 @@ class WatchCallAudio(context: Context) : CallAudio {
                     echo?.release()
                     recorder.release()
                 }
+                if (open) onFailed()
             }
-            thread(name = "ditto-voice") { speak() }
+            thread(name = "ditto-voice") {
+                speak()
+                if (open) onFailed()
+            }
         }
 
         @SuppressLint("MissingPermission") // MainActivity asks before starting a call.

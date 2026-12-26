@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -23,25 +24,31 @@ import kotlinx.coroutines.launch
 class CallService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var wakeLock: PowerManager.WakeLock
+    private var idle: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        val call = (application as DittoWearApp).call
-        val name = call.state.value?.to?.agent?.name ?: getString(R.string.main_agent)
-        ServiceCompat.startForeground(this, NOTIFICATION, notification(name), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ditto:call")
             .apply { acquire(MAX_CALL_MS) }
-        scope.launch {
-            call.state.first { it == null }
-            stopSelf()
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == HANG_UP) (application as DittoWearApp).call.hangUp()
+        val call = (application as DittoWearApp).call
+        if (intent?.action == HANG_UP) {
+            call.hangUp()
+        } else {
+            val name = call.state.value?.to?.agent?.name ?: getString(R.string.main_agent)
+            ServiceCompat.startForeground(this, NOTIFICATION, notification(name), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        }
+        idle?.cancel()
+        idle = scope.launch {
+            call.state.first { it == null }
+            // Does nothing if another call has started since.
+            stopSelf(startId)
+        }
         return START_NOT_STICKY
     }
 

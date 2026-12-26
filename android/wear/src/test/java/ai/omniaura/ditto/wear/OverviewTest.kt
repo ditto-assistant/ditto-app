@@ -34,6 +34,11 @@ class OverviewTest {
         assertEquals(listOf(Waiting("Send an email", "To Sam")), overview.needsYou)
     }
 
+    @Test fun `an approval without a name still counts`() {
+        val overview = parseOverview(inbox(), approvals("""{"status":"pending"}"""))
+        assertEquals(listOf(Waiting("Ditto needs you", null)), overview.needsYou)
+    }
+
     @Test fun `counts unread replies once per chat`() {
         val overview = parseOverview(
             inbox(

@@ -44,7 +44,9 @@ class LiveCallTest {
         @Volatile var running = false
         @Volatile var hushes = 0
         lateinit var say: (ByteArray) -> Unit
-        override fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit) {
+        lateinit var fail: () -> Unit
+        override fun start(onSound: (ByteArray) -> Unit, onLost: () -> Unit, onFailed: () -> Unit) {
+            fail = onFailed
             running = true
             say = onSound
         }
@@ -204,6 +206,22 @@ class LiveCallTest {
     @Test fun `reports missing credits`() {
         val (_, socket) = connected()
         socket.send("""{"type":"error","code":"payment_required","message":"internal"}""")
+        waitFor { it == null }
+        assertEquals(Problem.CREDITS, call.problem.value)
+    }
+
+    @Test fun `ends when the watch's sound stops working`() {
+        connected()
+        audio.fail()
+        waitFor { it == null }
+        assertFalse(audio.running)
+        assertEquals(Problem.GENERIC, call.problem.value)
+    }
+
+    @Test fun `skips a message it cannot read`() {
+        val (_, socket) = connected()
+        socket.send("not json")
+        socket.send("""{"type":"error","code":"payment_required"}""")
         waitFor { it == null }
         assertEquals(Problem.CREDITS, call.problem.value)
     }

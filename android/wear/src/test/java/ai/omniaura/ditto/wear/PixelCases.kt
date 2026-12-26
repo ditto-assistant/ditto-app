@@ -40,6 +40,7 @@ val PIXEL_CASES = listOf(
     PixelCase("agent-Brief", "Brief", null, "sky round bowtie"),
     PixelCase("agent-My research helper", "My research helper", null, "rose ears scholar"),
     PixelCase("agent-Zed", "Zed", null, "rose drop tie"),
+    PixelCase("legacy", "Zed", """{"tint":3.0,"body":2.0,"eyewear":1,"headwear":0,"extra":0}""", "amber tall readers"),
     PixelCase("legacy", "Zed", """{"tint":3,"body":2,"eyewear":1,"headwear":0,"extra":0}""", "amber tall readers"),
     PixelCase("legacy", "Zed", """{"tint":1,"body":5,"eyewear":0,"headwear":6,"extra":0}""", "signal ears scholar"),
     PixelCase("legacy", "Zed", """{"tint":0,"body":0,"eyewear":0,"headwear":0,"extra":1}""", "tide round cansmax"),

@@ -8,6 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -49,7 +51,7 @@ class DittoClient(
 
     /** The Spaces this account can chat in, its own first. */
     suspend fun spaces(): List<Space> = withContext(Dispatchers.IO) {
-        parseSpaces(get(base.newBuilder().addPathSegments("api/v5/knowledge-graphs").build()))
+        parsed { parseSpaces(get(base.newBuilder().addPathSegments("api/v5/knowledge-graphs").build())) }
     }
 
     /** The agents in [space], Main Agent first. */
@@ -59,7 +61,7 @@ class DittoClient(
             .addQueryParameter("ditto_agents_only", "true")
             .apply { space.kgId?.let { addQueryParameter("kg", it) } }
             .build()
-        parseAgents(get(url))
+        parsed { parseAgents(get(url)) }
     }
 
     /** What is waiting on this account, across its Spaces. */
@@ -75,7 +77,13 @@ class DittoClient(
             .build()
         val rows = async { get(inbox) }
         val held = async { get(approvals) }
-        parseOverview(rows.await(), held.await())
+        parsed { parseOverview(rows.await(), held.await()) }
+    }
+
+    private inline fun <T> parsed(parse: () -> T): T = try {
+        parse()
+    } catch (e: JSONException) {
+        throw DittoException(Problem.GENERIC, e)
     }
 
     private suspend fun get(url: HttpUrl): String = try {
@@ -131,7 +139,7 @@ class DittoClient(
             if (attemptsLeft-- == 0) throw DittoException(Problem.INTERRUPTED, linkError)
             delay(retryDelayMs)
         }
-    }.flowOn(Dispatchers.IO)
+    }.catch { throw if (it is JSONException) DittoException(Problem.GENERIC, it) else it }.flowOn(Dispatchers.IO)
 
     private suspend fun send(to: Target, text: String, clientMessageId: String): String {
         val url = base.newBuilder()

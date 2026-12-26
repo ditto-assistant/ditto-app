@@ -19,15 +19,17 @@ fun parseOverview(inbox: String, approvals: String): Overview {
     val rows = JSONObject(inbox).getJSONArray("items").objects()
     val decisions = rows
         .filter { it.optBoolean("actionable") && it.optString("resourceType") != "tool_approval" }
-        .map { Waiting(it.text("title") ?: "Ditto needs you", it.text("body")) }
+        .map { Waiting(it.text("title") ?: UNNAMED, it.text("body")) }
     val held = JSONObject(approvals).getJSONArray("approvals").objects()
         // Others in this list were approved and wait on a second row of their own.
         .filter { it.optString("status") == "pending" }
-        .map { Waiting(it.text("toolTitle") ?: it.getString("toolName"), it.text("summary")) }
+        .map { Waiting(it.text("toolTitle") ?: it.text("toolName") ?: UNNAMED, it.text("summary")) }
     val replies = rows
         .filter { it.optString("type") == "turn_completed" && !it.optBoolean("read") }
         .distinctBy { it.text("agentId") ?: it.getString("id") }
     return Overview(held + decisions, replies.size)
 }
+
+private const val UNNAMED = "Ditto needs you"
 
 private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)

@@ -78,7 +78,7 @@ class HomeViewModel(
         _state.update {
             if (it.space == space) it else it.copy(space = space, agents = listOf(Agent.Main), agent = Agent.Main)
         }
-        val list = agents(space)
+        val list = agents(space).ifEmpty { listOf(Agent.Main) }
         _state.update { now ->
             // Keep an agent picked while the list was loading.
             val wanted = if (now.agent.id != Agent.Main.id) now.agent.id else agentId

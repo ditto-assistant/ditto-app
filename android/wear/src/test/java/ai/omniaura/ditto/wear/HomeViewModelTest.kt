@@ -46,6 +46,10 @@ class HomeViewModelTest {
         assertEquals(Target(), last.load())
     }
 
+    @Test fun `always has an agent to talk to`() {
+        assertEquals(listOf(Agent.Main), model(agents = { emptyList() }).state.value.agents)
+    }
+
     @Test fun `a new Space starts at its Main Agent`() {
         val last = Last(Target(agent = writer))
         val model = model(last)
