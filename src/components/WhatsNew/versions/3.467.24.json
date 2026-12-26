@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find and open agents more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get more results in mobile agent search",
+          "description": "Mobile search offers more agent results before showing an empty state, and screen readers announce full unread counts. If loading the agent directory fails, you can retry; keyboard focus returns to the results when the retry succeeds."
+        }
+      ]
+    }
+  ]
+}
