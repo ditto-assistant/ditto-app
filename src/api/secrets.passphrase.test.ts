@@ -7,9 +7,28 @@ import {
 import { ResponseValidationError } from "@/types/errors"
 
 const fetchHeaders = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeaders: fetchHeaders }))
+const user = { uid: "synthetic-user" }
+vi.mock("@/lib/fetch", () => ({
+  // A request that carries a passphrase first asks whether this account may
+  // still send one, then goes out as the account that was asked about.
+  fetchWithDittoHeadersForUser: async (
+    asked: typeof user,
+    url: string,
+    init: RequestInit
+  ) => {
+    expect(asked).toBe(user)
+    if (init.method === "GET" && url.endsWith("/api/v5/secrets/keyring"))
+      return Response.json({ legacyPasswordAllowed })
+    return fetchHeaders(url, init)
+  },
+  waitForAuthReady: async () => user,
+}))
 
-beforeEach(() => fetchHeaders.mockReset())
+let legacyPasswordAllowed = true
+beforeEach(() => {
+  legacyPasswordAllowed = true
+  fetchHeaders.mockReset()
+})
 
 describe("vault passphrase mutation response contracts", () => {
   it.each([
@@ -68,5 +87,13 @@ describe("vault passphrase mutation response contracts", () => {
     expect(
       (await reissueRecoveryKit("synthetic current passphrase")).err
     ).toBeInstanceOf(ResponseValidationError)
+  })
+
+  it("never sends a passphrase once the account may not use one", async () => {
+    legacyPasswordAllowed = false
+    expect(
+      (await reissueRecoveryKit("synthetic current passphrase")).err
+    ).toBeInstanceOf(Error)
+    expect(fetchHeaders).not.toHaveBeenCalled()
   })
 })

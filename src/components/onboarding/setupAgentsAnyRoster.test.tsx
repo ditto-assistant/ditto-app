@@ -182,19 +182,25 @@ const PROD_PROFILE: OnboardingProfile = {
   credits: null,
 }
 
+// Setup still waiting on its first question.
+const INBOX_OPEN: OnboardingProfile = {
+  ...PROD_PROFILE,
+  steps: { terms: "completed", "chat-consent": "completed" },
+}
+
 let chrome!: ReturnType<typeof useShellChrome>
 const ChromeProbe = () => {
   chrome = useShellChrome()
   return null
 }
 
-function mountSetup() {
+function mountSetup(server: OnboardingProfile) {
   const uid = auth.uid
   // The gate's view of the record: the server's (which never gains the
   // step), with this browser's answers laid over it.
   const effective = () => {
     onboardingLocalRevision()
-    return effectiveOnboardingProfile(uid, PROD_PROFILE, false)
+    return effectiveOnboardingProfile(uid, server, false)
   }
   noteOnboardingGateSettled(uid, true)
   const client = new QueryClient({
@@ -265,28 +271,26 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     flush()
   })
 
-  it("starts trapped in setup before the final step: settings/workspace held, routes back to the chat", () => {
-    const effective = mountSetup()
-    expect(chrome.shows("settings")).toBe(false)
-    expect(chrome.shows("workspace")).toBe(false)
-    expect(chrome.shows("tools")).toBe(false)
-    expect(gateOnReload(effective())).toBe("conversational")
+  it("is out of setup once the inbox is answered, with no answer on any roster", async () => {
+    // The production record: agents was the one step without an answer.
+    const effective = mountSetup(PROD_PROFILE)
+    await waitFor(() => expect(chrome.shows("settings")).toBe(true))
+    expect(chrome.shows("workspace")).toBe(true)
+    expect(effective().steps.agents).toBeUndefined()
+    // The write was attempted (and failed); the mirror carried it.
+    expect(writes.bodies).toContainEqual({ completed: true })
+    expect(effective().finished).toBe(true)
+    expect(gateOnReload(effective())).toBe("stay")
   })
 
-  it("an agent added from the chat roster ends setup: chrome revealed, no redirect", async () => {
+  it("an agent added from the chat roster during setup records the answer, though the write fails", async () => {
     const reported = Promise.withResolvers<void>()
     errors.notifyError.mockImplementation(() => reported.resolve())
-    const effective = mountSetup()
+    const effective = mountSetup(INBOX_OPEN)
+    expect(chrome.shows("settings")).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Add Inbox Triage" }))
-    await waitFor(() => expect(chrome.shows("settings")).toBe(true))
-    expect(chrome.shows("sidebar")).toBe(true)
-    expect(chrome.shows("navigation")).toBe(true)
-    expect(chrome.shows("workspace")).toBe(true)
-    expect(effective().steps.agents).toBe("completed")
-    expect(effective().finished).toBe(true)
-    // The writes were attempted (and failed); the mirror carried them.
+    await waitFor(() => expect(effective().steps.agents).toBe("completed"))
     expect(writes.bodies).toContainEqual({ steps: { agents: "completed" } })
-    expect(writes.bodies).toContainEqual({ completed: true })
     // The refused agents write says so, with a retry, so the server (and
     // with it other devices and reminders) can still get the answer.
     await reported.promise
@@ -294,11 +298,13 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
       operation: "Couldn't save your answer",
       onRetry: expect.any(Function),
     })
-    expect(gateOnReload(effective())).toBe("stay")
+    // The inbox question, not the roster, is what ends setup.
+    expect(effective().finished).toBe(false)
+    expect(gateOnReload(effective())).toBe("conversational")
   })
 
   it("an add that lands after a switch to another account in setup records nothing for it", async () => {
-    mountSetup()
+    mountSetup(INBOX_OPEN)
     roster.switchTo = `${auth.uid}-other`
     fireEvent.click(screen.getByRole("button", { name: "Add Inbox Triage" }))
     await waitFor(() =>
@@ -313,12 +319,11 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     })
   })
 
-  it("Not now on the chat roster ends setup the same way", async () => {
-    const effective = mountSetup()
+  it("Not now on the chat roster records the answer the same way", async () => {
+    const effective = mountSetup(INBOX_OPEN)
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
-    await waitFor(() => expect(chrome.shows("settings")).toBe(true))
-    expect(effective().steps.agents).toBe("skipped")
-    expect(gateOnReload(effective())).toBe("stay")
+    await waitFor(() => expect(effective().steps.agents).toBe("skipped"))
+    expect(writes.bodies).toContainEqual({ steps: { agents: "skipped" } })
   })
 })
 

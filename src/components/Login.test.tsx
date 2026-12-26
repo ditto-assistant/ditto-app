@@ -2288,6 +2288,15 @@ describe("Login", () => {
       vi.stubGlobal("fetch", fetchMock)
       return fetchMock
     }
+    // The ChatGPT button asks for its own availability on the same fetch.
+    const handoffCall = (fetchMock: ReturnType<typeof stubHandoffFetch>) => {
+      const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+      const handoffs = calls.filter(
+        ([url]) => url === "https://api.test/api/v5/auth/provider-handoff"
+      )
+      expect(handoffs).toHaveLength(1)
+      return handoffs[0]!
+    }
     const microsoftButton = () =>
       screen.queryByRole("button", { name: "Continue with Microsoft" })
 
@@ -2874,11 +2883,7 @@ describe("Login", () => {
           { key: "prompt", value: "select_account" },
         ],
       })
-      const [url, init] = fetchMock.mock.calls[0] as unknown as [
-        string,
-        RequestInit,
-      ]
-      expect(url).toBe("https://api.test/api/v5/auth/provider-handoff")
+      const [, init] = handoffCall(fetchMock)
       expect(init.method).toBe("POST")
       expect((init.headers as Record<string, string>).Authorization).toBe(
         "Bearer ms-id"
@@ -2926,10 +2931,7 @@ describe("Login", () => {
       expect(browserSignIn).toHaveBeenCalledWith(
         expect.objectContaining({ provider: "microsoft" })
       )
-      const [, init] = fetchMock.mock.calls[0] as unknown as [
-        string,
-        RequestInit,
-      ]
+      const [, init] = handoffCall(fetchMock)
       expect((init.headers as Record<string, string>).Authorization).toBe(
         "Bearer browser-ms-id"
       )

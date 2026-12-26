@@ -527,6 +527,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   activeSubjectData: () => null,
   agentTasksView: () => "tasks",
   filesMemoryView: () => mocks.filesMemoryView,
+  filesRouteState: () => ({
+    category: "recents",
+    artifactId: null,
+    ownerAgentId: null,
+  }),
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -631,6 +636,12 @@ const openMenu = async (trigger: HTMLElement): Promise<HTMLElement> => {
   await fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
   flush()
   return screen.findByRole("menu")
+}
+// On the phone's agents list, Tools shares one sheet with the chat apps.
+const openAppsSheet = async (trigger: HTMLElement): Promise<HTMLElement> => {
+  await fireEvent.click(trigger)
+  flush()
+  return screen.findByRole("dialog", { name: "Apps and tools" })
 }
 const choose = async (item: HTMLElement): Promise<void> => {
   await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
@@ -3014,7 +3025,9 @@ describe("Shell desktop sidebar", () => {
       ).toBeNull()
       expect(within(menu).queryByRole("link", { name: "Chats" })).toBeNull()
       const launcher = within(menu).getByRole("button", {
-        name: "Tools",
+        name: ["new-chat", "chat"].includes(surface)
+          ? "Apps and tools"
+          : "Tools",
       })
       expect(launcher).toBeVisible()
       expect(launcher.closest(".mobile-home__bar")).not.toBeNull()
@@ -3099,24 +3112,24 @@ describe("Shell desktop sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
     expect(within(drawer).queryByRole("link")).toBeNull()
-    const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Tools" })
+    const sheet = await openAppsSheet(
+      within(drawer).getByRole("button", { name: "Apps and tools" })
     )
 
     const expectedDestinations = [["Library", "files-folder-stack"]] as const
 
     for (const [label, providedIcon] of expectedDestinations) {
-      const icon = within(menu)
-        .getByRole("menuitem", { name: label })
+      const icon = within(sheet)
+        .getByRole("button", { name: label })
         .querySelector("[data-v2-icon-source]")
       expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
     for (const name of ["Friends", "Temporary chat", "Memories", "Archive"])
-      expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+      expect(within(sheet).getByRole("button", { name })).toBeVisible()
     expect(
-      within(menu).queryByRole("menuitem", { name: "Customize" })
+      within(sheet).queryByRole("button", { name: "Customize" })
     ).toBeNull()
   })
 
@@ -3524,7 +3537,9 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(drawerQueries.getByRole("button", { name: "Tools" })).toBeVisible()
+    expect(
+      drawerQueries.getByRole("button", { name: "Apps and tools" })
+    ).toBeVisible()
 
     // No close button on the home: Escape leaves it without picking.
     expect(
@@ -4305,15 +4320,13 @@ describe("Shell desktop sidebar", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "App menu",
     })
-    const menu = await openMenu(
-      within(drawer).getByRole("button", { name: "Tools" })
+    const sheet = await openAppsSheet(
+      within(drawer).getByRole("button", { name: "Apps and tools" })
     )
     expect(
-      within(menu).queryByRole("menuitem", { name: "Customize" })
+      within(sheet).queryByRole("button", { name: "Customize" })
     ).toBeNull()
-    expect(
-      within(menu).getByRole("menuitem", { name: "Library" })
-    ).toBeVisible()
+    expect(within(sheet).getByRole("button", { name: "Library" })).toBeVisible()
   })
 
   it.each(["models", "apps"] as const)(

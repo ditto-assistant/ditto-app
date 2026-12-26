@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { Loading } from "solid-js"
+import { flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { FLAG_CHAT_CARD_OPEN_IN_APP } from "@/api/features"
@@ -61,6 +61,8 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 vi.mock("@/hooks/useFeatures", () => ({
   useCachedFeature: (key: string) => () => mocks.flags.get(key) === true,
   useFeature: (key: string) => () => mocks.flags.get(key) === true,
+  useFeatureFlags: (keys: readonly string[]) =>
+    keys.map((key) => () => mocks.flags.get(key) === true),
 }))
 vi.mock("@/lib/platform", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/platform")>()
@@ -182,8 +184,6 @@ describe("Open in <App> button on chat app cards", () => {
     )
 
     await screen.findByText("Sent to #engineering")
-    expect(screen.getByText("Acme Corp")).toBeInTheDocument()
-    expect(screen.getByText("Always approve")).toBeInTheDocument()
 
     const openLink = screen.getByRole("link", { name: "Open in Discord" })
     expect(openLink).toHaveAttribute(
@@ -213,6 +213,12 @@ describe("Open in <App> button on chat app cards", () => {
     expect(mocks.approve).not.toHaveBeenCalled()
     expect(mocks.reject).not.toHaveBeenCalled()
     expect(mocks.grantStanding).not.toHaveBeenCalled()
+
+    // The server and the Always approve offer are one tap away.
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
+    expect(screen.getAllByText("Acme Corp")).not.toHaveLength(0)
+    expect(screen.getByText("Always approve")).toBeInTheDocument()
   })
 
   it("falls back to the web URL when a card has no deep-link id", async () => {

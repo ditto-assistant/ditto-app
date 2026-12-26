@@ -89,13 +89,13 @@ describe("V2 desktop sidebar style contract", () => {
     expect(shellSource).toContain("<DesktopSidebarBoundary")
     expect(shellSource).toContain("function DesktopSidebarBoundary(props:")
     expect(shellSource).toMatch(
-      /<MobileAppMenu\s+onClose=\{props\.onClose\}\s*\/>/
+      /<MobileAppMenu\s+(?:\w+=\{props\.\w+\}\s+)*onClose=\{props\.onClose\}\s*\/>/
     )
     expect(shellSource).toMatch(
       /<StudioSidebar\s+collapsed=\{props\.collapsed\}\s+rail=\{props\.rail\}\s+onToggle=\{props\.onToggle\}\s*\/>/
     )
     expect(mobileMenuSource).toMatch(
-      /<StudioSidebar\s+mobile\s+onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
+      /<StudioSidebar\s+mobile\s+(?:\w+=\{props\.\w+\}\s+)*onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
     )
     expect(studioSidebarSource).toContain("<Loading")
     expect(shellSource).not.toContain("GlobalRail")
