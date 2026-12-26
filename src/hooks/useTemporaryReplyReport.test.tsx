@@ -12,7 +12,10 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
-import { useTemporaryReplyReport } from "./useTemporaryReplyReport"
+import {
+  temporaryReplyText,
+  useTemporaryReplyReport,
+} from "./useTemporaryReplyReport"
 
 const onStored = vi.fn()
 const Harness = () => {
@@ -73,5 +76,13 @@ describe("reporting a temporary chat reply", () => {
       "Failed to submit report"
     )
     expect(onStored).not.toHaveBeenCalled()
+  })
+
+  it("reports the error of a turn that failed before any text", () => {
+    const text = { type: "text" as const, content: "Partial" }
+    expect(temporaryReplyText({ output: [text], error: "Failed" })).toBe(
+      "Partial"
+    )
+    expect(temporaryReplyText({ output: [], error: "Failed" })).toBe("Failed")
   })
 })

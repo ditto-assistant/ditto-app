@@ -4,7 +4,19 @@ import { useAuth } from "@/hooks/useAuth"
 import { flagComment, type ReportHandler } from "@/hooks/usePairFeedback"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import type { TemporaryChatMessage } from "@/lib/temporaryChats"
 import { toast } from "@/lib/toast"
+
+/** What the person saw: the reply's text, or its error if it has none. */
+export const temporaryReplyText = (
+  message: Pick<TemporaryChatMessage, "output" | "error">
+) =>
+  message.output
+    .filter((part) => part.type === "text")
+    .map((part) => part.content)
+    .join("") ||
+  message.error ||
+  ""
 
 /**
  * Report response for temporary chats (DITTO-4434). Their replies are never

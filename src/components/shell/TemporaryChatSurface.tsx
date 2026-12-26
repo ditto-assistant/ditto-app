@@ -21,7 +21,10 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
-import { useTemporaryReplyReport } from "@/hooks/useTemporaryReplyReport"
+import {
+  temporaryReplyText,
+  useTemporaryReplyReport,
+} from "@/hooks/useTemporaryReplyReport"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
@@ -381,10 +384,7 @@ export default function TemporaryChatSurface() {
                         actorUID={user()?.uid}
                         hideActions={{ delete: true, feedback: true }}
                         reportHandler={reportReply(() =>
-                          message.output
-                            .filter((part) => part.type === "text")
-                            .map((part) => part.content)
-                            .join("")
+                          temporaryReplyText(message)
                         )}
                         menuProps={{ id: message.id }}
                       />
