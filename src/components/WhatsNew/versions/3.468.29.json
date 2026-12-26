@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand when Ditto can’t report a workflow",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get the right guidance when a workflow report fails",
+          "description": "If Ditto can’t respond with a workflow result, chat now explains that Ditto couldn’t respond instead of showing the report as your unsent message. The message and its notification link to the workflow run."
+        }
+      ]
+    }
+  ]
+}

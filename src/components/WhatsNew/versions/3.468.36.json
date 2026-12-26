@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Check Library links",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See when a Library link can’t open",
+          "description": "Links to unsupported paths beneath Library folders now show a clear error instead of silently opening the folder list."
+        }
+      ]
+    }
+  ]
+}
