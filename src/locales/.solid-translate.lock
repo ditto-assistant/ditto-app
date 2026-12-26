@@ -85801,6 +85801,18 @@
     "Give agent names room beside sidebar actions": {
       "hash": "6c89c84c6bf7587b",
       "source": "Give agent names room beside sidebar actions"
+    },
+    "Clearer to-do editing": {
+      "hash": "3024a7010864d057",
+      "source": "Clearer to-do editing"
+    },
+    "Hear which to-do you’re editing": {
+      "hash": "4d9ac1b1608b8266",
+      "source": "Hear which to-do you’re editing"
+    },
+    "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.": {
+      "hash": "db5f76f724689f71",
+      "source": "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader."
     }
   }
 }
