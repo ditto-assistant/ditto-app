@@ -85857,6 +85857,50 @@
     "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing.": {
       "hash": "266354c4cf4ad010",
       "source": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
+    },
+    "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": {
+      "source": "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.",
+      "hash": "ebea47ab41b1b48c"
+    },
+    "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.": {
+      "source": "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears.",
+      "hash": "e6eafbea08f3f051"
+    },
+    "Keep keyboard focus after archiving an agent": {
+      "source": "Keep keyboard focus after archiving an agent",
+      "hash": "242decd6b19b6bc6"
+    },
+    "Keep keyboard focus after hiding a Drive file": {
+      "source": "Keep keyboard focus after hiding a Drive file",
+      "hash": "80be66b03dacc1a7"
+    },
+    "Keep keyboard focus after pinning an agent": {
+      "source": "Keep keyboard focus after pinning an agent",
+      "hash": "f91e945e4836f51b"
+    },
+    "Keep your place in the sidebar": {
+      "source": "Keep your place in the sidebar",
+      "hash": "9484295e49be0229"
+    },
+    "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.": {
+      "source": "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.",
+      "hash": "231a52430e8a552e"
+    },
+    "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain.": {
+      "source": "When you hide a Google Drive file, keyboard focus now moves to the next file, the previous file, or the current tab if no files remain.",
+      "hash": "a3ae2e35caae3c55"
+    },
+    "Keep the first arrow key in an opened menu": {
+      "hash": "0ba4138c4683cc02",
+      "source": "Keep the first arrow key in an opened menu"
+    },
+    "Menus now receive keyboard focus as soon as they open, so your first arrow key moves through the menu instead of going to the trigger. A resting pointer no longer changes which item keyboard navigation starts from.": {
+      "hash": "23700bb5a16c6659",
+      "source": "Menus now receive keyboard focus as soon as they open, so your first arrow key moves through the menu instead of going to the trigger. A resting pointer no longer changes which item keyboard navigation starts from."
+    },
+    "Navigate menus with the keyboard": {
+      "hash": "db30766708bcc9d3",
+      "source": "Navigate menus with the keyboard"
     }
   }
 }
