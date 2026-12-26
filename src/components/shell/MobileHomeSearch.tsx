@@ -330,7 +330,18 @@ export default function MobileHomeSearch(props: {
                     </Show>
                   </span>
                   <Show when={row().unread > 0}>
-                    <span class="bot-row__count" aria-hidden="true">
+                    {" "}
+                    <span
+                      class="bot-row__count"
+                      role="img"
+                      aria-label={
+                        row().unread === 1
+                          ? t(msg("1 unread message"))
+                          : t(msg("{{count}} unread messages"), {
+                              count: row().unread,
+                            })
+                      }
+                    >
                       {row().unread > 99 ? "99+" : row().unread}
                     </span>
                   </Show>

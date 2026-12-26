@@ -16,7 +16,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
-import type { ChatAgent } from "@/api/chatAgents"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_REFERRALS } from "@/api/features"
 import {
@@ -995,6 +995,28 @@ describe("mobile pane omits deprecated Home row", () => {
       await screen.findByRole("dialog", { name: "Search agents and chats" })
     )
   }
+
+  it.each([
+    [0, "Ops", null],
+    [1, "Ops 1 unread message", "1"],
+    [120, "Ops 120 unread messages", "99+"],
+  ] as const)(
+    "announces the full unread count in phone search (%i)",
+    async (unreadMessages, name, badge) => {
+      mocks.agents = [
+        ChatAgentSchema.parse({
+          id: "ops",
+          kind: "chat",
+          name: "Ops",
+          unreadMessages,
+        }),
+      ]
+      const sheet = await openPhoneSearch()
+      const result = sheet.getByRole("button", { name })
+      if (badge) expect(within(result).getByText(badge)).toBeVisible()
+      else expect(result).toHaveTextContent(/^Ops$/)
+    }
+  )
 
   it.each(["pending", "refresh", "failed", "ready"])(
     "reports phone search directory state before claiming empty results (%s)",
