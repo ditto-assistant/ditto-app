@@ -17,6 +17,7 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { activeChatEmote } from "@/lib/chatEmote"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   dittoCodeAgentIds,
   isDittoCodeAgent,
@@ -30,6 +31,47 @@ import type { LocalService } from "@/desktop/local-chat-model"
 // (Claude Code, Codex…) are reached from the launcher instead, so they are
 // never mistaken for agents. This module is the one place that decides which
 // is which, shared by the pane and the launcher.
+
+/** Retry disappears when the directory recovers. Keep keyboard navigation
+ * inside the original pane unless the user has moved on. */
+export async function retryAgentDirectory(
+  event: MouseEvent,
+  retry: () => Promise<unknown> | undefined,
+  route: () => string
+) {
+  const button = event.currentTarget
+  const pane =
+    event.detail === 0 &&
+    button instanceof HTMLElement &&
+    button === document.activeElement
+      ? button.closest<HTMLElement>(".bot-sidebar, .studio-rail")
+      : null
+  if (!pane || !(button instanceof HTMLElement)) return retry()
+  const before = route()
+  const drill = sidebarDrill()
+  await retry()
+  scheduleRestoreFocusIfDropped(() => {
+    if (
+      button.isConnected ||
+      !pane.isConnected ||
+      pane.closest("[hidden], [inert]") ||
+      sidebarDrill() !== drill ||
+      route() !== before
+    )
+      return null
+    return (
+      // A retry without cached rows replaces the button while pending. A
+      // second failure mounts a fresh Retry before the directory settles.
+      pane.querySelector<HTMLElement>("[data-agent-directory-retry]") ??
+      pane.querySelector<HTMLElement>(
+        ".bot-row__open, .studio-rail__agent:not(.studio-rail__ditto)"
+      ) ??
+      pane.querySelector<HTMLElement>(
+        ".bot-primary__card, .bot-heading__action, .studio-rail__agent, .studio-rail__new-agent"
+      )
+    )
+  })
+}
 
 /** Agent kinds a person talks to (connector agents are apps). */
 const AGENT_KINDS = new Set([

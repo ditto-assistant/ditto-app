@@ -68,6 +68,7 @@ import {
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
+  retryAgentDirectory,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppLogoKey,
@@ -431,8 +432,10 @@ function RailAgents(props: {
   )
   let requests = 0
   let lastLoaded = 0
+  let lastKgID: string | undefined
   createEffect(
     () => ({
+      kgID: props.studentKgID,
       near: near(),
       shown: shown().length,
       total: pane.others().length,
@@ -443,7 +446,8 @@ function RailAgents(props: {
     }),
     (state) => {
       // A new directory gets its own page-read bound.
-      if (state.loaded < lastLoaded) requests = 0
+      if (state.kgID !== lastKgID || state.loaded < lastLoaded) requests = 0
+      lastKgID = state.kgID
       lastLoaded = state.loaded
       if (!state.near) return
       if (state.shown < state.total) {
@@ -657,6 +661,23 @@ function RailAgents(props: {
           </RailItem>
         )}
       </For>
+      <Show when={directory.isError()}>
+        <RailItem
+          directoryRetry
+          label={`${t(msg("Couldn’t load your agents."))} ${t(msg("Try again"))}`}
+          onClick={(event) =>
+            void retryAgentDirectory(event, directory.retry, () =>
+              JSON.stringify([
+                props.studentKgID,
+                mainSurface(),
+                threads.activeThreadId(),
+              ])
+            )
+          }
+        >
+          <BrandIcon name="reset" />
+        </RailItem>
+      </Show>
       <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
       <Show when={!isStudent()}>
         <RailItem
@@ -688,12 +709,13 @@ type RailBadge = {
  */
 function RailItem(props: {
   label: string
+  directoryRetry?: boolean
   /** The accessible name, when it differs from the tooltip's text. */
   ariaLabel?: string
   current?: boolean
   badge?: RailBadge
   class?: string
-  onClick: () => void
+  onClick: (event: MouseEvent) => void
   onContextMenu?: (event: MouseEvent) => void
   children: JSX.Element
 }) {
@@ -706,6 +728,7 @@ function RailItem(props: {
       <TooltipTrigger
         type="button"
         class={`studio-rail__item ${props.class ?? ""}`}
+        data-agent-directory-retry={props.directoryRetry ? "" : undefined}
         aria-label={name()}
         aria-current={props.current ? "page" : undefined}
         onClick={props.onClick}

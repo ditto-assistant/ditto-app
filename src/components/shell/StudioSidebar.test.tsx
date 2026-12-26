@@ -16,7 +16,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
-import type { ChatAgent } from "@/api/chatAgents"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_REFERRALS } from "@/api/features"
 import {
@@ -144,6 +144,10 @@ const mocks = vi.hoisted(() => ({
   avatarPaths: [] as string[],
   avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
+  directoryState: (): string => "ready",
+  retryDirectory: vi.fn(),
+  directoryMore: (): boolean => false,
+  loadDirectory: vi.fn(),
   rows: (() => []) as () => Session[],
   surface: "chat",
   readSurface: undefined as (() => string) | undefined,
@@ -276,11 +280,12 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
     agents: () => mocks.agents,
-    isPending: () => false,
-    isFetching: () => false,
-    isError: () => false,
-    hasNextPage: () => false,
-    fetchNextPage: vi.fn(),
+    isPending: () => mocks.directoryState() === "pending",
+    isFetching: () => mocks.directoryState() === "refresh",
+    isError: () => mocks.directoryState() === "failed",
+    retry: mocks.retryDirectory,
+    hasNextPage: () => mocks.directoryMore(),
+    fetchNextPage: mocks.loadDirectory,
     refetch: vi.fn(),
   }),
 }))
@@ -395,6 +400,10 @@ beforeEach(() => {
   mocks.scopedHasMore = new Set()
   mocks.fetchScoped.mockReset()
   mocks.avatarPaths = []
+  mocks.directoryState = () => "ready"
+  mocks.retryDirectory.mockReset()
+  mocks.directoryMore = () => false
+  mocks.loadDirectory.mockReset()
   mocks.agents = []
   mocks.rows = () => [
     session("pinned", { pinned: true }),
@@ -978,6 +987,139 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
   })
+
+  async function openPhoneSearch() {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Search agents and chats" })
+    )
+    flush()
+    return within(
+      await screen.findByRole("dialog", { name: "Search agents and chats" })
+    )
+  }
+
+  it.each([
+    [0, "Ops", null],
+    [1, "Ops 1 unread message", "1"],
+    [120, "Ops 120 unread messages", "99+"],
+  ] as const)(
+    "announces the full unread count in phone search (%i)",
+    async (unreadMessages, name, badge) => {
+      mocks.agents = [
+        ChatAgentSchema.parse({
+          id: "ops",
+          kind: "chat",
+          name: "Ops",
+          unreadMessages,
+        }),
+      ]
+      const sheet = await openPhoneSearch()
+      const result = sheet.getByRole("button", { name })
+      if (badge) expect(within(result).getByText(badge)).toBeVisible()
+      else expect(result).toHaveTextContent(/^Ops$/)
+    }
+  )
+
+  it.each([false, true])(
+    "pages phone search before claiming empty or caught up (moved=%s)",
+    async (moved) => {
+      const [more, setMore] = createSignal(true)
+      mocks.directoryMore = more
+      // Enough listable rows to leave the underlying pane idle.
+      mocks.agents = Array.from({ length: 25 }, (_, index) =>
+        ChatAgentSchema.parse({
+          id: "bot-" + index,
+          kind: "chat",
+          name: "Bot " + index,
+        })
+      )
+      const page = Promise.withResolvers<void>()
+      mocks.loadDirectory.mockReturnValue(page.promise)
+      const sheet = await openPhoneSearch()
+      const input = sheet.getByRole("searchbox")
+      fireEvent.click(sheet.getByRole("button", { name: "Unread" }))
+      flush()
+      expect.soft(sheet.queryByText("You're all caught up.")).toBeNull()
+      fireEvent.input(input, { target: { value: "missing" } })
+      flush()
+      expect.soft(sheet.queryByText("No agents or apps match.")).toBeNull()
+      const load = sheet.getByRole("button", { name: "Load more agents" })
+      load.focus()
+      fireEvent.click(load, { detail: 0 })
+      fireEvent.click(load, { detail: 0 })
+      expect(mocks.loadDirectory).toHaveBeenCalledOnce()
+      const cancel = sheet.getByRole("button", { name: "Cancel" })
+      if (moved) cancel.focus()
+      setMore(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(input).toHaveValue("missing")
+      expect(load).not.toBeInTheDocument()
+      expect(moved ? cancel : input).toHaveFocus()
+      expect(sheet.getByText("No agents or apps match.")).toBeVisible()
+    }
+  )
+
+  it.each(["pending", "refresh", "failed", "ready"])(
+    "reports phone search directory state before claiming empty results (%s)",
+    async (state) => {
+      mocks.directoryState = () => state
+      const sheet = await openPhoneSearch()
+      fireEvent.input(sheet.getByRole("searchbox"), {
+        target: { value: "missing" },
+      })
+      flush()
+      if (state === "ready")
+        expect(sheet.getByText("No agents or apps match.")).toBeVisible()
+      else expect.soft(sheet.queryByText("No agents or apps match.")).toBeNull()
+      fireEvent.input(sheet.getByRole("searchbox"), { target: { value: "" } })
+      fireEvent.click(sheet.getByRole("button", { name: "Unread" }))
+      flush()
+      if (state === "ready")
+        expect(sheet.getByText("You're all caught up.")).toBeVisible()
+      else {
+        expect.soft(sheet.queryByText("You're all caught up.")).toBeNull()
+        expect(
+          sheet.getByText(
+            state === "failed" ? /Couldn’t load your agents/ : /Loading agents/
+          )
+        ).toBeVisible()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "keeps matches and the query while retrying phone search (moved=%s)",
+    async (moved) => {
+      const [state, setState] = createSignal("failed")
+      mocks.directoryState = state
+      const page = Promise.withResolvers<void>()
+      mocks.retryDirectory.mockReturnValueOnce(page.promise)
+      const sheet = await openPhoneSearch()
+      const input = sheet.getByRole("searchbox")
+      fireEvent.input(input, { target: { value: "Ditto" } })
+      flush()
+      expect(sheet.getByRole("button", { name: "Ditto" })).toBeVisible()
+      const retry = sheet.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      expect(mocks.retryDirectory).toHaveBeenCalledOnce()
+      const cancel = sheet.getByRole("button", { name: "Cancel" })
+      if (moved) cancel.focus()
+      setState("ready")
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(input).toHaveValue("Ditto")
+      expect(retry).not.toBeInTheDocument()
+      expect(moved ? cancel : input).toHaveFocus()
+    }
+  )
 
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"

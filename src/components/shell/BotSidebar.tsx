@@ -112,6 +112,7 @@ import {
   isOtherAppsContainer,
   mainThreadIdOf,
   recentThreadsByAgent,
+  retryAgentDirectory,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppMeta,
@@ -1516,10 +1517,18 @@ export default function BotSidebar(props: {
             </Show>
           </Show>
           <Show when={agentsListed()} fallback={<BotSkeleton />}>
-            <Show when={directory.isError() && !agents().length}>
+            <Show when={directory.isError()}>
               <p class="bot-status" role="status">
                 <T>Couldn’t load your agents.</T>{" "}
-                <button type="button" onClick={() => void directory.refetch()}>
+                <button
+                  type="button"
+                  data-agent-directory-retry=""
+                  onClick={(event) =>
+                    void retryAgentDirectory(event, directory.retry, () =>
+                      JSON.stringify([kgID(), navigationState()])
+                    )
+                  }
+                >
                   <T>Try again</T>
                 </button>
               </p>

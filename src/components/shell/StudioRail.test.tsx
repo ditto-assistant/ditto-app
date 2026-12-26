@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => ({
   openSidebar: vi.fn(),
   openQuickSearch: vi.fn(),
   openNewAgent: vi.fn(),
+  directoryError: (): boolean => false,
+  retry: vi.fn(),
   hasNextPage: false,
   fetchNextPage: vi.fn(),
 }))
@@ -63,7 +65,8 @@ vi.mock("./agentPane", async (importOriginal) => {
         agents: () => mocks.agents(),
         hasNextPage: () => mocks.hasNextPage,
         isFetching: () => false,
-        isError: () => false,
+        isError: () => mocks.directoryError(),
+        retry: mocks.retry,
         fetchNextPage: mocks.fetchNextPage,
       },
       agents: () => mocks.agents(),
@@ -168,6 +171,7 @@ beforeEach(() => {
   resetChatEmotes()
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+  mocks.directoryError = () => false
   mocks.hasNextPage = false
   const [agents, set] = createSignal<ChatAgent[]>([])
   mocks.agents = agents
@@ -417,6 +421,43 @@ describe("StudioRail", () => {
     expect(mocks.openSidebar).toHaveBeenCalledOnce()
   })
 
+  it("renews the page allowance for an equally sized cached Space, not a reorder", () => {
+    const [space, setSpace] = createSignal("space-a")
+    mocks.hasNextPage = true
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          studentKgID={space()}
+          account={null}
+          settingsNav={() => null}
+        />
+      </ShellNavigationContext>
+    ))
+
+    for (let i = 0; i < 6; i++) {
+      setNearEnd(true)
+      setNearEnd(false)
+    }
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+    setAgents([...mocks.agents()].reverse())
+    setNearEnd(true)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+    setNearEnd(false)
+
+    setSpace("space-b")
+    setAgents(
+      mocks.agents().map((row) => agent({ ...row, id: "other-" + row.id }))
+    )
+    setNearEnd(true)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(7)
+  })
+
   it("keeps built faces when activity reorders the directory", () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       agent({ id: `agent-${index}`, kind: "chat", name: `Agent ${index}` })
@@ -442,6 +483,70 @@ describe("StudioRail", () => {
     expect(faces()).toHaveLength(24)
     expect(new Set(faces())).toEqual(before)
   })
+
+  it("refocuses Retry when the first directory page fails again", async () => {
+    const [failed, setFailed] = createSignal(true)
+    mocks.directoryError = failed
+    setAgents([])
+    const page = Promise.withResolvers<void>()
+    mocks.retry.mockReturnValueOnce(page.promise)
+    renderRail()
+    const retry = screen.getByRole("button", { name: /Try again/ })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    setFailed(false)
+    flush()
+    expect(retry).not.toBeInTheDocument()
+    setFailed(true)
+    flush()
+    page.resolve()
+    await page.promise
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("button", { name: /Try again/ })).toHaveFocus()
+  })
+
+  it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
+    "handles focus after directory retry (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.directoryError = failed
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      renderRail()
+      const retry = screen.getByRole("button", { name: /Try again/ })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      const other = screen.getByRole("button", { name: "Search" })
+      if (scenario === "moved") other.focus()
+      if (scenario === "navigated") mocks.activeThreadId = "another-thread"
+      if (scenario === "unmounted") cleanup()
+      setFailed(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario !== "recover") expect(document.body).toHaveFocus()
+      else expect(screen.getByRole("button", { name: "Romanee" })).toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "offers retry for a failed directory page on the rail (loaded=%s)",
+    (loaded) => {
+      mocks.directoryError = () => true
+      mocks.hasNextPage = loaded
+      if (!loaded) setAgents([])
+      renderRail()
+      setNearEnd(true)
+      if (loaded)
+        expect(screen.getByRole("button", { name: "Romanee" })).toBeVisible()
+      expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: /Try again/ }))
+      expect(mocks.retry).toHaveBeenCalledOnce()
+    }
+  )
 
   it("keeps reading ahead while the end stays in reach, including pages that land then", () => {
     const page = (from: number, to: number) =>
