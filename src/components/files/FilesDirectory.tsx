@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   fileFolder,
   fileIdentity,
@@ -78,7 +79,7 @@ import {
   isLegacyAppArtifact,
   libraryTabForCategory,
   loadProjectEntrypoint,
-  MAIN_AGENT_LABEL,
+  MAIN_AGENT_ID,
   normalizeAgentId,
   type ProjectSummary,
   sortArtifacts,
@@ -747,6 +748,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return names
   })
 
+  /** Ditto, or the name its owner gave it: what the sidebar calls it. */
+  const mainAgentLabel = (name?: string): string =>
+    mainAgentVisibleName(name, t(msg("Ditto")))
+
   const agentOptions = createMemo(() => {
     // This list is only rendered by Files. Keeping its large roster projection
     // subscribed while another surface is open makes an account switch walk
@@ -758,6 +763,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       // Account-wide, including older agents such as Financial Advice that
       // may not appear in the currently loaded chat-sidebar pages.
       agents: completeAgentRoster(),
+      mainLabel: mainAgentLabel(sessionTitles().get(MAIN_AGENT_ID)),
       artifactAgentIds: [
         ...folderArtifacts().map((artifact) => artifact.agentId),
         ...fetchedArtifacts().map((artifact) => artifact.agentId),
@@ -811,11 +817,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
    */
   const knownAgentName = (agentId: string): string | undefined => {
     const id = normalizedAgentId(agentId)
+    // The server names an unnamed main agent "Main Agent" or "Main Ditto".
+    if (isMainAgentID(id)) return mainAgentLabel(sessionTitles().get(id))
     const label = agentOptionByAgentId().get(id)?.label
     if (label && label !== agentIdLabel(id)) return label
-    return (
-      sessionTitles().get(id) || (id === "main" ? MAIN_AGENT_LABEL : undefined)
-    )
+    return sessionTitles().get(id)
   }
 
   const matchesAgent = (agentId: string): boolean => {
