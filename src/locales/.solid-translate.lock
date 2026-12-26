@@ -85733,6 +85733,30 @@
     "Save files from the Library row menu": {
       "hash": "91635d0b9a53bcd5",
       "source": "Save files from the Library row menu"
+    },
+    "A more reliable notifications panel": {
+      "source": "A more reliable notifications panel",
+      "hash": "7359a52ca41594bc"
+    },
+    "After dismissing a notification, focus returns to the right place in the list, and visible timestamps stay up to date. Navigation also waits for workspaces to finish loading so it won't take you to a stale destination.": {
+      "source": "After dismissing a notification, focus returns to the right place in the list, and visible timestamps stay up to date. Navigation also waits for workspaces to finish loading so it won't take you to a stale destination.",
+      "hash": "1bae89fcb3ea0850"
+    },
+    "Keep your place as you manage notifications": {
+      "source": "Keep your place as you manage notifications",
+      "hash": "6402a31101c8a2bf"
+    },
+    "Download the original spreadsheet": {
+      "hash": "51556ae637a439de",
+      "source": "Download the original spreadsheet"
+    },
+    "Library spreadsheets": {
+      "hash": "c8bc7ec0216df631",
+      "source": "Library spreadsheets"
+    },
+    "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension.": {
+      "hash": "794af0fd5feeb6da",
+      "source": "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension."
     }
   }
 }

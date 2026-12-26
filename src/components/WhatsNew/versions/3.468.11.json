@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Library spreadsheets",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Download the original spreadsheet",
+          "description": "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension."
+        }
+      ]
+    }
+  ]
+}
