@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { renamedFile, renameSelection, renameValue } from "./fileRename"
+
+const file = (over: Partial<AgentArtifact>) =>
+  ({
+    title: "Plan",
+    path: "docs/plan-1f2e.md",
+    artifactType: "markdown",
+    fileType: "markdown",
+    contentType: "text/markdown",
+    editable: true,
+    ...over,
+  }) as AgentArtifact
+
+describe("renamedFile", () => {
+  it("keeps the folder and the stored extension", () => {
+    expect(renamedFile(file({}), " Roadmap ")).toEqual({
+      path: "docs/Roadmap.md",
+      title: "Roadmap",
+    })
+  })
+
+  it("keeps an uploaded text file stored as .txt.md", () => {
+    const notes = file({ title: "notes.txt", path: "notes.txt.md" })
+    expect(renamedFile(notes, "ideas.txt")).toEqual({
+      path: "ideas.txt.md",
+      title: "ideas.txt",
+    })
+  })
+
+  it("never changes the stored type of a file that can't be edited", () => {
+    const image = file({
+      title: "cat.png",
+      path: "images/cat.png",
+      artifactType: "attachment",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+    })
+    expect(renamedFile(image, "dog.jpg")).toEqual({
+      path: "images/dog.jpg.png",
+      title: "dog.jpg",
+    })
+    expect(renamedFile(image, "dog.png")).toEqual({
+      path: "images/dog.png",
+      title: "dog.png",
+    })
+  })
+
+  it("ignores an empty or unchanged name", () => {
+    expect(renamedFile(file({}), "  ")).toBeNull()
+    expect(renamedFile(file({}), "Plan")).toBeNull()
+  })
+})
+
+describe("the rename field", () => {
+  it("shows the path when the title has a slash", () => {
+    expect(renameValue(file({ title: "a/b" }))).toBe("docs/plan-1f2e.md")
+  })
+
+  it("selects the name without folder or extension", () => {
+    expect(renameSelection("docs/plan.md")).toEqual([5, 9])
+    expect(renameSelection("Plan")).toEqual([0, 4])
+  })
+})

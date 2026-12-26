@@ -85521,6 +85521,14 @@
     "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft.": {
       "hash": "a7624a039879f6ca",
       "source": "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft."
+    },
+    "Delete this file?": {
+      "hash": "ee4e1008988c6fbf",
+      "source": "Delete this file?"
+    },
+    "“{{name}}” is removed from your files. This cannot be undone.": {
+      "hash": "b712bcfe7a99539c",
+      "source": "“{{name}}” is removed from your files. This cannot be undone."
     }
   }
 }

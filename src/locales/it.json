@@ -21378,5 +21378,7 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Delete this file?": "Eliminare questo file?",
+  "“{{name}}” is removed from your files. This cannot be undone.": "“{{name}}” viene rimosso dai tuoi file. L'operazione non può essere annullata."
 }

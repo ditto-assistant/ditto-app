@@ -21378,5 +21378,7 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Delete this file?": "删除此文件？",
+  "“{{name}}” is removed from your files. This cannot be undone.": "“{{name}}”将从你的文件中移除。此操作无法撤消。"
 }

@@ -21378,5 +21378,7 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Delete this file?": "이 파일을 삭제하시겠습니까?",
+  "“{{name}}” is removed from your files. This cannot be undone.": "“{{name}}”이(가) 내 파일에서 제거됩니다. 이 작업은 취소할 수 없습니다."
 }

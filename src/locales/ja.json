@@ -21378,5 +21378,7 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Delete this file?": "このファイルを削除しますか？",
+  "“{{name}}” is removed from your files. This cannot be undone.": "「{{name}}」はファイルから削除されます。この操作は元に戻せません。"
 }
