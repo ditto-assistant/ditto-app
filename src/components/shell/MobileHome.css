@@ -608,6 +608,126 @@
   display: block;
   margin-inline-start: auto;
 }
+/* The phone home's menus (account, spaces, a student's Tools) are sheets like
+   Apps and tools. The positioner, which would hang the menu off its button,
+   becomes the dimmed backdrop. */
+[data-popper-positioner]:has(> .home-menu-sheet) {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 180 !important;
+  display: flex;
+  min-width: 0 !important;
+  align-items: end;
+  background: #0007;
+  transform: none !important;
+  animation: home-sheet-fade var(--home-sheet-motion);
+}
+.home-menu-sheet.home-menu-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  max-height: calc(90dvh - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  background: var(--app-canvas);
+  box-shadow: none;
+  color: var(--app-ink);
+}
+.home-menu-sheet__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.home-menu-sheet__title {
+  padding-inline-start: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.home-menu-sheet :is([role="menuitem"], [role="menuitemradio"]) {
+  flex: none;
+  font-size: 16px;
+}
+.home-menu-sheet
+  :is([role="menuitem"], [role="menuitemradio"]):not(.home-apps-done) {
+  min-height: 48px;
+  gap: 14px;
+  border-radius: 12px;
+}
+.home-menu-sheet .studio-account-row .studio-account-copy strong,
+.home-menu-sheet.workspace-menu .workspace-menu-name {
+  font-size: 16px;
+}
+.home-menu-sheet .studio-account-row .studio-account-copy small,
+.home-menu-sheet.workspace-menu .workspace-menu-text small {
+  font-size: 13px;
+}
+.home-menu-sheet .workspace-menu-label {
+  padding: 14px 10px 6px;
+  font-size: 12px;
+}
+.home-menu-sheet .workspace-menu-list {
+  overscroll-behavior: contain;
+}
+.home-menu-sheet .workspace-menu-actions {
+  flex: none;
+}
+.home-menu-sheet
+  :is(.workspace-menu-item, .workspace-menu-action)
+  > .brand-icon,
+.home-menu-sheet [role="menuitem"] > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* All of them slide up. */
+.home-apps-overlay,
+[data-popper-positioner]:has(> .home-menu-sheet) {
+  --home-sheet-motion: 240ms var(--app-ease-out-quart);
+}
+.home-apps-overlay {
+  animation: home-sheet-fade var(--home-sheet-motion);
+}
+.home-apps-sheet,
+.home-menu-sheet.home-menu-sheet {
+  animation: home-sheet-up var(--home-sheet-motion);
+}
+@keyframes home-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes home-sheet-fade {
+  from {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-apps-overlay,
+  .home-apps-sheet,
+  .home-menu-sheet.home-menu-sheet,
+  [data-popper-positioner]:has(> .home-menu-sheet) {
+    animation: none;
+  }
+}
+
+/* A phone on its side is too short for one column of account rows. */
+@media (max-height: 480px) and (min-width: 560px) {
+  .home-menu-sheet .studio-account-switcher {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+  }
+  .home-menu-sheet .studio-account-switcher > [role="group"] {
+    grid-column: 1 / -1;
+  }
+  .home-menu-sheet .studio-account-switcher > hr {
+    display: none;
+  }
+}
 .home-apps-sheet .launcher__cell {
   font-size: 14px;
 }

@@ -149,7 +149,7 @@ try {
       `${vp.name}: expected Mobile Home launcher trigger to be visible`
     )
     await launcherTrigger.tap()
-    await page.waitForTimeout(250)
+    await page.waitForTimeout(400)
     const sheet = page.getByRole("dialog", { name: "Apps and tools" })
     await sheet.getByRole("button", { name: "Library" }).waitFor()
     const box = await sheet.boundingBox()
@@ -174,26 +174,15 @@ try {
       "#mobile-sidebar .studio-account.is-compact"
     )
     await accountTrigger.tap()
-    await page.waitForTimeout(250)
-    const accountGeom = await page.evaluate(() => {
-      const menu = document
-        .querySelector(".studio-account-menu")
-        ?.getBoundingClientRect()
-      const dock = document
-        .querySelector(".mobile-home__search-dock")
-        ?.getBoundingClientRect()
-      return {
-        menuBottom: menu ? Math.round(menu.bottom) : null,
-        dockTop: dock ? Math.round(dock.top) : null,
-      }
-    })
+    await page.waitForTimeout(400)
+    const accountBox = await page.locator(".studio-account-menu").boundingBox()
     assert.ok(
-      accountGeom.menuBottom !== null && accountGeom.dockTop !== null,
-      `${vp.name}: account menu and search dock rects must exist`
-    )
-    assert.ok(
-      accountGeom.menuBottom <= accountGeom.dockTop,
-      `${vp.name}: account menu bottom (${accountGeom.menuBottom}) must not overlap mobile search dock top (${accountGeom.dockTop})`
+      accountBox &&
+        viewport &&
+        accountBox.y >= 0 &&
+        Math.abs(accountBox.y + accountBox.height - viewport.height) <= 1 &&
+        Math.abs(accountBox.width - viewport.width) <= 1,
+      `${vp.name}: the account sheet must sit at the bottom of the viewport`
     )
     await page.keyboard.press("Escape")
     await page.waitForTimeout(200)

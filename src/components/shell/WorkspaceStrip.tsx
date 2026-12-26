@@ -13,6 +13,7 @@ import {
   type InlineMenu,
   inlineMenuContent,
 } from "@/components/shell/inlineMenu"
+import MenuSheetHeader, { MENU_SHEET_CLASS } from "./MenuSheetHeader"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -74,6 +75,8 @@ interface WorkspaceStripProps {
   placement?: "bottom-start" | "right-start"
   /** Opens the menu inside the sidebar instead of floating it. */
   inline?: InlineMenu
+  /** The phone home: the menu slides up from the bottom, as Tools does. */
+  sheet?: boolean
   /** Called after navigating away (e.g. creating a Space or opening templates). */
   onNavigate?: () => void
 }
@@ -87,6 +90,7 @@ export function SidebarSpaceSwitcher(props: {
   iconOnly?: boolean
   placement?: "bottom-start" | "right-start"
   inline?: InlineMenu
+  sheet?: boolean
   onNavigate?: () => void
 }) {
   return (
@@ -100,6 +104,7 @@ export function SidebarSpaceSwitcher(props: {
         iconOnly={props.iconOnly}
         placement={props.placement}
         inline={props.inline}
+        sheet={props.sheet}
         onNavigate={props.onNavigate}
       />
     </Loading>
@@ -256,7 +261,9 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
           class={
             props.inline
               ? "workspace-menu studio-inline-menu"
-              : "workspace-menu floating-menu portal-scope"
+              : props.sheet
+                ? `workspace-menu portal-scope ${MENU_SHEET_CLASS}`
+                : "workspace-menu floating-menu portal-scope"
           }
           onCloseAutoFocus={(event: Event) => {
             // Suppress the menu's close-focus return while handing focus to the
@@ -264,25 +271,15 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
             if (createOpen()) event.preventDefault()
           }}
         >
-          {/* Phones show the menu as a full-screen sheet (app.css); this
-              header gives it a title and a close target. Hidden elsewhere. */}
-          <div class="workspace-menu-header">
-            <span class="workspace-menu-title">
-              <T>Spaces</T>
-            </span>
-            <button
-              type="button"
-              role="menuitem"
-              class="workspace-menu-close"
-              aria-label={t(msg("Close"))}
-              onClick={() => {
+          <Show when={props.sheet}>
+            <MenuSheetHeader
+              title={t(msg("Spaces"))}
+              onClose={() => {
                 setMenuOpen(false)
                 triggerRef?.focus({ preventScroll: true })
               }}
-            >
-              <BrandIcon name="close" />
-            </button>
-          </div>
+            />
+          </Show>
           <div class="workspace-menu-list">
             <Show when={directory.workspaces().length === 0}>
               <div class="workspace-menu-status">

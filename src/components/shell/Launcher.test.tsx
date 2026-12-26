@@ -249,14 +249,11 @@ describe("Tools launcher", () => {
     expect(within(menu).queryByText(/Discord on this Mac/i)).toBeNull()
   })
 
-  it("applies mobile-home clearance class when rendered in mobileHome mode", async () => {
+  it("opens as a sheet on the phone home", async () => {
     render(() => <Launcher mobileHome />)
     const menu = await openLauncher()
-    expect(menu).toHaveClass(
-      "floating-menu",
-      "portal-scope",
-      "launcher",
-      "is-mobile-home-menu"
-    )
+    expect(menu).toHaveClass("launcher", "home-menu-sheet")
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Close" }))
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
   })
 })

@@ -33,6 +33,7 @@ import {
 import { isDesktopApp } from "@/lib/platform"
 import { prepareTool, type Tool } from "./prepareTool"
 import type { InlineMenu } from "./inlineMenu"
+import MenuSheetHeader, { MENU_SHEET_CLASS } from "./MenuSheetHeader"
 import { BrandIcon, type IconName } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import { destinationIcon } from "./MobileNavigation"
@@ -355,10 +356,13 @@ export default function Launcher(props: {
           <DropdownMenuContent
             class={
               props.mobileHome
-                ? "floating-menu portal-scope launcher is-mobile-home-menu"
+                ? `portal-scope launcher ${MENU_SHEET_CLASS}`
                 : "floating-menu portal-scope launcher"
             }
           >
+            <Show when={props.mobileHome}>
+              <MenuSheetHeader onClose={() => setMenuOpen(false)} />
+            </Show>
             <Groups />
           </DropdownMenuContent>
         </DropdownMenu>

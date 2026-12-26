@@ -784,10 +784,6 @@
 .studio-account-copy small.studio-plan-forecast {
   white-space: normal;
 }
-.studio-account-menu.is-mobile-home-menu [role="menuitem"],
-.studio-account-menu.is-mobile-home-menu [role="menuitemradio"] {
-  min-height: 44px;
-}
 .studio-account-menu .studio-account-row {
   gap: 10px;
   padding-block: 6px;
@@ -3110,20 +3106,6 @@ html:not(.dark) .studio-shell.product-shell {
   inset: 0;
   border-radius: inherit;
   cursor: pointer;
-}
-
-/* Mobile menus stay clear of the bottom search dock on Mobile Home and clear of
-   the bottom composer in chats, including on short or keyboard-open screens. */
-.studio-account-menu.is-mobile-home-menu {
-  max-height: min(
-    520px,
-    calc(
-      100dvh - 168px - env(safe-area-inset-top, 0px) -
-        env(safe-area-inset-bottom, 0px)
-    ),
-    var(--kb-popper-content-available-height, 100dvh)
-  );
-  overscroll-behavior: contain;
 }
 
 @media (max-width: 1023px) {
