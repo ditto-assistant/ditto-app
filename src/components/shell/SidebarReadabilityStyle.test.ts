@@ -27,6 +27,13 @@ const fontSizePx = (body: string): number => {
   return Number(value)
 }
 
+it("truncates long custom Main names inside the sidebar card", () => {
+  const name = ruleBody(botSidebar, "\n.bot-primary__name")
+  expect(name).toContain("overflow: hidden")
+  expect(name).toContain("text-overflow: ellipsis")
+  expect(name).toContain("white-space: nowrap")
+})
+
 describe("sidebar text size floor", () => {
   it("sets no BotSidebar text below 12px", () => {
     const sizes = [...botSidebar.matchAll(/font-size:\s*([\d.]+)px/g)].map(
@@ -56,6 +63,20 @@ describe("sidebar text size floor", () => {
       FLOOR_PX
     )
   })
+})
+
+it("keeps a pinned agent name visible beside a long translated approval label", () => {
+  const mobileHome = read("src/components/shell/MobileHome.css")
+  const caption = ruleBody(
+    mobileHome,
+    ".home-pin__caption:has(.bot-row__needs-you)"
+  )
+  expect(caption).toContain("flex-wrap: wrap")
+  const badge = ruleBody(mobileHome, ".home-pin__caption .bot-row__needs-you")
+  expect(badge).toContain("max-width: 100%")
+  expect(badge).toContain("white-space: normal")
+  expect(badge).toContain("overflow-wrap: anywhere")
+  expect(badge).toContain("height: auto")
 })
 
 // WCAG 2.x relative luminance from oklch() or #rrggbb.
