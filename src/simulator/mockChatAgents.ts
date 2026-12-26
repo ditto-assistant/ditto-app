@@ -588,6 +588,8 @@ export function handleMockChatAgents(
     const nextPinned =
       typeof body.pinned === "boolean" ? body.pinned : undefined
     if (nextPinned !== undefined) row.pinned = nextPinned
+    if (body.status === "active" || body.status === "archived")
+      row.status = body.status
     let mergedAvatar: PixelAvatarCustomization | undefined
     if (validAvatar) {
       const existing = storedPixelLook(row.metadata?.avatar)

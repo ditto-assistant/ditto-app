@@ -2666,6 +2666,21 @@ describe("BotSidebar", () => {
       await waitFor(() => expect(row(focused)).toHaveFocus())
     })
 
+    it("moves on when the write's response already removed the row", async () => {
+      // useUpdateChatAgent patches the cached list before mutate() resolves.
+      const [list, setList] = createSignal(three())
+      mocks.agents = list
+      mocks.updateAgent.mockImplementationOnce(async () => {
+        setList(three().filter((row) => row.id !== "two"))
+        flush()
+        return {}
+      })
+      render(() => <BotSidebar />)
+      row("Two").focus()
+      await archive("Two")
+      await waitFor(() => expect(row("Three")).toHaveFocus())
+    })
+
     it("stays put when the person has already moved on", async () => {
       mocks.agents = three
       render(() => <BotSidebar />)

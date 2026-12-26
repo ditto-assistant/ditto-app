@@ -1273,7 +1273,10 @@ export type SimulatorChatAgentRow = Pick<
   "id" | "kind" | "name" | "mainThreadId" | "pinned"
 > &
   Partial<
-    Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
+    Pick<
+      ChatAgent,
+      "kgId" | "metadata" | "connections" | "lastActivityAt" | "status"
+    >
   >
 
 /** Unread messages a scenario seeds per thread id (see mockChatSidebar). */
