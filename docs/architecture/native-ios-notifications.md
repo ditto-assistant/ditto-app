@@ -246,6 +246,13 @@ Update events go to the per-activity update token and omit the attributes:
 }
 ```
 
+Attributes may also carry an optional `title`. The app sets it to the task's
+title when it starts an activity itself, and a push-to-start payload may omit
+it. Once pushes are redacted (backend#2833), update events send the placeholder
+`"Ditto task"` as `content-state.title`. The widget then shows
+`attributes.title` instead, so the real title survives remote updates on the
+Lock Screen and in the Dynamic Island.
+
 End events set `event` to `end`, include the final `content-state`, and may set
 `dismissal-date`. Supported status values are `awaiting_approval`, `pending`,
 `running`, `completed`, `failed`, and `cancelled`.
