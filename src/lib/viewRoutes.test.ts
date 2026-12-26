@@ -84,6 +84,23 @@ describe("known view paths", () => {
     expect(isKnownViewPath(path)).toBe(false)
   })
 
+  it.each(FILE_CATEGORIES)(
+    "rejects nested paths under /files/$id but preserves artifact links",
+    ({ id }) => {
+      const folder = `/files/${id}/`
+      expect(isKnownViewPath(folder)).toBe(true)
+      expect(
+        parsePathToView(folder, "?artifact=doc-1&owner=main")
+      ).toMatchObject({
+        surface: "files",
+        filesCategory: id,
+        artifactId: "doc-1",
+        ownerAgentId: "main",
+      })
+      expect(isKnownViewPath(`${folder}missing-document`)).toBe(false)
+    }
+  )
+
   it("does not own a task sub-path (DITTO-4205)", () => {
     expect(isKnownViewPath("/files/tasks/nope-task")).toBe(false)
     expect(isKnownViewPath("/files/tasks/")).toBe(true)

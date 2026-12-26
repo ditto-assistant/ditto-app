@@ -191,17 +191,10 @@ export function isKnownViewPath(
   if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
     return false
   }
-  // Memory views and Tasks have no per-item URL (the subject viewer and the
-  // task detail are not part of the contract), so /files/memories/<topic> or
-  // /files/tasks/<id> is a stale or hand-made link. Show not-found rather than
-  // quietly opening the list over it (DITTO-3823, DITTO-4205).
-  if (
-    head === "files" &&
-    FILES_LIST_ONLY_SEGMENTS.has(segments[1] ?? "") &&
-    segments.length > 2
-  ) {
-    return false
-  }
+  // Library paths stop at the folder or view. Artifact links carry the
+  // artifact and owner in the query string. An extra segment would silently
+  // open the list instead of the requested item.
+  if (head === "files" && segments.length > 2) return false
   const sub = segments[1] ?? ""
   if (head === "files" && sub) {
     return FILES_LIST_ONLY_SEGMENTS.has(sub) || isFilesCategory(sub)
