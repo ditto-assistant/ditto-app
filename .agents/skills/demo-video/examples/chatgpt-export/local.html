@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Local renders</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=block" />
+    <style>
+      /* Local stand-ins for a text thread and a long ChatGPT history. Everyone
+         and everything in them is made up. */
+      * { box-sizing: border-box; margin: 0; }
+      body { padding: 24px; width: 520px; background: #fff; color: #0d0d0d; font-family: "Inter", system-ui, sans-serif; }
+      #texts { width: 440px; padding: 22px 24px 26px; border-radius: 28px; background: #fff; }
+      #texts .name { font-size: 17px; font-weight: 600; margin-bottom: 16px; }
+      #texts .bubble { width: fit-content; max-width: 340px; padding: 12px 18px; border-radius: 22px; font-size: 22px; line-height: 1.35; }
+      #texts .them { background: #ececef; }
+      #texts .me { margin: 14px 0 0 auto; background: #0c3551; color: #e5eff0; }
+      #history { width: 380px; margin-top: 40px; padding: 8px 14px; background: #f9f9f9; }
+      #history p { padding: 13px 12px; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    </style>
+  </head>
+  <body>
+    <div id="texts">
+      <p class="name">Sam</p>
+      <p class="bubble them" data-part="them">Oops, I scuffed the hallway wall. Do we have that paint?</p>
+      <p class="bubble me" data-part="me">What color was it??</p>
+    </div>
+    <div id="history"></div>
+  </body>
+</html>

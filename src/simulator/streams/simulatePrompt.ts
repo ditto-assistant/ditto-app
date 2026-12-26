@@ -44,6 +44,7 @@ import {
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { chatGPTImportTurn } from "@/simulator/scenarios/chatgptImport"
 import { noveltySearchTurn } from "@/simulator/scenarios/noveltySearch"
 import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
@@ -250,6 +251,10 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       simulatorKGSubscriptions.some((g) => g.graphUsername === username)
   )
   if (novelty !== undefined) return novelty
+
+  // ?scenario=chatgpt-import: the hallway paint, once its chat is imported.
+  const paint = await chatGPTImportTurn(opts, inputText, recordSimulatorTurn)
+  if (paint !== undefined) return paint
 
   // ?scenario=personality-read: a brief, direct answer for a profile that is
   // high in conscientiousness and low in agreeableness.
