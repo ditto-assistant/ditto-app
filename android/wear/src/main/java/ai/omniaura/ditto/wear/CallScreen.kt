@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -107,8 +108,8 @@ private fun Call(state: CallState, level: () -> Float, now: () -> Long, onMute: 
         )
         // The end of what was said matters most, so long text loses its start.
         Text(
-            tail(state.caption),
-            Modifier.align(Alignment.TopCenter).padding(top = side * 0.535f).fillMaxWidth(0.8f),
+            tail(state.caption, (CAPTION_CHARS / LocalDensity.current.fontScale).toInt()),
+            Modifier.align(Alignment.TopCenter).padding(top = side * 0.52f).fillMaxWidth(0.8f),
             color = if (state.captionIsMine) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
@@ -139,10 +140,10 @@ private fun Call(state: CallState, level: () -> Float, now: () -> Long, onMute: 
 private const val CAPTION_CHARS = 48
 
 /** The last words of [text], from a word boundary. */
-fun tail(text: String): String {
+fun tail(text: String, chars: Int = CAPTION_CHARS): String {
     val clean = text.trim()
-    if (clean.length <= CAPTION_CHARS) return clean
-    val end = clean.takeLast(CAPTION_CHARS)
+    if (clean.length <= chars) return clean
+    val end = clean.takeLast(chars)
     return "…" + end.substringAfter(' ', end)
 }
 

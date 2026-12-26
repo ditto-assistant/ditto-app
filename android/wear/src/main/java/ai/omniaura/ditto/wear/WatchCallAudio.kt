@@ -91,19 +91,25 @@ class WatchCallAudio(context: Context) : CallAudio {
             // the microphone waits while it speaks.
             val canInterrupt = echo?.enabled == true
             Log.i("DittoWear", "Call audio started: echoCancellation=$canInterrupt")
-            thread(name = "ditto-mic") {
+            run("ditto-mic") {
                 try {
                     listen(recorder, canInterrupt)
                 } finally {
                     echo?.release()
                     recorder.release()
                 }
-                if (open) onFailed()
             }
-            thread(name = "ditto-voice") {
-                speak()
-                if (open) onFailed()
+            run("ditto-voice") { speak() }
+        }
+
+        /** Sound that stops before the call does, for any reason, ends the call. */
+        private fun run(name: String, work: () -> Unit) = thread(name = name) {
+            try {
+                work()
+            } catch (e: RuntimeException) {
+                Log.w("DittoWear", "$name stopped: ${e.javaClass.simpleName}")
             }
+            if (open) onFailed()
         }
 
         @SuppressLint("MissingPermission") // MainActivity asks before starting a call.

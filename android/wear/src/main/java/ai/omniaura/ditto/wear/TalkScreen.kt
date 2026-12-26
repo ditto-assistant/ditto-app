@@ -37,6 +37,7 @@ fun TalkScreen(
     onRetry: () -> Unit,
     onRead: (String) -> Unit,
     onStopReading: () -> Unit,
+    onReport: (Reportable) -> Unit,
 ) = when (state) {
     is AskState.Answering ->
         if (state.answer.isEmpty()) Thinking(state) else Conversation(state.to, state.question, state.answer)
@@ -62,6 +63,9 @@ fun TalkScreen(
                 }
                 Actions(state.to, onTalk, onLive)
             }
+        }
+        if (state.pairId != null) item {
+            SmallButton(R.string.report) { onReport(Reportable.Answer(state.to, state.pairId)) }
         }
     }
     is AskState.Failed -> Conversation(
@@ -157,7 +161,7 @@ private fun Conversation(
 
 @Composable
 fun SignInScreen(state: AskState.SignedOut, onSignIn: () -> Unit) = Centered {
-    Pixel(Agent.Main.look, Modifier.size(72.dp), alive = true)
+    Pixel(Agent.Main.look, Modifier.size(52.dp), alive = true)
     Spacer(Modifier.height(4.dp))
     Body(stringResource(if (state.failed) R.string.error_sign_in else R.string.sign_in_intro))
     Spacer(Modifier.height(10.dp))

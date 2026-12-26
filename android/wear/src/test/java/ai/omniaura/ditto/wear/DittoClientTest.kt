@@ -186,6 +186,58 @@ class DittoClientTest {
         assertEquals(Problem.GENERIC, listed.problem)
     }
 
+    private fun consent(status: String, notices: String): ConsentGap {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
+                when (request.path!!.substringBefore('?')) {
+                    "/api/v2/terms-of-service" -> """{"id":7,"version":"3","content":""}"""
+                    "/api/v2/users/u/tos-status" -> status
+                    "/api/v5/user-acknowledgements" -> """{"acknowledgements":[$notices]}"""
+                    else -> error(request.path!!)
+                },
+            )
+        }
+        return runBlocking { client.consentGap("u") }
+    }
+
+    @Test fun `finds what an account has yet to agree to`() {
+        assertEquals(ConsentGap(null, ai = false), consent("""{"has_accepted":true}""", "{}"))
+        assertEquals(ConsentGap(7, ai = false), consent("""{"has_accepted":false,"ever_accepted":true}""", "{}"))
+        assertEquals(ConsentGap(7, ai = true), consent("""{"has_accepted":false}""", ""))
+    }
+
+    @Test fun `records the Terms before the AI notice`() {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        runBlocking { client.agree("u", ConsentGap(7, ai = true)) }
+        val terms = server.takeRequest()
+        assertEquals("/api/v2/terms-of-service/accept", terms.path)
+        assertEquals(7, JSONObject(terms.body.readUtf8()).getInt("tosID"))
+        val notice = server.takeRequest()
+        assertEquals("PUT /api/v5/user-acknowledgements", "${notice.method} ${notice.path}")
+        // The version the phone app and the backend's consent gate look for.
+        val source = java.io.File("../../src/api/aiDataConsentPolicy.ts").readText()
+        val version = Regex("AI_DATA_CONSENT_VERSION = \"(.+)\"").find(source)!!.groupValues[1]
+        assertEquals(
+            "ai-data-sharing-consent:$version",
+            JSONObject(notice.body.readUtf8()).getString("acknowledgementKey"),
+        )
+    }
+
+    @Test fun `files reports`() {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        val to = Target(Space("app_1_o", "Team"))
+        runBlocking {
+            client.report("u", Reportable.Answer(to, "p"), ReportReason.HARMFUL)
+            client.report("u", Reportable.Call(to, "Something bad"), ReportReason.OTHER)
+        }
+        val answer = server.takeRequest()
+        assertEquals("/api/v4/users/u/pairs/p/feedback?kg=app_1_o", answer.path)
+        assertEquals("[FLAG] Reason: harmful", JSONObject(answer.body.readUtf8()).getString("comment"))
+        val call = server.takeRequest()
+        assertEquals("/api/v4/users/u/feedback-reports", call.path)
+        assertEquals(true, "Something bad" in JSONObject(call.body.readUtf8()).getString("summary"))
+    }
+
     @Test fun `reads a saved reply aloud`() {
         server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("sound"))
         var heard = ""

@@ -88,6 +88,10 @@ class LiveCall(
     /** Why the last call failed, until [clearProblem] or the next call. */
     val problem: StateFlow<Problem?> = _ended.asStateFlow()
 
+    private val _over = MutableStateFlow<Reportable.Call?>(null)
+    /** The last call, once it has ended, if the agent said anything. Until [clearOver] or the next call. */
+    val over: StateFlow<Reportable.Call?> = _over.asStateFlow()
+
     val level: StateFlow<Float> get() = audio.level
 
     private var socket: WebSocket? = null
@@ -95,6 +99,7 @@ class LiveCall(
     private var following: Job? = null
     private var acting = SupervisorJob()
     private var established = false
+    private var lastWords = ""
     private var resumeToken = ""
     private var attempts = 0
     private var working = false
@@ -104,6 +109,8 @@ class LiveCall(
     fun start(to: Target) {
         if (_state.value != null) return
         _ended.value = null
+        _over.value = null
+        lastWords = ""
         established = false
         resumeToken = ""
         attempts = 0
@@ -168,6 +175,10 @@ class LiveCall(
         _ended.value = null
     }
 
+    fun clearOver() {
+        _over.value = null
+    }
+
     private fun finish(problem: Problem?) {
         connecting?.cancel()
         following?.cancel()
@@ -178,6 +189,7 @@ class LiveCall(
         socket = null
         audio.stop()
         _ended.value = problem
+        _over.value = _state.value?.takeIf { lastWords.isNotEmpty() }?.let { Reportable.Call(it.to, lastWords) }
         _state.value = null
     }
 
@@ -366,6 +378,7 @@ class LiveCall(
                 else -> it.copy(caption = text.trimStart(), captionIsMine = mine)
             }
         }
+        if (!mine) _state.value?.let { lastWords = it.caption.trim() }
     }
 
     private fun refreshPhase() {

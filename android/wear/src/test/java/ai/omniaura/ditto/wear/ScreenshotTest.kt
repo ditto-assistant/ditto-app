@@ -22,18 +22,19 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = android.app.Application::class, sdk = [34])
-class ScreenshotTest(private val size: Int, private val name: String, private val screen: @Composable () -> Unit) {
+class ScreenshotTest(private val size: Int, private val font: Float, private val name: String, private val screen: @Composable () -> Unit) {
     @get:Rule val compose = createComposeRule()
 
     @Test fun render() {
         RuntimeEnvironment.setQualifiers("w${size}dp-h${size}dp-small-notlong-round-watch-xhdpi-keyshidden-nonav")
+        RuntimeEnvironment.setFontScale(font)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme(colorScheme = DittoColors) { AppScaffold { screen() } }
         }
         compose.mainClock.advanceTimeBy(1_500)
         compose.onRoot().captureRoboImage(
-            "build/screens/$name-$size.png",
+            "build/screens/$name-$size${if (font > 1f) "-large" else ""}.png",
             RoborazziOptions(
                 taskType = RoborazziTaskType.Record,
                 recordOptions = RoborazziOptions.RecordOptions(applyDeviceCrop = true),
@@ -56,7 +57,7 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
         )
 
         private fun talk(state: AskState, reading: ReadingState = ReadingState.IDLE): @Composable () -> Unit =
-            { TalkScreen(state, reading, {}, {}, {}, {}, {}) }
+            { TalkScreen(state, reading, {}, {}, {}, {}, {}, {}) }
 
         private fun dial(state: HomeState): @Composable () -> Unit = { HomeScreen(state, {}, {}, {}, {}, {}, {}) }
 
@@ -64,8 +65,9 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
             { CallScreen(state, { level }, { 83_000 }, {}, {}, {}) }
 
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{1}-{0}")
-        fun cases() = listOf(192, 227).flatMap { size ->
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{2}-{0}-{1}")
+        // The last is the smallest watch with the largest text Wear OS offers.
+        fun cases() = listOf(192 to 1f, 227 to 1f, 192 to 1.24f).flatMap { (size, font) ->
             val to = Target(team, agents[1])
             listOf<Pair<String, @Composable () -> Unit>>(
                 "sign-in" to { SignInScreen(AskState.SignedOut(), {}) },
@@ -80,6 +82,9 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
                         Overview(listOf(Waiting("Send an email", "To sam@example.com: Friday plan"), Waiting("Weekly report", "Which week should it cover?")))
                     }
                 },
+                "consent" to { ConsentScreen(ConsentState.Needed(ConsentGap(1, ai = true)), {}, {}, {}) },
+                "report" to { ReportScreen({}, {}) },
+                "call-ended" to { CallEndedScreen({}, {}) },
                 "thinking" to talk(AskState.Answering(to, QUESTION)),
                 "answer" to talk(AskState.Answered(to, QUESTION, ANSWER, "p"), ReadingState.READING),
                 "short-answer" to talk(AskState.Answered(to, "Remember my locker is 214", "Got it, locker 214.", "p")),
@@ -89,7 +94,7 @@ class ScreenshotTest(private val size: Int, private val name: String, private va
                 "call-speaking" to call(live, 0.8f),
                 "call-muted" to call(live.copy(phase = CallPhase.LISTENING, muted = true), 0f),
                 "call-approval" to call(live.copy(approval = CallApproval("1", "Send an email", "To sam@example.com: Friday plan")), 0f),
-            ).map { (name, screen) -> arrayOf(size, name, screen) }
+            ).map { (name, screen) -> arrayOf(size, font, name, screen) }
         }
     }
 }

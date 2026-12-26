@@ -38,6 +38,14 @@ class DittoWearApp : Application() {
         override fun save(target: Target) = store.edit().putString("target", target.toJson()).apply()
     }
 
+    val consents = object : ConsentMemory {
+        private val store by lazy { getSharedPreferences("consent", MODE_PRIVATE) }
+
+        override fun given(userId: String) = store.getBoolean(userId, false)
+
+        override fun remember(userId: String, given: Boolean) = store.edit().putBoolean(userId, given).apply()
+    }
+
     /** Proves that a request to start listening or calling came from Ditto's own tile. */
     val tileKey: String by lazy {
         val store = getSharedPreferences("tile", MODE_PRIVATE)

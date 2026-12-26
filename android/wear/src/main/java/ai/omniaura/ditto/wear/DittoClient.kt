@@ -23,6 +23,7 @@ import okhttp3.Response
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 enum class Problem { OFFLINE, SESSION, CREDITS, INTERRUPTED, GENERIC }
@@ -86,8 +87,73 @@ class DittoClient(
         throw DittoException(Problem.GENERIC, e)
     }
 
-    private suspend fun get(url: HttpUrl): String = try {
-        execute(Request.Builder().url(url)) { it.body!!.string() }
+    /** What this account has yet to agree to, from the record the phone and web apps keep. */
+    suspend fun consentGap(userId: String): ConsentGap = withContext(Dispatchers.IO) {
+        val terms = async { get(path("api/v2/terms-of-service").build()) }
+        val status = async {
+            get(path("api/v2/users").addPathSegment(userId).addPathSegment("tos-status").build())
+        }
+        val notices = async {
+            get(path("api/v5/user-acknowledgements").addQueryParameter("key", AI_CONSENT_KEY).build())
+        }
+        parsed {
+            // True only for the current version of the Terms.
+            val accepted = JSONObject(status.await()).getBoolean("has_accepted")
+            ConsentGap(
+                termsId = if (accepted) null else JSONObject(terms.await()).getLong("id"),
+                ai = JSONObject(notices.await()).getJSONArray("acknowledgements").length() == 0,
+            )
+        }
+    }
+
+    /** Records the same agreement as recordConsent.ts: the Terms first, then the AI notice. */
+    suspend fun agree(userId: String, gap: ConsentGap) = withContext(Dispatchers.IO) {
+        if (gap.termsId != null) {
+            val body = JSONObject().put("userID", userId).put("tosID", gap.termsId).put("ageAcknowledged", true)
+            post(path("api/v2/terms-of-service/accept").build(), body)
+        }
+        if (gap.ai) {
+            val metadata = JSONObject()
+                .put("surface", "post_tos").put("passive", false)
+                .put("copyVersion", AI_CONSENT_VERSION).put("version", AI_CONSENT_VERSION)
+                .put("requirement", "app_store_ai_data_sharing_consent")
+                .put("acceptedAt", Instant.now().toString())
+                .put("privacyPolicyUrl", "https://heyditto.ai/privacy")
+            val body = JSONObject().put("acknowledgementKey", AI_CONSENT_KEY).put("metadata", metadata)
+            post(path("api/v5/user-acknowledgements").build(), body, method = "PUT")
+        }
+    }
+
+    /** Files a report where the phone app's Report files it, so the team sees both together. */
+    suspend fun report(userId: String, what: Reportable, reason: ReportReason) = withContext(Dispatchers.IO) {
+        val user = path("api/v4/users").addPathSegment(userId)
+        when (what) {
+            is Reportable.Answer -> post(
+                user.addPathSegment("pairs").addPathSegment(what.pairId).addPathSegment("feedback")
+                    .addQueryParameter("kg", what.to.space.kgId.orEmpty()).build(),
+                JSONObject().put("feedbackType", "dislike").put("comment", "[FLAG] Reason: ${reason.value}"),
+            )
+            is Reportable.Call -> post(
+                user.addPathSegment("feedback-reports").build(),
+                JSONObject()
+                    .put("category", "other")
+                    .put("title", "[FLAG] Live call on a watch: ${reason.value}")
+                    .put("summary", "Reported after a live call. The agent's last words: ${what.lastWords}")
+                    .put("sessionID", what.to.agent.threadId),
+            )
+        }
+    }
+
+    private fun path(path: String) = base.newBuilder().addPathSegments(path)
+
+    private suspend fun post(url: HttpUrl, body: JSONObject, method: String = "POST") {
+        fetch(Request.Builder().url(url).method(method, body.toString().toRequestBody(JSON)))
+    }
+
+    private suspend fun get(url: HttpUrl): String = fetch(Request.Builder().url(url))
+
+    private suspend fun fetch(request: Request.Builder): String = try {
+        execute(request) { it.body!!.string() }
     } catch (e: DittoException) {
         throw e
     } catch (e: IOException) {
@@ -152,7 +218,7 @@ class DittoClient(
             .put("clientMessageID", clientMessageId)
             .put("content", text)
             .toString()
-            .toRequestBody("application/json".toMediaType())
+            .toRequestBody(JSON)
         var attemptsLeft = MAX_RECONNECTS
         while (true) {
             try {
@@ -248,6 +314,11 @@ class DittoClient(
 
     private companion object {
         const val MAX_RECONNECTS = 3
+        val JSON = "application/json".toMediaType()
+
+        /** Must match AI_DATA_CONSENT_VERSION in src/api/aiDataConsentPolicy.ts. */
+        const val AI_CONSENT_VERSION = "2026-05-apple-ai-data-sharing"
+        const val AI_CONSENT_KEY = "ai-data-sharing-consent:$AI_CONSENT_VERSION"
     }
 }
 

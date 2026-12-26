@@ -35,25 +35,30 @@ class HomeViewModel(
     private val last: LastTarget,
     private val onSessionEnded: () -> Unit = {},
 ) : ViewModel() {
-    private val _state = MutableStateFlow(HomeState())
+    // The last agent is on the dial, and gets what is asked, before the network answers.
+    private val _state = MutableStateFlow(
+        last.load().let { (space, agent) ->
+            HomeState(space = space, agents = listOf(Agent.Main, agent).distinctBy { it.id }, agent = agent)
+        },
+    )
     val state: StateFlow<HomeState> = _state.asStateFlow()
     private var loading: Job? = null
 
     fun load() {
-        val (wanted, agent) = last.load()
+        val wanted = last.load().space
         run {
             val all = spaces()
             // A Space the account has since lost falls back to the Personal one.
             val space = all.firstOrNull { it.kgId == wanted.kgId } ?: Space.Personal
             _state.update { it.copy(spaces = all) }
-            show(space, agent.id)
+            show(space)
         }
     }
 
     fun openSpace(space: Space) {
         // Saved first, so a reload before the agents arrive stays in this Space.
         last.save(Target(space))
-        run { show(space, Agent.Main.id) }
+        run { show(space) }
     }
 
     fun select(agent: Agent) {
@@ -73,16 +78,14 @@ class HomeViewModel(
         _state.value = HomeState()
     }
 
-    private suspend fun show(space: Space, agentId: String) {
+    private suspend fun show(space: Space) {
         // Main Agent answers in every Space, so the dial is usable while the rest load.
         _state.update {
-            if (it.space == space) it else it.copy(space = space, agents = listOf(Agent.Main), agent = Agent.Main)
+            if (it.space.kgId == space.kgId) it.copy(space = space) else it.copy(space = space, agents = listOf(Agent.Main), agent = Agent.Main)
         }
         val list = agents(space).ifEmpty { listOf(Agent.Main) }
         _state.update { now ->
-            // Keep an agent picked while the list was loading.
-            val wanted = if (now.agent.id != Agent.Main.id) now.agent.id else agentId
-            now.copy(agents = list, agent = list.firstOrNull { it.id == wanted } ?: list.first())
+            now.copy(agents = list, agent = list.firstOrNull { it.id == now.agent.id } ?: list.first())
         }
         last.save(_state.value.target)
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.concurrent.futures.CallbackToFutureAdapter
+import androidx.core.graphics.drawable.toBitmap
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DimensionBuilders.dp
@@ -18,7 +20,6 @@ import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.sp
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.LayoutElementBuilders.Box
-import androidx.wear.protolayout.LayoutElementBuilders.ColorFilter
 import androidx.wear.protolayout.LayoutElementBuilders.Column
 import androidx.wear.protolayout.LayoutElementBuilders.FontStyle
 import androidx.wear.protolayout.LayoutElementBuilders.Image
@@ -80,7 +81,7 @@ class OverviewTileService : TileService() {
 
     override fun onTileResourcesRequest(
         request: RequestBuilders.ResourcesRequest,
-    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(overviewTileResources(request.version))
+    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(overviewTileResources(this, request.version))
 
     override fun onDestroy() {
         scope.cancel()
@@ -116,47 +117,47 @@ private const val PIXEL = "pixel"
 private const val TALK = "talk"
 private const val LIVE = "live"
 private const val PIXEL_PX = 160
+private const val ICON_PX = 96
 
-private fun PixelLook.key() = "$color-$shape-$prop"
+// Raise this when the icons change, so watches ask for them again.
+private const val ICONS = 2
+
+private fun PixelLook.key() = "$color-$shape-$prop-$ICONS"
 
 private fun lookOf(key: String): PixelLook = key.split("-").let { (color, shape, prop) ->
     PixelLook(PixelColor.valueOf(color), PixelShape.valueOf(shape), PixelProp.valueOf(prop))
 }
 
-fun overviewTileResources(version: String): ResourceBuilders.Resources {
+fun overviewTileResources(context: Context, version: String): ResourceBuilders.Resources {
     val look = if (version.isEmpty()) Agent.Main.look else lookOf(version)
     return ResourceBuilders.Resources.Builder()
         .setVersion(version)
-        .addIdToImageMapping(
-            PIXEL,
-            ResourceBuilders.ImageResource.Builder()
-                .setInlineResource(
-                    ResourceBuilders.InlineImageResource.Builder()
-                        .setData(pixelPng(look))
-                        .setWidthPx(PIXEL_PX)
-                        .setHeightPx(PIXEL_PX)
-                        .build(),
-                )
-                .build(),
-        )
-        .addIdToImageMapping(TALK, drawable(R.drawable.ic_mic))
-        .addIdToImageMapping(LIVE, drawable(R.drawable.ic_live))
+        .addIdToImageMapping(PIXEL, inline(pixelPng(look), PIXEL_PX))
+        .addIdToImageMapping(TALK, tileIcon(context, R.drawable.ic_mic, DittoColors.onSurface))
+        .addIdToImageMapping(LIVE, tileIcon(context, R.drawable.ic_live, OnPixel))
         .build()
 }
 
-private fun drawable(@DrawableRes id: Int) = ResourceBuilders.ImageResource.Builder()
-    .setAndroidResourceByResId(
-        ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(id).build(),
+/**
+ * Sent as a picture, not a resource number: the watch keeps a tile across an
+ * update, and the same number can be another icon in the new build.
+ */
+fun tileIcon(context: Context, @DrawableRes id: Int, color: Color): ResourceBuilders.ImageResource =
+    inline(context.getDrawable(id)!!.apply { setTint(color.toArgb()) }.toBitmap(ICON_PX, ICON_PX).png(), ICON_PX)
+
+private fun inline(png: ByteArray, side: Int) = ResourceBuilders.ImageResource.Builder()
+    .setInlineResource(
+        ResourceBuilders.InlineImageResource.Builder().setData(png).setWidthPx(side).setHeightPx(side).build(),
     )
     .build()
+
+private fun Bitmap.png() = ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
 private fun pixelPng(look: PixelLook): ByteArray {
     val image = ImageBitmap(PIXEL_PX, PIXEL_PX)
     val size = androidx.compose.ui.geometry.Size(PIXEL_PX.toFloat(), PIXEL_PX.toFloat())
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), size) { drawPixel(look) }
-    return ByteArrayOutputStream()
-        .also { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
-        .toByteArray()
+    return image.asAndroidBitmap().png()
 }
 
 /** [overview] is null when it couldn't be loaded. */
@@ -227,13 +228,13 @@ fun overviewTileLayout(
         // Narrow enough for the round corners of the smallest watch.
         val width = screenWidth * 0.29f
         val buttons = Row.Builder().addContent(
-            button(TALK, context.getString(R.string.talk_to, name), width, DittoColors.surfaceContainer.toArgb(), DittoColors.onSurface.toArgb(), open(MainActivity.OPEN_TALK)),
+            button(TALK, context.getString(R.string.talk_to, name), width, DittoColors.surfaceContainer.toArgb(), open(MainActivity.OPEN_TALK)),
         )
         if (target.space.canCall) {
             buttons
                 .addContent(Spacer.Builder().setWidth(dp(6f)).build())
                 .addContent(
-                    button(LIVE, context.getString(R.string.call_agent, name), width, target.agent.look.color.head.toArgb(), OnPixel.toArgb(), open(MainActivity.OPEN_LIVE)),
+                    button(LIVE, context.getString(R.string.call_agent, name), width, target.agent.look.color.head.toArgb(), open(MainActivity.OPEN_LIVE)),
                 )
         }
         column
@@ -266,7 +267,7 @@ private fun text(value: String, size: Float, color: Int, bold: Boolean = false) 
     )
     .build()
 
-private fun button(icon: String, description: String, width: Float, container: Int, content: Int, onClick: Clickable) =
+private fun button(icon: String, description: String, width: Float, container: Int, onClick: Clickable) =
     Box.Builder()
         .setWidth(dp(width))
         .setHeight(dp(width * 0.86f))
@@ -287,7 +288,6 @@ private fun button(icon: String, description: String, width: Float, container: I
                 .setResourceId(icon)
                 .setWidth(dp(24f))
                 .setHeight(dp(24f))
-                .setColorFilter(ColorFilter.Builder().setTint(argb(content)).build())
                 .build(),
         )
         .build()

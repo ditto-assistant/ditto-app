@@ -1,10 +1,13 @@
 package ai.omniaura.ditto.wear
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Looper
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.wear.protolayout.LayoutElementBuilders.Layout
+import androidx.wear.protolayout.LayoutElementBuilders.LayoutElement
+import androidx.wear.protolayout.ResourceBuilders.Resources
 import androidx.wear.tiles.renderer.TileRenderer
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -33,19 +36,29 @@ class TileScreenshotTest(
 ) {
     @Test fun render() {
         RuntimeEnvironment.setQualifiers("w${size}dp-h${size}dp-small-notlong-round-watch-xhdpi-keyshidden-nonav")
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val look = target.agent.look
+        capture(
+            "tile-$name-$size",
+            { overviewTileLayout(it, signedIn, target, overview, "key", size) },
+            { overviewTileResources(it, "${look.color}-${look.shape}-${look.prop}") },
+        )
+        // The picture the watch shows when choosing tiles.
+        if (name == "clear") capture("tile-ask-$size", { askTileLayout(it.packageName, "Ask Ditto", "key") }, ::askTileResources)
+    }
+
+    private fun capture(file: String, layout: (Context) -> LayoutElement, resources: (Context) -> Resources) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
         activity.setContentView(root)
         val tile = TileRenderer(activity, Runnable::run) {}.inflateAsync(
-            Layout.fromLayoutElement(overviewTileLayout(activity, signedIn, target, overview, "key", size)),
-            overviewTileResources("${look.color}-${look.shape}-${look.prop}"),
+            Layout.fromLayoutElement(layout(activity)),
+            resources(activity),
             root,
         )
         shadowOf(Looper.getMainLooper()).idle()
         tile.get()
         root.captureRoboImage(
-            "build/screens/tile-$name-$size.png",
+            "build/screens/$file.png",
             RoborazziOptions(
                 taskType = RoborazziTaskType.Record,
                 recordOptions = RoborazziOptions.RecordOptions(applyDeviceCrop = true),

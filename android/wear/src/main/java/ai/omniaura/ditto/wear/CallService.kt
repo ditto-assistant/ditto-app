@@ -12,6 +12,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,7 +70,7 @@ class CallService : Service() {
         val hangUp = PendingIntent.getService(
             this, 1, Intent(this, CallService::class.java).setAction(HANG_UP), PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_live)
             .setContentTitle(name)
             .setContentText(getString(R.string.live_call))
@@ -76,7 +78,14 @@ class CallService : Service() {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
             .addAction(R.drawable.ic_hang_up, getString(R.string.end_call), hangUp)
+        // Puts the call on the watch face, one tap from coming back to it.
+        OngoingActivity.Builder(this, NOTIFICATION, builder)
+            .setStaticIcon(R.drawable.ic_live)
+            .setTouchIntent(open)
+            .setStatus(Status.Builder().addTemplate(name).build())
             .build()
+            .apply(this)
+        return builder.build()
     }
 
     companion object {
