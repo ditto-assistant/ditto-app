@@ -1,3 +1,4 @@
+import MobileHomeSearch from "./MobileHomeSearch"
 import * as sidebarMenus from "./contextMenus/useSidebarContextMenus"
 import MobileAppsSheet from "./MobileAppsSheet"
 import {
@@ -1103,6 +1104,68 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar mobile />)
     expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
+
+  it.each(["desktop", "search", "launcher", "pointer", "moved"])(
+    "restores chat app history focus (%s)",
+    async (scenario) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const mobile = scenario === "search" || scenario === "launcher"
+      const [open, setOpen] = createSignal(mobile)
+      render(() => (
+        <div
+          class={mobile ? "studio-sidebar is-mobile-home" : "studio-sidebar"}
+        >
+          <button class="mobile-home__search">Dock</button>
+          <button class="launcher__trigger">Launcher</button>
+          <BotSidebar mobile={mobile} />
+          <Show when={open()}>
+            {scenario === "search" ? (
+              <MobileHomeSearch onClose={() => setOpen(false)} />
+            ) : (
+              <MobileAppsSheet
+                pane={useAgentPaneDirectory()}
+                close={() => setOpen(false)}
+                onNavigate={vi.fn()}
+              >
+                {null}
+              </MobileAppsSheet>
+            )}
+          </Show>
+        </div>
+      ))
+      if (scenario === "search") {
+        fireEvent.click(screen.getByRole("button", { name: "Apps" }))
+        fireEvent.input(screen.getByRole("searchbox"), {
+          target: { value: "Telegram" },
+        })
+        flush()
+      }
+      const tile = () => screen.getByRole("button", { name: /^Telegram/ })
+      const activate = (button: HTMLElement) => {
+        button.focus()
+        fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+        flush()
+        if (scenario === "moved") screen.getByText("Dock").focus()
+      }
+      activate(tile())
+      await new Promise(requestAnimationFrame)
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      const check = (target: HTMLElement) => {
+        if (scenario === "pointer") expect(target).not.toHaveFocus()
+        else if (scenario === "moved")
+          expect(screen.getByText("Dock")).toHaveFocus()
+        else expect.soft(target).toHaveFocus()
+      }
+      check(back)
+      activate(back)
+      await new Promise(requestAnimationFrame)
+      check(
+        mobile
+          ? screen.getByText(scenario === "search" ? "Dock" : "Launcher")
+          : tile()
+      )
+    }
+  )
 
   it("opens an app's chats at the top of the pane", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
