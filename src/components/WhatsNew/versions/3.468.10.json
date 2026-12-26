@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more reliable notifications panel",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place as you manage notifications",
+          "description": "After dismissing a notification, focus returns to the right place in the list, and visible timestamps stay up to date. Navigation also waits for workspaces to finish loading so it won't take you to a stale destination."
+        }
+      ]
+    }
+  ]
+}
