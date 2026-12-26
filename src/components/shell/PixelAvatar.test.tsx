@@ -1,6 +1,7 @@
 import { render } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import PixelAvatar, {
   PIXEL_COLORS,
   PIXEL_PROPS,
@@ -8,6 +9,7 @@ import PixelAvatar, {
   pixelLookFor,
   storedPixelLook,
 } from "./PixelAvatar"
+import { PIXEL_AUTO_SHAPES } from "./pixelAvatarCustomization"
 
 describe("PixelAvatar", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -106,13 +108,53 @@ describe("PixelAvatar", () => {
     expect(a54.color !== a55.color || a54.shape !== a55.shape).toBe(true)
   })
 
-  it("is deterministic for generic ids across the 8 colours, 7 shapes, and props", () => {
+  it("is deterministic for generic ids across the colours, shapes, and props", () => {
     const first = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
     const second = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
     expect(first).toEqual(second)
     expect(PIXEL_COLORS).toContain(first.color)
-    expect(PIXEL_SHAPES).toContain(first.shape)
+    expect(PIXEL_AUTO_SHAPES).toContain(first.shape)
     expect(PIXEL_PROPS).toContain(first.prop)
+  })
+
+  it("keeps the look agents already have when shapes are added", () => {
+    expect(PIXEL_AUTO_SHAPES).toEqual([
+      "round",
+      "squircle",
+      "tall",
+      "wide",
+      "drop",
+      "ears",
+      "bean",
+    ])
+    for (let i = 0; i < 200; i++)
+      expect(PIXEL_AUTO_SHAPES).toContain(pixelLookFor({ id: `a-${i}` }).shape)
+  })
+
+  it("dresses the newer shapes like the first ones", () => {
+    const draw = (shape: "round" | "unicorn") => {
+      const { container, unmount } = render(() => (
+        <PixelAvatar id="x" name="Code" size={96} pixelLook={{ shape }} />
+      ))
+      const parts = container.querySelectorAll("[data-sway] > *").length
+      unmount()
+      return parts
+    }
+    expect(draw("unicorn")).toBe(draw("round"))
+  })
+
+  it("draws picked shapes with their ears and horns when flat", () => {
+    for (const shape of PIXEL_SHAPES) {
+      const { container, unmount } = render(() => (
+        <PixelAvatar id="x" kind="main" size={40} pixelLook={{ shape }} />
+      ))
+      const { outer, extras } = COMPANION_HEAD_SHAPES[shape]
+      const paths = [...container.querySelectorAll("path")].map((path) =>
+        path.getAttribute("d")
+      )
+      if (extras) expect(paths).toEqual(expect.arrayContaining([extras, outer]))
+      unmount()
+    }
   })
 
   it("respects stored legacy PaperLook tint and body indices", () => {

@@ -455,6 +455,10 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                   <g class="pxflick">
                     <Show when={pixelIsFlat()}>
                       <path
+                        d={headShape().extras}
+                        fill={`url(#${vals().fillId})`}
+                      />
+                      <path
                         d={headShape().outer}
                         fill={`url(#${vals().fillId})`}
                       />

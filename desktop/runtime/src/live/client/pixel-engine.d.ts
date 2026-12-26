@@ -1,6 +1,8 @@
 export interface CompanionHeadShape {
   outer: string
   inner: string
+  /** Ears, horns and so on, drawn behind the head in flat views. */
+  extras?: string
 }
 
 export const COMPANION_HEAD_SHAPES: Record<string, CompanionHeadShape>

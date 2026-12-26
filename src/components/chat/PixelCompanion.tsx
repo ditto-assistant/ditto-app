@@ -630,6 +630,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
                   style={{ "animation-delay": vals().animDelay }}
                 >
                   <Show when={pixelIsFlat()}>
+                    <path d={headShape().extras} fill={displayHeadColor()} />
                     <path
                       class="pixel-companion-head"
                       d={headShape().outer}
