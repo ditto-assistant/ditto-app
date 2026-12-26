@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep computer sessions ready",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect less when reopening a minimized view",
+          "description": "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting."
+        }
+      ]
+    },
+    {
+      "title": "Preview shared content at a glance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show the shared card in link previews",
+          "description": "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared."
+        }
+      ]
+    }
+  ]
+}
