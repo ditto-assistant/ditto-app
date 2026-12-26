@@ -626,3 +626,61 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Shared Boat VM load variance**: `bx_s4xmpabm` was shared with concurrent Go compilation (`load average` ranged from `1.67` to `6.17` during the session), requiring a back-to-back paired A/B check to avoid mistaking a host load dip for a code win.
+
+---
+
+## Run 13 (2026-12-24, Android PWA + Desktop Hidden-Views Perf Loop)
+
+- **Commit base**: `6d00706328a2` on `main` (simulator build `bun run build:simulator` on Boat `bx_s4xmpabm`, 8 vCPU / 16 GB).
+- **Environment**: Headless Chromium via Playwright on Boat `bx_s4xmpabm`, Pixel 7 mobile emulation (`412x915`, `4x` CPU throttle, 3 runs) via `scripts/tests/android-pwa-perf-probe.ts`, plus desktop `1440x900` via `scripts/tests/simulator-hidden-views-audit.ts` (Flag OFF).
+
+### Baseline vs After (`PromptSuggestionGhost` idle `ResizeObserver` and `offsetParent` gating)
+
+**Root cause found via CDP CPU + Performance metrics profiling**:
+
+- During `threadOpen` (`RecalcStyleCount=28`, `324.5 ms`; `LayoutCount=21`, `48.0 ms`) and `composerTyping` (`RecalcStyleCount=109`, `300.4 ms`; `LayoutCount=138`, `136.0 ms`), `PromptSuggestionGhost.tsx` ran a `createEffect` on `props.textarea` unconditionally on every composer mount/adoption, reading `textarea.offsetParent ?? textarea.parentElement` (`35.5 ms` synchronous layout in `threadOpen` profile) and attaching a `ResizeObserver` to both `textarea` and its container even while `props.suggestion` was empty.
+- During typing, every textarea height or container layout change triggered the idle `ResizeObserver` callback even though no suggestion was active.
+
+**Change (`src/components/composer/PromptSuggestionGhost.tsx`, `src/components/composer/PromptSuggestionGhost.test.tsx`)**:
+
+- Gate the `ResizeObserver` effect and `textarea.offsetParent` read on `hasSuggestion = createMemo(() => Boolean(props.suggestion))`.
+- Still creates at most one observer per active suggestion (reused across streamed deltas) and disconnects immediately when the suggestion clears. Zero user-visible behavior change.
+
+**Android PWA probe (`412x915`, `4x` CPU, 3-run medians)**:
+
+| Flow                              | Metric                  | Baseline (idle, load 0.18-0.73) | After (run 2, load 1.53-1.79) |                                                Delta |
+| --------------------------------- | ----------------------- | ------------------------------: | ----------------------------: | ---------------------------------------------------: |
+| `newAgentButton`                  | click-to-visible median |                     `406.00 ms` |                   `457.79 ms` | `+51.79 ms` (host load variance; run 1: `438.31 ms`) |
+| `agentSwitching`                  | click-to-visible median |                     `326.50 ms` |                   `301.09 ms` |                                              `-7.8%` |
+| `threadOpen` (`sim-history-long`) | click-to-visible median |                     `430.70 ms` |                   `428.18 ms` |                                              `-0.6%` |
+| `longThreadScroll` (6 DOM rows)   | jank >32 ms / >50 ms    |         `0 / 0` (max `16.8 ms`) |       `0 / 0` (max `16.8 ms`) |                                            unchanged |
+| `composerTyping` (37 keys)        | key-to-paint p50        |                       `26.7 ms` |  `22.5 ms` (run 1: `22.2 ms`) |                                             `-15.7%` |
+| `composerTyping` (37 keys)        | key-to-paint p95        |                       `98.5 ms` |  `72.8 ms` (run 1: `77.1 ms`) |                                             `-26.1%` |
+| `composerTyping` (37 keys)        | key-to-paint max        |                      `124.3 ms` |  `73.2 ms` (run 1: `87.5 ms`) |                                             `-41.1%` |
+| `composerTyping` (37 keys)        | input delay p95         |                       `11.1 ms` |    `4.8 ms` (run 1: `5.5 ms`) |                                             `-56.8%` |
+| `composerTyping` (37 keys)        | long-task total / max   |             `215 ms` / `136 ms` |            `156 ms` / `94 ms` |                                  `-27.4%` / `-30.9%` |
+
+**Desktop Hidden-Views Audit (`1440x900`, Flag OFF)**:
+
+| View               | Baseline switch / max LT   | After switch / max LT     | Delta                             |
+| ------------------ | -------------------------- | ------------------------- | --------------------------------- |
+| `Code`             | `135 ms` / `0 ms`          | `85 ms` / `0 ms`          | `-37.0%`                          |
+| `Chat (from Code)` | `174 ms` / `107 ms`        | `145 ms` / `91 ms`        | `-16.7%` switch / `-15.0%` max LT |
+| `Settings`         | `477 ms` / `57 ms` (2 LTs) | `458 ms` / `0 ms` (0 LTs) | `-4.0%` switch / `-2` LTs         |
+| `Chat (return)`    | `96 ms` / `0 ms`           | `72 ms` / `0 ms`          | `-25.0%`                          |
+
+**Desktop heap/idle-mutation diagnostic**:
+
+- Forced GC (`HeapProfiler.collectGarbage`) after `Code -> Chat` dropped heap from `63.4 MB` back to `44.6 MB` (`586` listeners), confirming the `41 -> 63 MB` step is uncollected garbage rather than a retained leak.
+- The `5` idle mutations/layouts in Chat were confirmed to come from the simulator-only `sp-fab` solid-pulse devtools button, not production chat UI.
+
+**Validation (Boat `bx_s4xmpabm`)**:
+
+- `bunx vitest run src/components/composer/PromptSuggestionGhost.test.tsx`: `5/5` passed.
+- `bun run format:check`, `bunx oxlint -c .oxlintrc.json --deny-warnings src/components/composer/PromptSuggestionGhost.tsx src/components/composer/PromptSuggestionGhost.test.tsx`, `bun run typecheck`, `bun run build:simulator`: all passed.
+
+**Limitations / Not Measured in Run 13**:
+
+- Real Android device / installed PWA not measured (headless Chromium Pixel 7 emulation with 4x CPU throttle against simulator build).
+- Long-thread scroll DOM depth remains `6` DOM rows in `sim-history-long` initial viewport, so 100+ row scroll jank was not exercised.
+- Full-repo `bun run lint` was terminated by `SIGTERM` on Boat after 37s; targeted `oxlint --deny-warnings` passed on both changed files alongside full `format:check` and `typecheck`.

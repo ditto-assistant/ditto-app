@@ -1,5 +1,5 @@
 import { ArrowUp, CornerDownLeft, X } from "lucide-solid"
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, createMemo, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
 import type { ComposerTextElement } from "@/lib/chat/composerField"
@@ -383,12 +383,18 @@ export function PromptSuggestionGhost(props: {
     })
   }
 
-  // One observer per field, not one per streamed delta.
+  // One observer per active suggestion on a field, not one per streamed delta,
+  // and none while idle so composer mounts/remounts skip textarea.offsetParent
+  // forced layout and observer overhead.
+  const hasSuggestion = createMemo(() => Boolean(props.suggestion))
   createEffect(
-    () => props.textarea,
-    (textarea) => {
+    () => ({
+      textarea: props.textarea,
+      active: hasSuggestion(),
+    }),
+    ({ textarea, active }) => {
       if (textarea !== tailTarget) clearTail()
-      if (!textarea || typeof ResizeObserver === "undefined") return
+      if (!active || !textarea || typeof ResizeObserver === "undefined") return
       const observer = new ResizeObserver(() => {
         if (props.suggestion) schedule()
       })
