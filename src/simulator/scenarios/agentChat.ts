@@ -87,6 +87,8 @@ interface Timing {
   failError?: string
   /** Optional retryable flag when failStream is true (default: true). */
   failRetryable?: boolean
+  /** Optional organization whose spending limit refused the turn. */
+  failSpendLimitCompanyId?: string
 }
 
 /** What the backend's queue worker emits when a running turn is cancelled. */
@@ -728,6 +730,9 @@ function reply(
                   timing.failError ??
                   "Ditto couldn't generate a response. Your message is saved and can be retried.",
                 retryable: timing.failRetryable ?? true,
+                ...(timing.failSpendLimitCompanyId
+                  ? { spendLimitCompanyId: timing.failSpendLimitCompanyId }
+                  : {}),
                 createdAt: ctx.clock.iso(),
                 // Live failure toasts check failedAt against wall-clock Date.now().
                 failedAt: new Date().toISOString(),
@@ -1582,6 +1587,21 @@ export const agentChatVariants: AgentChatVariant[] = [
       failCode: "wallet_funds_exhausted",
       failError: "You're out of credits. Add credits to keep going.",
       failRetryable: false,
+    },
+  },
+  {
+    name: "agent-chat-spend-limit",
+    label: "Organization spending limit",
+    description:
+      "Every first attempt fails with resource_spend_limit_reached for one organization; the card links to that organization's limits in the Admin console, and Retry then streams normally.",
+    timing: {
+      startMs: 120,
+      chunkMs: 40,
+      dropAfterChunk: 0,
+      failStream: true,
+      failCode: "resource_spend_limit_reached",
+      failError: "You've reached your monthly spending limit.",
+      failSpendLimitCompanyId: "sim-company",
     },
   },
   {

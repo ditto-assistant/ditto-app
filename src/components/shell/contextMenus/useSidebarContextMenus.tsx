@@ -26,7 +26,7 @@ import {
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
-import { APP_LABELS } from "@/components/shell/agentPane"
+import { APP_LABELS, sidebarDrill } from "@/components/shell/agentPane"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -567,6 +567,15 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const trigger =
+      "currentTarget" in event ? event.currentTarget : event.returnFocusTo
+    const origin = trigger instanceof Element ? trigger : null
+    const pane = origin?.closest(".bot-sidebar")
+    // Expanding the panel removes the rail. Keep its own persistent host
+    // so keyboard selection can find the newly visible history there.
+    const railHost = origin
+      ?.closest(".studio-rail")
+      ?.closest(".studio-sidebar.is-paned")
     const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
@@ -751,6 +760,20 @@ export function useSidebarContextMenus() {
               label: t(msg("All chats")),
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
+              keyboardFocusTarget: () => {
+                const sidebar = pane ?? railHost?.querySelector(".bot-sidebar")
+                const current = sidebarDrill()
+                if (
+                  !sidebar?.isConnected ||
+                  sidebar.closest("[hidden], [inert]") ||
+                  current?.kind !== "agent" ||
+                  current.agent.id !== agent.id
+                )
+                  return
+                return sidebar.querySelector<HTMLButtonElement>(
+                  ".bot-threads__back"
+                )
+              },
             },
           ]
         : []),

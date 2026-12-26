@@ -70,6 +70,7 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
+import OrgSpendLimitsLinks from "./OrgSpendLimitsLinks"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import AutoTopUpOffer from "./AutoTopUpOffer"
@@ -678,6 +679,7 @@ const WebBillingTabContent: Component<{
           </SettingsDisclosure>
         </SettingsGroup>
       </Show>
+      <OrgSpendLimitsLinks />
       <Show
         when={
           legacyAcquisition() ||
@@ -1106,6 +1108,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       >
         <NativeRevenueCatBillingCard embedded />
       </Show>
+      <OrgSpendLimitsLinks />
     </>
   )
 

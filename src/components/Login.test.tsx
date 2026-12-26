@@ -948,9 +948,10 @@ describe("Login", () => {
     flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: "email" })
-    expect(
-      screen.getByRole("textbox", { name: "First name" })
-    ).toBeInTheDocument()
+    // Email is the only field: onboarding asks for the name.
+    expect(screen.getAllByRole("textbox").map((field) => field.id)).toEqual([
+      "login-email",
+    ])
     expect(
       screen.getByRole("button", { name: "Continue with email" })
     ).toBeInTheDocument()
@@ -998,8 +999,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("First Name", "New")
-      fillInput("Last Name", "User")
       fillInput("Email", "new@example.com")
       fillInput("Password", "secret123")
       fillInput("Confirm password", "secret123")
@@ -1038,8 +1037,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1094,8 +1091,8 @@ describe("Login", () => {
     expect(mocks.createUser).toHaveBeenCalledWith({
       userID: "new-user-1",
       email: "new@example.com",
-      firstName: "New",
-      lastName: "User",
+      firstName: "",
+      lastName: "",
     })
   })
 
@@ -1149,8 +1146,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1179,8 +1174,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1239,8 +1232,6 @@ describe("Login", () => {
       )
       flush()
       expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
-      fillInput("First Name", "New")
-      fillInput("Last Name", "User")
       fillInput("Email", "new@example.com")
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with email" })
@@ -1273,11 +1264,11 @@ describe("Login", () => {
       expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
         "new@example.com"
       )
-      // The address and names typed for that send are not left behind.
+      // The address typed for that send is not left behind.
       expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
     })
 
-    it("asks for every field before sending a sign-up link", () => {
+    it("asks for the address before sending a sign-up link", () => {
       const toastError = vi.spyOn(toast, "error")
       mocks.pathname = "/signup"
       render(() => <Login />)
@@ -1286,7 +1277,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("Email", "new@example.com")
       fireEvent.submit(
         screen
           .getByRole("button", { name: "Continue with email" })
@@ -1295,7 +1285,7 @@ describe("Login", () => {
       flush()
 
       expect(toastError).toHaveBeenCalledWith(
-        "Please fill out all fields before signing up."
+        "Please enter your email address."
       )
       expect(mocks.sendSignInLinkToEmail).not.toHaveBeenCalled()
       toastError.mockRestore()
@@ -1371,8 +1361,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("First Name", "New")
-      fillInput("Last Name", "User")
       fillInput("Email", "new@example.com")
       fillInput("Password", "secret123")
       fillInput("Confirm password", "secret123")
@@ -1735,37 +1723,7 @@ describe("Login", () => {
       expect(mocks.updateUserName).not.toHaveBeenCalled()
     })
 
-    it("does not carry sign-up names into a sign-in link after switching modes", async () => {
-      mocks.pathname = "/signup"
-      render(() => <Login />)
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Sign up with email" })
-      )
-      flush()
-      fillInput("First Name", "Peyton")
-      fillInput("Last Name", "Spencer")
-      fillInput("Email", "existing@example.com")
-
-      fireEvent.click(screen.getByRole("button", { name: "Sign in instead" }))
-      flush()
-      fireEvent.click(
-        screen.getByRole("button", { name: "Email me a sign-in link" })
-      )
-      flush()
-
-      expect(
-        await screen.findByRole("heading", { name: "Check your email" })
-      ).toBeInTheDocument()
-      const stored = JSON.parse(
-        localStorage.getItem("ditto.emailLinkSignIn.v1") ?? "{}"
-      ) as Record<string, unknown>
-      expect(stored.email).toBe("existing@example.com")
-      expect(stored.firstName).toBeUndefined()
-      expect(stored.lastName).toBeUndefined()
-    })
-
-    it("saves names for password signup even when verification email sending fails", async () => {
+    it("saves the profile for password signup even when verification email sending fails", async () => {
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {})
@@ -1780,8 +1738,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("First Name", " Peyton ")
-      fillInput("Last Name", " Spencer ")
       fillInput("Email", "new@example.com")
       fillInput("Password", "secret123")
       fillInput("Confirm password", "secret123")
@@ -1793,8 +1749,8 @@ describe("Login", () => {
           expect(mocks.createUser).toHaveBeenCalledWith({
             userID: "new-user-1",
             email: "new@example.com",
-            firstName: "Peyton",
-            lastName: "Spencer",
+            firstName: "",
+            lastName: "",
           })
         )
       } finally {
@@ -2093,8 +2049,6 @@ describe("Login", () => {
         screen.queryByRole("button", { name: "Use a password instead" })
       ).not.toBeInTheDocument()
 
-      fillInput("First Name", "Mobile")
-      fillInput("Last Name", "User")
       fillInput("Email", "mobile@example.com")
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with email" })

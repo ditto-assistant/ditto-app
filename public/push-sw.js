@@ -215,6 +215,8 @@ function parsePush(event) {
     const data = payload.data || {}
     return {
       id: data.notificationId || notification.tag || "",
+      // Pushes about one ongoing thing (a workflow's runs) replace each other.
+      tag: data.groupKey || data.notificationId || notification.tag || "",
       title: readableText(notification.title || data.title || "Ditto", "Ditto"),
       body: readableText(
         notification.body || data.body || "",
@@ -260,8 +262,9 @@ self.addEventListener("push", (event) => {
         body: push.body,
         icon: ICON,
         badge: ICON,
-        // The inbox id replaces an earlier alert for the same item.
-        tag: push.id || undefined,
+        tag: push.tag || undefined,
+        // A replacement is a new result, so it alerts like the first one did.
+        renotify: !!push.data.groupKey,
         data: {
           id: push.id,
           title: push.title,

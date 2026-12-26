@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate tool access with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Switch tool access modes without a mouse",
+          "description": "Use the arrow keys, Home, or End to move between All tools and Limited access when configuring an agent."
+        }
+      ]
+    }
+  ]
+}

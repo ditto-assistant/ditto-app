@@ -1,4 +1,6 @@
 import { Cloud, Lock } from "lucide-solid"
+import ReplyPixel, { createPixelPlace } from "@/components/pixel3d/ReplyPixel"
+import { selectableReply } from "@/components/pixel3d/selectedReply"
 import {
   createMemo,
   createSignal,
@@ -1946,6 +1948,26 @@ export default function DesktopLocalShell() {
                             <For each={messages()}>
                               {(message) => {
                                 const isUser = () => message.role === "user"
+                                const pixelPlace = createPixelPlace()
+                                const Pixel = (pixel: {
+                                  underReply?: boolean
+                                }) => (
+                                  <ReplyPixel
+                                    onSlot={
+                                      pixel.underReply
+                                        ? undefined
+                                        : pixelPlace.onSlot
+                                    }
+                                    away={
+                                      pixelPlace.nameInView() ===
+                                      !!pixel.underReply
+                                    }
+                                    replyId={message.id}
+                                    latest={
+                                      message.id === messages().at(-1)?.id
+                                    }
+                                  />
+                                )
                                 return (
                                   <div
                                     class={[
@@ -1955,7 +1977,16 @@ export default function DesktopLocalShell() {
                                         : "is-assistant is-assistant-bubble has-response-layout items-start",
                                     ]}
                                   >
-                                    <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                    <div
+                                      class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative"
+                                      ref={(element) => {
+                                        if (!isUser())
+                                          selectableReply(
+                                            element,
+                                            () => message.id
+                                          )
+                                      }}
+                                    >
                                       <Card class="chat-message-card py-0">
                                         <CardContent class="p-3 sm:p-4 relative">
                                           <Show
@@ -1963,6 +1994,7 @@ export default function DesktopLocalShell() {
                                             fallback={
                                               <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                                 <div class="chat-assistant-who not-prose">
+                                                  <Pixel />
                                                   <T>Ditto</T>
                                                 </div>
                                                 <MarkdownRenderer
@@ -1986,6 +2018,7 @@ export default function DesktopLocalShell() {
                                       when={!isUser() && message.content.trim()}
                                     >
                                       <div class="chat-message-meta desktop-local-message-actions">
+                                        <Pixel underReply />
                                         <button
                                           type="button"
                                           class="desktop-local-copy-btn"
@@ -2029,6 +2062,7 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming written />
                                           <T>Ditto</T>
                                         </div>
                                         <MarkdownRenderer
@@ -2059,18 +2093,17 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming />
                                           <T>Ditto</T>
                                         </div>
                                         <div
-                                          class="chat-typing-dots"
+                                          class="chat-typing-label"
                                           role="status"
                                           aria-label={t(
                                             msg("Ditto is thinking")
                                           )}
                                         >
-                                          <span />
-                                          <span />
-                                          <span />
+                                          {t(msg("Thinking..."))}
                                         </div>
                                       </div>
                                     </CardContent>

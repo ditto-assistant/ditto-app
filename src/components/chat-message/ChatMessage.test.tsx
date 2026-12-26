@@ -30,6 +30,7 @@ interface MessageActionsMockProps {
   compactUser?: boolean
   menuOnlyDocumentAction?: boolean
   modelLabel?: string
+  highInputTokens?: number
   timestampLabel?: string
   onEdit?: () => void
   onReply?: () => void
@@ -105,6 +106,7 @@ vi.mock("./MessageActions", () => ({
       data-compact-user={String(props.compactUser === true)}
       data-menu-only-document={String(props.menuOnlyDocumentAction === true)}
       data-model-label={props.modelLabel}
+      data-high-input-tokens={props.highInputTokens}
       data-timestamp-label={props.timestampLabel}
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
@@ -1302,7 +1304,12 @@ describe("compact conversation metadata", () => {
           menuProps={{ id: "search-answer" }}
         />
       ))
-      expect(!!screen.queryByText(/Long chats can cost more/)).toBe(visible)
+      const actions = screen.getByTestId("message-actions")
+      expect(actions.getAttribute("data-high-input-tokens")).toBe(
+        visible ? String(inputTokens) : null
+      )
+      // The explanation opens from the button; the feed never spells it out.
+      expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
     }
   )
 

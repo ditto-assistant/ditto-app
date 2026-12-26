@@ -105,6 +105,10 @@ describe("simulated rehearsals", () => {
     const partial = await settle(first.ok.rehearsalId)
     expect(partial.status).toBe("partial")
     expect(partial.firstTry?.summary).toBeTruthy()
+    // The first try's own steps, not the repaired one's.
+    expect(partial.firstTry?.steps.map((s) => s.name)).toEqual(
+      digest.steps.map((s) => s.name)
+    )
     expect(partial.repairNote).toMatch(/AI step/)
     expect(partial.held.map((h) => h.tool)).toEqual(["slack__send_message"])
     const repaired = repairedDraft(partial.repairedSpec, "x")

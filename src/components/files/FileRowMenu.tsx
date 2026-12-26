@@ -1,5 +1,7 @@
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
+import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
+import { Flag } from "lucide-solid"
 import { createSignal, lazy, Loading, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -13,6 +15,7 @@ import {
   artifactActionCapabilities,
   getArtifactKindLabel,
   isAudioArtifact,
+  isGeneratedImageArtifact,
   isHtmlWrappedArtifact,
 } from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -98,6 +101,8 @@ export default function FileRowMenu(props: {
 
   const [historyId, setHistoryId] = createSignal("")
   const [action, setAction] = createSignal<"move" | "copy" | null>(null)
+  const [reporting, setReporting] = createSignal(false)
+  let trigger: HTMLElement | undefined
   const openDetails = (): void => {
     setDetails(artifactDetails(props.artifact))
     track("files", { action: "details" })
@@ -179,6 +184,9 @@ export default function FileRowMenu(props: {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
+          ref={(element: HTMLElement) => {
+            trigger = element
+          }}
           class="file-row-menu"
           aria-label={t(msg("File actions for {{name}}"), {
             name: props.artifact.title || props.artifact.path,
@@ -272,6 +280,12 @@ export default function FileRowMenu(props: {
             <BrandIcon name="copy" />
             <span>Copy path</span>
           </DropdownMenuItem>
+          <Show when={isGeneratedImageArtifact(props.artifact)}>
+            <DropdownMenuItem onClick={() => setReporting(true)}>
+              <Flag class="size-5" aria-hidden="true" />
+              <span>{t(msg("Report image"))}</span>
+            </DropdownMenuItem>
+          </Show>
           <Show when={canDownload()}>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -312,6 +326,17 @@ export default function FileRowMenu(props: {
             onClose={() => setAction(null)}
           />
         )}
+      </Show>
+      <Show when={reporting()}>
+        <GeneratedImageReportDialog
+          image={{
+            ...props.artifact,
+            // "" means Personal Main, so an unresolved graph must stay unknown.
+            kg: activeGraph().ready ? activeGraph().kgID : undefined,
+          }}
+          onClose={() => setReporting(false)}
+          returnFocus={() => trigger}
+        />
       </Show>
       <ArtifactDetailsDialog
         data={details()}

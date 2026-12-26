@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   Check,
   CircleSlash,
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils"
 export function AskUserQuestionCard(props: {
   exchange: AskUserQuestionExchange
 }) {
+  useWaiting(() => props.exchange.status === "pending")
   const t = useT()
   const answered = () =>
     props.exchange.answers.filter((answer) => hasAnswerContent(answer)).length

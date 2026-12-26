@@ -44,13 +44,15 @@ export function saveAgentSkills(
   agentId: string,
   kgId: string,
   view: AgentSkillsView,
-  user: User
+  user: User,
+  signal?: AbortSignal
 ) {
   return fetchDittoAPIOrThrow(
     agentSkillsUrl(agentId, kgId),
     AgentSkillsSchema,
     {
       user,
+      signal,
       method: "PUT",
       body: { skills: view.skills, revision: view.revision },
     }

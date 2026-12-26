@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard focus when opening chat history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return focus to history from the collapsed rail",
+          "description": "Opening chat history from the collapsed sidebar rail now restores keyboard focus to the history view, so you can continue navigating with the keyboard."
+        }
+      ]
+    }
+  ]
+}

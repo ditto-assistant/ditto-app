@@ -6,6 +6,7 @@ import {
   localSelection,
   resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import {
   extractLocalMessageId,
   localError,
@@ -72,6 +73,7 @@ import {
   parseDiscordSessionDisplay,
 } from "@/lib/discordMedia"
 import "./DiscordDirectory.css"
+import type { ConnectorSendOrigin } from "@/api/connectorSendOrigins"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -120,6 +122,7 @@ import type {
 } from "@/lib/composerDrafts"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import ComposerFrame from "@/components/shell/ComposerFrame"
+import ConnectorSentBy from "@/components/shell/ConnectorSentBy"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -196,6 +199,7 @@ import {
   groupMeMessageParts,
 } from "@/lib/groupMeMessageParts"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { useConnectorSendOrigins } from "@/hooks/useConnectorSendOrigins"
 import {
   CONNECTOR_LONG_PRESS_MS,
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -2363,6 +2367,8 @@ const PlatformMessageRow: Component<{
   scopeKey: string
   localDiscord?: LocalDiscordAttachmentContext
   refreshDiscordUrl?: (url: string) => Promise<string | null>
+  /** What sent this message, when an agent or workflow did. */
+  sentBy?: ConnectorSendOrigin
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -3255,6 +3261,9 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        <Show when={props.sentBy}>
+          {(origin) => <ConnectorSentBy origin={origin()} />}
+        </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
@@ -4032,6 +4041,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       onSendError: restoreThreadDraftAfterSendError,
       onSendSuccess: onThreadSendSuccess,
     }
+  )
+  const sentBy = useConnectorSendOrigins(
+    () => props.session,
+    () => thread.messages()
   )
   // A receipt may arrive over realtime/refetch after the HTTP deadline. It
   // still confirms the captured operation; do not leave a delivered draft
@@ -6770,6 +6783,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
+                        sentBy={sentBy(item().message)}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId
@@ -6860,11 +6874,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             data-testid="connector-typing"
             data-progress-kind={replyProgress()?.kind}
           >
-            <span class="connector-typing-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            {/* Only Ditto is a Pixel: people and other bots keep the dots. */}
+            <Show
+              when={replyProgress()?.kind === "ditto"}
+              fallback={<TypingDots />}
+            >
+              <PixelTyping activity="writing">
+                <TypingDots />
+              </PixelTyping>
+            </Show>
             {label()}
           </p>
         )}
@@ -7469,3 +7487,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 }
 
 export default ConnectorChatSurface
+
+function TypingDots() {
+  return (
+    <span class="connector-typing-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}

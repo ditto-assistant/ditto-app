@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent project attachments up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh attachments after saving projects",
+          "description": "After you save an agent’s project attachments, the updated list now appears when you reopen the project settings."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 import { agentAccountRoutes } from "./agentsAccounts"
 import { agentAutomationRoutes } from "./agentsAutomations"
+import { agentAppTemplateRoutes } from "./agentsAppTemplates"
 import { agentChatAgentRoutes } from "./agentsChatAgents"
+import { agentDeployedAppRoutes } from "./agentsDeployedApps"
 import { chatToWorkflowRoutes } from "./chatToWorkflow"
 import { agentJobRoutes } from "./agentsJobs"
+import { agentMemoryRoutes } from "./agentMemory"
 import { agentMiscRoutes } from "./agentsMisc"
 import { agentProjectRoutes } from "./agentsProjects"
 import { agentRecipeRoutes } from "./agentsRecipes"
@@ -21,7 +24,10 @@ export const agentRoutes: SimulatorRoute[] = [
   ...chatToWorkflowRoutes,
   ...recipeRehearsalRoutes,
   ...agentChatAgentRoutes,
+  ...agentMemoryRoutes,
   ...agentAccountRoutes,
   ...agentMiscRoutes,
   ...agentProjectRoutes,
+  ...agentDeployedAppRoutes,
+  ...agentAppTemplateRoutes,
 ]

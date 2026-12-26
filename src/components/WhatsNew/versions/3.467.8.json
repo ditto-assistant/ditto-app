@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent moves on course",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish moving an agent as its Space refreshes",
+          "description": "When you move an agent to another Space, Ditto keeps the destination selected and completes the move even if that Space refreshes before the move finishes."
+        }
+      ]
+    }
+  ]
+}

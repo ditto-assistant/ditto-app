@@ -90,13 +90,25 @@ export function useUserPreferences() {
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
     mutationFn: (preferences) => updateUserPreferences(preferences),
-    onSuccess: (updatedUser) => {
+    onSuccess: (updatedUser, patch) => {
       toast.success(t(msg("Preferences updated successfully")))
-      // Directly update user data in cache instead of invalidating
-      queryClient.setQueryData(
-        ["user", user()?.uid],
-        normalizeUserHandle(updatedUser)
-      )
+      queryClient.setQueryData<User>(userQueryKey(user()?.uid), (current) => {
+        // An Enter-only save can finish after a newer appearance change.
+        if (
+          current &&
+          patch.enterKeyBehavior !== undefined &&
+          Object.keys(patch).length === 1
+        ) {
+          return {
+            ...current,
+            preferences: {
+              ...current.preferences,
+              enterKeyBehavior: updatedUser.preferences.enterKeyBehavior,
+            },
+          }
+        }
+        return normalizeUserHandle(updatedUser)
+      })
     },
     onError: (error) => {
       if (isPaymentRequiredError(error)) {

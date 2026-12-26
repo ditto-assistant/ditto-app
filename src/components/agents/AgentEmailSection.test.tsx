@@ -164,7 +164,9 @@ function renderSection(onViewPlans?: (open: () => void) => void) {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
+      <form aria-label="Edit agent">
+        <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -183,6 +185,29 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentEmailSection", () => {
+  it("does not let mailbox or test email fields submit or invalidate Edit agent", async () => {
+    renderSection()
+    const editor = screen.getByRole("form", {
+      name: "Edit agent",
+    }) as HTMLFormElement
+    const mailbox = await screen.findByLabelText("Mailbox name")
+    expect.soft(mailbox).toHaveProperty("form", null)
+    fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test email" })
+    )
+    const recipient = (await screen.findByLabelText(
+      "Recipient"
+    )) as HTMLInputElement
+    fireEvent.input(recipient, { target: { value: "unfinished@" } })
+    flush()
+    expect(recipient.validity.typeMismatch).toBe(true)
+    expect.soft(editor.checkValidity()).toBe(true)
+    expect.soft(recipient.form).toBeNull()
+    expect(screen.getByLabelText("Subject")).toHaveProperty("form", null)
+    expect(requests.some(({ url }) => url.endsWith("/send"))).toBe(false)
+  })
+
   it("renders nothing when agent_email feature flag is unavailable", async () => {
     state.available = false
     renderSection()
