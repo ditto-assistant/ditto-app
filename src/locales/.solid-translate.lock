@@ -85733,6 +85733,18 @@
     "Save files from the Library row menu": {
       "hash": "91635d0b9a53bcd5",
       "source": "Save files from the Library row menu"
+    },
+    "A more reliable notifications panel": {
+      "hash": "7359a52ca41594bc",
+      "source": "A more reliable notifications panel"
+    },
+    "After dismissing a notification, focus returns to the right place in the list, and visible timestamps stay up to date. Navigation also waits for workspaces to finish loading so it won't take you to a stale destination.": {
+      "hash": "1bae89fcb3ea0850",
+      "source": "After dismissing a notification, focus returns to the right place in the list, and visible timestamps stay up to date. Navigation also waits for workspaces to finish loading so it won't take you to a stale destination."
+    },
+    "Keep your place as you manage notifications": {
+      "hash": "6402a31101c8a2bf",
+      "source": "Keep your place as you manage notifications"
     }
   }
 }
