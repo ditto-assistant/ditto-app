@@ -1,5 +1,6 @@
 package ai.omniaura.ditto.wear
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -18,7 +19,7 @@ class ConsentTest {
 
     private val known = mutableMapOf<String, Boolean>()
     private var opened = 0
-    private var gap: () -> ConsentGap = { ConsentGap(null, ai = false) }
+    private var gap: suspend () -> ConsentGap = { ConsentGap(null, ai = false) }
     private var accept: () -> Unit = {}
 
     private fun model() = ConsentViewModel(
@@ -42,14 +43,14 @@ class ConsentTest {
     }
 
     @Test fun `stays shut until it knows`() {
-        gap = ::offline
+        gap = { offline() }
         assertEquals(ConsentState.Checking(Problem.OFFLINE), model().state.value)
         assertEquals(0, opened)
     }
 
     @Test fun `opens offline once an account has agreed`() {
         known["u"] = true
-        gap = ::offline
+        gap = { offline() }
         assertEquals(ConsentState.Given, model().state.value)
     }
 
@@ -66,6 +67,18 @@ class ConsentTest {
         model.agree()
         assertEquals(ConsentState.Given, model.state.value)
         assertEquals(1, opened)
+    }
+
+    @Test fun `an older check cannot undo agreeing`() {
+        gap = { ConsentGap(1, ai = true) }
+        val model = model()
+        val slow = CompletableDeferred<ConsentGap>()
+        gap = { slow.await() }
+        model.check()
+        model.agree()
+        slow.complete(ConsentGap(1, ai = true))
+        assertEquals(ConsentState.Given, model.state.value)
+        assertEquals(true, known["u"])
     }
 
     @Test fun `a half-saved agreement asks only for the rest`() {

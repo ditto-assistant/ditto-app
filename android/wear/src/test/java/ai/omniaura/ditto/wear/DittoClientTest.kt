@@ -201,8 +201,8 @@ class DittoClientTest {
     }
 
     @Test fun `finds what an account has yet to agree to`() {
-        assertEquals(ConsentGap(null, ai = false), consent("""{"has_accepted":true,"tos_version":"3"}""", "{}"))
-        assertEquals(ConsentGap(7, ai = false), consent("""{"has_accepted":true,"tos_version":"2"}""", "{}"))
+        assertEquals(ConsentGap(null, ai = false), consent("""{"has_accepted":true}""", "{}"))
+        assertEquals(ConsentGap(7, ai = false), consent("""{"has_accepted":false,"ever_accepted":true}""", "{}"))
         assertEquals(ConsentGap(7, ai = true), consent("""{"has_accepted":false}""", ""))
     }
 

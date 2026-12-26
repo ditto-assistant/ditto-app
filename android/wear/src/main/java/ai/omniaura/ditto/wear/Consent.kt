@@ -85,6 +85,8 @@ class ConsentViewModel(
         val asked = _state.value as? ConsentState.Needed ?: return
         if (asked.saving) return
         _state.value = asked.copy(saving = true, failed = false)
+        // A check still on its way would answer from before this.
+        work?.cancel()
         work = viewModelScope.launch {
             try {
                 accept(user, asked.gap)

@@ -1,12 +1,12 @@
 package ai.omniaura.ditto.wear
 
+import android.content.Context
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.sp
 import androidx.wear.protolayout.LayoutElementBuilders.Box
-import androidx.wear.protolayout.LayoutElementBuilders.ColorFilter
 import androidx.wear.protolayout.LayoutElementBuilders.Column
 import androidx.wear.protolayout.LayoutElementBuilders.FontStyle
 import androidx.wear.protolayout.LayoutElementBuilders.Image
@@ -38,24 +38,15 @@ class AskTileService : TileService() {
 
     override fun onTileResourcesRequest(
         request: RequestBuilders.ResourcesRequest,
-    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(askTileResources())
+    ): ListenableFuture<ResourceBuilders.Resources> = Futures.immediateFuture(askTileResources(this))
 }
 
-private const val RESOURCES_VERSION = "1"
+private const val RESOURCES_VERSION = "2"
 private const val MIC = "mic"
 
-fun askTileResources(): ResourceBuilders.Resources = ResourceBuilders.Resources.Builder()
+fun askTileResources(context: Context): ResourceBuilders.Resources = ResourceBuilders.Resources.Builder()
     .setVersion(RESOURCES_VERSION)
-    .addIdToImageMapping(
-        MIC,
-        ResourceBuilders.ImageResource.Builder()
-            .setAndroidResourceByResId(
-                ResourceBuilders.AndroidImageResourceByResId.Builder()
-                    .setResourceId(R.drawable.ic_mic)
-                    .build(),
-            )
-            .build(),
-    )
+    .addIdToImageMapping(MIC, tileIcon(context, R.drawable.ic_mic, OnPixel))
     .build()
 
 fun askTileLayout(packageName: String, label: String, key: String): LayoutElement {
@@ -92,11 +83,6 @@ fun askTileLayout(packageName: String, label: String, key: String): LayoutElemen
                 .setResourceId(MIC)
                 .setWidth(dp(40f))
                 .setHeight(dp(40f))
-                .setColorFilter(
-                    ColorFilter.Builder()
-                        .setTint(argb(0xFF0C0D10.toInt()))
-                        .build(),
-                )
                 .build(),
         )
         .build()

@@ -1,8 +1,9 @@
 name: Wear OS Release
 
-# Builds a signed watch bundle and can upload it to the watch's internal testing
-# track. Run by hand from main: the phone app releases many times a day and the
-# watch app does not change with it. Uses the secrets android-release.yml lists.
+# Builds a signed watch bundle from the newest release tag, and can upload it to
+# the watch's internal testing track. Run by hand from main: the phone app
+# releases many times a day and the watch app does not change with it. Uses the
+# secrets android-release.yml lists.
 #
 # Play accepts a version once, so publishing first claims a wear/v<version> tag.
 
@@ -40,7 +41,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      - name: Resolve version
+      - name: Check out the newest release
         id: version
         env:
           PUBLISH: ${{ inputs.publish }}
@@ -54,6 +55,8 @@ jobs:
             echo "::error::Watch v$shipped is already on Play. Wait for a release newer than v$version."
             exit 1
           fi
+          # Exactly the released code, not what main has gained since.
+          git checkout --detach "v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Setup JDK

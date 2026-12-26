@@ -1,6 +1,7 @@
 package ai.omniaura.ditto.wear
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -38,6 +39,19 @@ class HomeViewModelTest {
 
     @Test fun `opens where it was left`() {
         assertEquals(Target(team, writer), model(Last(Target(team, writer))).state.value.target)
+    }
+
+    @Test fun `is ready for the last agent before anything loads`() {
+        val model = model(Last(Target(team, writer)), spaces = { awaitCancellation() })
+        assertEquals(Target(team, writer), model.state.value.target)
+    }
+
+    @Test fun `an agent picked while loading stays picked`() {
+        val slow = CompletableDeferred<List<Agent>>()
+        val model = model(Last(Target(agent = writer)), agents = { slow.await() })
+        model.select(Agent.Main)
+        slow.complete(listOf(Agent.Main, code, writer))
+        assertEquals(Agent.Main, model.state.value.agent)
     }
 
     @Test fun `falls back when the last Space and agent are gone`() {

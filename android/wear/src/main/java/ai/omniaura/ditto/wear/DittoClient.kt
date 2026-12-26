@@ -97,12 +97,10 @@ class DittoClient(
             get(path("api/v5/user-acknowledgements").addQueryParameter("key", AI_CONSENT_KEY).build())
         }
         parsed {
-            val current = JSONObject(terms.await())
-            val accepted = JSONObject(status.await()).let {
-                it.optBoolean("has_accepted") && it.text("tos_version") == current.getString("version")
-            }
+            // True only for the current version of the Terms.
+            val accepted = JSONObject(status.await()).getBoolean("has_accepted")
             ConsentGap(
-                termsId = if (accepted) null else current.getLong("id"),
+                termsId = if (accepted) null else JSONObject(terms.await()).getLong("id"),
                 ai = JSONObject(notices.await()).getJSONArray("acknowledgements").length() == 0,
             )
         }

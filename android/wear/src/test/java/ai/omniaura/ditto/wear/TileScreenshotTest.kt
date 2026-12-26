@@ -40,19 +40,19 @@ class TileScreenshotTest(
         capture(
             "tile-$name-$size",
             { overviewTileLayout(it, signedIn, target, overview, "key", size) },
-            overviewTileResources("${look.color}-${look.shape}-${look.prop}"),
+            { overviewTileResources(it, "${look.color}-${look.shape}-${look.prop}") },
         )
         // The picture the watch shows when choosing tiles.
-        if (name == "clear") capture("tile-ask-$size", { askTileLayout(it.packageName, "Ask Ditto", "key") }, askTileResources())
+        if (name == "clear") capture("tile-ask-$size", { askTileLayout(it.packageName, "Ask Ditto", "key") }, ::askTileResources)
     }
 
-    private fun capture(file: String, layout: (Context) -> LayoutElement, resources: Resources) {
+    private fun capture(file: String, layout: (Context) -> LayoutElement, resources: (Context) -> Resources) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val root = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
         activity.setContentView(root)
         val tile = TileRenderer(activity, Runnable::run) {}.inflateAsync(
             Layout.fromLayoutElement(layout(activity)),
-            resources,
+            resources(activity),
             root,
         )
         shadowOf(Looper.getMainLooper()).idle()

@@ -210,7 +210,8 @@ to the watch's internal testing track (`wear:qa`).
 
 - Play Console must have the Wear OS form factor added first, under **Test and
   release > Advanced settings > Form factors**.
-- It takes the newest release's version, and Play accepts each version once. A
+- It builds the newest `v<version>` tag, so a watch change on `main` ships only
+  after the next release. Play accepts each version once, and a
   `wear/v<version>` tag records what was uploaded.
 - If the upload fails, check the watch's internal track. If the version isn't
   there, delete the tag with `git push origin --delete refs/tags/wear/v<version>`
