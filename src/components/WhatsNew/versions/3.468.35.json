@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add to-dos without losing your next title",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep adding to-dos while one saves",
+          "description": "The to-do title box stays editable while a to-do saves, and the app sends queued titles one at a time, in order. If a save fails, its title returns to the box or waits below it until the box is free."
+        }
+      ]
+    }
+  ]
+}

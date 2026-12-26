@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in file search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after retrying a file search",
+          "description": "Retrying a file search now keeps keyboard focus on the retry control. It also clears the previous attempt’s error so you can see the latest result."
+        }
+      ]
+    }
+  ]
+}

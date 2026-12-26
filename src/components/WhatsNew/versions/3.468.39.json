@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Write messages your way",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Insert a line break at your cursor",
+          "description": "Press Ctrl+Enter or Command+Enter in the message composer to add a line break at your current cursor position."
+        }
+      ]
+    }
+  ]
+}
