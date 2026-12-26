@@ -19,7 +19,10 @@ import { triggerGestureHaptic } from "@/lib/haptics"
 import { preloadLocalChats } from "@/desktop/lazy-local-chats"
 import { type LocalService, localServices } from "@/desktop/local-chat-model"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import {
   APP_LABELS,
   isOtherAppsContainer,
@@ -126,6 +129,7 @@ export default function ChatAppsSection(props: {
   const [reorderAnnouncement, setReorderAnnouncement] = createSignal("")
 
   let sectionRef: HTMLElement | undefined
+  let doneRef: HTMLButtonElement | undefined
   let gridRef: HTMLUListElement | undefined
   let activeDragCleanup: (() => void) | null = null
   let pendingHoldDragCleanup: (() => void) | null = null
@@ -145,6 +149,12 @@ export default function ChatAppsSection(props: {
   const cancelActiveDrag = (): void => {
     activeDragCleanup?.()
     activeDragCleanup = null
+  }
+
+  // Visibility changes remove the pressed button. Done stays mounted in both grids.
+  const focusDoneBeforeRemoval = (event: MouseEvent): void => {
+    if (event.detail === 0 && document.activeElement === event.currentTarget)
+      moveFocusFromPressed(event, { control: doneRef })
   }
 
   const exitEditing = (): void => {
@@ -677,6 +687,7 @@ export default function ChatAppsSection(props: {
             >
               <button
                 type="button"
+                ref={doneRef}
                 class="bot-apps-head__done"
                 data-testid="apps-edit-toggle"
                 aria-expanded="true"
@@ -953,6 +964,7 @@ export default function ChatAppsSection(props: {
                           }}
                           onClick={(event: MouseEvent) => {
                             event.stopPropagation()
+                            focusDoneBeforeRemoval(event)
                             hideChatApp(entry().key)
                           }}
                         >
@@ -1022,7 +1034,10 @@ export default function ChatAppsSection(props: {
                 type="button"
                 class="bot-apps-hidden__show-all"
                 data-testid="apps-show-all"
-                onClick={() => showAllChatApps()}
+                onClick={(event) => {
+                  focusDoneBeforeRemoval(event)
+                  showAllChatApps()
+                }}
               >
                 <T>Show all</T>
               </button>
@@ -1043,7 +1058,10 @@ export default function ChatAppsSection(props: {
                       aria-label={t(msg("Show {{name}}"), {
                         name: entry().label,
                       })}
-                      onClick={() => showChatApp(entry().key)}
+                      onClick={(event) => {
+                        focusDoneBeforeRemoval(event)
+                        showChatApp(entry().key)
+                      }}
                     >
                       <span class="bot-app-tile__frame">
                         <AppAvatar
