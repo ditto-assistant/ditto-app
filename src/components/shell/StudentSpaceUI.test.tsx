@@ -308,10 +308,20 @@ describe("Student Space UI and private thread routing", () => {
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull()
   })
 
-  it.each([true, false])(
-    "matches the expanded agent menu on right-click in StudioRail (student=%s)",
-    (student) => {
+  it.each([
+    [true, "Course Coach"],
+    [false, "Course Coach"],
+    [true, "Ditto"],
+    [false, "Ditto"],
+  ] as const)(
+    "matches the expanded agent menu on right-click in StudioRail (student=%s, agent=%s)",
+    (student, name) => {
       mocks.isStudent = student
+      if (name === "Ditto") {
+        mocks.agents = [
+          ChatAgentSchema.parse({ id: "main", kind: "main", name: "" }),
+        ]
+      }
       render(() => (
         <ShellNavigationContext
           value={{
@@ -328,8 +338,7 @@ describe("Student Space UI and private thread routing", () => {
         </ShellNavigationContext>
       ))
       flush()
-      const coach = screen.getByRole("button", { name: "Course Coach" })
-      fireEvent.contextMenu(coach, { button: 2 })
+      fireEvent.contextMenu(screen.getByRole("button", { name }), { button: 2 })
       expect(mocks.openAgentContextMenu).toHaveBeenCalledTimes(student ? 0 : 1)
       expect(mocks.openThread).not.toHaveBeenCalled()
       expect(mocks.createChatAgentThread).not.toHaveBeenCalled()

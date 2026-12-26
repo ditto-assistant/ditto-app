@@ -501,12 +501,16 @@ function RailAgents(props: {
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
-            onContextMenu={(event) =>
+            onContextMenu={(event) => {
+              if (isStudent()) {
+                event.preventDefault()
+                return
+              }
               contextMenus.openAgentContextMenu(event, main(), {
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={main()}

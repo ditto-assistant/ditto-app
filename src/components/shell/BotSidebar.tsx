@@ -1383,12 +1383,14 @@ export default function BotSidebar(props: {
             }
           >
             {(main) => {
-              const mainPress = longPress.rowHandlers((trigger) =>
-                contextMenus.openAgentContextMenu(trigger, main(), {
-                  onShowHistory: () =>
-                    setSidebarDrill({ kind: "agent", agent: main() }),
-                  onNavigate: props.onNavigate,
-                })
+              const mainPress = longPress.rowHandlers(
+                (trigger) =>
+                  contextMenus.openAgentContextMenu(trigger, main(), {
+                    onShowHistory: () =>
+                      setSidebarDrill({ kind: "agent", agent: main() }),
+                    onNavigate: props.onNavigate,
+                  }),
+                { enabled: () => !isStudent() }
               )
               return (
                 <>
@@ -1404,7 +1406,9 @@ export default function BotSidebar(props: {
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
-                      aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                      aria-keyshortcuts={
+                        props.mobile && !isStudent() ? "Shift+F10" : undefined
+                      }
                       onPointerDown={mainPress.onPointerDown}
                       onPointerMove={mainPress.onPointerMove}
                       onPointerUp={mainPress.onPointerUp}

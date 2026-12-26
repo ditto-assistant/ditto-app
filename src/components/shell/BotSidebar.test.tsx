@@ -2476,24 +2476,6 @@ describe("BotSidebar", () => {
         screen.queryByRole("button", { name: "Agent actions for Ops agent" })
       ).toBeNull()
 
-      const makeTouchPointer = (
-        type: string,
-        init: { pointerId?: number; clientX?: number; clientY?: number } = {}
-      ) => {
-        const event = new Event(type, {
-          bubbles: true,
-          cancelable: true,
-        }) as PointerEvent
-        Object.defineProperties(event, {
-          pointerId: { value: init.pointerId ?? 1 },
-          pointerType: { value: "touch" },
-          isPrimary: { value: true },
-          clientX: { value: init.clientX ?? 120 },
-          clientY: { value: init.clientY ?? 180 },
-        })
-        return event
-      }
-
       // Long-pressing an agent row opens its consolidated context menu
       // (with Move to… submenu and Archive agent) and suppresses the trailing click.
       const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
@@ -3061,6 +3043,87 @@ describe("BotSidebar", () => {
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
   })
+
+  const makeTouchPointer = (
+    type: string,
+    init: { pointerId?: number; clientX?: number; clientY?: number } = {}
+  ) => {
+    const event = new Event(type, {
+      bubbles: true,
+      cancelable: true,
+    }) as PointerEvent
+    Object.defineProperties(event, {
+      pointerId: { value: init.pointerId ?? 1 },
+      pointerType: { value: "touch" },
+      isPrimary: { value: true },
+      clientX: { value: init.clientX ?? 120 },
+      clientY: { value: init.clientY ?? 180 },
+    })
+    return event
+  }
+
+  it.each(["right click", "Shift+F10", "long press"])(
+    "keeps student Main navigable without a menu on %s",
+    async (gesture) => {
+      vi.useFakeTimers()
+      try {
+        const kgID = "app_test-course_owner"
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID,
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          canChat: true,
+          canAdminister: false,
+          role: "student",
+          isStudent: true,
+          ready: true,
+        }
+
+        mocks.agents = () => [
+          agent("main", {
+            kind: "main",
+            name: "",
+            kgId: kgID,
+          }),
+        ]
+        mocks.sessions = [
+          thread("private-main", {
+            agentId: "main",
+            visibility: "private",
+            kgID,
+          }),
+        ]
+        render(() => (
+          <QueryClientProvider client={new QueryClient()}>
+            <ContextMenuProvider>
+              <BotSidebar mobile={gesture !== "right click"} />
+            </ContextMenuProvider>
+          </QueryClientProvider>
+        ))
+        const main = screen.getByRole("button", { name: "Ditto" })
+        if (gesture === "right click")
+          fireEvent.contextMenu(main, { button: 2 })
+        else if (gesture === "Shift+F10")
+          fireEvent.keyDown(main, { key: "F10", shiftKey: true })
+        else {
+          main.dispatchEvent(makeTouchPointer("pointerdown"))
+          vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+          window.dispatchEvent(makeTouchPointer("pointerup"))
+        }
+        flush()
+        expect(screen.queryByTestId("ditto-context-menu")).toBeNull()
+        expect(main).not.toHaveAttribute("aria-keyshortcuts")
+        fireEvent.click(main)
+        // Mobile opens after the next paint, desktop in a microtask.
+        await vi.advanceTimersByTimeAsync(20)
+        expect(mocks.openThread).toHaveBeenCalledWith("private-main")
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
 
   it("reports a failed private thread after navigating within the same Space", async () => {
     const first = Promise.withResolvers<{ err: Error }>()
