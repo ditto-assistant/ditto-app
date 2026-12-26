@@ -795,18 +795,26 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return agentOptionById().get(selected)?.label ?? "Selected agent"
   }
 
+  const agentIdLabel = (id: string): string => `Agent ${id.slice(-6)}`
+
   /**
    * What a file row or folder badge should call an agent. Reads the roster
    * first: a thread title ("Launch") is not an agent name, and a connector
    * thread has no title worth showing at all.
    */
-  const agentDisplayName = (agentId: string): string => {
+  const agentDisplayName = (agentId: string): string =>
+    knownAgentName(agentId) || agentIdLabel(normalizedAgentId(agentId))
+
+  /**
+   * The agent's name, or undefined when all there is to show is an id. The
+   * agent filter labels an agent it can't name by its id, so skip that too.
+   */
+  const knownAgentName = (agentId: string): string | undefined => {
     const id = normalizedAgentId(agentId)
-    const option = agentOptionByAgentId().get(id)
+    const label = agentOptionByAgentId().get(id)?.label
+    if (label && label !== agentIdLabel(id)) return label
     return (
-      option?.label ||
-      sessionTitles().get(id) ||
-      (id === "main" ? MAIN_AGENT_LABEL : `Agent ${id.slice(-6)}`)
+      sessionTitles().get(id) || (id === "main" ? MAIN_AGENT_LABEL : undefined)
     )
   }
 
@@ -1223,7 +1231,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                   filename: previewDownloadName(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,
-                  artifact: { ...file, kg },
+                  artifact: {
+                    ...file,
+                    kg,
+                    agentName: knownAgentName(file.agentId),
+                  },
                 },
               ]
             : []
@@ -1232,7 +1244,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         filename: previewDownloadName(artifact),
         contentType: artifact.contentType,
         sizeBytes: artifact.sizeBytes,
-        artifact: { ...artifact, kg },
+        artifact: {
+          ...artifact,
+          kg,
+          agentName: knownAgentName(artifact.agentId),
+        },
         gallery,
       })
       // Keep the focused row mounted while the image overlay is open. The

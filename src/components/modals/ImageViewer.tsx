@@ -292,6 +292,14 @@ function MediaViewer(props: MediaViewerProps) {
   const imageReady = (): boolean =>
     imageStatus() === "ready" && !props.galleryError
   let infoButton: HTMLButtonElement | undefined
+  const createdLabel = (): string => {
+    const at = Date.parse(props.artifact?.createdAt || "")
+    if (!at) return ""
+    return new Date(at).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    })
+  }
   const [manualScale, setScale] = createSignal(1)
   const [fitMode, setFitMode] = createSignal(true)
   const [imageSize, setImageSize] = createSignal({ width: 0, height: 0 })
@@ -1290,6 +1298,18 @@ function MediaViewer(props: MediaViewerProps) {
                 <dt>{t(msg("File name"))}</dt>
                 <dd>{props.filename || t(msg("Image"))}</dd>
               </div>
+              <Show when={props.artifact?.agentName}>
+                <div>
+                  <dt>{t(msg("Agent"))}</dt>
+                  <dd>{props.artifact?.agentName}</dd>
+                </div>
+              </Show>
+              <Show when={createdLabel()}>
+                <div>
+                  <dt>{t(msg("Created"))}</dt>
+                  <dd>{createdLabel()}</dd>
+                </div>
+              </Show>
               <Show when={props.contentType}>
                 <div>
                   <dt>{t(msg("Type"))}</dt>

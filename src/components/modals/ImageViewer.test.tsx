@@ -723,7 +723,13 @@ describe("image and media viewing", () => {
         thumbnailURL: "https://storage.test/first-thumbnail.png",
         contentType: "image/png",
         sizeBytes: 1234,
-        artifact: { id: "first", agentId: "main", kg: "" },
+        artifact: {
+          id: "first",
+          agentId: "agent-1",
+          agentName: "Trip planner",
+          createdAt: "2026-11-29T12:00:00Z",
+          kg: "",
+        },
       },
       {
         url: "https://storage.test/shared.png?signature=secret",
@@ -780,6 +786,8 @@ describe("image and media viewing", () => {
     expect(panel).toHaveTextContent("1,600 × 900 px")
     expect(panel).toHaveTextContent("1,234 bytes")
     expect(panel).not.toHaveTextContent("signature")
+    expect(panel).toHaveTextContent("AgentTrip planner")
+    expect(panel).toHaveTextContent(/CreatedNov 29, 2026/)
     fireEvent.keyDown(panel, { key: "Escape" })
     flush()
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
@@ -795,6 +803,9 @@ describe("image and media viewing", () => {
     fireEvent.click(information)
     flush()
     expect(screen.queryByText("Size")).not.toBeInTheDocument()
+    // Nothing is known about where the second image came from.
+    expect(screen.queryByText("Agent")).not.toBeInTheDocument()
+    expect(screen.queryByText("Created")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close information" }))
     flush()
     expect(
