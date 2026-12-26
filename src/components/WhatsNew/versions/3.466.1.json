@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent status in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the right avatar expression and working status",
+          "description": "Agent avatars now reflect the active Space, even when an agent’s directory entry omits its Space. The sidebar and Studio Rail also show agent expressions and Working labels consistently."
+        }
+      ]
+    }
+  ]
+}
