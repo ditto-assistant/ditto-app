@@ -91,7 +91,10 @@ const openMenu = async (artifact: AgentArtifact) => {
 
 const openReport = async (artifact: AgentArtifact) => {
   await openMenu(artifact)
-  await fireEvent.click(screen.getByRole("menuitem", { name: "Report image" }))
+  await fireEvent.pointerUp(
+    screen.getByRole("menuitem", { name: "Report image" }),
+    { button: 0 }
+  )
   return screen.findByRole("dialog", { name: "Report image" })
 }
 

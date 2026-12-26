@@ -217,13 +217,13 @@ export default function FileRowMenu(props: {
           <BrandIcon name="more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="portal-scope">
-          <DropdownMenuItem onClick={props.onOpen}>
+          <DropdownMenuItem onSelect={props.onOpen}>
             <BrandIcon name="doc" />
             <span>Open</span>
           </DropdownMenuItem>
           <Show when={props.onToggleFavorite}>
             {(toggle) => (
-              <DropdownMenuItem onClick={() => toggle()()}>
+              <DropdownMenuItem onSelect={() => toggle()()}>
                 <BrandIcon name="bookmark" />
                 <span>
                   {props.favorite
@@ -240,7 +240,7 @@ export default function FileRowMenu(props: {
             }
           >
             <DropdownMenuItem
-              onClick={async () => {
+              onSelect={async () => {
                 const graph = activeGraph()
                 if (
                   graph.kgID &&
@@ -261,7 +261,7 @@ export default function FileRowMenu(props: {
               <span>{t(msg("Copy file link"))}</span>
             </DropdownMenuItem>
             <Show when={canCopyFile(props.artifact)}>
-              <DropdownMenuItem onClick={() => setAction("copy")}>
+              <DropdownMenuItem onSelect={() => setAction("copy")}>
                 <BrandIcon name="copy" />
                 <span>{t(msg("Make a copy…"))}</span>
               </DropdownMenuItem>
@@ -273,14 +273,14 @@ export default function FileRowMenu(props: {
                 !props.artifact.metadata?.projectDir
               }
             >
-              <DropdownMenuItem onClick={() => setAction("move")}>
+              <DropdownMenuItem onSelect={() => setAction("move")}>
                 <BrandIcon name="folder" />
                 <span>{t(msg("Move to folder…"))}</span>
               </DropdownMenuItem>
             </Show>
           </Show>
           <Show when={canManage()}>
-            <DropdownMenuItem onClick={() => setManaging("rename")}>
+            <DropdownMenuItem onSelect={() => setManaging("rename")}>
               <BrandIcon name="edit" />
               <span>{t(msg("Rename"))}</span>
             </DropdownMenuItem>
@@ -294,21 +294,21 @@ export default function FileRowMenu(props: {
               props.artifact.revision > 0
             }
           >
-            <DropdownMenuItem onClick={() => setHistoryId(props.artifact.id)}>
+            <DropdownMenuItem onSelect={() => setHistoryId(props.artifact.id)}>
               <BrandIcon name="clock" />
               <span>{t(msg("Version history"))}</span>
             </DropdownMenuItem>
           </Show>
-          <DropdownMenuItem onClick={openDetails}>
+          <DropdownMenuItem onSelect={openDetails}>
             <BrandIcon name="info" />
             <span>Details</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void copyPath()}>
+          <DropdownMenuItem onSelect={() => void copyPath()}>
             <BrandIcon name="copy" />
             <span>Copy path</span>
           </DropdownMenuItem>
           <Show when={isGeneratedImageArtifact(props.artifact)}>
-            <DropdownMenuItem onClick={() => setReporting(true)}>
+            <DropdownMenuItem onSelect={() => setReporting(true)}>
               <Flag class="size-5" aria-hidden="true" />
               <span>{t(msg("Report image"))}</span>
             </DropdownMenuItem>
@@ -319,7 +319,7 @@ export default function FileRowMenu(props: {
               disabled={
                 fileDownload.downloading(props.artifact.id) || savingLegacy()
               }
-              onClick={handleDownload}
+              onSelect={handleDownload}
             >
               <BrandIcon name="down" />
               <span>Download</span>
@@ -329,7 +329,7 @@ export default function FileRowMenu(props: {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => setManaging("delete")}
+              onSelect={() => setManaging("delete")}
             >
               <BrandIcon name="trash" />
               <span>{t(msg("Delete"))}</span>

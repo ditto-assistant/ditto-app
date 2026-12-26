@@ -12985,7 +12985,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -12996,7 +12996,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 <span>Meeting mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="composer-menu-item"
@@ -13021,7 +13021,7 @@ export default function SendMessage(props: SendMessageProps) {
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
-                              onClick={requestAgentTasksContextual}
+                              onSelect={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
                               class="composer-menu-item"
                             >
@@ -13282,7 +13282,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Tooltip>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -13295,7 +13295,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="h-12"

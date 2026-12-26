@@ -1561,7 +1561,9 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
       { button: 0, pointerType: "mouse" }
     )
     flush()
-    fireEvent.click(await screen.findByTestId("composer-record"))
+    fireEvent.pointerUp(await screen.findByTestId("composer-record"), {
+      button: 0,
+    })
     flush()
     expect(screen.getByTestId("active-voice-recorder")).toBeInTheDocument()
     fireEvent.click(screen.getByTestId("composer-mode-ditto"))

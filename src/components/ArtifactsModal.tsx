@@ -12263,7 +12263,7 @@ export const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() =>
+                          onSelect={() =>
                             void copyDeployedAppLink(serviceUrl()!, t)
                           }
                         >
@@ -12271,7 +12271,7 @@ export const ArtifactBody: Component<{
                           <T>Copy app URL</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() =>
+                          onSelect={() =>
                             void openDeployedAppInNewTab(serviceUrl()!, t)
                           }
                         >
@@ -12281,7 +12281,7 @@ export const ArtifactBody: Component<{
                         <Show when={props.onRedeployProject && projectDir()}>
                           <DropdownMenuItem
                             disabled={props.projectActionsDisabled}
-                            onClick={() => {
+                            onSelect={() => {
                               const dir = projectDir()
                               if (!dir) return
                               void props.onRedeployProject!(dir)
@@ -12296,7 +12296,7 @@ export const ArtifactBody: Component<{
                           <DropdownMenuItem
                             variant="destructive"
                             disabled={props.projectActionsDisabled}
-                            onClick={() => {
+                            onSelect={() => {
                               const dir = projectDir()
                               if (!dir || !serviceUrl()) return
                               void props.onUnpublishProject!(dir, serviceUrl()!)

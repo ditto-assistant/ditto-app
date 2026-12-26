@@ -1583,7 +1583,6 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
     }) => <button class={props.class}>{props.children}</button>,
     DropdownMenuItem: (props: {
       children: JSX.Element
-      onClick?: () => void
       onSelect?: () => void
       onPointerDown?: () => void
       disabled?: boolean
@@ -1592,10 +1591,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
       <button
         data-testid="dropdown-item"
         disabled={props.disabled}
-        onClick={() => {
-          props.onClick?.()
-          props.onSelect?.()
-        }}
+        onClick={() => props.onSelect?.()}
       >
         {props.children}
       </button>
