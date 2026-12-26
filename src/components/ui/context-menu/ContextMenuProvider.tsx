@@ -441,6 +441,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     clearArmed({ reclamp: false })
     close({ restoreFocus: true })
     try {
+      if (keyboard) entry.beforeKeyboardSelect?.()
       void Promise.resolve(entry.onSelect()).catch((error) => {
         console.error("Context menu action failed:", error)
       })
