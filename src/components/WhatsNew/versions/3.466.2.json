@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate Tool access with your keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Switch access options without a mouse",
+          "description": "Use the arrow keys to move between All tools and Limited access, or Home and End to jump to either option. Keyboard focus follows your selection."
+        }
+      ]
+    }
+  ]
+}

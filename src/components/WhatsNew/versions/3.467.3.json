@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep voice recordings in their conversation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Cancel a recording when you switch chats",
+          "description": "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to."
+        }
+      ]
+    }
+  ]
+}
