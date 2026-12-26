@@ -316,9 +316,10 @@ describe("card ask (?scenario=new-user&cardAsk)", () => {
   const path = "/api/v5/users/demo-user/billing/autotopup"
   const enable = JSON.stringify({
     enabled: true,
-    amountCents: 2500,
+    amountCents: 500,
     thresholdCents: 500,
-    monthlyBudgetCents: 5000,
+    monthlyBudgetCents: 2000,
+    acceptProcessingFee: true,
   })
   beforeEach(() => {
     window.history.replaceState({}, "", "/?scenario=new-user&cardAsk")
@@ -361,6 +362,18 @@ describe("card ask (?scenario=new-user&cardAsk)", () => {
       status: "disabled",
     })
 
+    // $5 refills exist only with the processing fee agreed to.
+    const feeless = await fetchWithDittoHeaders(path, {
+      method: "PATCH",
+      body: JSON.stringify({
+        enabled: true,
+        amountCents: 500,
+        thresholdCents: 500,
+        monthlyBudgetCents: 2000,
+      }),
+    })
+    expect(feeless.status).toBe(400)
+
     const enabled = await fetchWithDittoHeaders(path, {
       method: "PATCH",
       body: enable,
@@ -369,6 +382,9 @@ describe("card ask (?scenario=new-user&cardAsk)", () => {
       enabled: true,
       status: "ready",
       monthlySpentCents: 0,
+      amountCents: 500,
+      processingFeeCents: 98,
+      processingFeeAccepted: true,
     })
   })
 })

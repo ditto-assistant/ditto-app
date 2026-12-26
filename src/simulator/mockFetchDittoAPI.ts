@@ -999,7 +999,7 @@ const resolvedSimulatorFeatures = () => ({
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
   mobile_egress_tunnel: false,
-  onboarding_card_ask: isCardAskScenario(),
+  onboarding_card_top_up: isCardAskScenario(),
   ...simulatorFlagOverrides(),
 })
 
