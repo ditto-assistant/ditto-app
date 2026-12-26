@@ -5988,7 +5988,7 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
-    it.each(["Enter", "Space", "pointer", "moved"])(
+    it.each(["Enter", "Space", "pointer", "moved", "disabled"])(
       "preserves the draft and keyboard focus on space scope removal (%s)",
       async (action) => {
         cacheMentionSpaces()
@@ -6008,6 +6008,7 @@ describe("SendMessage", () => {
           name: "Remove space scope",
         })
         remove.focus()
+        if (action === "disabled") editor.setAttribute("disabled", "")
         const key = action === "Space" ? " " : "Enter"
         if (action !== "pointer") fireEvent.keyDown(remove, { key })
         fireEvent.click(remove, { detail: action === "pointer" ? 1 : 0 })
@@ -6016,6 +6017,11 @@ describe("SendMessage", () => {
         document.body.append(other)
         try {
           if (action === "moved") other.focus()
+          if (action === "disabled") {
+            await new Promise(requestAnimationFrame)
+            expect(editor).not.toHaveFocus()
+            editor.removeAttribute("disabled")
+          }
           await new Promise(requestAnimationFrame)
           expect(remove).not.toBeInTheDocument()
           expect(mockMessage[0]()).toBe("draft ")

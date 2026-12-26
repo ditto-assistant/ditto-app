@@ -5955,7 +5955,12 @@ export default function SendMessage(props: SendMessageProps) {
     // The chip is about to disappear. A held Enter must not send the draft.
     if (event.detail === 0 && document.activeElement === event.currentTarget) {
       ignoreHeldKey()
-      focusableComposer()?.focus({ preventScroll: true })
+      const editor = focusableComposer()
+      if (editor) editor.focus({ preventScroll: true })
+      else if (textAreaRef?.disabled) {
+        // An upload can keep the editor disabled until after the chip unmounts.
+        holdFocusWhileDropped(focusableComposer, { preventScroll: true })
+      }
     }
     setComposerMentions((current) =>
       current.filter(({ mention }) => mention.type !== "space")
