@@ -104,6 +104,8 @@ function RovingRadioGroup<T extends string>(props: {
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
+  /** While saving, prevent new selections without blurring the focused button. */
+  pending?: boolean
   ariaLabel: string
   class: string
   buttonClass: string
@@ -143,6 +145,7 @@ function RovingRadioGroup<T extends string>(props: {
     }
 
     event.preventDefault()
+    if (props.pending || props.disabled) return
     props.onChange(props.choices[nextIndex].value)
     options[nextIndex]?.focus()
   }
@@ -169,8 +172,12 @@ function RovingRadioGroup<T extends string>(props: {
                 selected() || (!hasSelection() && index() === 0) ? 0 : -1
               }
               disabled={props.disabled}
+              aria-disabled={props.pending ? "true" : undefined}
               class={props.buttonClass}
-              onClick={() => props.onChange(choice.value)}
+              onClick={() => {
+                if (!props.pending && !props.disabled)
+                  props.onChange(choice.value)
+              }}
               onKeyDown={(event) => moveSelection(event, index())}
               title={choice.description}
             >
@@ -189,6 +196,7 @@ function SegmentedChoices<T extends string>(props: {
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
+  pending?: boolean
   ariaLabel: string
 }) {
   const t = useT()
@@ -198,6 +206,7 @@ function SegmentedChoices<T extends string>(props: {
       choices={props.choices}
       onChange={props.onChange}
       disabled={props.disabled}
+      pending={props.pending}
       ariaLabel={props.ariaLabel}
       class="interface-segmented"
       buttonClass="interface-segment"
@@ -973,7 +982,7 @@ const PreferencesTabContent: Component<{
                 if (await enterKey.setEnterKeyBehavior(value))
                   announce(t(msg("Enter key behavior changed on this device")))
               }}
-              disabled={enterKey.isPending}
+              pending={enterKey.isPending}
               ariaLabel={t(msg("Enter key behavior"))}
             />
           </SettingsSection>
@@ -1003,10 +1012,8 @@ const PreferencesTabContent: Component<{
                     // The hook restores the saved choice and reports the error.
                   })
               }}
-              disabled={
-                !remoteControlDelivery.ready() ||
-                remoteControlDelivery.isPending()
-              }
+              disabled={!remoteControlDelivery.ready()}
+              pending={remoteControlDelivery.isPending()}
               ariaLabel={t(msg("Remote Control default"))}
             />
           </SettingsSection>
