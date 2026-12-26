@@ -19,13 +19,20 @@ export function isDelegatedApproval(approval: {
 
 /**
  * True when the card may be approved verbally once the app has read back its
- * exact action and target and the user explicitly says "approve".
+ * exact action and target and the user explicitly says "approve". Only the
+ * server sets the two labels: on delegated cards, and on feedback reports to
+ * the Ditto team.
  */
 export function canApproveByVoice(approval: {
-  delegated?: boolean
   tapOnly?: boolean
+  approvalAction?: string
+  approvalTarget?: string
 }): boolean {
-  return isDelegatedApproval(approval) && approval.tapOnly !== true
+  return (
+    approval.tapOnly !== true &&
+    !!approval.approvalAction?.trim() &&
+    !!approval.approvalTarget?.trim()
+  )
 }
 
 const READ_BACK_STOP_WORDS = new Set([
