@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   messages: [] as unknown[],
   hasNextPage: false,
   error: (): string => "",
+  historyState: (): string => "",
   refetch: vi.fn(),
   fetchNextPage: vi.fn(),
   viewArtifact: vi.fn(),
@@ -23,8 +24,10 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     hasNextPage: () => mocks.hasNextPage,
     hasUnrevealedPages: () => false,
     isFetchingNextPage: () => false,
-    isLoading: () => false,
-    isError: () => mocks.error() === "Links",
+    isLoading: () => mocks.historyState() === "loading",
+    isFetching: () => mocks.historyState() === "refresh",
+    isError: () =>
+      mocks.error() === "Links" || mocks.historyState() === "failed",
     refetch: mocks.refetch,
     fetchNextPage: mocks.fetchNextPage,
   }),
@@ -97,6 +100,7 @@ describe("ChatSearchMedia", () => {
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.error = () => ""
+    mocks.historyState = () => ""
     mocks.refetch.mockReset()
   })
   afterEach(() => {
@@ -220,6 +224,59 @@ describe("ChatSearchMedia", () => {
       )
         expect(document.body).toHaveFocus()
       else expect(selected).toHaveFocus()
+    }
+  )
+
+  it.each(["loading", "refresh", "failed", "cached", "moved", "pointer"])(
+    "keeps chat search usable when history is unavailable (%s)",
+    async (scenario) => {
+      const pending = scenario === "loading" || scenario === "refresh"
+      const [state, setState] = createSignal<string>(
+        pending ? scenario : "failed"
+      )
+      mocks.historyState = state
+      const request = Promise.withResolvers<void>()
+      mocks.refetch.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const field = screen.getByRole("searchbox")
+      const query = scenario === "cached" ? "invoice" : "tides"
+      fireEvent.input(field, { target: { value: query } })
+      flush()
+      expect(screen.queryByText("No messages match.")).toBeNull()
+      if (pending) {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Loading chat details…"
+        )
+        return
+      }
+      if (scenario === "cached")
+        expect(screen.getByRole("status")).toHaveTextContent("1 match")
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Chat details could not load."
+      )
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      setState("loading")
+      flush()
+      expect(screen.queryByText("No messages match.")).toBeNull()
+      const other = document.createElement("button")
+      document.body.append(other)
+      if (scenario === "moved") other.focus()
+      setState("")
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      expect(field).toHaveValue(query)
+      expect(screen.queryByRole("alert")).toBeNull()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario === "pointer") expect(field).not.toHaveFocus()
+      else expect(field).toHaveFocus()
+      expect(screen.getByRole("status")).toHaveTextContent(
+        scenario === "cached" ? "1 match" : "No messages match."
+      )
     }
   )
 
