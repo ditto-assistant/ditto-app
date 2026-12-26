@@ -223,6 +223,65 @@ describe("ChatAppsSection", () => {
     expect(list).toHaveAttribute("data-tile-style", "solid")
   })
 
+  it.each([false, true])(
+    "follows keyboard edit controls without moving pointer focus (mobile %s)",
+    async (mobile) => {
+      render(() => (
+        <ContextMenuProvider>
+          <ChatAppsSection
+            mobile={mobile}
+            apps={() => [{ provider: "telegram", total: 4, unread: 0 }]}
+          />
+        </ContextMenuProvider>
+      ))
+      const toggle = () => screen.getByTestId("apps-edit-toggle")
+      const press = async (button: HTMLElement, detail = 0) => {
+        button.focus()
+        fireEvent.click(button, { detail })
+        flush()
+        await new Promise(requestAnimationFrame)
+      }
+      await press(toggle())
+      expect.soft(toggle()).toHaveFocus()
+      await press(screen.getByRole("button", { name: "Hide Telegram" }))
+      await press(toggle())
+      expect.soft(toggle()).toHaveFocus()
+      await press(screen.getByTestId("apps-hidden-count"))
+      expect.soft(toggle()).toHaveFocus()
+      await press(toggle(), 1)
+      expect(toggle()).not.toHaveFocus()
+      await press(screen.getByRole("button", { name: "Manage" }))
+      expect.soft(toggle()).toHaveFocus()
+      await press(toggle())
+      await press(toggle(), 1)
+      expect(toggle()).not.toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "returns focus after desktop Escape only from inside the editor (outside %s)",
+    async (outside) => {
+      render(() => (
+        <ContextMenuProvider>
+          <button type="button">Outside</button>
+          <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+        </ContextMenuProvider>
+      ))
+      fireEvent.click(screen.getByTestId("apps-edit-toggle"), { detail: 1 })
+      flush()
+      const other = screen.getByRole("button", { name: "Outside" })
+      const source = outside
+        ? other
+        : screen.getByRole("button", { name: "Done" })
+      source.focus()
+      fireEvent.keyDown(source, { key: "Escape" })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const edit = screen.getByRole("button", { name: "Edit apps" })
+      expect(outside ? other : edit).toHaveFocus()
+    }
+  )
+
   it("lets users hide apps in edit mode, shows hidden count, and restores them individually or all at once", () => {
     render(() => (
       <ContextMenuProvider>
