@@ -605,6 +605,44 @@ describe("MessageActions - More menu", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("keeps report details for retry but clears them on Cancel", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} compact kgID="app_1_user" />
+    ))
+    const openReport = async () => {
+      const menu = await openMoreMenu()
+      const report = within(menu).getByRole("menuitem", {
+        name: "Report response",
+      })
+      report.focus()
+      fireEvent.keyDown(report, { key: "Enter" })
+      flush()
+      return within(await screen.findByRole("dialog"))
+    }
+    const dialog = await openReport()
+    const harmful = dialog.getByRole("button", { name: "Harmful" })
+    const details = dialog.getByRole("textbox")
+    fireEvent.click(harmful)
+    fireEvent.input(details, { target: { value: "Synthetic draft" } })
+    flush()
+    submitFlagMock.mockResolvedValueOnce(false)
+    fireEvent.click(dialog.getByRole("button", { name: "Submit report" }))
+    await dialog.findByRole("alert")
+    expect(details).toHaveValue("Synthetic draft")
+    expect(harmful).toHaveAttribute("aria-pressed", "true")
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    const reopened = await openReport()
+    expect(reopened.queryByRole("alert")).toBeNull()
+    expect.soft(reopened.getByRole("textbox")).toHaveValue("")
+    expect(
+      reopened.getByRole("button", { name: "Inappropriate" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(submitFlagMock).toHaveBeenCalledTimes(1)
+  })
+
   it("submits the chosen reason through the existing flag path", async () => {
     render(() => (
       <MessageActions {...baseProps} isUser={false} compact kgID="app_1_user" />
