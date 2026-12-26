@@ -1,5 +1,6 @@
 import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { setMobileHomeListed } from "@/lib/mobileHomeHistory"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { flush } from "solid-js"
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => true,
@@ -1351,6 +1352,50 @@ describe("Shell desktop sidebar", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
+  })
+
+  it("leaves Escape to a dialog opened from the mobile Agents home", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const editor = document.createElement("div")
+    editor.dataset.modalRoot = "true"
+    // The first number that the modal provider gives out.
+    editor.dataset.modalZIndex = "1"
+    editor.tabIndex = -1
+    const closeEditor = vi.fn()
+    let release: (() => void) | undefined
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      const home = screen.getByRole("dialog", { name: "App menu" })
+      document.body.appendChild(editor)
+      release = activateModalFocusTrap({
+        modalElement: editor,
+        onClose: closeEditor,
+      })
+      await waitFor(() => expect(editor).toHaveFocus())
+
+      fireEvent.keyDown(editor, { key: "Escape" })
+      flush()
+      expect(closeEditor).toHaveBeenCalledOnce()
+      expect(home.closest(".studio-mobile-overlay")).not.toHaveClass(
+        "is-closing"
+      )
+
+      // With the dialog gone, Escape belongs to the home again.
+      release()
+      editor.remove()
+      fireEvent.keyDown(home, { key: "Escape" })
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+    } finally {
+      release?.()
+      editor.remove()
+      window.history.replaceState({}, "", priorPath)
+    }
   })
 
   it("starts already on the mobile Agents home without slide-in animation and stays there through cold launch hydration", async () => {
