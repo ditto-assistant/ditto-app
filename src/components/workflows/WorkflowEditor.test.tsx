@@ -14,6 +14,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
+import { setErrorActionHandlers } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
@@ -36,10 +37,16 @@ const state = vi.hoisted(() => ({
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
   copied: [] as string[],
+  // Credits left to draft with (undefined: not known).
+  draftCredits: undefined as number | undefined,
   graph: { alias: "main", kgID: "", ready: true, canWrite: true },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
+}))
+vi.mock("@/hooks/useDraftCredits", () => ({
+  LOW_DRAFT_CREDITS: 300_000_000,
+  useDraftCredits: () => () => state.draftCredits,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => state.graph,
@@ -145,6 +152,7 @@ vi.mock("@/i18n", () => ({
 
 beforeEach(() => {
   state.uid = "workflow-user"
+  state.draftCredits = undefined
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
@@ -420,6 +428,56 @@ describe("describing a workflow", () => {
     )
     expect(await screen.findByDisplayValue("Say goodbye")).toBeVisible()
     expect(await screen.findByText("Drafting can use credits.")).toBeVisible()
+  })
+
+  it("warns before drafting when one draft can take the balance below zero", () => {
+    state.draftCredits = 119_400_000
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-low")).toHaveTextContent(
+      "You have 119.4M credits left. A draft can cost more than that and take your balance below zero."
+    )
+    expect(screen.getByRole("button", { name: "Draft it" })).toBeVisible()
+  })
+
+  it("says so before drafting when there are no credits left", () => {
+    state.draftCredits = -34_600_000
+    renderBlankEditor()
+    const note = screen.getByTestId("workflow-draft-low")
+    expect(note).toHaveTextContent("You're out of credits")
+    expect(note).not.toHaveTextContent("-34.6M")
+  })
+
+  it("says nothing about the balance when it covers a draft or isn't known", () => {
+    state.draftCredits = 300_000_000
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+    cleanup()
+    state.draftCredits = undefined
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+  })
+
+  it("offers credits, not rewording, when a draft is refused for lack of them", async () => {
+    const addCredits = vi.fn()
+    const unregister = setErrorActionHandlers({ add_credits: addCredits })
+    state.synthesize.mockResolvedValueOnce({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(
+      await screen.findByText(
+        "You're out of credits. Add credits, then try drafting again."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/try rephrasing/)).toBeNull()
+    // The request stays in the box for after they have added some.
+    expect(screen.getByDisplayValue("Say hello")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+    expect(addCredits).toHaveBeenCalledOnce()
+    unregister()
   })
 
   it("says what is missing instead of drafting, and keeps the request to reword", async () => {
