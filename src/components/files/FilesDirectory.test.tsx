@@ -1772,6 +1772,7 @@ describe("FilesDirectory", () => {
       "category",
       "away and back",
       "folder",
+      "folder round trip",
       "document",
       "project",
       "none",
@@ -1782,7 +1783,10 @@ describe("FilesDirectory", () => {
         const [scope, setScope] = createSignal(original)
         mocks.scope = scope
         const { directory } = mountDirectory()
-        if (destination === "folder") directory.selectCategory("docs")
+        if (destination === "folder round trip") {
+          directory.selectCategory("docs")
+          directory.selectFolderFilter("")
+        } else if (destination === "folder") directory.selectCategory("docs")
         else if (destination !== "project")
           directory.selectCategory("favorites")
         flush()
@@ -1806,6 +1810,12 @@ describe("FilesDirectory", () => {
           directory.openArtifactById("selected-file", "main")
         if (destination === "category") directory.selectCategory("recents")
         if (destination === "folder") directory.selectFolderFilter("")
+        if (destination === "folder round trip") {
+          directory.clearFilters()
+          flush()
+          expect(directory.folderFilter()).toBeNull()
+          directory.selectFolderFilter("")
+        }
         if (destination === "away and back") {
           setScope({ ...original, surface: "chat" })
           flush()
@@ -1834,7 +1844,10 @@ describe("FilesDirectory", () => {
           expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
         } else if (destination === "preview") {
           expect(directory.previewTarget()?.artifactId).toBe("selected-file")
-        } else if (destination === "folder") {
+        } else if (
+          destination === "folder" ||
+          destination === "folder round trip"
+        ) {
           expect(directory.folderFilter()).toBe("")
         } else {
           expect(directory.category()).toBe(
@@ -1845,6 +1858,27 @@ describe("FilesDirectory", () => {
                 : "favorites"
           )
         }
+      }
+    )
+
+    it.each(["project", "document"])(
+      "keeps a pending %s open request through folder changes",
+      async (kind) => {
+        const { directory } = mountDirectory()
+        const pending = deferred()
+        const load =
+          kind === "project" ? mocks.loadProject : mocks.createArtifact
+        load.mockReturnValueOnce(pending.promise)
+        const opening =
+          kind === "project"
+            ? directory.openProject(project)
+            : directory.createDocument()
+        directory.selectFolderFilter("")
+        flush()
+        pending.resolve(artifact)
+        await opening
+        flush()
+        expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
       }
     )
 

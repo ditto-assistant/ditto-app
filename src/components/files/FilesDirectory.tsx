@@ -361,7 +361,15 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     readFilePreferences("", "")
   )
   const [starredOnly, setStarredOnly] = createSignal(false)
-  const [folderFilter, setFolderFilter] = createSignal<string | null>(null)
+  const [folderFilter, updateFolderFilter] = createSignal<string | null>(null)
+  // Track folder round trips for uploads without cancelling project or document opens.
+  let folderRevision = 0
+  const setFolderFilter = (folder: string | null): void => {
+    updateFolderFilter((current) => {
+      if (current !== folder) folderRevision += 1
+      return folder
+    })
+  }
   const [typeFilter, setTypeFilter] = createSignal<
     ReadonlySet<LibraryTypeFilter>
   >(new Set())
@@ -1454,7 +1462,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     // without cancelling a pending project or document if the upload fails.
     const revision = projectOpenRevision
     const surface = mainSurface()
-    const folder = folderFilter()
+    const initialFolderRevision = folderRevision
     let nextCategory = category()
     let uploadedCount = 0
     // Files that still need a confirmation. Audio that is indexed into a Space
@@ -1667,7 +1675,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         if (
           revision === projectOpenRevision &&
           mainSurface() === surface &&
-          folderFilter() === folder
+          folderRevision === initialFolderRevision
         )
           selectCategory(nextCategory)
         if (unconfirmedNames.length === 1) {
