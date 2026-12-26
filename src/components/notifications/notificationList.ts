@@ -1052,6 +1052,27 @@ export function canDismissNotification(entry: Notification): boolean {
   )
 }
 
+const isClearable = (entry: Notification): boolean =>
+  entry.feedback?.retention !== "transient" && canDismissNotification(entry)
+
+/** Whether Clear all has anything to remove. */
+export const hasClearableNotifications = createMemo(() =>
+  notificationList().some(isClearable)
+)
+
+/**
+ * Take every dismissible entry out of the list and return what was removed.
+ * Open decisions stay. The unread count past the loaded pages goes too: the
+ * server clears those rows with these.
+ */
+export function removeClearableNotifications(): Notification[] {
+  const cleared = [...latestEntries().values()].filter(isClearable)
+  for (const entry of cleared) removeNotification(entry.id)
+  setOlderUnread(0)
+  olderUnreadClearedAt = Date.now()
+  return cleared
+}
+
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isNotificationUnread(id: string): boolean {
   const entry = entries().get(id)

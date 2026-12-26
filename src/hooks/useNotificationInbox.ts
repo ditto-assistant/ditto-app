@@ -8,6 +8,7 @@ import {
 } from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
+  clearNotifications,
   dismissNotification,
   type FileNotification,
   getNotificationPreferences,
@@ -24,7 +25,7 @@ import {
   listDecidableToolApprovals,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { msg, useT } from "@/i18n"
+import { msg, type TranslateFn, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -32,6 +33,7 @@ import { getActiveAuth } from "@/lib/firebase"
 import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
+import { notifyError } from "@/lib/errors/notifyError"
 import {
   canDismissNotification,
   errorDetailFromMetadata,
@@ -41,6 +43,7 @@ import {
   isWorkflowFailure,
   kindFromServerKind,
   type Notification,
+  removeClearableNotifications,
   removeNotification,
   replaceServerNotifications,
   setNotificationReadSync,
@@ -413,6 +416,18 @@ const [olderNotificationsStatus, setOlderNotificationsStatus] = createSignal<
 >("idle")
 export { hasOlderNotifications, olderNotificationsStatus }
 
+/** The server rows the list shows, and the time of the newest one. */
+let loadedInbox = { ids: new Set<string>(), through: "" }
+
+function rememberLoadedInbox(rows: InboxRow[]): void {
+  let through = ""
+  for (const row of rows) {
+    // An open decision is dated by its own work, not by the alert's row.
+    if (!row.actionable && row.createdAt > through) through = row.createdAt
+  }
+  loadedInbox = { ids: new Set(rows.map((row) => row.id)), through }
+}
+
 type InboxSnapshot = {
   items: InboxRow[]
   nextBefore: string
@@ -648,7 +663,10 @@ export function useNotificationInbox() {
     },
     ({ success, uid, inboxData, decidableData }) => {
       // Another account, or signed out: the last one's history is not ours.
-      if (!inboxData) setHasOlderNotifications(false)
+      if (!inboxData) {
+        setHasOlderNotifications(false)
+        rememberLoadedInbox([])
+      }
       if (!success) return
       // Invalidating either query can re-run this effect with the same settled
       // snapshot. Reapplying that old list would erase a socket row and its peek
@@ -663,6 +681,7 @@ export function useNotificationInbox() {
       appliedDecidable = decidableData
       appliedUid = uid
       const rows = inboxData?.items ?? []
+      rememberLoadedInbox(rows)
       // null until the approvals query has EVER resolved, which keeps a settled
       // approval from rendering answerable for the moment before it does. Both
       // queries are enabled together, so this window is one request long.
@@ -789,6 +808,32 @@ export function dismissInboxNotification(rendered: Notification): void {
       // fetch will bring it back, which is the honest outcome — better than
       // pretending it was dismissed when the server disagrees.
       console.error("Failed to dismiss notification:", error)
+    })
+    .finally(() => {
+      void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+    })
+}
+
+/**
+ * Clear all: optimistic removal, then one DELETE for the loaded list and the
+ * pages behind it. A row that arrived over the socket since that list was read
+ * is newer than its cutoff, so it is dismissed by id.
+ */
+export function clearInboxNotifications(t: TranslateFn): void {
+  const { ids, through } = loadedInbox
+  const cleared = removeClearableNotifications()
+  const arrivedSince = cleared.flatMap(({ serverId }) =>
+    serverId && !ids.has(serverId) ? [serverId] : []
+  )
+  void Promise.all([
+    ...(through ? [clearNotifications(through)] : []),
+    ...arrivedSince.map((id) => dismissNotification(id)),
+  ])
+    // The refetch below brings back whatever the server still has.
+    .catch((error) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't clear notifications")),
+      })
     })
     .finally(() => {
       void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
