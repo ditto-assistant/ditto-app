@@ -285,6 +285,7 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
@@ -12525,7 +12526,7 @@ export const ArtifactBody: Component<{
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
               onClick={() =>
                 handleImageClick(openURL() || previewURL(), {
-                  filename: filename(),
+                  filename: previewTitle(props.artifact),
                   contentType: props.artifact.contentType,
                   artifact: { ...props.artifact, kg: activeKgID() },
                 })
@@ -12534,7 +12535,7 @@ export const ArtifactBody: Component<{
             >
               <img
                 src={previewURL()}
-                alt={filename()}
+                alt={previewTitle(props.artifact)}
                 class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
                 loading="lazy"
               />

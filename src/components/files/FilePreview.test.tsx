@@ -1867,9 +1867,11 @@ describe("FilePreview", () => {
   it("carries file identity into the image viewer", async () => {
     const image = {
       ...artifact,
+      title: "Renamed photo.png",
+      originalFilename: "photo.png",
       fileType: "png",
       contentType: "image/png",
-      path: "images/photo.png",
+      path: "images/Renamed photo.png",
       content: "",
     }
     mocks.read.data = {
@@ -1888,7 +1890,7 @@ describe("FilePreview", () => {
     expect(mocks.openImage).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        filename: "photo.png",
+        filename: "Renamed photo.png",
         contentType: "image/png",
         artifact: expect.objectContaining({ id: artifact.id, kg: "" }),
       })

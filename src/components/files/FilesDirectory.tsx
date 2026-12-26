@@ -100,7 +100,7 @@ import {
   isImageArtifact,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
-import { previewDownloadName } from "@/components/files/filePreviewChrome"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import {
   rightSidebarOpen,
   setRightPaneTab,
@@ -1228,7 +1228,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                 {
                   url,
                   thumbnailURL: safeBrowserURL(file.previewURL) || url,
-                  filename: previewDownloadName(file),
+                  filename: previewTitle(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,
                   artifact: {
@@ -1241,7 +1241,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             : []
         })
       handleImageClick(imageURL, {
-        filename: previewDownloadName(artifact),
+        // The viewer only shows this name; a download asks the server for its
+        // own. `originalFilename` keeps the uploaded name after a rename.
+        filename: previewTitle(artifact),
         contentType: artifact.contentType,
         sizeBytes: artifact.sizeBytes,
         artifact: {
