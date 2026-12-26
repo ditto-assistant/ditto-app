@@ -626,3 +626,59 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Shared Boat VM load variance**: `bx_s4xmpabm` was shared with concurrent Go compilation (`load average` ranged from `1.67` to `6.17` during the session), requiring a back-to-back paired A/B check to avoid mistaking a host load dip for a code win.
+
+---
+
+## Run 13 (2026-12-26)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`ditto-build-1`, `large`, 16 vCPU, AMD EPYC), Chromium headless via Playwright, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport).
+
+### Baseline Numbers (Initial Run and Paired A/B Baseline, 3-run medians)
+
+| Flow | Initial Baseline (ms / metrics) | Paired A/B Baseline (load avg 1.48 to 1.54) | Long tasks (>50 ms) | Long task max (ms) | Input delay p95 (ms) | Scroll jank (>32 ms / >50 ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| New-agent button | 419.63 (range 393.70 to 482.88) | 316.45 (range 286.27 to 343.62) | 2 | 103 (range 90 to 107) | n/a | n/a |
+| Agent switching | 283.01 (range 274.08 to 303.16) | 265.56 (range 247.97 to 286.20) | 1 | 144 (range 130 to 160) | n/a | n/a |
+| Thread open (`sim-history-long`) | 489.40 (range 387.79 to 619.73) | 402.27 (range 398.10 to 446.89) | 2 | 233 (range 217 to 263) | n/a | n/a |
+| Scroll in long thread (6 DOM rows) | n/a | n/a | 0 | 0 | n/a | 0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes) | p50 21.6, p95 63.7, max 71.7 | p50 23.5, p95 41.2, max 63.5 | 1 | 54 (range 0 to 54) | 1.1 (range 0.9 to 1.4) | n/a |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chat (initial) | n/a | 0 | 0 | 9 | 8 / 5 | 44.4 | 4502 |
+| Code | 137 | 0 | 0 | 9 | 3 / 0 | 44.7 | 5335 |
+| Chat (from Code) | 164 | 1 | 102 | 6 | 4 / 1 | 54.5 | 6885 |
+| Settings | 533 | 2 | 75 | 6 | 2 / 0 | 43.2 | 6130 |
+| Chat (return) | 75 | 0 | 0 | 6 | 2 / 0 | 49.5 | 6496 |
+
+### Hotspot Profiled (CDP CPU, 4x CPU throttle, mobile)
+
+- `newAgentButton`: top non-idle self time was `isFocusable <- findFirstFocusableElement` (`31.0 ms`), `reportDiagnostic` (`12.3 ms`), and `getBoundingClientRect <- measure` (`7.6 ms`).
+- `threadOpen`: `reportDiagnostic <- warnStrictReadUntracked` (`103.6 ms`, dev/simulator only), `publishComposerGrowth` (`30.4 ms`), `remove <- reconcileArrays` (`28.9 ms`), `readChatScroll <- metrics` (`22.4 ms`), and `watchScroller <- skipRowWhenFar` (`15.0 ms`, already covered by open PR `#6201`).
+- `composerTyping`: `getBoundingClientRect <- playComposerMorph` (`22.2 ms`), `publishComposerGrowth` (`21.0 ms`), `readChatScroll <- measure` (`8.6 ms`), `keysEqual <- matchKeyboardEvent` (`8.5 ms`), and `measureComposerTextWidth` (`7.0 ms`).
+
+### Experiment 13 (Reverted)
+
+- **Hypothesis**: In `src/components/ui/dialog.tsx`, `DialogContent` called `lockAppRootForModal()` synchronously inside `createEffect` on dialog open (unlike `activateModalFocusTrap` in `src/lib/modal-accessibility.ts`, which defers `lockAppRootForModal()` via `afterNextPaint`). Because `NewThreadModal` (`#thread-editor-name`) uses `<Dialog><DialogContent>`, deferring `lockAppRootForModal()` via `afterNextPaint` should avoid forcing a synchronous `#root` `inert = true` style recalc before first paint on `newAgentButton`.
+- **Re-measure (AFTER vs Paired A/B Baseline on same `bx_sanh3zg3` sandbox, load avg 2.70)**:
+  - New-agent button: `316.45 ms` -> `353.78 ms` (range `348.25` to `385.18 ms`, `+37.33 ms`), `2` long tasks, max `103 ms` -> `111 ms` (total `184 ms` -> `194 ms`).
+  - Agent switching: `265.56 ms` -> `261.82 ms` (range `261.41` to `283.33 ms`), `1` long task, max `144 ms` -> `138 ms`.
+  - Thread open (`sim-history-long`): `402.27 ms` -> `424.47 ms` (range `384.73` to `451.19 ms`), `2` long tasks, max `233 ms` -> `247 ms`.
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `23.5 ms` -> `22.0 ms`, p95 `41.2 ms` -> `49.2 ms` (range `43.7` to `51.2 ms`), max `63.5 ms` -> `76.7 ms`, input delay p95 `1.1 ms` -> `0.9 ms`, `1` long task (max `55 ms`).
+  - Desktop Hidden-Views Audit (1440x900): `Code` `137 ms` -> `110 ms`, `Chat (from Code)` `164 ms` -> `157 ms` (`1` long task, `110 ms`), `Settings` `533 ms` -> `479 ms` (`2` long tasks, max `58 ms`), `Chat (return)` `75 ms` -> `68 ms` (same `mountedSurfaces: ["settings(display:flex)", "settings(display:flex)"]`).
+- **Validation**: `bunx vitest run src/components/ui/dialog.test.tsx src/components/ui/dialog.overlays.test.tsx src/components/ui/dialog.queue.test.tsx src/lib/modal-accessibility.test.ts` confirmed that Kobalte's `DialogContentPrimitive` still sets `aria-hidden="true"` on `#root` synchronously on open even when `lockAppRootForModal()` is deferred.
+- **Decision**: **Reverted**. Although the initial unpaired comparison looked faster (`419.63 ms` -> `353.78 ms`), the back-to-back paired A/B check on `bx_sanh3zg3` showed no improvement (`316.45 ms` -> `353.78 ms`). Because Kobalte's `DialogContentPrimitive` already applies `aria-hidden="true"` to `#root` synchronously on open, deferring `lockAppRootForModal()`'s `inert = true` via `afterNextPaint` does not eliminate frame-0 style invalidation and splits `#root` isolation across two frames.
+- **Next hypotheses**:
+  1. **`playComposerMorph` (`src/components/composer/composerShape.ts`, `22.2 ms` self time on `composerTyping`)**: Batch all `getBoundingClientRect()` reads before starting `el.animate()` calls in `playComposerMorph` (currently interleaved per element in a single loop) and avoid querying hidden/unmounted morph selectors on compact-to-expanded transitions.
+  2. **Desktop `Settings` -> `Chat (return)` dual `settings(display:flex)` surfaces and `Code -> Chat` DOM retention (`4,502` -> `6,885` nodes)**: Audit why `Code -> Chat` retains `+2,383` DOM nodes and `+270` event listeners and why `simulator-hidden-views-audit.ts`'s Settings Back navigation leaves two `settings(display:flex)` surfaces mounted.
+  3. **`NewThreadModal` initial focus lookup (`isFocusable <- findFirstFocusableElement`, `31.0 ms` self time)**: Check whether passing a direct initial focus target avoids walking focusable descendants with `getComputedStyle` on modal open.
+
+### Limitations / Not Measured in Run 13
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Boat host load variance**: `bx_sanh3zg3` load average moved from `1.48` during the paired baseline to `2.70` during the AFTER run; both runs stayed well within normal noise and confirmed no measurable win from deferring `lockAppRootForModal()`.
