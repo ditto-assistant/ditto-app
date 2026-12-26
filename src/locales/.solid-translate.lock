@@ -85657,6 +85657,70 @@
     "When you switch agents, chat history now refreshes for the selected agent and clears the previous search, so an old filter won’t hide conversations. If a history retry fails again, keyboard focus returns to the history view.": {
       "hash": "a61a5f01e17e367f",
       "source": "When you switch agents, chat history now refreshes for the selected agent and clears the previous search, so an old filter won’t hide conversations. If a history retry fails again, keyboard focus returns to the history view."
+    },
+    "Keep your latest connection edits": {
+      "source": "Keep your latest connection edits",
+      "hash": "8db9bb1af276b50c"
+    },
+    "Keep your place while navigating on mobile": {
+      "source": "Keep your place while navigating on mobile",
+      "hash": "cc115a6c2ca31925"
+    },
+    "Navigate agents more easily": {
+      "source": "Navigate agents more easily",
+      "hash": "e9d8a70452c4682f"
+    },
+    "Save agent connections with confidence": {
+      "source": "Save agent connections with confidence",
+      "hash": "0489a5e061031286"
+    },
+    "Saving a connection now preserves newer edits made while an earlier save was in progress. If a save fails, retrying reuses the agent that was already created, and focus returns to the connection settings after a successful save.": {
+      "source": "Saving a connection now preserves newer edits made while an earlier save was in progress. If a save fails, retrying reuses the agent that was already created, and focus returns to the connection settings after a successful save.",
+      "hash": "e4572e4efb8813e7"
+    },
+    "Search and agent menus now handle keyboard navigation more reliably, and focus stays in place when you change which apps are visible.": {
+      "source": "Search and agent menus now handle keyboard navigation more reliably, and focus stays in place when you change which apps are visible.",
+      "hash": "0579f57a1d0a8c69"
+    },
+    "Start a new agent by typing": {
+      "source": "Start a new agent by typing",
+      "hash": "23818db44c9fe7c0"
+    },
+    "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.": {
+      "source": "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.",
+      "hash": "79725f7d57438621"
+    },
+    "Close the topmost dialog with Escape": {
+      "hash": "51480f15b6554b2f",
+      "source": "Close the topmost dialog with Escape"
+    },
+    "File filters and document selections now stay up to date as you browse Drive. If you change folders or select another document while uploads are finishing, the app keeps those newer choices.": {
+      "hash": "4773b915e73f72cb",
+      "source": "File filters and document selections now stay up to date as you browse Drive. If you change folders or select another document while uploads are finishing, the app keeps those newer choices."
+    },
+    "File renaming now remains active while you compose text with an input method, so you can finish entering the name without interrupting the edit.": {
+      "hash": "da886d3148cf1d3f",
+      "source": "File renaming now remains active while you compose text with an input method, so you can finish entering the name without interrupting the edit."
+    },
+    "In narrow windows, pressing Escape now acts on the open dialog instead of the agent list behind it.": {
+      "hash": "4a8f05f82ca6bc02",
+      "source": "In narrow windows, pressing Escape now acts on the open dialog instead of the agent list behind it."
+    },
+    "Keep file browsing on track": {
+      "hash": "35eabaa8dc086b80",
+      "source": "Keep file browsing on track"
+    },
+    "Keep your selections and folder changes": {
+      "hash": "8f2b17c50f061c3d",
+      "source": "Keep your selections and folder changes"
+    },
+    "Make dialogs and file renaming easier": {
+      "hash": "843f3de74b9335e1",
+      "source": "Make dialogs and file renaming easier"
+    },
+    "Rename files while composing text": {
+      "hash": "c315fdb84f0d9b09",
+      "source": "Rename files while composing text"
     }
   }
 }
