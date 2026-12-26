@@ -496,6 +496,60 @@ describe("connection edit ownership", () => {
     }
   )
 
+  it.each(["creation", "update", "reopen", "account"])(
+    "retries only unfinished work for the same connection draft (%s)",
+    async (scenario) => {
+      mocks.create.mockReset()
+      const { setGrants, setUid } = setup()
+      setGrants({ data: { grants: [{ ...grant, scope: "mcp:read" }] } })
+      const created = Promise.withResolvers<{ id: string }>()
+      const saved = Promise.withResolvers<void>()
+      mocks.create.mockReturnValueOnce(created.promise)
+      if (scenario !== "account")
+        mocks.create.mockResolvedValueOnce({ id: "second" })
+      if (scenario !== "creation" && scenario !== "account")
+        mocks.update.mockReturnValueOnce(saved.promise)
+      render(() => <AgentConnectionsCard />)
+      const click = async (name: string) => {
+        await fireEvent.click(screen.getByRole("button", { name }))
+        flush()
+      }
+      await click("Edit Claude Desktop")
+      await click("Agent picker")
+      await click("Save")
+      if (scenario === "account") setUid("user-2")
+      if (scenario === "creation") created.reject(failed.error)
+      else created.resolve({ id: "first" })
+      await created.promise.catch(() => {})
+      flush()
+      if (scenario === "account") {
+        expect(mocks.update).not.toHaveBeenCalled()
+        expect(screen.queryByLabelText("Connection name")).toBeNull()
+        return
+      }
+      if (scenario !== "creation") {
+        expect(mocks.update).toHaveBeenCalledOnce()
+        if (scenario === "reopen") {
+          await click("Cancel")
+          await click("Edit Claude Desktop")
+          await click("Agent picker")
+        }
+        saved.reject(failed.error)
+        await saved.promise.catch(() => {})
+        flush()
+      }
+      await click("Save")
+      expect(mocks.create).toHaveBeenCalledTimes(scenario === "update" ? 1 : 2)
+      expect(mocks.update).toHaveBeenLastCalledWith({
+        grantId: grant.id,
+        input: {
+          name: grant.name,
+          agentId: scenario === "update" ? "first" : "second",
+        },
+      })
+    }
+  )
+
   it("retains a new picker choice made while updating the same row", async () => {
     const { setGrants } = setup()
     setGrants({ data: { grants: [{ ...grant, scope: "mcp:read" }] } })

@@ -289,15 +289,26 @@ const AgentConnectionsCard: Component = () => {
     let agentId = selection
     if (agentId === NEW_AGENT_ID) {
       if (!newAgentName) return
-      const created = await createAgent.mutate({ name: newAgentName })
-      if (user()?.uid !== owner) return
-      agentId = created.id
+      try {
+        const created = await createAgent.mutate({ name: newAgentName })
+        if (user()?.uid !== owner) return
+        agentId = created.id
+      } catch {
+        // The mutation hook reports the error. Keep the draft for retry.
+        return
+      }
     }
     track("agent_connections", { action: "update", context: row.kind })
-    await updateGrant.mutate({
-      grantId,
-      input: { name: connectionName, agentId },
-    })
+    let saved = false
+    try {
+      await updateGrant.mutate({
+        grantId,
+        input: { name: connectionName, agentId },
+      })
+      saved = true
+    } catch {
+      // Creation already succeeded. Retrying this draft only needs the update.
+    }
     if (revision !== editRevision || editing() !== row.id) return
     // Keep edits made while this same row was saving.
     if (selection !== editAgent()) return
@@ -306,8 +317,7 @@ const AgentConnectionsCard: Component = () => {
       newAgentName !== editNewAgentName().trim()
     )
       return
-    if (connectionName !== editName().trim()) {
-      // Saving a later rename must not create the same agent twice.
+    if (!saved || connectionName !== editName().trim()) {
       if (selection === NEW_AGENT_ID) setEditAgent(agentId)
       return
     }
