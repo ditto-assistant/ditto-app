@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow titles smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep typing with your preferred input method",
+          "description": "Workflow title edits now stay active while you compose text with an input method editor, so characters aren’t lost during composition."
+        }
+      ]
+    }
+  ]
+}

@@ -85757,6 +85757,30 @@
     "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension.": {
       "hash": "794af0fd5feeb6da",
       "source": "Use the Library row menu to download a spreadsheet's original workbook instead of its record. Renaming the file also keeps its .xlsx extension."
+    },
+    "Clearer document downloads": {
+      "hash": "57718c4fd7d5821c",
+      "source": "Clearer document downloads"
+    },
+    "Download new documents by name": {
+      "hash": "c22a464f91d9c546",
+      "source": "Download new documents by name"
+    },
+    "Edit workflow titles smoothly": {
+      "hash": "9a24eee7e45a248d",
+      "source": "Edit workflow titles smoothly"
+    },
+    "Keep typing with your preferred input method": {
+      "hash": "4f7d48503247ab1f",
+      "source": "Keep typing with your preferred input method"
+    },
+    "New documents now download using their document name instead of an internal identifier.": {
+      "hash": "8e9ebd8dac4a9e5f",
+      "source": "New documents now download using their document name instead of an internal identifier."
+    },
+    "Workflow title edits now stay active while you compose text with an input method editor, so characters aren’t lost during composition.": {
+      "hash": "9a31be39e8d235e6",
+      "source": "Workflow title edits now stay active while you compose text with an input method editor, so characters aren’t lost during composition."
     }
   }
 }
