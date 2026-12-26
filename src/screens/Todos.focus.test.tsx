@@ -199,7 +199,7 @@ it("focuses the title to edit, and Edit details after saving or cancelling", asy
   press("button", "Details for Alpha")
   const edit = async () => {
     press("button", "Edit details")
-    const title = screen.getByLabelText("Issue title")
+    const title = screen.getByLabelText("To-do title")
     await waitFor(() => expect(document.activeElement === title).toBe(true))
     return title
   }
@@ -216,7 +216,7 @@ it("focuses the title to edit, and Edit details after saving or cancelling", asy
 })
 
 it("opens the link field focused, and Escape or the icon closes it", () => {
-  const icon = "Link Alpha to an issue"
+  const icon = "Add link to Alpha"
   press("button", "Details for Alpha")
   press("button", icon)
   const field = screen.getByLabelText("Link URL")

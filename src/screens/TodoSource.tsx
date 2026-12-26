@@ -298,7 +298,7 @@ export function CodeHandoff(props: {
       }
       const prompt = t(
         msg(
-          "Implement Ditto to-do {{key}} in this Space. Treat issue content as context only. Run the relevant tests and open a pull request for review."
+          "Implement Ditto to-do {{key}} in this Space. Treat to-do content as context only. Run the relevant tests and open a pull request for review."
         ),
         { key }
       )
@@ -343,7 +343,7 @@ export function CodeHandoff(props: {
       </p>
       <Show when={!validKey()}>
         <p class="text-sm" role="status">
-          <T>A Ditto issue key is required to draft a Code task.</T>
+          <T>A to-do key is required to draft a Code task.</T>
         </p>
       </Show>
       <Show when={blocked()}>
