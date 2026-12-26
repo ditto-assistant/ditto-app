@@ -23482,6 +23482,22 @@
       "hash": "10c6b6482952091e",
       "source": "Ditto couldn't respond"
     },
+    "Ditto couldn't respond to a workflow": {
+      "hash": "e96c720834a404d1",
+      "source": "Ditto couldn't respond to a workflow"
+    },
+    "You're out of credits. Add credits, upgrade your plan, or connect your own API key to keep going.": {
+      "hash": "1d5833ab338e2d13",
+      "source": "You're out of credits. Add credits, upgrade your plan, or connect your own API key to keep going."
+    },
+    "Your AI provider key needs attention. Review it to keep going.": {
+      "hash": "b983168a6d83b9a6",
+      "source": "Your AI provider key needs attention. Review it to keep going."
+    },
+    "You can still open the run to see what happened.": {
+      "hash": "3766f2982d0dba47",
+      "source": "You can still open the run to see what happened."
+    },
     "Ditto couldn't start this connection.": {
       "hash": "5bde5a2aa0579284",
       "source": "Ditto couldn't start this connection."

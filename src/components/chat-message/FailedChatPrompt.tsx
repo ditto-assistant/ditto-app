@@ -18,6 +18,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useOrgSpendLimitsLink } from "@/hooks/useOrgSpendLimitsLink"
+import { cn } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
@@ -33,6 +34,11 @@ import { orgSpendLimitsURL } from "@/lib/orgSpendLimits"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { failedAgainAfterRetry } from "@/lib/retryFailedTurn"
 import { formatChatTimestamp } from "@/lib/time"
+import { isWorkflowRunWake, workflowRunWakeError } from "@/lib/workflowRunWake"
+import {
+  openWorkflowTarget,
+  workflowRunFromHref,
+} from "@/components/workflows/workflowNavigation"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
 import EnableDittoFallback from "./EnableDittoFallback"
@@ -99,6 +105,16 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isProviderCreditFailure = createMemo(() =>
     isProviderKeyFundsErrorCode(props.message.code)
   )
+  // Ditto's own turn about a workflow run. The person wrote nothing, so the
+  // card is not drawn as theirs and offers the run instead of a retry.
+  const workflowWake = createMemo(() => isWorkflowRunWake(props.message))
+  const workflowRun = createMemo(() => {
+    const href = props.message.metadata?.href
+    if (!workflowWake() || typeof href !== "string") return undefined
+    return URL.canParse(href, window.location.href)
+      ? workflowRunFromHref(new URL(href, window.location.href))
+      : undefined
+  })
   // Out-of-credits and spend-limit turns can always be retried once credits,
   // a BYOK key or a raised limit are in place, even when a row omits the
   // optional retryable flag. So can a turn the organization couldn't fund, once
@@ -106,11 +122,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   // fixed key or Ditto Fallback answers it.
   const canRetry = createMemo(
     () =>
-      props.message.retryable ||
-      isOutOfCreditsFailure() ||
-      isSpendLimitFailure() ||
-      isOrgFundingErrorCode(props.message.code) ||
-      props.message.byokFallback === true
+      !workflowWake() &&
+      (props.message.retryable ||
+        isOutOfCreditsFailure() ||
+        isSpendLimitFailure() ||
+        isOrgFundingErrorCode(props.message.code) ||
+        props.message.byokFallback === true)
   )
   const providerAuthFailure = createMemo(() => {
     if (
@@ -133,15 +150,18 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   // The card's copy comes from the failure CODE, never the stored error text:
   // rows written before the backend sanitized stream failures still hold raw
   // provider output there.
-  const failure = createMemo(() =>
-    toUserFacingError(
+  const failure = createMemo(() => {
+    const cause = toUserFacingError(
       {
         code: props.message.code ?? "generation_failed",
         ref: props.message.ref,
       },
       t
     )
-  )
+    return workflowWake()
+      ? workflowRunWakeError(cause, props.message.code, t)
+      : cause
+  })
   // A plain retry did not clear it, so stop suggesting that waiting will.
   const failedAgain = createMemo(
     () =>
@@ -171,6 +191,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       props.message.code === "active_workflow_limit_reached"
   )
   const failureTitle = createMemo(() => {
+    if (workflowWake()) return failure().title
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
     if (isSpendLimitFailure()) return failure().title
     if (isProviderCreditFailure()) return failure().title
@@ -222,11 +243,19 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
 
   return (
     <article
-      class="chat-failed-turn flex w-full flex-col items-end"
+      class={cn(
+        "chat-failed-turn flex w-full flex-col",
+        workflowWake() ? "items-start" : "items-end"
+      )}
       data-testid="failed-chat-prompt"
-      aria-label={t(msg("Failed message"))}
+      aria-label={workflowWake() ? failure().title : t(msg("Failed message"))}
     >
-      <div class="flex w-full max-w-[95%] items-end justify-end gap-2 pt-2 sm:max-w-[85%]">
+      <div
+        class={cn(
+          "flex w-full max-w-[95%] items-end gap-2 pt-2 sm:max-w-[85%]",
+          !workflowWake() && "justify-end"
+        )}
+      >
         <div class="min-w-0 max-w-full">
           <Card class="chat-failed-turn-card gap-0 overflow-hidden rounded-2xl rounded-br-sm border-border bg-background py-0 shadow-none">
             <Show when={props.message.messageOrigin === "mcp"}>
@@ -278,26 +307,28 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               </Show>
 
               <p class="chat-failed-turn-explanation text-sm leading-relaxed text-muted-foreground">
-                {isOutOfCreditsFailure()
-                  ? t(
-                      msg(
-                        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
-                      )
-                    )
-                  : providerAuthFailure()
+                {workflowWake()
+                  ? failure().message
+                  : isOutOfCreditsFailure()
                     ? t(
                         msg(
-                          "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
-                        ),
-                        { provider: providerName() }
+                          "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+                        )
                       )
-                    : failedAgain()
+                    : providerAuthFailure()
                       ? t(
                           msg(
-                            "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
-                          )
+                            "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
+                          ),
+                          { provider: providerName() }
                         )
-                      : failure().message}
+                      : failedAgain()
+                        ? t(
+                            msg(
+                              "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+                            )
+                          )
+                        : failure().message}
               </p>
             </CardContent>
 
@@ -346,6 +377,17 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <Coins aria-hidden="true" class="size-4" />
                   <T>Usage settings</T>
                 </Button>
+              </Show>
+              <Show when={workflowRun()}>
+                {(run) => (
+                  <Button
+                    variant="outline"
+                    class="h-11"
+                    onClick={() => openWorkflowTarget(run())}
+                  >
+                    <T>Open run</T>
+                  </Button>
+                )}
               </Show>
               {/* The turn failed on the person's own API key: offer to let
                   Ditto answer on Ditto credits next time (and retry now). */}
@@ -423,7 +465,9 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 variant="ghost"
                 class="h-11 min-w-24 text-muted-foreground hover:text-foreground"
                 disabled={dismissing()}
-                aria-label={t(msg("Dismiss failed message"))}
+                aria-label={
+                  workflowWake() ? undefined : t(msg("Dismiss failed message"))
+                }
                 onClick={() => void dismiss()}
               >
                 <Show
@@ -439,9 +483,11 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               <Show
                 when={canRetry()}
                 fallback={
-                  <span class="text-xs text-muted-foreground">
-                    <T>Retry unavailable</T>
-                  </span>
+                  <Show when={!workflowWake()}>
+                    <span class="text-xs text-muted-foreground">
+                      <T>Retry unavailable</T>
+                    </span>
+                  </Show>
                 }
               >
                 <Button
@@ -471,10 +517,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
           </Card>
         </div>
 
-        <Avatar class="size-8 shrink-0">
-          <AvatarImage src={props.userAvatarSrc} />
-          <AvatarFallback aria-hidden="true">U</AvatarFallback>
-        </Avatar>
+        <Show when={!workflowWake()}>
+          <Avatar class="size-8 shrink-0">
+            <AvatarImage src={props.userAvatarSrc} />
+            <AvatarFallback aria-hidden="true">U</AvatarFallback>
+          </Avatar>
+        </Show>
       </div>
     </article>
   )
