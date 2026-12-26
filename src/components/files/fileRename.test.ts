@@ -43,6 +43,18 @@ describe("renamedFile", () => {
     })
   })
 
+  it("keeps .xlsx on a spreadsheet's list row, which has no metadata", () => {
+    const row = file({
+      title: "Untitled.xlsx",
+      path: "workbooks/1f2e.md",
+      metadata: {},
+    })
+    expect(renamedFile(row, "Budget")).toEqual({
+      path: "workbooks/Budget.xlsx.md",
+      title: "Budget.xlsx",
+    })
+  })
+
   it("never changes the stored type of a file that can't be edited", () => {
     const image = file({
       title: "cat.png",
