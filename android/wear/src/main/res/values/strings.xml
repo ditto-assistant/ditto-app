@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ditto</string>
+    <color name="ic_launcher_background">#3adaf2</color>
+    <string name="ask_ditto">Ask Ditto</string>
+    <string name="sign_in_intro">Sign in to talk to Ditto</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="try_again">Try again</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="stop_reading">Stop reading</string>
+    <string name="thinking">Thinking…</string>
+    <string name="empty_answer">Ditto finished without a text answer. Open Ditto on your phone to see the result.</string>
+    <string name="error_offline">Can\'t reach Ditto. Check your connection.</string>
+    <string name="error_sign_in">Google sign-in didn\'t work.</string>
+    <string name="error_session">Your sign-in ended. Sign in again.</string>
+    <string name="error_credits">You\'re out of credits. Open Ditto on your phone to add more.</string>
+    <string name="error_generic">Ditto couldn\'t answer that.</string>
+    <string name="error_interrupted">The connection dropped. The full answer may be on your phone.</string>
+    <string name="error_no_speech">Voice input isn\'t available on this watch.</string>
+    <string name="error_read_aloud">Couldn\'t read this aloud.</string>
+    <string name="error_call">The call didn\'t go through.</string>
+    <string name="error_call_dropped">The call dropped.</string>
+    <string name="error_mic">Ditto needs the microphone for live calls. Allow it in the watch\'s settings.</string>
+    <string name="main_agent">Main Agent</string>
+    <string name="untitled_agent">Untitled agent</string>
+    <string name="personal_space">Personal Space</string>
+    <string name="spaces">Spaces</string>
+    <string name="agents">Agents</string>
+    <string name="talk">Talk</string>
+    <string name="live">Live</string>
+    <string name="live_call">Live call</string>
+    <string name="talk_to">Message %1$s by voice</string>
+    <string name="call_agent">Start a live call with %1$s</string>
+    <string name="end_call">End call</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="connecting">Connecting…</string>
+    <string name="working">Working on it…</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="muted">Muted</string>
+    <string name="approve">Approve</string>
+    <string name="decline">Decline</string>
+    <string name="approval_title">Ditto wants to</string>
+    <string name="overview">Ditto overview</string>
+    <string name="overview_description">What needs you, new replies, and your last agent</string>
+    <string name="sign_in">Sign in</string>
+    <string name="tile_offline">Can\'t reach Ditto</string>
+    <string name="all_caught_up">All caught up</string>
+    <plurals name="need_you">
+        <item quantity="one">%1$d needs you</item>
+        <item quantity="other">%1$d need you</item>
+    </plurals>
+    <plurals name="new_replies">
+        <item quantity="one">%1$d new reply</item>
+        <item quantity="other">%1$d new replies</item>
+    </plurals>
+    <string name="needs_you">Needs you</string>
+    <string name="answer_on_phone">Answer these in Ditto on your phone.</string>
+    <string name="done">Done</string>
+</resources>
