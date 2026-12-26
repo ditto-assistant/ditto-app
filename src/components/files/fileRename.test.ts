@@ -29,6 +29,20 @@ describe("renamedFile", () => {
     })
   })
 
+  it("remembers a text file's extension when the new name has none", () => {
+    const notes = file({ title: "notes.txt", path: "Docs/notes.txt.md" })
+    const renamed = { path: "Docs/ideas.txt.md", title: "ideas" }
+    expect(renamedFile(notes, "ideas")).toEqual(renamed)
+    expect(renamedFile(file(renamed), "plans")).toEqual({
+      path: "Docs/plans.txt.md",
+      title: "plans",
+    })
+    expect(renamedFile(file(renamed), "plans.txt")).toEqual({
+      path: "Docs/plans.txt.md",
+      title: "plans.txt",
+    })
+  })
+
   it("never changes the stored type of a file that can't be edited", () => {
     const image = file({
       title: "cat.png",

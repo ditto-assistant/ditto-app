@@ -53,9 +53,21 @@ const extensionForArtifact = (
   return extensionForMimeType(artifact.contentType ?? "") ?? ""
 }
 
+// Plain-text files become editable documents when they are uploaded, and a
+// document's path must end in its own type: "notes.txt" is stored as
+// "notes.txt.md". CSV and HTML are left out, because ".csv.md" and ".html.md"
+// are documents that wrap that content rather than the file itself.
+const importedTextName =
+  /^(.+(\.(?:css|ini|js|json|jsx|log|py|sh|sql|srt|toml|ts|tsx|txt|vtt|xml|ya?ml)))\.md$/i
+
+/** The extension an imported text file had (".txt"), or "" for other names. */
+export const importedTextExtension = (storedName: string): string =>
+  importedTextName.exec(storedName)?.[2] ?? ""
+
 /**
  * The name a browser should save an artifact under: the uploaded filename,
- * else the last path segment, else the title — with the extension implied by
+ * else the last path segment (without the suffix an imported text file is
+ * stored with), else the title — with the extension implied by
  * the file/content type when the name has none. Empty when the artifact
  * carries no usable name at all, so callers can fall back to the server's.
  */
@@ -67,7 +79,7 @@ export const artifactFileDownloadName = (
 ): string => {
   const candidates = [
     artifact.originalFilename,
-    artifact.path?.split("/").pop(),
+    artifact.path?.split("/").pop()?.replace(importedTextName, "$1"),
     artifact.title,
   ]
   let name = ""

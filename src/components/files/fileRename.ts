@@ -1,5 +1,6 @@
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { previewTitle } from "@/components/files/filePreviewChrome"
+import { importedTextExtension } from "@/lib/artifactFileDownload"
 import { isSpreadsheetArtifact } from "@/lib/artifactTypes"
 
 const hasExplicitFileExtension = (base: string): boolean =>
@@ -55,6 +56,7 @@ export function renamedFile(
   const currentExt = hasExplicitFileExtension(currentBase)
     ? extensionOf(currentBase)
     : ""
+  const importedExt = importedTextExtension(currentBase)
 
   const hasExplicitDir = trimmed.includes("/")
   let path = hasExplicitDir ? trimmed : `${currentDir}${trimmed}`
@@ -68,11 +70,13 @@ export function renamedFile(
     userProvidedExt &&
     (isSpreadsheet ||
       !file.editable ||
+      extensionOf(base) === importedExt ||
       (hasExplicitFileExtension(shownName) &&
         extensionOf(base) === extensionOf(shownName))) &&
     extensionOf(base) !== currentExt
   if ((!userProvidedExt || keepsShownExt) && currentExt) {
-    path = `${path}${currentExt}`
+    // Without a typed extension, a text file stays a ".txt" when downloaded.
+    path = `${path}${userProvidedExt ? "" : importedExt}${currentExt}`
   }
   const title = userProvidedExt ? base : trimmed.split("/").pop() || base
   if (path === currentPath && title === file.title) return null

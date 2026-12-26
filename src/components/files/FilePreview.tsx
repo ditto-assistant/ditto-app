@@ -53,6 +53,7 @@ import {
 } from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { artifactFileDownloadName } from "@/lib/artifactFileDownload"
 import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
 import {
@@ -2191,7 +2192,7 @@ export default function FilePreview(props: {
     if (draft() && draft() !== draftSourceContent()) {
       downloadBlob(
         new Blob([draft()], { type: file.contentType || "text/plain" }),
-        previewDownloadName(file)
+        artifactFileDownloadName(file) || previewDownloadName(file)
       )
       track("files", {
         action: "download",
