@@ -11,6 +11,12 @@
  * (Omni Aura, @omniaura, Maya Chen, Company Search, the coding endpoint), so the
  * stability harnesses keep finding the rows they probe.
  */
+import {
+  agentTeamCompanyName,
+  isAgentTeamLaw,
+  isAgentTeamScenario,
+  LAW_SPACES,
+} from "../scenarios/agentTeam"
 import { simulatorTimestamp } from "../mockChatState"
 import {
   SIMULATOR_DISPLAY_NAME,
@@ -321,8 +327,8 @@ const emptyMetadata = (): SimAppMetadata => ({
 const seedCompanies = (): SimCompany[] => [
   {
     id: "sim-company",
-    slug: "omniaura",
-    name: "Omni Aura",
+    slug: isAgentTeamScenario() ? "team" : "omniaura",
+    name: isAgentTeamScenario() ? agentTeamCompanyName() : "Omni Aura",
     description: "",
     createdAt: simulatorTimestamp,
     kind: "company",
@@ -473,7 +479,31 @@ const graph = (
   ...fields,
 })
 
-const seedApps = (): SimApp[] => [
+/** `?scenario=agent-team-*`: one company, and for the firm a Space per client. */
+const agentTeamApps = (): SimApp[] => [
+  graph({
+    appID: "omniaura",
+    kgID: "app_omniaura_simulator",
+    name: agentTeamCompanyName(),
+    companyId: "sim-company",
+    isMain: true,
+  }),
+  ...(isAgentTeamLaw() ? LAW_SPACES : []).map((space) =>
+    graph({
+      appID: space.appID,
+      kgID: space.kgID,
+      name: space.name,
+      slug: space.id,
+      path: space.id,
+      companyId: "sim-company",
+    })
+  ),
+]
+
+const seedApps = (): SimApp[] =>
+  isAgentTeamScenario() ? agentTeamApps() : defaultApps()
+
+const defaultApps = (): SimApp[] => [
   graph({
     appID: "sim-research",
     kgID: "app_sim_research",
@@ -540,7 +570,10 @@ const seedIncomingTransfers = (): SimIncomingTransfer[] => [
   },
 ]
 
-const seedProvisionedGraphs = (): SimProvisionedGraph[] => [
+const seedProvisionedGraphs = (): SimProvisionedGraph[] =>
+  isAgentTeamScenario() ? [] : defaultProvisionedGraphs()
+
+const defaultProvisionedGraphs = (): SimProvisionedGraph[] => [
   {
     alias: "weather-app",
     kgID: "app_weather_simulator",
