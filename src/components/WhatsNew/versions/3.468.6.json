@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Navigate agents more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start a new agent by typing",
+          "description": "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog."
+        },
+        {
+          "type": "improved",
+          "title": "Keep your place while navigating on mobile",
+          "description": "Search and agent menus now handle keyboard navigation more reliably, and focus stays in place when you change which apps are visible."
+        }
+      ]
+    }
+  ]
+}
