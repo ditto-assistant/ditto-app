@@ -3536,6 +3536,28 @@ describe("SendMessage", () => {
     expect(switched).toBe(true)
   })
 
+  it("offers a focusable preview button for each unsent image attachment", () => {
+    mockImages[1](["https://a.test/first.png", "https://a.test/second.png"])
+    renderSendMessage()
+    flush()
+    const preview = screen.getByRole("button", { name: "Open Image 2" })
+    const remove = screen.getByRole("button", { name: "Remove Image 2" })
+    expect(preview.tagName).toBe("BUTTON")
+    expect(preview).toHaveAttribute("type", "button")
+    expect(preview.tabIndex).toBe(0)
+    expect(preview).not.toContainElement(remove)
+    preview.focus()
+    expect(document.activeElement).toBe(preview)
+    fireEvent.click(preview, { detail: 0 })
+    expect(mockSetMediaUrl).toHaveBeenCalledWith("https://a.test/second.png")
+    expect(mockModalCreateOpenHandler).toHaveBeenCalledWith(1)
+    expect(
+      mockModalCreateOpenHandler.mock.results.at(-1)?.value
+    ).toHaveBeenCalledOnce()
+    fireEvent.click(remove)
+    expect(mockSetMediaUrl).toHaveBeenCalledOnce()
+  })
+
   it("names each attachment's remove button and keeps focus in the composer after a removal", async () => {
     mockImages[1]([
       createTestFile("image.png", "image/png"),

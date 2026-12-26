@@ -94,6 +94,10 @@
       "hash": "08499ba978f78346",
       "source": "Couldn't check your memory protection."
     },
+    "Couldn't clear notifications": {
+      "hash": "aa32ed59dc41bb33",
+      "source": "Couldn't clear notifications"
+    },
     "Couldn't restore your vault": {
       "hash": "b84a74c7614b8989",
       "source": "Couldn't restore your vault"

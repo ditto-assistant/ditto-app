@@ -4325,6 +4325,13 @@ button.search-result {
   outline-offset: 2px;
 }
 
+.notifications-footer {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding: 4px 16px 6px;
+}
+
 .notifications-list {
   margin: 0;
   padding: 0 8px 10px;
