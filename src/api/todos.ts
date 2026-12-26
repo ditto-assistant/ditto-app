@@ -100,7 +100,10 @@ export const TodoListSchema = z.object({
 })
 export type TodoList = z.infer<typeof TodoListSchema>
 
-export function createTodo(input: {
+export function createTodo({
+  expectedUserID,
+  ...input
+}: {
   title: string
   notes?: string
   graph?: string
@@ -108,10 +111,12 @@ export function createTodo(input: {
   dueAt?: string
   projectKey?: string
   priority?: number
+  expectedUserID?: string
 }) {
   return fetchDittoAPIOrThrow("/api/v5/todos", TodoSchema, {
     method: "POST",
     body: input,
+    expectedUserID,
   })
 }
 
