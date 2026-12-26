@@ -85193,6 +85193,14 @@
     "Restore keyboard focus after retrying chat details": {
       "hash": "fea77f988988e416",
       "source": "Restore keyboard focus after retrying chat details"
+    },
+    "Drafting can use credits.": {
+      "hash": "4a6bfa06d8a28e7c",
+      "source": "Drafting can use credits."
+    },
+    "Ditto used {{credits}} to draft this.": {
+      "hash": "871aee9e13866fe0",
+      "source": "Ditto used {{credits}} to draft this."
     }
   }
 }

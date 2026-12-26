@@ -21296,5 +21296,7 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Drafting can use credits.": "起草可能会消耗积分。",
+  "Ditto used {{credits}} to draft this.": "Ditto 起草此内容消耗了 {{credits}}。"
 }

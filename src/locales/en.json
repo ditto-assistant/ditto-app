@@ -21296,5 +21296,7 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Drafting can use credits.": "Drafting can use credits.",
+  "Ditto used {{credits}} to draft this.": "Ditto used {{credits}} to draft this."
 }

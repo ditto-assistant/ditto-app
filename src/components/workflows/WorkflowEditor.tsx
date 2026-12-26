@@ -21,6 +21,7 @@ import {
   untrack,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
+import { formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
@@ -163,6 +164,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { userQueryKey } from "@/hooks/useUser"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -605,6 +607,8 @@ export const WorkflowEditor: Component<{
   const [changing, setChanging] = createSignal(false)
   // What the check fixed before the draft was shown, in Ditto's words.
   const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
+  // Credits the last draft took from the balance; 0 when it took none.
+  const [draftCredits, setDraftCredits] = createSignal(0)
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -691,6 +695,9 @@ export const WorkflowEditor: Component<{
     setUnmet([])
     setPlan(null)
     setFixedNotes([])
+    setDraftCredits(0)
+    // Every pass that answers says what it charged.
+    let charged = 0
     // A new request is built in passes (plan, write, check). A change to the
     // workflow in the editor, or a redraft from a chat, is a single pass.
     const multipass = !change && !chat
@@ -840,6 +847,7 @@ export const WorkflowEditor: Component<{
         return
       }
       let reply = res.ok
+      charged += reply.chargedCredits
       // The last pass: check the draft against the request. Ditto may hand
       // back a repaired draft; that is the one to show. A backend without the
       // check simply keeps the draft it built.
@@ -849,6 +857,7 @@ export const WorkflowEditor: Component<{
           checkRecipe(uid, desc, reply, { clarifications, signal })
         )
         if (stale() || wasStopped(checked)) return
+        charged += checked.ok?.chargedCredits ?? 0
         if (checked.ok && checked.ok.steps.length > 0) {
           reply = checked.ok
           if (reply.repaired && reply.review) {
@@ -965,7 +974,10 @@ export const WorkflowEditor: Component<{
     } finally {
       clearTimeout(timer)
       if (genAttempt === attempt) genAttempt = undefined
+      // A draft that failed or was refused can have been charged too.
+      void queryClient.invalidateQueries({ queryKey: userQueryKey(uid) })
       if (!disposed) {
+        setDraftCredits(charged)
         setGenerating(false)
         setPendingBlock(null)
         setStage(null)
@@ -3432,6 +3444,18 @@ export const WorkflowEditor: Component<{
                   </SecondaryAction>
                 </Show>
               </ActionRow>
+              <Show when={!generating()}>
+                <p class={helperText} data-testid="workflow-draft-cost">
+                  <Show
+                    when={draftCredits() > 0}
+                    fallback={<T>Drafting can use credits.</T>}
+                  >
+                    {t(msg("Ditto used {{credits}} to draft this."), {
+                      credits: formatCredits(draftCredits(), t),
+                    })}
+                  </Show>
+                </p>
+              </Show>
             </div>
             <Show when={genError()}>
               <p class="mt-2 text-xs text-destructive">{genError()}</p>

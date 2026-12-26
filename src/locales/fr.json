@@ -21296,5 +21296,7 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Drafting can use credits.": "La création d’un brouillon peut utiliser des crédits.",
+  "Ditto used {{credits}} to draft this.": "Ditto a utilisé {{credits}} pour ce brouillon."
 }

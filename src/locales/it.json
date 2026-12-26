@@ -21296,5 +21296,7 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Drafting can use credits.": "Creare una bozza può usare crediti.",
+  "Ditto used {{credits}} to draft this.": "Ditto ha usato {{credits}} per questa bozza."
 }

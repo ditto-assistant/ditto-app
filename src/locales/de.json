@@ -21296,5 +21296,7 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Drafting can use credits.": "Das Entwerfen kann Credits verbrauchen.",
+  "Ditto used {{credits}} to draft this.": "Ditto hat für diesen Entwurf {{credits}} verbraucht."
 }

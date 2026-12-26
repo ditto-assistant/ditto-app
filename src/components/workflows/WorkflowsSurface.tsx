@@ -1143,13 +1143,13 @@ const WorkflowsSurface: Component = () => {
     if (a.budgetMillicents > 0)
       parts.push(
         t(msg("{{spent}} / {{budget}} budget"), {
-          spent: fmtCost(a.spentMillicents),
-          budget: fmtCost(a.budgetMillicents),
+          spent: fmtCost(a.spentMillicents, t),
+          budget: fmtCost(a.budgetMillicents, t),
         })
       )
     else if (a.spentMillicents > 0)
       parts.push(
-        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
+        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents, t) })
       )
     return parts.join(" · ")
   }

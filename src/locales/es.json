@@ -21296,5 +21296,7 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Drafting can use credits.": "Crear un borrador puede usar créditos.",
+  "Ditto used {{credits}} to draft this.": "Ditto usó {{credits}} para crear este borrador."
 }

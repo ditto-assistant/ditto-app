@@ -21296,5 +21296,7 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Drafting can use credits.": "下書きの作成にはクレジットを使用することがあります。",
+  "Ditto used {{credits}} to draft this.": "この下書きの作成に{{credits}}を使用しました。"
 }
