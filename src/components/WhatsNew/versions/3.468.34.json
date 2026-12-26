@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find chats in your history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer chat history search results",
+          "description": "The sidebar now announces when a chat history search has no results after the results finish loading. The empty state also stays visible during background refreshes."
+        }
+      ]
+    }
+  ]
+}
