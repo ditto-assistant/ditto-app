@@ -85485,6 +85485,42 @@
     "When available for your account, agent email and publishing fields no longer trigger validation in the main agent editor. Save your agent details without unrelated settings blocking the update.": {
       "hash": "e32f5d8d87808c30",
       "source": "When available for your account, agent email and publishing fields no longer trigger validation in the main agent editor. Save your agent details without unrelated settings blocking the update."
+    },
+    "Keep student spaces focused on the selected thread": {
+      "source": "Keep student spaces focused on the selected thread",
+      "hash": "87c6b41c313ea537"
+    },
+    "Make student space navigation more reliable": {
+      "source": "Make student space navigation more reliable",
+      "hash": "dfc4116be8e6e79d"
+    },
+    "The student view now follows your latest thread selection, including when the sidebar layout changes, and keeps Main actions hidden. If Ditto can’t open a selected conversation, it reports the problem instead of silently redirecting you.": {
+      "source": "The student view now follows your latest thread selection, including when the sidebar layout changes, and keeps Main actions hidden. If Ditto can’t open a selected conversation, it reports the problem instead of silently redirecting you.",
+      "hash": "c761c758f6fb0921"
+    },
+    "Appearance and profile updates now avoid overwriting newer changes when saves finish out of order. If saving your Enter key preference fails, Ditto reports the problem so you know the change wasn’t applied.": {
+      "hash": "0eb646646f5f0468",
+      "source": "Appearance and profile updates now avoid overwriting newer changes when saves finish out of order. If saving your Enter key preference fails, Ditto reports the problem so you know the change wasn’t applied."
+    },
+    "Keep your latest settings changes": {
+      "hash": "ea295761630c5584",
+      "source": "Keep your latest settings changes"
+    },
+    "Make settings changes more reliable": {
+      "hash": "ea4e50d387349018",
+      "source": "Make settings changes more reliable"
+    },
+    "Protect your Agent Skills edits": {
+      "hash": "96fd52e2178154b8",
+      "source": "Protect your Agent Skills edits"
+    },
+    "Recover changes when a save stalls": {
+      "hash": "1f71538df1b90812",
+      "source": "Recover changes when a save stalls"
+    },
+    "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft.": {
+      "hash": "a7624a039879f6ca",
+      "source": "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft."
     }
   }
 }

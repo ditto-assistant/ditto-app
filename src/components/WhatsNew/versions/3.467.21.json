@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect your Agent Skills edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover changes when a save stalls",
+          "description": "The Agent Skills editor now keeps your place while you work and helps recover pending edits if a save gets stuck, so you can continue without losing your draft."
+        }
+      ]
+    }
+  ]
+}

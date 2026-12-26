@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make settings changes more reliable",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your latest settings changes",
+          "description": "Appearance and profile updates now avoid overwriting newer changes when saves finish out of order. If saving your Enter key preference fails, Ditto reports the problem so you know the change wasn’t applied."
+        }
+      ]
+    }
+  ]
+}
