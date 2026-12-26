@@ -8,14 +8,19 @@ import {
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import {
+  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
+  FLAG_FOLD_THREADS,
+} from "@/api/features"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
+import { activeGroupChatId } from "@/lib/groupChatState"
 import {
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
@@ -25,6 +30,7 @@ import {
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -55,6 +61,7 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
+  agentAvatarMood,
   APP_LABELS,
   isMainAgentActiveThread,
   isOtherAppsContainer,
@@ -176,12 +183,17 @@ function RailAgents(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const threads = useThreads()
+  const compose = useOptionalComposeContext()
+  const focusComposerOnAgentSwitch = useFeature(
+    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
+  )
   const queryClient = tryUseQueryClient()
   const isStudent = () => !!props.student
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  const kgID = useActiveGraphKgID()
   // The pane's rule, so the rail marks the same app as selected.
   const activeApp = useActiveAppProvider()
   const activeAIAppId = useActiveAIAppId()
@@ -214,6 +226,7 @@ function RailAgents(props: {
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
+    if (activeGroupChatId()) return false
     if (
       agent.kind === "main" &&
       mainSurface() === "new-chat" &&
@@ -242,6 +255,11 @@ function RailAgents(props: {
   }
   const openBot = (agent: ChatAgent): void => {
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
+    const switchingAgent = !isActive(agent)
+    const focusAfterSwitch = () => {
+      if (switchingAgent && focusComposerOnAgentSwitch())
+        compose?.focusMainInput()
+    }
     if (isStudent()) {
       const kg = studentScopeKg(agent)
       const existing = findStudentPrivateSessionForAgent(
@@ -252,6 +270,7 @@ function RailAgents(props: {
       if (existing) {
         threads.registerThreadMetadata(existing, [agent])
         surfaces.openThread(existing.id)
+        focusAfterSwitch()
         return
       }
       if (kg) {
@@ -266,6 +285,7 @@ function RailAgents(props: {
           threads.registerThreadMetadata(res.ok, [agent])
           invalidateStudentPrivateThreadQueries(queryClient, agent.id)
           surfaces.openThread(res.ok.id)
+          focusAfterSwitch()
         })
         return
       }
@@ -275,6 +295,7 @@ function RailAgents(props: {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
+    focusAfterSwitch()
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main"
@@ -487,6 +508,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
+              mood={agentAvatarMood(main(), kgID())}
             />
           </RailItem>
         )}
@@ -594,6 +616,7 @@ function RailAgents(props: {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
+              mood={agentAvatarMood(agent(), kgID())}
             />
           </RailItem>
         )}

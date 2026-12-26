@@ -176,6 +176,38 @@ describe("AgentModelField", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Move agent")
   })
 
+  it.each(["select", "reselect", "reset"])(
+    "returns keyboard focus to Change after %s",
+    async (action) => {
+      if (action !== "select") stored = "openai/gpt-6"
+      renderField()
+      const change = await screen.findByRole("button", { name: "Change" })
+      if (action !== "reset") fireEvent.click(change)
+      const control = await screen.findByRole("button", {
+        name: action === "reset" ? "Use account default" : "Pick GPT-6",
+      })
+      control.focus()
+      fireEvent.click(control)
+      await waitFor(() => {
+        expect(control).not.toBeInTheDocument()
+        expect(change).toHaveFocus()
+      })
+    }
+  )
+
+  it("preserves focus moved elsewhere before the model save finishes", async () => {
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    const pick = await screen.findByRole("button", { name: "Pick GPT-6" })
+    const move = screen.getByRole("button", { name: "Move…" })
+    pick.focus()
+    fireEvent.click(pick)
+    move.focus()
+    await waitFor(() => expect(pick).not.toBeInTheDocument())
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(move).toHaveFocus()
+  })
+
   it("sets an override for this agent and clears it back to the account default", async () => {
     renderField()
     await screen.findByTestId("agent-model-effective")

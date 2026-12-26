@@ -8,7 +8,9 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { clearActiveGroupChat, selectGroupChat } from "@/lib/groupChatState"
 import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
@@ -22,11 +24,14 @@ import {
 const mocks = vi.hoisted(() => ({
   // Replaced per test by a signal, so a reorder reaches the rail.
   agents: (() => []) as () => ChatAgent[],
+  graph: "" as string | undefined,
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
   sessions: [] as { id: string; metadata?: { provider?: string } }[],
   surface: "chat",
   openMainAgent: vi.fn(),
+  focusMainInput: vi.fn(),
+  focusOnSwitch: false,
   openThread: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -35,6 +40,11 @@ const mocks = vi.hoisted(() => ({
   openNewAgent: vi.fn(),
   hasNextPage: false,
   fetchNextPage: vi.fn(),
+}))
+
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => mocks.graph,
 }))
 
 vi.mock("./agentPane", async (importOriginal) => {
@@ -84,7 +94,13 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({ createOpenHandler: () => mocks.openNewAgent }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
+}))
 vi.mock("@/hooks/usePendingAgentThread", () => ({
   pendingAgentThread: () => null,
 }))
@@ -139,6 +155,8 @@ class FakeIntersectionObserver {
 
 let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
+  mocks.graph = ""
+  resetChatEmotes()
   observers = []
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
   mocks.hasNextPage = false
@@ -171,11 +189,13 @@ beforeEach(() => {
   ]
   mocks.activeThreadId = "thread-romanee"
   mocks.sessions = []
+  mocks.focusOnSwitch = false
   mocks.surface = "chat"
 })
 
 afterEach(() => {
   cleanup()
+  clearActiveGroupChat()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   resetPixelStage()
@@ -184,6 +204,84 @@ afterEach(() => {
 })
 
 describe("StudioRail", () => {
+  it("scopes missing graph IDs to the active Space without overriding explicit IDs", () => {
+    mocks.graph = "work"
+    setAgents([
+      agent({ id: "main", kind: "main", name: "" }),
+      agent({ id: "ops", kind: "chat", name: "Ops", mainThreadId: "ops-main" }),
+      agent({ id: "custom", kind: "chat", name: "Custom", kgId: "other" }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    applyChatEmoteEvent("main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    applyChatEmoteEvent("custom", "work", { mood: "sleepy" })
+    flush()
+    expect.soft(faces()).toEqual(["calm", "calm", "calm"])
+    applyChatEmoteEvent("main:work", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    applyChatEmoteEvent("custom", "other", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy", "joy"])
+  })
+
+  it.each([
+    ["", "joy"],
+    [undefined, "calm"],
+  ] as const)(
+    "reads Personal Main only for a resolved Personal scope (%s)",
+    (scope, expected) => {
+      mocks.graph = scope
+      setAgents([agent({ id: "main", kind: "main", name: "" })])
+      applyChatEmoteEvent("main", "", { mood: "celebrate" })
+      const { container } = renderRail()
+      expect(
+        container.querySelector(".studio-rail__agent .pixel-avatar")
+      ).toHaveAttribute("data-pixel-face", expected)
+    }
+  )
+
+  it("keeps Main and custom agent moods live and scoped in the collapsed rail", () => {
+    setAgents([
+      agent({ id: "main:space-qa", kind: "main", name: "", kgId: "space-qa" }),
+      agent({
+        id: "romanee",
+        kind: "chat",
+        name: "Romanee",
+        kgId: "space-qa",
+        mainThreadId: "thread-romanee",
+      }),
+    ])
+    const { container } = renderRail()
+    const faces = () =>
+      [...container.querySelectorAll(".studio-rail__agent .pixel-avatar")].map(
+        (avatar) => avatar.getAttribute("data-pixel-face")
+      )
+    expect(faces()).toEqual(["calm", "calm"])
+
+    applyChatEmoteEvent("main:space-qa", "another-space", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee-side", "space-qa", {
+      mood: "celebrate",
+    })
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+
+    // Main has no explicit thread id; use its Space-scoped canonical fallback.
+    applyChatEmoteEvent("main:space-qa", "space-qa", { mood: "celebrate" })
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "sleepy" })
+    flush()
+    expect(faces()).toEqual(["joy", "sleepy"])
+    applyChatEmoteEvent("thread-romanee", "space-qa", { mood: "celebrate" })
+    flush()
+    expect(faces()).toEqual(["joy", "joy"])
+    resetChatEmotes()
+    flush()
+    expect(faces()).toEqual(["calm", "calm"])
+  })
+
   it("lists Ditto, the chat apps and the agents as named, badged icons", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
@@ -239,6 +337,22 @@ describe("StudioRail", () => {
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
     // Code moved into the Tools launcher; the rail has no Code button.
     expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
+  })
+
+  it("keeps Main unselected during a group chat and restores it on return", () => {
+    // Opening a group clears the regular thread, just like personal Main.
+    mocks.activeThreadId = null
+    selectGroupChat("group:synthetic")
+    flush()
+    renderRail()
+    const ditto = screen.getByRole("button", { name: /^Ditto/ })
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(ditto.querySelector(".pixel-avatar--active")).toBeNull()
+
+    clearActiveGroupChat()
+    flush()
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector(".pixel-avatar--active")).not.toBeNull()
   })
 
   it("marks the chat app whose chat is open, as the pane does", () => {
@@ -420,4 +534,19 @@ describe("StudioRail", () => {
       "Telegram, 98 unread messages",
     ])
   })
+  it.each([false, true])(
+    "requests composer focus only on agent changes when enabled (flag=%s)",
+    (enabled) => {
+      mocks.focusOnSwitch = enabled
+      renderRail()
+      fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
+      expect(mocks.focusMainInput).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+      expect(mocks.openThread).toHaveBeenLastCalledWith("thread-subnet")
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 1 : 0)
+      fireEvent.click(screen.getByRole("button", { name: /^Ditto/ }))
+      expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 2 : 0)
+    }
+  )
 })

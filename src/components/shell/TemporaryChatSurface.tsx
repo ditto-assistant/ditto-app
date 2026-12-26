@@ -21,6 +21,10 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
+import {
+  temporaryReplyText,
+  useTemporaryReplyReport,
+} from "@/hooks/useTemporaryReplyReport"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
@@ -102,6 +106,7 @@ export default function TemporaryChatSurface() {
   const { user } = useAuth()
   useTemporaryChatsStore()
   const turn = useTemporaryChatTurn()
+  const reportReply = useTemporaryReplyReport()
   const avatar = useUserAvatar()
   const chat = createMemo(() => activeTemporaryChat())
   const [pendingTrial, setPendingTrial] = createSignal<SpaceTrial>()
@@ -374,9 +379,13 @@ export default function TemporaryChatSurface() {
                         outputParts={message.output}
                         timestamp={message.timestamp}
                         isUser={false}
+                        isLatestReply={message.id === messages().at(-1)?.id}
                         isOptimistic={isStreaming()}
                         actorUID={user()?.uid}
                         hideActions={{ delete: true, feedback: true }}
+                        reportHandler={reportReply(() =>
+                          temporaryReplyText(message)
+                        )}
                         menuProps={{ id: message.id }}
                       />
                     </Show>

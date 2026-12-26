@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
@@ -862,6 +863,7 @@ export const ComposioActionApprovalCard: Component<{
     JSON.stringify(spec().arguments, null, 2)
   )
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () => state() === "approved" || state() === "denied"
   )

@@ -1391,6 +1391,47 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it("restores limited tools after switching modes only within the same draft", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ allowed_tools: ["search_web"] })
+    mockUpdateThread.mockResolvedValue(undefined)
+    const editor = render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const choose = (name: RegExp) => {
+      fireEvent.click(screen.getByRole("radio", { name }))
+      flush()
+    }
+    choose(/All tools/i)
+    expect(save).toBeEnabled()
+    choose(/Limited access/i)
+    expect.soft(save).toBeDisabled()
+    expect
+      .soft(screen.getByRole("switch", { name: "GitHub" }))
+      .not.toBeChecked()
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Research team" },
+    })
+    flush()
+    fireEvent.click(save)
+    flush()
+    await Promise.resolve()
+    expect
+      .soft(mockUpdateThread)
+      .toHaveBeenCalledExactlyOnceWith("research-main", {
+        title: "Research team",
+        allowedTools: ["search_web"],
+      })
+    editor.unmount()
+
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    choose(/Limited access/i)
+    expect(screen.getByRole("switch", { name: "GitHub" })).toBeChecked()
+  })
+
   it("retains and saves a fixed allowlist after collapsing tool permissions", async () => {
     mockCreateThread.mockResolvedValue({ id: "thread-123" })
     render(() => <NewThreadModal />)

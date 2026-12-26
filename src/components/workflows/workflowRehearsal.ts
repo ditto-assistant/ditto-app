@@ -174,9 +174,12 @@ const stepTools = (s: AuthorityStep): string[] => [
 /**
  * Whether a fix would let the workflow do more than the draft the person has
  * read: a tool no step had, an approval no step had, or an AI step free to
- * pick any tool where there was none. The backend refuses such a revision
- * before it ever tries it (§11.2, `WidensAuthority`); this is the same rule
- * on the client, so a fix that widens is never offered whatever arrives.
+ * pick any tool where there was none. An AI step with no tool list could
+ * already use every tool, so an AI step that takes its place with a list has
+ * fewer, not more. The backend refuses such a revision
+ * before it ever tries it (§11.2, `WidensAuthority`); this is the same idea
+ * on the client, a little stricter, so a fix that widens is never offered
+ * whatever arrives.
  */
 export function repairWidensAuthority(
   before: readonly AuthorityStep[],
@@ -184,12 +187,19 @@ export function repairWidensAuthority(
 ): boolean {
   const tools = new Set(before.flatMap(stepTools))
   const approvals = new Set(before.flatMap((s) => s.autoApproveTools ?? []))
-  const hadOpenStep = before.some(
-    (s) => isAIStep(s) && !(s.allowedTools ?? []).length
+  const isOpen = (s: AuthorityStep) =>
+    isAIStep(s) && !(s.allowedTools ?? []).length
+  const hadOpenStep = before.some(isOpen)
+  // The steps that replace one free to use any tool.
+  const fromOpen = new Set(
+    alignSteps(before, after).changed.flatMap(({ index, prior }) =>
+      prior && isOpen(prior) ? [after[index]] : []
+    )
   )
+  const narrowsOpenStep = (s: AuthorityStep) => isAIStep(s) && fromOpen.has(s)
   return after.some(
     (s) =>
-      stepTools(s).some((tool) => !tools.has(tool)) ||
+      (!narrowsOpenStep(s) && stepTools(s).some((tool) => !tools.has(tool))) ||
       (s.autoApproveTools ?? []).some((tool) => !approvals.has(tool)) ||
       (isAIStep(s) && !(s.allowedTools ?? []).length && !hadOpenStep)
   )

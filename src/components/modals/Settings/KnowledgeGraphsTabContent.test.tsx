@@ -1,6 +1,6 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -34,6 +34,7 @@ const {
   mockShare,
   mockShowConfirmationDialog,
   mutationStub,
+  mockSubscribe,
 } = vi.hoisted(() => {
   const pendingQuery = <T,>(): MockQuery<T> => ({
     isPending: true,
@@ -73,6 +74,7 @@ const {
     mockShare: vi.fn(async () => {}),
     mockShowConfirmationDialog: vi.fn(),
     mutationStub: () => ({ mutate: vi.fn(), isPending: false }),
+    mockSubscribe: vi.fn(),
   }
 })
 
@@ -129,7 +131,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
   useKnowledgeGraphSubscribers: () => pendingQuery(),
   useKnowledgeGraphSubscriptions: () => pendingQuery(),
   useSubscribableGraphSearch: () => pendingQuery(),
-  useSubscribeKnowledgeGraph: mutationStub,
+  useSubscribeKnowledgeGraph: () => ({
+    mutate: mockSubscribe,
+    isPending: false,
+  }),
   useUnsubscribeKnowledgeGraph: mutationStub,
 }))
 
@@ -201,10 +206,16 @@ vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
 vi.mock("@/components/UsernameAutocomplete", () => ({
   UsernameAutocomplete: (props: {
     value: string
+    "aria-label"?: string
+    "aria-invalid"?: "true"
+    "aria-describedby"?: string
     onInput: (value: string) => void
   }) => (
     <input
       value={props.value}
+      aria-label={props["aria-label"]}
+      aria-invalid={props["aria-invalid"]}
+      aria-describedby={props["aria-describedby"]}
       onInput={(e) => props.onInput(e.currentTarget.value)}
     />
   ),
@@ -257,6 +268,66 @@ it("mounts Space adoption on the personal Space when opening sharing settings", 
     subscribe.compareDocumentPosition(screen.getByText("Templates")) &
       Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
+})
+
+describe("Subscribe to a Space", () => {
+  const notFound = () =>
+    Object.assign(new Error("not found"), { cause: { status: 404 } })
+  const field = () => screen.findByLabelText("Space handle to subscribe to")
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  const type = (input: HTMLElement, value: string) => {
+    fireEvent.input(input, { target: { value } })
+    flush()
+  }
+  const subscribe = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Subscribe" }))
+
+  it("keeps an unknown handle's error on the field until it is edited", async () => {
+    mockSubscribe.mockRejectedValue(notFound())
+    mount()
+    const input = await field()
+    type(input, "@nobody")
+    subscribe()
+
+    const alert = await screen.findByText("No public Space with that handle.")
+    expect(alert).toHaveAttribute("role", "alert")
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(input).toHaveAttribute("aria-describedby", alert.id)
+    expect(input).toHaveValue("@nobody")
+
+    type(input, "@nobod")
+    await waitFor(() => expect(input).not.toHaveAttribute("aria-invalid"))
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(alert).not.toBeInTheDocument()
+  })
+
+  it("does not flag a handle typed after the failed one was sent", async () => {
+    let fail = (_error: Error) => {}
+    const request = new Promise((_, reject) => {
+      fail = reject
+    })
+    mockSubscribe.mockReturnValue(request)
+    mount()
+    const input = await field()
+    type(input, "@nobody")
+    subscribe()
+    type(input, "@minos")
+    expect(mockSubscribe).toHaveBeenCalledWith("nobody")
+    fail(notFound())
+    // Same chain as the component's, queued later, so its handler has run.
+    await request.then(() => {}).catch(() => {})
+    flush()
+
+    expect(input).not.toHaveAttribute("aria-invalid")
+    expect(
+      screen.queryByText("No public Space with that handle.")
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe("GraphIdentity", () => {

@@ -7,10 +7,11 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import type { Session } from "@/api/sessions"
 import {
   channels,
@@ -18,6 +19,8 @@ import {
   setChannels,
 } from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
+import StudioRail from "./StudioRail"
+import { ShellNavigationContext } from "./ShellNavigationContext"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import {
@@ -359,6 +362,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 
 describe("BotSidebar", () => {
   beforeEach(() => {
+    resetChatEmotes()
     mocks.sections = []
     mocks.agentsAvailable = false
     mocks.agents = () => [
@@ -410,6 +414,58 @@ describe("BotSidebar", () => {
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
+  })
+
+  it.each([false, true])(
+    "keeps ordinary agent avatar moods scoped and live (mobile=%s)",
+    (mobile) => {
+      mocks.agents = () => [agent("ops", { kgId: "space-qa" })]
+      const { container } = render(() => <BotSidebar mobile={mobile} />)
+      const face = () =>
+        container
+          .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+          ?.getAttribute("data-pixel-face")
+      expect(face()).toBe("calm")
+
+      // Neither another Space nor a side thread may change this agent's face.
+      applyChatEmoteEvent("ops-main", "another-space", { mood: "celebrate" })
+      applyChatEmoteEvent("ops-side", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("calm")
+
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("joy")
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "sleepy" })
+      flush()
+      expect(face()).toBe("sleepy")
+      resetChatEmotes()
+      flush()
+      expect(face()).toBe("calm")
+    }
+  )
+
+  it("uses the active Space for a directory agent missing its graph ID", () => {
+    mocks.graphState = {
+      alias: "work",
+      kgID: "work",
+      status: "resolved",
+      label: "Work",
+      canWrite: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("ops")]
+    const { container } = render(() => <BotSidebar />)
+    const face = () =>
+      container
+        .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+        ?.getAttribute("data-pixel-face")
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    flush()
+    expect.soft(face()).toBe("calm")
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    flush()
+    expect(face()).toBe("joy")
   })
 
   it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
@@ -1728,6 +1784,153 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
   })
 
+  const selectAllChats = (activation: "Enter" | " " | "pointer") => {
+    const menu = screen.getByRole("menu")
+    const all = screen.getByRole("menuitem", { name: "All chats" })
+    if (activation === "pointer") fireEvent.click(all, { detail: 1 })
+    else {
+      for (const _item of screen.getAllByRole("menuitem")) {
+        fireEvent.keyDown(menu, { key: "ArrowDown" })
+        flush()
+        if (menu.getAttribute("aria-activedescendant") === all.id) break
+      }
+      expect(menu).toHaveAttribute("aria-activedescendant", all.id)
+      fireEvent.keyDown(menu, { key: activation })
+    }
+    flush()
+  }
+
+  it.each(["keyboard", "inert", "pointer"])(
+    "follows All chats from the collapsed rail into its own expanded pane (%s)",
+    async (scenario) => {
+      const [collapsed, setCollapsed] = createSignal(true)
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <ShellNavigationContext
+              value={{
+                openSidebar: () => setCollapsed(false),
+                sidebarOpen: () => !collapsed(),
+                openQuickSearch: vi.fn(),
+              }}
+            >
+              <div class="studio-sidebar is-paned">
+                <section
+                  hidden={collapsed()}
+                  inert={collapsed() || scenario === "inert"}
+                >
+                  <BotSidebar />
+                </section>
+                <Show when={collapsed()}>
+                  <StudioRail account={null} settingsNav={() => null} />
+                </Show>
+              </div>
+            </ShellNavigationContext>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const ops = screen.getByRole("button", { name: "Ops agent" })
+      ops.focus()
+      fireEvent.contextMenu(ops)
+      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : "Enter")
+      expect(ops).not.toBeInTheDocument()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      await new Promise(requestAnimationFrame)
+      if (scenario === "keyboard") expect(back).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "desktop",
+    "phone",
+    "pointer",
+    "moved",
+    "hidden",
+    "inert",
+    "switched",
+    "unmount",
+  ])(
+    "enters agent history from All chats with keyboard focus (%s)",
+    async (scenario) => {
+      const phone = scenario === "phone"
+      const view = render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={phone} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+      ops.focus()
+      if (phone) fireEvent.keyDown(ops, { key: "F10", shiftKey: true })
+      else fireEvent.contextMenu(ops)
+      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : phone ? " " : "Enter")
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      const other = document.createElement("button")
+      view.container.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "hidden" || scenario === "inert")
+        view.container.setAttribute(scenario, "")
+      if (scenario === "switched") {
+        setSidebarDrill({ kind: "agent", agent: agent("another") })
+        flush()
+      }
+      if (scenario === "unmount") view.unmount()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "desktop" || phone) expect(back).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "desktop",
+    "phone pin",
+    "missing",
+    "moved",
+    "pointer",
+    "unmount",
+    "inert",
+  ])("returns keyboard focus after Back to agents (%s)", async (scenario) => {
+    const ops = agent("ops", { name: "Ops agent", pinned: true })
+    const [agents, setAgents] = createSignal([
+      agent("main", { kind: "main", name: "" }),
+      ops,
+    ])
+    mocks.agents = agents
+    const view = render(() => <BotSidebar mobile={scenario === "phone pin"} />)
+    if (scenario === "phone pin") setSidebarDrill({ kind: "agent", agent: ops })
+    else
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    if (scenario === "missing") setAgents(agents().slice(0, 1))
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    back.focus()
+    fireEvent.click(back, { detail: scenario === "pointer" ? 1 : 0 })
+    flush()
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    if (scenario === "moved") ditto.focus()
+    if (scenario === "unmount") view.unmount()
+    if (scenario === "inert") view.container.setAttribute("inert", "")
+    await new Promise(requestAnimationFrame)
+    if (scenario === "missing" || scenario === "moved")
+      expect(ditto).toHaveFocus()
+    else if (
+      scenario === "pointer" ||
+      scenario === "unmount" ||
+      scenario === "inert"
+    )
+      expect(document.body).toHaveFocus()
+    else
+      expect(screen.getByRole("button", { name: /^Ops agent$/ })).toHaveFocus()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
   it("opens a thread from an agent's history and returns to the agents", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <BotSidebar />)
@@ -2197,6 +2400,52 @@ describe("BotSidebar", () => {
     }
   })
 
+  it.each(["composer", "lost", "unmounted"])(
+    "restores focus after delayed section deletion only when needed (%s)",
+    async (destination) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+        { id: "s2", name: "Home", position: 1, agentIds: [], threadIds: [] },
+      ]
+      const [agents, setAgents] = createSignal(mocks.agents())
+      mocks.agents = agents
+      const removal = Promise.withResolvers<void>()
+      mocks.removeSection.mockReturnValueOnce(removal.promise)
+      const { unmount } = render(() => (
+        <>
+          <BotSidebar />
+          <textarea aria-label="Composer" />
+        </>
+      ))
+      const remove = screen.getByRole("button", { name: "Delete section Work" })
+      const next = screen.getByRole("button", { name: "Rename Home" })
+      const focusNext = vi.spyOn(next, "focus")
+      const composer = screen.getByLabelText("Composer")
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      fireEvent.click(remove)
+      flush()
+      expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+      if (destination === "composer") composer.focus()
+      if (destination === "unmounted") unmount()
+      else {
+        // Refresh the directory with Work removed while the request settles.
+        mocks.sections = mocks.sections.slice(1)
+        setAgents(agents().map((item) => ({ ...item })))
+        flush()
+        expect(remove).not.toBeInTheDocument()
+      }
+      removal.resolve()
+      await removal.promise
+      await Promise.resolve()
+      if (destination === "lost") expect(next).toHaveFocus()
+      else expect(focusNext).not.toHaveBeenCalled()
+      if (destination === "composer") expect(composer).toHaveFocus()
+    }
+  )
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
@@ -2365,6 +2614,31 @@ describe("BotSidebar", () => {
     ).toEqual(["Ditto", "Ops"])
     expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
     expect(document.querySelector(".bot-app-tile")).toBeNull()
+  })
+
+  it("names working mobile pins without losing approval priority or marking idle agents", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops",
+        pinned: true,
+        pendingApprovals: 2,
+        unreadMessages: 3,
+      }),
+      agent("idle", { name: "Idle", pinned: true, unreadMessages: 1 }),
+    ]
+    mocks.sessions = [thread("ops-side", { agentId: "ops" })]
+    mocks.streaming = ["main", "ops-side"]
+    render(() => <BotSidebar mobile />)
+
+    const main = screen.getByRole("button", { name: /^Ditto/ })
+    const ops = screen.getByRole("button", { name: /^Ops/ })
+    const idle = screen.getByRole("button", { name: /^Idle/ })
+    expect(ops).toHaveAccessibleName(/needs 2 approvals/)
+    expect(ops).not.toHaveAccessibleName(/unread/)
+    expect(idle).toHaveAccessibleName(/1 unread message/)
+    expect(idle).not.toHaveAccessibleName(/Working/)
+    expect(main).toHaveAccessibleName(/Ditto.*Working/)
+    expect(ops).toHaveAccessibleName(/Ops.*Working/)
   })
 
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {

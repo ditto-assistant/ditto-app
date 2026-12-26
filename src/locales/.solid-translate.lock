@@ -94,6 +94,10 @@
       "hash": "08499ba978f78346",
       "source": "Couldn't check your memory protection."
     },
+    "Couldn't clear notifications": {
+      "hash": "aa32ed59dc41bb33",
+      "source": "Couldn't clear notifications"
+    },
     "Couldn't restore your vault": {
       "hash": "b84a74c7614b8989",
       "source": "Couldn't restore your vault"
@@ -549,6 +553,10 @@
     "{{a}} and {{b}} can run in parallel but both write \"{{key}}\" — give each a distinct output key.": {
       "hash": "4dd4bd26fda65221",
       "source": "{{a}} and {{b}} can run in parallel but both write \"{{key}}\" — give each a distinct output key."
+    },
+    "{{count}} more": {
+      "hash": "e3d6d4345ad8bde8",
+      "source": "{{count}} more"
     },
     "{{count}} (no cap)": {
       "hash": "2fcb4f8b1af524a4",
@@ -1474,6 +1482,10 @@
       "hash": "aeb0cf64f750ce76",
       "source": "Are you sure you want to delete {0} and all its files? This cannot be undone."
     },
+    "As it is set now": {
+      "hash": "5ea089b1200dc3b8",
+      "source": "As it is set now"
+    },
     "Autosaving soon": {
       "hash": "998f1abc11854ef6",
       "source": "Autosaving soon"
@@ -1677,6 +1689,10 @@
     "Change language": {
       "hash": "009ed110badf6e7b",
       "source": "Change language"
+    },
+    "Changed since the last run": {
+      "hash": "a7ed31455c8d7aa4",
+      "source": "Changed since the last run"
     },
     "Close chat": {
       "hash": "3b14c5dc986f2a36",
@@ -3614,6 +3630,10 @@
       "hash": "98e4a4ccc8b3ca90",
       "source": "EULA"
     },
+    "Every run": {
+      "hash": "6393b04e8d0c7e53",
+      "source": "Every run"
+    },
     "Every step needs a goal or some code.": {
       "hash": "a069d83a063c93c0",
       "source": "Every step needs a goal or some code."
@@ -3994,6 +4014,10 @@
       "hash": "9053062981e6b038",
       "source": "Failed to verify device code"
     },
+    "Failed {{count}} times in a row": {
+      "hash": "e2f8abfd15409201",
+      "source": "Failed {{count}} times in a row"
+    },
     "Failure auto-pause": {
       "hash": "36870807c8d19020",
       "source": "Failure auto-pause"
@@ -4057,6 +4081,10 @@
     "File them": {
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
+    },
+    "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you.": {
+      "hash": "4a240f2399482c07",
+      "source": "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you."
     },
     "Full screen": {
       "hash": "674fe2acd0d5f47b",
@@ -4253,6 +4281,14 @@
     "Guidance for building richer personality insights through conversation.": {
       "hash": "f15bab82069191c8",
       "source": "Guidance for building richer personality insights through conversation."
+    },
+    "In short": {
+      "hash": "9e90b1ac82acf529",
+      "source": "In short"
+    },
+    "Interrupt me": {
+      "hash": "9dd729362d79e23e",
+      "source": "Interrupt me"
     },
     "Last name": {
       "hash": "7b4888049459f04a",
@@ -5094,6 +5130,10 @@
       "hash": "298a9207a732a11d",
       "source": "Next step"
     },
+    "Next step:": {
+      "hash": "707b05c5e5c78503",
+      "source": "Next step:"
+    },
     "Next update available in {0} hours": {
       "hash": "0aeeb92b43a5f65e",
       "source": "Next update available in {0} hours"
@@ -5269,6 +5309,10 @@
     "No steps have run yet.": {
       "hash": "35648922265dc14c",
       "source": "No steps have run yet."
+    },
+    "Only when it matters": {
+      "hash": "479eda0d5453a5ad",
+      "source": "Only when it matters"
     },
     "Open {{title}} in Files": {
       "hash": "7cb456bb4aadc080",
@@ -7834,10 +7878,6 @@
       "hash": "7dc70093fc2b1e64",
       "source": "That step already leads here, so a forward connection would create a loop. Add a"
     },
-    "That workspace is not public or the username was not found": {
-      "hash": "cc79df43c6ec9c10",
-      "source": "That workspace is not public or the username was not found"
-    },
     "That workspace isn't available right now. Switch workspaces and try again.": {
       "hash": "aa96ce4cf558530e",
       "source": "That workspace isn't available right now. Switch workspaces and try again."
@@ -8009,6 +8049,10 @@
     "The subjects your knowledge graph organised your memories into.": {
       "hash": "5e4e57605e5e5348",
       "source": "The subjects your knowledge graph organised your memories into."
+    },
+    "The text of this reply is sent to the Ditto team.": {
+      "hash": "4028f5bb738ba306",
+      "source": "The text of this reply is sent to the Ditto team."
     },
     "The typeface used across the app, menus, and settings.": {
       "hash": "b35c38ec018aec79",
@@ -8686,6 +8730,14 @@
       "hash": "4b30ff01134477e0",
       "source": "What makes you different?"
     },
+    "What matters to you": {
+      "hash": "38010b1d3cc84d90",
+      "source": "What matters to you"
+    },
+    "What matters? For example: a flight under $400 (optional)": {
+      "hash": "e0ba6db1d75b5eb4",
+      "source": "What matters? For example: a flight under $400 (optional)"
+    },
     "What may be sent": {
       "hash": "8bee79ffc83305b0",
       "source": "What may be sent"
@@ -8741,6 +8793,10 @@
     "will stop working immediately for any integration using it. This can't be undone.": {
       "hash": "51d3023b6be10434",
       "source": "will stop working immediately for any integration using it. This can't be undone."
+    },
+    "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": {
+      "hash": "62c4572955ca9fe5",
+      "source": "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you."
     },
     "Word document did not open": {
       "hash": "ae087c3c5aa9318b",
@@ -9517,6 +9573,10 @@
     "Audio message": {
       "hash": "1ff9d0ee65c74795",
       "source": "Audio message"
+    },
+    "Audio message canceled because the conversation changed.": {
+      "hash": "783c5bbddd6e3699",
+      "source": "Audio message canceled because the conversation changed."
     },
     "Audio playback error": {
       "hash": "5d04623ce9974e1e",
@@ -15233,6 +15293,10 @@
     "Report content that may be inappropriate, harmful, or offensive.": {
       "hash": "3f3ec00ef0699f67",
       "source": "Report content that may be inappropriate, harmful, or offensive."
+    },
+    "Report image": {
+      "hash": "3d95f16d417315a4",
+      "source": "Report image"
     },
     "Report response": {
       "hash": "a87a5697a4165a02",
@@ -29177,6 +29241,18 @@
     "Your memories are saved. Their topics will appear here when they are ready. This view checks for updates automatically.": {
       "hash": "b54cab7679179bcf",
       "source": "Your memories are saved. Their topics will appear here when they are ready. This view checks for updates automatically."
+    },
+    "This may be temporary. Your message is saved, so you can try again.": {
+      "hash": "d8c6d46d98d5d89c",
+      "source": "This may be temporary. Your message is saved, so you can try again."
+    },
+    "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved.": {
+      "hash": "2ec3f93d24e4923a",
+      "source": "It failed again, so this may not be temporary. Try a different model, or send feedback. Your message is saved."
+    },
+    "This message no longer needs a retry.": {
+      "hash": "79cdbe6dfab88c64",
+      "source": "This message no longer needs a retry."
     },
     "Your message is saved. Try again, or send feedback if it keeps happening.": {
       "hash": "87687ffd55013154",
@@ -58550,9 +58626,29 @@
       "hash": "aebca55641976f4b",
       "source": "You're all caught up."
     },
-    "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month.": {
-      "hash": "b280271e10fd5eb2",
-      "source": "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+    "Only the owner who funds the organization can change its limits.": {
+      "hash": "28354abeebe07e91",
+      "source": "Only the owner who funds the organization can change its limits."
+    },
+    "Open spending limits for {{organization}} in a new tab": {
+      "hash": "d138b135770d5765",
+      "source": "Open spending limits for {{organization}} in a new tab"
+    },
+    "Organization spending is separate from your own plan and is managed in the Admin console on the web.": {
+      "hash": "ac72cb7355684e32",
+      "source": "Organization spending is separate from your own plan and is managed in the Admin console on the web."
+    },
+    "Organization spending limits": {
+      "hash": "0d29840f7b67f441",
+      "source": "Organization spending limits"
+    },
+    "Set the monthly limits for the organization and its members if your plan funds it.": {
+      "hash": "73e7e3a07db1c597",
+      "source": "Set the monthly limits for the organization and its members if your plan funds it."
+    },
+    "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": {
+      "hash": "fa1a8c489581c063",
+      "source": "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period."
     },
     "you@example.com": {
       "hash": "53e6cdc30765aade",
@@ -84525,6 +84621,594 @@
     "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain.": {
       "hash": "f43340758896597d",
       "source": "The Domains window now explains that visitors won’t see your Ditto handle when you publish on heyditto.app or a custom domain."
+    },
+    "Keep Auto’s model visible on replies": {
+      "hash": "1653c4bcf895542c",
+      "source": "Keep Auto’s model visible on replies"
+    },
+    "See which model answered": {
+      "hash": "672d7012059bf181",
+      "source": "See which model answered"
+    },
+    "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu.": {
+      "hash": "5050a8b8a92bf7e9",
+      "source": "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu."
+    },
+    "Allow pop-ups for Ditto to open the app in a new tab.": {
+      "hash": "9a1eaa88a9757737",
+      "source": "Allow pop-ups for Ditto to open the app in a new tab."
+    },
+    "Anyone with the link can open the app now": {
+      "hash": "6fb404b95599efd5",
+      "source": "Anyone with the link can open the app now"
+    },
+    "App link copied. If the app is private to its Space, members open it from Ditto instead.": {
+      "hash": "e288da298c0da846",
+      "source": "App link copied. If the app is private to its Space, members open it from Ditto instead."
+    },
+    "Couldn't change who can open this app": {
+      "hash": "912fdf1c13b2b53e",
+      "source": "Couldn't change who can open this app"
+    },
+    "Couldn't copy the app link.": {
+      "hash": "05b4b768c7e7d5fd",
+      "source": "Couldn't copy the app link."
+    },
+    "Couldn't load who can open this app": {
+      "hash": "d1e61a0385b162e4",
+      "source": "Couldn't load who can open this app"
+    },
+    "Couldn't open the app": {
+      "hash": "b0ad318b97a42a73",
+      "source": "Couldn't open the app"
+    },
+    "Link copied, but it won't open this app: it is private to its Space. Members open it from Ditto with Open app.": {
+      "hash": "963c9dcff9a26130",
+      "source": "Link copied, but it won't open this app: it is private to its Space. Members open it from Ditto with Open app."
+    },
+    "Live app": {
+      "hash": "c2b77acf1c59d92b",
+      "source": "Live app"
+    },
+    "Make private to space": {
+      "hash": "663f01006d381a49",
+      "source": "Make private to space"
+    },
+    "Make public": {
+      "hash": "81f879eaea93c979",
+      "source": "Make public"
+    },
+    "Only members of this space can open the app now": {
+      "hash": "39c86b4a4748668c",
+      "source": "Only members of this space can open the app now"
+    },
+    "Open app": {
+      "hash": "e51c6b48fb9e73e3",
+      "source": "Open app"
+    },
+    "Open in new tab": {
+      "hash": "e0af5c0bc2457475",
+      "source": "Open in new tab"
+    },
+    "Opening the live app…": {
+      "hash": "26b8472f845bd3ff",
+      "source": "Opening the live app…"
+    },
+    "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again.": {
+      "hash": "df907b21df9b2cbc",
+      "source": "Saved. Opening it from Ditto already follows the new setting; the app's own link catches up when you publish it again."
+    },
+    "Space members only": {
+      "hash": "fb22999f585318e1",
+      "source": "Space members only"
+    },
+    "This app is private to its Space.": {
+      "hash": "3e3ad80c7982ed9f",
+      "source": "This app is private to its Space."
+    },
+    "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards.": {
+      "hash": "17ea9ddb9acbdf06",
+      "source": "A ready-made app, deployed in this space in about a minute. Ditto can change it for you afterwards."
+    },
+    "Adding its files, creating its database and publishing it. This takes about a minute.": {
+      "hash": "2d1f8603de17ed06",
+      "source": "Adding its files, creating its database and publishing it. This takes about a minute."
+    },
+    "Anyone with the link can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "e3c46f09c1656975",
+      "source": "Anyone with the link can open it. Its files are in Projects as {{folder}}."
+    },
+    "App from template": {
+      "hash": "e4cf1f46ab7b9f2b",
+      "source": "App from template"
+    },
+    "Couldn't create the app": {
+      "hash": "779e5ce031bc1fa5",
+      "source": "Couldn't create the app"
+    },
+    "Couldn't load the templates. Try again in a moment.": {
+      "hash": "357159e34d92fcd9",
+      "source": "Couldn't load the templates. Try again in a moment."
+    },
+    "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": {
+      "hash": "0f2195e7520fc74c",
+      "source": "Ditto is still restricting the app's own address. It is already private when you open it from Ditto."
+    },
+    "Lowercase letters, numbers, - and _.": {
+      "hash": "1bd6e542e8244a20",
+      "source": "Lowercase letters, numbers, - and _."
+    },
+    "Members of this space": {
+      "hash": "6b7e9a741093effd",
+      "source": "Members of this space"
+    },
+    "No app templates are available right now.": {
+      "hash": "369f2fb6de7af6fa",
+      "source": "No app templates are available right now."
+    },
+    "No public Space with that handle.": {
+      "hash": "87304f7cfb816e49",
+      "source": "No public Space with that handle."
+    },
+    "Only members of this space can open it. Its files are in Projects as {{folder}}.": {
+      "hash": "cba7bb8df2e69794",
+      "source": "Only members of this space can open it. Its files are in Projects as {{folder}}."
+    },
+    "Recommended for customer data.": {
+      "hash": "a125407469730f56",
+      "source": "Recommended for customer data."
+    },
+    "Setting up your app": {
+      "hash": "e1505585d2b7328b",
+      "source": "Setting up your app"
+    },
+    "Start an app from a template": {
+      "hash": "98d6d06a478fe70f",
+      "source": "Start an app from a template"
+    },
+    "This space already has a project with that name.": {
+      "hash": "1fdfaef082806dd7",
+      "source": "This space already has a project with that name."
+    },
+    "Skip all questions": {
+      "hash": "2f39554a7ecf9fea",
+      "source": "Skip all questions"
+    },
+    "Skipping…": {
+      "hash": "3aaedc1f875512fb",
+      "source": "Skipping…"
+    },
+    "You skipped this": {
+      "hash": "e9ff992f0148fa70",
+      "source": "You skipped this"
+    },
+    "Ditto could not skip this question.": {
+      "hash": "86faadcb14f6a08d",
+      "source": "Ditto could not skip this question."
+    },
+    "I'm skipping this question. Don't guess my answers or ask it again.": {
+      "hash": "d31ffac65cb22760",
+      "source": "I'm skipping this question. Don't guess my answers or ask it again."
+    },
+    "Open the chat that sent this": {
+      "hash": "6636205832a17a32",
+      "source": "Open the chat that sent this"
+    },
+    "Sent by {{name}}": {
+      "hash": "291c2fe4047d1937",
+      "source": "Sent by {{name}}"
+    },
+    "Sent without asking": {
+      "hash": "ef12b075c6fb86a2",
+      "source": "Sent without asking"
+    },
+    "Sent by a workflow": {
+      "hash": "5373256aea3939ff",
+      "source": "Sent by a workflow"
+    },
+    "Sent by an app using your API key": {
+      "hash": "c3d287a555d8fcc9",
+      "source": "Sent by an app using your API key"
+    },
+    "Sent by an agent": {
+      "hash": "8b0a8dbd01dbd75e",
+      "source": "Sent by an agent"
+    },
+    "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran.": {
+      "source": "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran.",
+      "hash": "7b09dc628ad13416"
+    },
+    "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box.": {
+      "source": "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box.",
+      "hash": "239b9c3ea21f5196"
+    },
+    "Catch up on workflows that ran while you were away": {
+      "source": "Catch up on workflows that ran while you were away",
+      "hash": "0e89fe79ab0a98e1"
+    },
+    "Check an agent’s message and approval": {
+      "source": "Check an agent’s message and approval",
+      "hash": "47085cf25bb924ee"
+    },
+    "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use.": {
+      "source": "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use.",
+      "hash": "12c615be3176237f"
+    },
+    "Choose when workflows interrupt": {
+      "source": "Choose when workflows interrupt",
+      "hash": "2ae45fc2f657533b"
+    },
+    "Control who can open your apps": {
+      "source": "Control who can open your apps",
+      "hash": "e614b1ddafbede04"
+    },
+    "Create an app without starting a code run": {
+      "source": "Create an app without starting a code run",
+      "hash": "18610cb4794f9a88"
+    },
+    "Failed reply notices in chat and the drawer now include a Try again action to rerun the saved turn. If the retry also fails, you’ll see that it didn’t go through.": {
+      "source": "Failed reply notices in chat and the drawer now include a Try again action to rerun the saved turn. If the retry also fails, you’ll see that it didn’t go through.",
+      "hash": "4914efb0dd084ac2"
+    },
+    "Find token cost details when you need them": {
+      "source": "Find token cost details when you need them",
+      "hash": "7d7a6ae76a9a3f92"
+    },
+    "Go straight to the organization’s limit controls": {
+      "source": "Go straight to the organization’s limit controls",
+      "hash": "e73fe1d27aa0cdae"
+    },
+    "Keep computer sessions ready": {
+      "source": "Keep computer sessions ready",
+      "hash": "c47c8b7caf0af510"
+    },
+    "Keep model picks current offline": {
+      "source": "Keep model picks current offline",
+      "hash": "93b96a37a82df0e6"
+    },
+    "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared.": {
+      "source": "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared.",
+      "hash": "88ea70173b4202ad"
+    },
+    "Make deployed apps private to a Space": {
+      "source": "Make deployed apps private to a Space",
+      "hash": "801d1990aade92e8"
+    },
+    "Manage organization spending limits": {
+      "source": "Manage organization spending limits",
+      "hash": "ed215e80bb419ed1"
+    },
+    "Meet Pixel in 3D": {
+      "source": "Meet Pixel in 3D",
+      "hash": "9824c502ef0ef863"
+    },
+    "Messages an agent sends through a connected chat now show you which agent sent them and their approval status. Open the note beneath a message to view the chat it came from.": {
+      "source": "Messages an agent sends through a connected chat now show you which agent sent them and their approval status. Open the note beneath a message to view the chat it came from.",
+      "hash": "79b580863cc22ab3"
+    },
+    "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting.": {
+      "source": "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting.",
+      "hash": "0c49357f606029a0"
+    },
+    "Open question cards now have a Skip action, so you can dismiss a question without submitting answers. You can skip even when the card has required fields.": {
+      "source": "Open question cards now have a Skip action, so you can dismiss a question without submitting answers. You can skip even when the card has required fields.",
+      "hash": "762d9818bd8b9eb8"
+    },
+    "Open the cost note from an info button": {
+      "source": "Open the cost note from an info button",
+      "hash": "b82c7de9d0d7bc8f"
+    },
+    "Preview shared content at a glance": {
+      "source": "Preview shared content at a glance",
+      "hash": "e96607616a88456c"
+    },
+    "Reconnect less when reopening a minimized view": {
+      "source": "Reconnect less when reopening a minimized view",
+      "hash": "9a46274581c762a7"
+    },
+    "Retry failed replies": {
+      "source": "Retry failed replies",
+      "hash": "a03cbec9e9d747cc"
+    },
+    "See the current Ditto Picks without a connection": {
+      "source": "See the current Ditto Picks without a connection",
+      "hash": "81a62a0d6451bff8"
+    },
+    "See who sent connected-chat messages": {
+      "source": "See who sent connected-chat messages",
+      "hash": "18619096b7738ec9"
+    },
+    "See your agents alongside their replies": {
+      "source": "See your agents alongside their replies",
+      "hash": "405c44b274c9f5f9"
+    },
+    "Set how each workflow gets your attention": {
+      "source": "Set how each workflow gets your attention",
+      "hash": "665b15627010ebbb"
+    },
+    "Show the shared card in link previews": {
+      "source": "Show the shared card in link previews",
+      "hash": "0fe8fd35d4f6e682"
+    },
+    "Skip a question card": {
+      "source": "Skip a question card",
+      "hash": "fd71521da4a4a4b5"
+    },
+    "Skip without submitting answers": {
+      "source": "Skip without submitting answers",
+      "hash": "d6511eff9a5160e7"
+    },
+    "The model picker’s offline Ditto Picks now match the current recommendations, keeping the list up to date when you’re offline.": {
+      "source": "The model picker’s offline Ditto Picks now match the current recommendations, keeping the list up to date when you’re offline.",
+      "hash": "c6b1a8c366e91413"
+    },
+    "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.": {
+      "source": "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.",
+      "hash": "f15d80baea53ea7f"
+    },
+    "Try again from the failed reply notice": {
+      "source": "Try again from the failed reply notice",
+      "hash": "19842a66a35a2b0b"
+    },
+    "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed.": {
+      "source": "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed.",
+      "hash": "b47f86bc214fb470"
+    },
+    "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls.": {
+      "source": "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls.",
+      "hash": "58abf76d3d1cb093"
+    },
+    "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app.": {
+      "source": "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app.",
+      "hash": "268df786dcb816bb"
+    },
+    "Email sign-up now asks only for your email address. If your account needs a name, you can add it during onboarding.": {
+      "hash": "a6afa3c8a230aad4",
+      "source": "Email sign-up now asks only for your email address. If your account needs a name, you can add it during onboarding."
+    },
+    "Sign up with your email address": {
+      "hash": "855c570bb0f10cdb",
+      "source": "Sign up with your email address"
+    },
+    "Simpler email sign-up": {
+      "hash": "b41b4616f2431a9c",
+      "source": "Simpler email sign-up"
+    },
+    "{{name}}'s memory": {
+      "hash": "c449cacec50d95fb",
+      "source": "{{name}}'s memory"
+    },
+    "Search what it remembers": {
+      "hash": "2564f10fe4a92840",
+      "source": "Search what it remembers"
+    },
+    "Latest {{shown}} of {{count}} memories": {
+      "hash": "8427010b702802a5",
+      "source": "Latest {{shown}} of {{count}} memories"
+    },
+    "{{name}} doesn't remember anything about that.": {
+      "hash": "21f3182e5b06afb8",
+      "source": "{{name}} doesn't remember anything about that."
+    },
+    "Only recent memories were searched.": {
+      "hash": "98d7e10b866f269a",
+      "source": "Only recent memories were searched."
+    },
+    "What you tell {{name}} from now on shows up here.": {
+      "hash": "ddaae27570ecf545",
+      "source": "What you tell {{name}} from now on shows up here."
+    },
+    "{{count}} private": {
+      "hash": "d5228059eb5847dc",
+      "source": "{{count}} private"
+    },
+    "After changing or resetting an agent’s model, keyboard focus now returns to the model control so you can continue editing without losing your place.": {
+      "source": "After changing or resetting an agent’s model, keyboard focus now returns to the model control so you can continue editing without losing your place.",
+      "hash": "d3f291697aea3583"
+    },
+    "Avoid duplicate keyboard shortcuts": {
+      "source": "Avoid duplicate keyboard shortcuts",
+      "hash": "83ff93ea6eda742c"
+    },
+    "Avoid submitting workflow answers mid-composition": {
+      "source": "Avoid submitting workflow answers mid-composition",
+      "hash": "47350565a639d4d5"
+    },
+    "Changing an agent's mode no longer clears your limited tool selection, so you can keep the tools you chose.": {
+      "source": "Changing an agent's mode no longer clears your limited tool selection, so you can keep the tools you chose.",
+      "hash": "971742b63bededdd"
+    },
+    "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message.": {
+      "source": "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message.",
+      "hash": "66f8e12353d2bc47"
+    },
+    "Clear all dismissible notifications": {
+      "source": "Clear all dismissible notifications",
+      "hash": "a469637dce4024ee"
+    },
+    "Clear all dismissible notifications at once, including ones on older pages. Questions and approvals that still need your response remain in your inbox.": {
+      "source": "Clear all dismissible notifications at once, including ones on older pages. Questions and approvals that still need your response remain in your inbox.",
+      "hash": "31d4ce5b3f258060"
+    },
+    "Clear notifications in one step": {
+      "source": "Clear notifications in one step",
+      "hash": "850a3e7e6d3d8254"
+    },
+    "Customize agents and their tools": {
+      "source": "Customize agents and their tools",
+      "hash": "3f2940d213fa7c2c"
+    },
+    "Ditto does not use your device’s location, so the Android app no longer requests coarse or precise location access.": {
+      "source": "Ditto does not use your device’s location, so the Android app no longer requests coarse or precise location access.",
+      "hash": "f128a301658ef191"
+    },
+    "Ditto no longer requests location permission": {
+      "source": "Ditto no longer requests location permission",
+      "hash": "86499d278b2b4213"
+    },
+    "Finish text composition before changing categories": {
+      "source": "Finish text composition before changing categories",
+      "hash": "10fe7e7c8224dbca"
+    },
+    "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.": {
+      "source": "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.",
+      "hash": "17a66ad796446bb4"
+    },
+    "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.": {
+      "source": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.",
+      "hash": "d1eebc613c986e0a"
+    },
+    "Keep editing after changing an agent model": {
+      "source": "Keep editing after changing an agent model",
+      "hash": "62623993b37863f6"
+    },
+    "Keep edits and shortcuts reliable": {
+      "source": "Keep edits and shortcuts reliable",
+      "hash": "eb0a9c479fd5aab7"
+    },
+    "Keep message drafts when opening an action": {
+      "source": "Keep message drafts when opening an action",
+      "hash": "a27ca4738f27eecd"
+    },
+    "Keep report history available while it loads": {
+      "source": "Keep report history available while it loads",
+      "hash": "df3d7284618c4b33"
+    },
+    "Keep reports and keyboard input working smoothly": {
+      "source": "Keep reports and keyboard input working smoothly",
+      "hash": "330103df7621ea20"
+    },
+    "Keep selected tools when changing modes": {
+      "source": "Keep selected tools when changing modes",
+      "hash": "6ccc47d9ee6bebca"
+    },
+    "Keep task edits when you collapse a task": {
+      "source": "Keep task edits when you collapse a task",
+      "hash": "8e56c00c73385e3c"
+    },
+    "Keep your drafts when opening an action": {
+      "source": "Keep your drafts when opening an action",
+      "hash": "a3711eaaab30b763"
+    },
+    "Navigate image previews with the keyboard": {
+      "source": "Navigate image previews with the keyboard",
+      "hash": "3d0f49aee6f70ca4"
+    },
+    "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.": {
+      "source": "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.",
+      "hash": "a2a857918860d583"
+    },
+    "Reach unsent image previews by keyboard": {
+      "source": "Reach unsent image previews by keyboard",
+      "hash": "b0712da23bb55b77"
+    },
+    "Reduce Android location access": {
+      "source": "Reduce Android location access",
+      "hash": "5bf041f9a762b8af"
+    },
+    "Refresh the avatar preview when renaming an agent": {
+      "source": "Refresh the avatar preview when renaming an agent",
+      "hash": "706b50fcf0ae51f0"
+    },
+    "Report an image created by AI": {
+      "source": "Report an image created by AI",
+      "hash": "f799ad4f06ce2a94"
+    },
+    "Report generated images": {
+      "source": "Report generated images",
+      "hash": "23042b9a4a04c4fd"
+    },
+    "Report temporary chat replies": {
+      "source": "Report temporary chat replies",
+      "hash": "cf0ae5c7a679448a"
+    },
+    "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.": {
+      "source": "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.",
+      "hash": "00e50f71dd4e2ff3"
+    },
+    "Restore focus after closing chat history": {
+      "source": "Restore focus after closing chat history",
+      "hash": "524fe696aa5b206c"
+    },
+    "Return focus to the model control": {
+      "source": "Return focus to the model control",
+      "hash": "73cc0a9b01a023b7"
+    },
+    "Return to your agents with the keyboard": {
+      "source": "Return to your agents with the keyboard",
+      "hash": "1b8b5e5e2636fd9b"
+    },
+    "See subscription errors where you need them": {
+      "source": "See subscription errors where you need them",
+      "hash": "6dd9718ff892f723"
+    },
+    "Send feedback about a temporary reply": {
+      "source": "Send feedback about a temporary reply",
+      "hash": "d2417d318a255855"
+    },
+    "Show unknown handle errors beside the field": {
+      "source": "Show unknown handle errors beside the field",
+      "hash": "76d81e4d4e03ca48"
+    },
+    "Use the image menu in a preview, full-screen view, or Library to report an image created by AI that you believe needs review.": {
+      "source": "Use the image menu in a preview, full-screen view, or Library to report an image created by AI that you believe needs review.",
+      "hash": "4eff97e37a453613"
+    },
+    "When an agent uses an automatically generated avatar, changing its name now updates the preview to match.": {
+      "source": "When an agent uses an automatically generated avatar, changing its name now updates the preview to match.",
+      "hash": "90113375dfdce4c1"
+    },
+    "When subscribing to a Space with an unrecognized handle, the error now appears next to the handle field so you can see what needs attention.": {
+      "source": "When subscribing to a Space with an unrecognized handle, the error now appears next to the handle field so you can see what needs attention.",
+      "hash": "b0ce2ac6cbf91d2f"
+    },
+    "When you return from chat history to your agents, keyboard focus now returns to the agent list so you can continue navigating without losing your place.": {
+      "source": "When you return from chat history to your agents, keyboard focus now returns to the agent list so you can continue navigating without losing your place.",
+      "hash": "941dca252cedce4c"
+    },
+    "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.": {
+      "source": "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.",
+      "hash": "3eb617e6072ff54f"
+    },
+    "You can now report a response in a temporary chat. The report includes the reply text as feedback, without saving it as a chat pair.": {
+      "source": "You can now report a response in a temporary chat. The report includes the reply text as feedback, without saving it as a chat pair.",
+      "hash": "67cc5747cc0c3678"
+    },
+    "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.": {
+      "source": "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.",
+      "hash": "f535de33d6e4ca41"
+    },
+    "After retrying chat details, keyboard focus now returns to the control you were using so you can continue without losing your place.": {
+      "hash": "a4d5710e8de74510",
+      "source": "After retrying chat details, keyboard focus now returns to the control you were using so you can continue without losing your place."
+    },
+    "Browse an agent’s memories from chat details": {
+      "hash": "29f2135e879781b2",
+      "source": "Browse an agent’s memories from chat details"
+    },
+    "Explore what each agent remembers": {
+      "hash": "0ee4751fbd977876",
+      "source": "Explore what each agent remembers"
+    },
+    "Keep your place in chat details": {
+      "hash": "e3bb8258d199d1a0",
+      "source": "Keep your place in chat details"
+    },
+    "Open Memory in an agent’s chat details to explore the topics its conversations cover, browse the memories in each topic, and search across them.": {
+      "hash": "e14406e8e343530a",
+      "source": "Open Memory in an agent’s chat details to explore the topics its conversations cover, browse the memories in each topic, and search across them."
+    },
+    "Restore keyboard focus after retrying chat details": {
+      "hash": "fea77f988988e416",
+      "source": "Restore keyboard focus after retrying chat details"
+    },
+    "Drafting can use credits.": {
+      "hash": "4a6bfa06d8a28e7c",
+      "source": "Drafting can use credits."
+    },
+    "Ditto used {{credits}} to draft this.": {
+      "hash": "871aee9e13866fe0",
+      "source": "Ditto used {{credits}} to draft this."
     }
   }
 }

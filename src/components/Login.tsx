@@ -295,8 +295,6 @@ const LoginForm = (props: LoginFormProps) => {
   const previewID = previewEnvironmentID(window.location.hostname)
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
-  const [firstName, setFirstName] = createSignal("")
-  const [lastName, setLastName] = createSignal("")
   // Sign-up is a real route (/signup) so the landing page and docs can link
   // straight into account creation, but the mode still lives in a signal: the
   // router is mocked flat in tests and the email-signup success flow flips
@@ -796,8 +794,6 @@ const LoginForm = (props: LoginFormProps) => {
       setEmail("")
       setPassword("")
       setRetypePassword("")
-      setFirstName("")
-      setLastName("")
     } catch (error) {
       console.error("Error completing signup:", error)
       toast.error(t(msg("Error completing signup. Please try again.")))
@@ -826,8 +822,6 @@ const LoginForm = (props: LoginFormProps) => {
     setEmail(signupEmail)
     setPassword("")
     setRetypePassword("")
-    setFirstName("")
-    setLastName("")
     setVerificationMessage("")
   }
 
@@ -857,7 +851,7 @@ const LoginForm = (props: LoginFormProps) => {
   }
 
   // Shared post-signin logic for social providers and email links. `names`
-  // are the ones typed at sign-up, for providers that carry no display name.
+  // come from sign-up links sent while the form still asked for them.
   // `newAccount` is the auth/server answer for sign-ins whose users row the
   // backend already created (AirdropMiddleware, UpsertUserEmailVerified, or
   // Bittensor wallet), where getUser returns 200 and cannot tell on its own.
@@ -1404,9 +1398,8 @@ const LoginForm = (props: LoginFormProps) => {
   })
 
   /**
-   * Sends a sign-in link and switches to the "check your email" screen. The
-   * names are kept with the address so a link opened on this device can
-   * create the Ditto profile with them.
+   * Sends a sign-in link and switches to the "check your email" screen. Sign-up
+   * asks for the address only; onboarding asks for a name (SetupNameStep).
    */
   const sendEmailLink = async (
     address: string,
@@ -1424,14 +1417,9 @@ const LoginForm = (props: LoginFormProps) => {
         activePendingLink && isSameEmail(activePendingLink.email, trimmed)
           ? activePendingLink.method
           : undefined
-      const includeNames =
-        via === "signup" ||
-        (via === "resend" && emailLinkSentFor() === "signup")
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
-        firstName: includeNames ? firstName() : undefined,
-        lastName: includeNames ? lastName() : undefined,
         linkMethod,
       })
       track("email_link_sent", {
@@ -1465,10 +1453,6 @@ const LoginForm = (props: LoginFormProps) => {
   const handleEmailLinkSignUp = async (e?: Event) => {
     if (e) e.preventDefault()
     if (isAuthBusy()) return
-    if (!email().trim() || !firstName().trim() || !lastName().trim()) {
-      toast.error(t(msg("Please fill out all fields before signing up.")))
-      return
-    }
     await sendEmailLink(email(), "signup")
   }
 
@@ -2253,16 +2237,8 @@ const LoginForm = (props: LoginFormProps) => {
     if (e) e.preventDefault()
     if (isAuthBusy()) return
     const signupEmail = email().trim()
-    const signupFirstName = firstName().trim()
-    const signupLastName = lastName().trim()
     // Validate form fields before creating account
-    if (
-      !signupEmail ||
-      !password() ||
-      !retypePassword() ||
-      !signupFirstName ||
-      !signupLastName
-    ) {
+    if (!signupEmail || !password() || !retypePassword()) {
       toast.error(t(msg("Please fill out all fields before signing up.")))
       return
     }
@@ -2285,22 +2261,18 @@ const LoginForm = (props: LoginFormProps) => {
       claimCampaign(user, true)
       // Save user data to backend before sending verification email so a
       // rate-limited or failed verification send cannot leave the account
-      // without its first and last name.
+      // without its row. Onboarding asks for the name (SetupNameStep).
       const createUserResult = await createUser({
         userID: user.uid,
         email: signupEmail,
-        firstName: signupFirstName,
-        lastName: signupLastName,
+        firstName: "",
+        lastName: "",
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
         // Continue with the flow even if backend save fails
       } else {
-        await refreshCachedUserProfile(
-          user.uid,
-          signupFirstName,
-          signupLastName
-        )
+        await refreshCachedUserProfile(user.uid, "", "")
       }
 
       // The account exists from here on, so a failed send must not be reported
@@ -2335,8 +2307,6 @@ const LoginForm = (props: LoginFormProps) => {
       switchMode("signin")
       setPassword("")
       setRetypePassword("")
-      setFirstName("")
-      setLastName("")
       setVerificationMessage(
         verificationSent ? "" : VERIFICATION_MESSAGES.DELIVERY_FAILED
       )
@@ -2705,7 +2675,7 @@ const LoginForm = (props: LoginFormProps) => {
                       : "login_open_inbox"
                   }
                   onUseDifferentEmail={() => {
-                    // The address and names typed for the old one stay behind
+                    // The address typed for the old one stays behind
                     // otherwise, on a computer that may be shared.
                     clearPendingEmailLink()
                     setEmailLinkSentTo("")
@@ -3114,53 +3084,6 @@ const LoginForm = (props: LoginFormProps) => {
                             : handleEmailLinkSignUp
                       }
                     >
-                      <Show when={isCreatingAccount()}>
-                        <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
-                          <div class="space-y-2">
-                            <label
-                              for="login-first-name"
-                              class="text-sm font-medium text-foreground"
-                            >
-                              <T>First name</T>
-                            </label>
-                            <Input
-                              id="login-first-name"
-                              type="text"
-                              placeholder={t(msg("Jane"))}
-                              value={firstName()}
-                              onInput={(e) =>
-                                setFirstName(e.currentTarget.value)
-                              }
-                              autocomplete="given-name"
-                              disabled={isAuthBusy()}
-                              class="h-11 rounded-md bg-input px-3 shadow-none"
-                              required
-                            />
-                          </div>
-                          <div class="space-y-2">
-                            <label
-                              for="login-last-name"
-                              class="text-sm font-medium text-foreground"
-                            >
-                              <T>Last name</T>
-                            </label>
-                            <Input
-                              id="login-last-name"
-                              type="text"
-                              placeholder={t(msg("Doe"))}
-                              value={lastName()}
-                              onInput={(e) =>
-                                setLastName(e.currentTarget.value)
-                              }
-                              autocomplete="family-name"
-                              disabled={isAuthBusy()}
-                              class="h-11 rounded-md bg-input px-3 shadow-none"
-                              required
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
                       <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
                         <div class="space-y-2">
                           <label

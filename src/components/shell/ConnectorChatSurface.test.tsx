@@ -254,6 +254,20 @@ const platformMessage = {
   attachments: [],
 }
 
+vi.mock("@/hooks/useConnectorSendOrigins", () => ({
+  useConnectorSendOrigins: () => (message: { messageId: string }) =>
+    message.messageId === "p-agent"
+      ? {
+          kind: "workflow",
+          name: "Launch updates",
+          agentId: "",
+          threadId: "",
+          kgId: "",
+          authorization: "always_allowed",
+        }
+      : undefined,
+}))
+
 vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorMessages: (
     _sessionID: unknown,
@@ -488,6 +502,32 @@ describe("ConnectorChatSurface title ownership", () => {
       ).toBeInTheDocument()
     }
   )
+})
+
+describe("ConnectorChatSurface send origins", () => {
+  it("says what sent an agent's message, outside the bubble", () => {
+    mocks.messages = [
+      {
+        ...platformMessage,
+        id: "typed",
+        messageId: "p-typed",
+        isFromSelf: true,
+      },
+      {
+        ...platformMessage,
+        id: "agent",
+        messageId: "p-agent",
+        isFromSelf: true,
+      },
+    ]
+    render(() => <ConnectorChatSurface session={session()} />)
+    const labels = screen.getAllByTestId("connector-sent-by")
+    expect(labels).toHaveLength(1)
+    expect(labels[0]).toHaveTextContent(
+      "Sent by Launch updates · Always allowed"
+    )
+    expect(labels[0].closest(".connector-bubble")).toBeNull()
+  })
 })
 
 describe("ConnectorChatSurface live dock", () => {

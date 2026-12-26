@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Flag,
   Info,
   Pause,
   Play,
@@ -30,6 +31,7 @@ import {
 } from "@/api/storageRefresh"
 import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"
+import GeneratedImageReportDialog from "@/components/files/GeneratedImageReportDialog"
 import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
@@ -39,6 +41,8 @@ import {
   useImageViewer,
 } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
+import type { ReportableImage } from "@/hooks/useGeneratedImageReport"
+import { isGeneratedImageArtifact } from "@/lib/artifactTypes"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import {
@@ -75,6 +79,8 @@ interface MediaViewerProps {
   galleryError: boolean
   onGalleryRetry: () => void
   onSelect: (item: ImageViewerItem) => void
+  /** Present only for an image Ditto generated. */
+  onReport?: (trigger: HTMLElement) => void
   returnFocusTo: HTMLElement | null
 }
 
@@ -129,6 +135,15 @@ export default function ImageViewer() {
 
   const mediaType = createMemo(() => getMediaType(mediaUrl()))
 
+  const [reporting, setReporting] = createSignal<ReportableImage | null>(null)
+  let reportTrigger: HTMLElement | undefined
+  const openReport = (trigger: HTMLElement): void => {
+    const artifact = mediaMetadata().artifact
+    if (!artifact) return
+    reportTrigger = trigger
+    setReporting({ ...artifact })
+  }
+
   const filename = createMemo(() => {
     if (mediaMetadata().filename) return mediaMetadata().filename
     const baseFilename = mediaUrl().split("/").pop()?.split("?")[0] || "file"
@@ -142,20 +157,38 @@ export default function ImageViewer() {
   })
 
   return (
-    <MediaViewer
-      url={mediaUrl()}
-      type={mediaType()}
-      filename={filename()}
-      artifact={mediaMetadata().artifact}
-      onDownload={mediaMetadata().onDownload}
-      contentType={mediaMetadata().contentType}
-      sizeBytes={mediaMetadata().sizeBytes}
-      gallery={mediaGallery()}
-      galleryError={!!mediaGallery()[mediaGalleryIndex()]?.error}
-      onGalleryRetry={retryMediaGalleryItem}
-      onSelect={selectMedia}
-      returnFocusTo={returnFocusTo()}
-    />
+    <>
+      <MediaViewer
+        url={mediaUrl()}
+        type={mediaType()}
+        filename={filename()}
+        artifact={mediaMetadata().artifact}
+        onDownload={mediaMetadata().onDownload}
+        contentType={mediaMetadata().contentType}
+        sizeBytes={mediaMetadata().sizeBytes}
+        gallery={mediaGallery()}
+        galleryError={!!mediaGallery()[mediaGalleryIndex()]?.error}
+        onGalleryRetry={retryMediaGalleryItem}
+        onSelect={selectMedia}
+        onReport={
+          isGeneratedImageArtifact(mediaMetadata().artifact ?? {})
+            ? openReport
+            : undefined
+        }
+        returnFocusTo={returnFocusTo()}
+      />
+      {/* Beside the viewer, not inside it: typing in the report must not reach
+          the viewer's zoom and arrow keys. */}
+      <Show when={reporting()}>
+        {(image) => (
+          <GeneratedImageReportDialog
+            image={image()}
+            onClose={() => setReporting(null)}
+            returnFocus={() => reportTrigger}
+          />
+        )}
+      </Show>
+    </>
   )
 }
 
@@ -838,6 +871,19 @@ function MediaViewer(props: MediaViewerProps) {
         >
           <Download size={20} />
         </button>
+        <Show when={props.onReport}>
+          {(report) => (
+            <button
+              type="button"
+              class="image-viewer-icon"
+              aria-label={t(msg("Report image"))}
+              aria-haspopup="dialog"
+              onClick={(event) => report()(event.currentTarget)}
+            >
+              <Flag size={20} aria-hidden="true" />
+            </button>
+          )}
+        </Show>
         <button
           ref={(element) => {
             infoButton = element
