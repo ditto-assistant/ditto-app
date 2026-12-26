@@ -1,5 +1,11 @@
 import { afterEach, expect, it } from "vitest"
 import {
+  type DraftRecord,
+  type DraftScope,
+  pruneDraftsOutsideAccount,
+  writeLocalDraft,
+} from "./composerDrafts"
+import {
   clearTransitionInputs,
   forgetAccountDrafts,
   rememberTransitionInput,
@@ -45,6 +51,56 @@ it("warns before unloading while the only copy of an account draft is in memory"
   release()
   release()
   expect(unloading()).toBe(false)
+})
+
+it("does not warn over another account's cleared draft (DITTO-3665)", () => {
+  const unloading = () => {
+    const event = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const scope = (uid: string): DraftScope => ({
+    accountVersion: 1,
+    uid,
+    agentID: "main",
+    kgID: "",
+  })
+  const switchTo = (uid: string) =>
+    pruneDraftsOutsideAccount({ accountVersion: 1, uid })
+
+  // Sending a message empties its draft, unsynced until the server confirms.
+  switchTo("account-a")
+  writeLocalDraft(scope("account-a"), {
+    prompt: "",
+    updatedAt: Date.now(),
+    dirty: true,
+    meta: { composerMode: "thread", attachments: [] },
+  })
+  switchTo("account-b")
+  expect(retainedDirtyDrafts.size).toBe(1)
+  expect(unloading()).toBe(false)
+
+  // Unsent text, or a send whose outcome is unknown, still warns.
+  switchTo("account-a")
+  writeLocalDraft(scope("account-a"), {
+    prompt: "unsent",
+    updatedAt: Date.now(),
+    dirty: true,
+  })
+  switchTo("account-b")
+  expect(unloading()).toBe(true)
+
+  retainedDirtyDrafts.clear()
+  retainedDirtyDrafts.set("uncertain-send", {
+    prompt: "",
+    updatedAt: 1,
+    dirty: true,
+    meta: {
+      connectorSend: { operationId: "op" },
+    } as unknown as DraftRecord["meta"],
+  })
+  expect(unloading()).toBe(true)
+  localStorage.clear()
 })
 
 it("forgets a pending session draft only when its owner is removed", () => {

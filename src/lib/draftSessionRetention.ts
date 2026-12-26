@@ -13,11 +13,29 @@ const warnBeforeLosingSessionDrafts = (event: BeforeUnloadEvent) => {
   event.returnValue = ""
 }
 
+/**
+ * Whether losing this record would lose something the user made. A sent or
+ * cleared message leaves an empty record until the server confirms it; it is
+ * still retained, but a reload over it is not worth a prompt (DITTO-3665).
+ * `composerMode` is a UI preference. Any other meta counts, including the
+ * markers of a send whose outcome is not known yet.
+ */
+function holdsUserInput({ prompt, meta }: DraftRecord): boolean {
+  return (
+    prompt !== "" ||
+    Object.entries(meta ?? {}).some(
+      ([field, value]) =>
+        field !== "composerMode" &&
+        (Array.isArray(value) ? value.length > 0 : Boolean(value))
+    )
+  )
+}
+
 function syncSessionDraftUnloadGuard() {
   const nextWindow = typeof window === "undefined" ? undefined : window
   const needed =
-    retainedDirtyDrafts.size > 0 ||
-    transitionInputs.size > 0 ||
+    [...retainedDirtyDrafts.values()].some(holdsUserInput) ||
+    [...transitionInputs.values()].some((input) => input.value !== "") ||
     pendingSessionDrafts.size > 0
   if (guardedWindow && (!needed || guardedWindow !== nextWindow)) {
     guardedWindow.removeEventListener(
