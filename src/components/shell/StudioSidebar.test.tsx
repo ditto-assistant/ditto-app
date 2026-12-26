@@ -146,6 +146,8 @@ const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
   directoryState: (): string => "ready",
   retryDirectory: vi.fn(),
+  directoryMore: (): boolean => false,
+  loadDirectory: vi.fn(),
   rows: (() => []) as () => Session[],
   surface: "chat",
   readSurface: undefined as (() => string) | undefined,
@@ -282,8 +284,8 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     isFetching: () => mocks.directoryState() === "refresh",
     isError: () => mocks.directoryState() === "failed",
     retry: mocks.retryDirectory,
-    hasNextPage: () => false,
-    fetchNextPage: vi.fn(),
+    hasNextPage: () => mocks.directoryMore(),
+    fetchNextPage: mocks.loadDirectory,
     refetch: vi.fn(),
   }),
 }))
@@ -400,6 +402,8 @@ beforeEach(() => {
   mocks.avatarPaths = []
   mocks.directoryState = () => "ready"
   mocks.retryDirectory.mockReset()
+  mocks.directoryMore = () => false
+  mocks.loadDirectory.mockReset()
   mocks.agents = []
   mocks.rows = () => [
     session("pinned", { pinned: true }),
@@ -1015,6 +1019,48 @@ describe("mobile pane omits deprecated Home row", () => {
       const result = sheet.getByRole("button", { name })
       if (badge) expect(within(result).getByText(badge)).toBeVisible()
       else expect(result).toHaveTextContent(/^Ops$/)
+    }
+  )
+
+  it.each([false, true])(
+    "pages phone search before claiming empty or caught up (moved=%s)",
+    async (moved) => {
+      const [more, setMore] = createSignal(true)
+      mocks.directoryMore = more
+      // Enough listable rows to leave the underlying pane idle.
+      mocks.agents = Array.from({ length: 25 }, (_, index) =>
+        ChatAgentSchema.parse({
+          id: "bot-" + index,
+          kind: "chat",
+          name: "Bot " + index,
+        })
+      )
+      const page = Promise.withResolvers<void>()
+      mocks.loadDirectory.mockReturnValue(page.promise)
+      const sheet = await openPhoneSearch()
+      const input = sheet.getByRole("searchbox")
+      fireEvent.click(sheet.getByRole("button", { name: "Unread" }))
+      flush()
+      expect.soft(sheet.queryByText("You're all caught up.")).toBeNull()
+      fireEvent.input(input, { target: { value: "missing" } })
+      flush()
+      expect.soft(sheet.queryByText("No agents or apps match.")).toBeNull()
+      const load = sheet.getByRole("button", { name: "Load more agents" })
+      load.focus()
+      fireEvent.click(load, { detail: 0 })
+      fireEvent.click(load, { detail: 0 })
+      expect(mocks.loadDirectory).toHaveBeenCalledOnce()
+      const cancel = sheet.getByRole("button", { name: "Cancel" })
+      if (moved) cancel.focus()
+      setMore(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(input).toHaveValue("missing")
+      expect(load).not.toBeInTheDocument()
+      expect(moved ? cancel : input).toHaveFocus()
+      expect(sheet.getByText("No agents or apps match.")).toBeVisible()
     }
   )
 

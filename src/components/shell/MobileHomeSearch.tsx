@@ -96,11 +96,21 @@ export default function MobileHomeSearch(props: {
   let sheetRef: HTMLDivElement | undefined
   let inputRef: HTMLInputElement | undefined
 
-  const retryDirectory = async (event: MouseEvent) => {
+  let requesting = false
+  const requestDirectory = async (event: MouseEvent, nextPage: boolean) => {
+    if (requesting || directory.isFetching()) return
+    if (nextPage && !directory.hasNextPage()) return
     const keyboard =
       event.detail === 0 && document.activeElement === event.currentTarget
-    await directory.retry()
-    if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+    // A second activation can arrive before the query publishes its busy state.
+    requesting = true
+    try {
+      if (nextPage) await directory.fetchNextPage()
+      else await directory.retry()
+    } finally {
+      requesting = false
+      if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+    }
   }
 
   onSettled(() => {
@@ -357,11 +367,26 @@ export default function MobileHomeSearch(props: {
               <button
                 type="button"
                 class="min-h-11 min-w-11 px-2 underline"
-                onClick={retryDirectory}
+                onClick={(event) => void requestDirectory(event, false)}
               >
                 <T>Try again</T>
               </button>
             </div>
+          </Match>
+          <Match
+            when={
+              directory.hasNextPage() &&
+              !directory.isFetching() &&
+              !directory.isPending()
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 px-2 underline"
+              onClick={(event) => void requestDirectory(event, true)}
+            >
+              <T>Load more agents</T>
+            </button>
           </Match>
           <Match when={results().length === 0}>
             <p class="mobile-home-search__empty" role="status">
