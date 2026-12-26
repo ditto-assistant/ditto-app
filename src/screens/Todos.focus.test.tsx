@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { notifyError } from "@/lib/errors"
@@ -66,7 +66,7 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "alice" }),
+    user: () => ({ uid: uid() }),
     isAuthLoading: () => false,
   }),
 }))
@@ -91,6 +91,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   }),
 }))
 
+const [uid, setUid] = createSignal("alice")
 const focusedName = () => document.activeElement?.getAttribute("aria-label")
 const press = (role: string, name: string) => {
   const control = screen.getByRole(role, { name })
@@ -112,6 +113,8 @@ const type = (field: HTMLElement, value: string) => {
 }
 
 beforeEach(async () => {
+  setUid("alice")
+  flush()
   server.fail = false
   server.gate = undefined
   server.rows = [
@@ -201,6 +204,19 @@ it("removes a failed to-do that is no longer wanted", async () => {
   expect(screen.queryByText("Not added")).toBeNull()
   expect(box.value).toBe("Echo")
   expect(added()).toEqual([])
+})
+
+it("doesn't show one account's unsent to-dos to the next", async () => {
+  const release = holdWrites()
+  server.fail = true
+  type(submit("Delta"), "Echo")
+  release()
+  await screen.findByText("Not added")
+  setUid("bob")
+  flush()
+  await screen.findByText("Alpha")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>("New to-do").value).toBe("")
 })
 
 it("moves focus from the Add button to the box", async () => {

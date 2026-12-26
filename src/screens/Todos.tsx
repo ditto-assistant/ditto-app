@@ -143,7 +143,11 @@ export default function Todos() {
     { defer: true }
   )
   const issue = () => String(params.issue || "").toUpperCase()
+  // A new account gets a new board, without what the last one was typing.
+  const { user } = useAuth()
+  const uid = createMemo(() => user()?.uid)
   const route = createMemo(() => ({
+    uid: uid(),
     id: graph(),
     issue: issue(),
     pull:

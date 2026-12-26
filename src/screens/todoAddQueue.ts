@@ -28,23 +28,26 @@ export function useAddQueue(on: {
     if (running) return
     running = true
     setSaving(true)
-    for (let next = waiting.shift(); next; next = waiting.shift()) {
-      const current = next
-      // Changes not on the page yet would wait for the save with it, leaving
-      // the sent title in the box.
-      flush()
-      try {
-        await create.mutate(current.todo)
-      } catch {
-        // notifyError in the hook shows the reason.
-        if (!on.onFailed(current.todo))
-          setFailed((entries) => [...entries, current])
-        continue
+    try {
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const current = next
+        // Changes not on the page yet would wait for the save with it, leaving
+        // the sent title in the box.
+        flush()
+        try {
+          await create.mutate(current.todo)
+        } catch {
+          // notifyError in the hook shows the reason.
+          if (!on.onFailed(current.todo))
+            setFailed((entries) => [...entries, current])
+          continue
+        }
+        on.onAdded(current.todo)
       }
-      on.onAdded(current.todo)
+    } finally {
+      running = false
+      setSaving(false)
     }
-    running = false
-    setSaving(false)
   }
   const discard = (id: number) =>
     setFailed((entries) => entries.filter((entry) => entry.id !== id))
