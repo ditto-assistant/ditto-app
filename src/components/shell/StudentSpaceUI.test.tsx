@@ -21,11 +21,13 @@ import StudioRail from "./StudioRail"
 
 const mocks = vi.hoisted(() => ({
   isStudent: true,
+  uid: "student-user-1",
   kgID: "app_test-course_owner",
   surface: "chat",
   activeThreadId: null as string | null,
   agents: [] as ChatAgent[],
   sessions: [] as Session[],
+  readSessions: undefined as (() => Session[]) | undefined,
   threadsPending: false,
   openAgentContextMenu: vi.fn(),
   openFiles: vi.fn(),
@@ -76,9 +78,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "student-user-1" }),
+    user: () => ({ uid: mocks.uid }),
     accountSessions: () => [],
-    activeAccountID: () => "student-user-1",
+    activeAccountID: () => mocks.uid,
     switchAccount: vi.fn(),
     addAccount: vi.fn(),
     signOut: vi.fn(),
@@ -109,7 +111,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
     sidebarAgents: () => mocks.agents,
-    sessions: () => mocks.sessions,
+    sessions: () => mocks.readSessions?.() ?? mocks.sessions,
     isPending: () => mocks.threadsPending,
     registerThreadMetadata: mocks.registerThreadMetadata,
     setEditingSession: vi.fn(),
@@ -242,12 +244,14 @@ const privateCoachSession: Session = {
 describe("Student Space UI and private thread routing", () => {
   beforeEach(() => {
     clearStudentPrivateThreadCache()
+    mocks.uid = "student-user-1"
     mocks.isStudent = true
     mocks.kgID = "app_test-course_owner"
     mocks.surface = "chat"
     mocks.activeThreadId = "coach-shared-main"
     mocks.agents = [coachAgent]
     mocks.sessions = []
+    mocks.readSessions = undefined
     mocks.threadsPending = false
     mocks.openAgentContextMenu.mockReset()
     mocks.openFiles.mockReset()
@@ -467,6 +471,62 @@ describe("Student Space UI and private thread routing", () => {
     flush()
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-other")
   })
+
+  it("reports the current student redirect failure once across refreshes and again on a new visit", async () => {
+    const [sessions, setSessions] = createSignal<Session[]>([])
+    mocks.readSessions = sessions
+    const err = new Error("Private chat unavailable")
+    mocks.createChatAgentThread.mockResolvedValue({ err })
+    renderHook(() => useStudentSpaceThreadRedirect())
+    const settle = async (attempt: number) => {
+      flush()
+      expect(mocks.createChatAgentThread).toHaveBeenCalledTimes(attempt)
+      await ensureStudentPrivateThread(mocks.kgID, coachAgent.id)
+      flush()
+    }
+    await settle(1)
+    expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith(
+      err,
+      expect.anything(),
+      expect.objectContaining({ operation: "Couldn't open this chat" })
+    )
+    setSessions([])
+    await settle(2)
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    mocks.activeThreadId = "private-other"
+    setSessions([
+      { ...privateCoachSession, id: "private-other", agentId: "other" },
+    ])
+    flush()
+    mocks.activeThreadId = "coach-shared-main"
+    setSessions([])
+    await settle(3)
+    expect(mocks.notifyError).toHaveBeenCalledTimes(2)
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it.each(["thread", "account", "space", "role", "surface", "unmount"])(
+    "ignores stale student redirect failures after a change of %s",
+    async (change) => {
+      const pending = Promise.withResolvers<{ err: Error }>()
+      mocks.createChatAgentThread.mockReturnValueOnce(pending.promise)
+      const hook = renderHook(() => useStudentSpaceThreadRedirect())
+      flush()
+      expect(mocks.createChatAgentThread).toHaveBeenCalledOnce()
+      const request = ensureStudentPrivateThread(mocks.kgID, coachAgent.id)
+      if (change === "thread") mocks.activeThreadId = "other"
+      if (change === "account") mocks.uid = "other-student"
+      if (change === "space") mocks.kgID = "other-space"
+      if (change === "role") mocks.isStudent = false
+      if (change === "surface") mocks.surface = "settings"
+      if (change === "unmount") hook.cleanup()
+      pending.resolve({ err: new Error("Stale request") })
+      await request
+      flush()
+      expect(mocks.notifyError).not.toHaveBeenCalled()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
 
   it("auto-redirects a student landing on a shared main thread to their private thread", async () => {
     mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
