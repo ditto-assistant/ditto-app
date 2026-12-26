@@ -9580,7 +9580,18 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
-          appendToComposerText("\n")
+          if (textAreaRef instanceof HTMLTextAreaElement) {
+            if (textAreaRef.readOnly || textAreaRef.disabled) return
+            textAreaRef.setRangeText(
+              "\n",
+              textAreaRef.selectionStart,
+              textAreaRef.selectionEnd,
+              "end"
+            )
+            textAreaRef.dispatchEvent(new Event("input", { bubbles: true }))
+          } else {
+            textAreaRef.insertLineBreak?.()
+          }
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
         } else if (wantsNewLine) {
