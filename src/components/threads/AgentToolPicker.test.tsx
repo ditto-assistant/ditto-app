@@ -76,7 +76,7 @@ describe("AgentToolPicker filters", () => {
         return event.defaultPrevented
       }
       expect(enter({ isComposing: true })).toBe(false)
-      expect(enter({ keyCode: 229 })).toBe(false)
+      expect(enter({ keyCode: 229 })).toBe(true)
       expect(enter()).toBe(true)
       expect(filter).toHaveValue("Tool 2")
       expect(submit).not.toHaveBeenCalled()

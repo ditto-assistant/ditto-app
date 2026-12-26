@@ -760,7 +760,7 @@ describe("NewThreadModal", () => {
   })
 
   it.each([{ isComposing: true }, { keyCode: 229 }])(
-    "leaves composing Enter to the input method in the agent editor (%o)",
+    "keeps IME confirmation from saving or adding a note (%o)",
     async (composition) => {
       mockCreateThread.mockResolvedValue({ id: "thread-ime" })
       render(() => <NewThreadModal />)
@@ -777,7 +777,9 @@ describe("NewThreadModal", () => {
         })
         field.dispatchEvent(event)
         flush()
-        expect.soft(event.defaultPrevented).toBe(false)
+        expect
+          .soft(event.defaultPrevented)
+          .toBe(field !== note && composition.keyCode === 229)
       }
       fireEvent.input(name, { target: { value: "研究" } })
       fireEvent.input(note, { target: { value: "資料" } })
@@ -786,6 +788,9 @@ describe("NewThreadModal", () => {
       enter(note, { ctrlKey: true })
       enter(note, { metaKey: true })
       expect.soft(note).toHaveValue("資料")
+      // A pending note would independently block a save.
+      fireEvent.input(note, { target: { value: "" } })
+      flush()
       enter(name)
       await Promise.resolve()
       expect(mockCreateThread).not.toHaveBeenCalled()

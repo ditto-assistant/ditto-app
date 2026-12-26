@@ -119,7 +119,7 @@ describe("ModelPicker", () => {
       return event.defaultPrevented
     }
     expect(enter({ isComposing: true })).toBe(false)
-    expect(enter({ keyCode: 229 })).toBe(false)
+    expect(enter({ keyCode: 229 })).toBe(true)
     expect(enter()).toBe(true)
     expect(search).toHaveValue("Luna")
     expect(select).not.toHaveBeenCalled()

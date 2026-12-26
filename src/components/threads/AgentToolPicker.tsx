@@ -769,8 +769,7 @@ export function AgentToolPicker(props: {
                                       // Filtering must not submit the agent editor.
                                       if (
                                         event.key === "Enter" &&
-                                        !event.isComposing &&
-                                        event.keyCode !== 229
+                                        !event.isComposing
                                       )
                                         event.preventDefault()
                                     }}

@@ -119,10 +119,6 @@ type ThoughtTrainFromAPI = {
   items: ThoughtTrainItemFromAPI[]
 }
 
-// Some input methods clear isComposing on the confirming keydown.
-const isEditorEnter = (event: KeyboardEvent) =>
-  event.key === "Enter" && !event.isComposing && event.keyCode !== 229
-
 export function NewThreadModal() {
   const t = useT()
   const modal = useModal()
@@ -1137,14 +1133,16 @@ export function NewThreadModal() {
                 onInput={(e) => setTitle(e.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (
-                    isEditorEnter(event) &&
+                    event.key === "Enter" &&
+                    !event.isComposing &&
                     !event.shiftKey &&
                     !event.altKey &&
                     !event.ctrlKey &&
                     !event.metaKey
                   ) {
+                    // Block native submission even if the IME just ended.
                     event.preventDefault()
-                    void handleSave()
+                    if (event.keyCode !== 229) void handleSave()
                   }
                 }}
                 aria-invalid={nameMissing() ? "true" : undefined}
@@ -1336,7 +1334,9 @@ export function NewThreadModal() {
                     onInput={(e) => setNoteText(e.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (
-                        isEditorEnter(event) &&
+                        event.key === "Enter" &&
+                        !event.isComposing &&
+                        event.keyCode !== 229 &&
                         (event.ctrlKey || event.metaKey)
                       ) {
                         event.preventDefault()
@@ -1539,7 +1539,8 @@ export function NewThreadModal() {
                     value={searchTerm()}
                     onInput={(e) => setSearchTerm(e.currentTarget.value)}
                     onKeyDown={(event) => {
-                      if (isEditorEnter(event)) event.preventDefault()
+                      if (event.key === "Enter" && !event.isComposing)
+                        event.preventDefault()
                     }}
                     class="min-h-12 w-full rounded-xl border border-input bg-background py-3 pr-12 pl-11 text-base focus:outline-none focus:ring-2 focus:ring-ring"
                   />

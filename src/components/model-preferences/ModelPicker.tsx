@@ -238,8 +238,8 @@ export const ModelPicker: Component<{
           onInput={(e) => setSearch(e.currentTarget.value)}
           onKeyDown={(event) => {
             // Searching must not submit the surrounding editor.
-            if (event.isComposing || event.keyCode === 229) return
-            if (event.key === "Enter") event.preventDefault()
+            if (event.key === "Enter" && !event.isComposing)
+              event.preventDefault()
           }}
           placeholder={t(msg("Search models…"))}
           aria-label={t(msg("Search models"))}
