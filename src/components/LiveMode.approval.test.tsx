@@ -295,6 +295,37 @@ describe("LiveMode feedback approval UI", () => {
     )
   })
 
+  it("offers voice approval on a feedback report the server labeled for read-back", () => {
+    mocks.pendingApproval = {
+      id: "feedback-voice",
+      name: "file_feedback_for_team",
+      approvalAction: "Send feedback",
+      approvalTarget: "Late approval prompt",
+      args: { title: "Late approval prompt", summary: "Asked after the tap" },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText("Send feedback to the Ditto team?")).toBeTruthy()
+    expect(
+      screen.getByText(
+        /say “approve” after Ditto reads back the exact action and target/
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
+  })
+
+  it("keeps an unlabeled feedback report tap-only", () => {
+    mocks.pendingApproval = {
+      id: "feedback-tap",
+      name: "file_feedback_for_team",
+      args: { title: "Late approval prompt" },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+  })
+
   it("falls back to tap-only copy when server read-back labels are absent on a delegated card", () => {
     mocks.pendingApproval = {
       id: "delegated-no-labels",
