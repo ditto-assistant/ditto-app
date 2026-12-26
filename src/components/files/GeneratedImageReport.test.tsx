@@ -14,6 +14,7 @@ import FileRowMenu from "./FileRowMenu"
 const mocks = vi.hoisted(() => ({
   submitPairFeedback: vi.fn(),
   createFeedbackReport: vi.fn(),
+  graph: { ready: true, kgID: "app_1_owner" },
   back: undefined as (() => void) | undefined,
 }))
 
@@ -30,8 +31,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
-    ready: true,
-    kgID: "app_1_owner",
+    ...mocks.graph,
     canAdminister: false,
     canWrite: false,
   }),
@@ -113,6 +113,7 @@ describe("reporting a generated image (DITTO-4430)", () => {
   beforeEach(() => {
     mocks.submitPairFeedback.mockReset()
     mocks.createFeedbackReport.mockReset()
+    mocks.graph = { ready: true, kgID: "app_1_owner" }
     mocks.back = undefined
     vi.spyOn(console, "error").mockImplementation(() => {})
   })
@@ -175,6 +176,18 @@ describe("reporting a generated image (DITTO-4430)", () => {
         }),
       })
     )
+  })
+
+  it("never guesses Personal Main while the open graph is unresolved", async () => {
+    mocks.graph = { ready: false, kgID: "" }
+    mocks.createFeedbackReport.mockResolvedValue({ ok: { id: "report-1" } })
+    await openReport({ ...generated, kgId: undefined })
+    await submit()
+
+    await waitFor(() =>
+      expect(mocks.createFeedbackReport).toHaveBeenCalledOnce()
+    )
+    expect(mocks.submitPairFeedback).not.toHaveBeenCalled()
   })
 
   it("keeps the dialog and its text when the server fails", async () => {

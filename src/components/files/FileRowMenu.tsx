@@ -329,7 +329,11 @@ export default function FileRowMenu(props: {
       </Show>
       <Show when={reporting()}>
         <GeneratedImageReportDialog
-          image={{ ...props.artifact, kg: activeGraph().kgID }}
+          image={{
+            ...props.artifact,
+            // "" means Personal Main, so an unresolved graph must stay unknown.
+            kg: activeGraph().ready ? activeGraph().kgID : undefined,
+          }}
           onClose={() => setReporting(false)}
           returnFocus={() => trigger}
         />
