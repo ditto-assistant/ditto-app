@@ -558,6 +558,9 @@ export const FAILURE_OUTPUT_FORMAT = "output_format"
 /** Credits were temporarily held by another running task; waiting and retrying fixes it. */
 export const FAILURE_WALLET_RESERVED = "wallet_funds_reserved"
 
+/** The balance check refused the run: the account can't pay for it. */
+export const FAILURE_INSUFFICIENT_BALANCE = "insufficient_balance"
+
 /**
  * A decision step's answer was not a usable decision, so it took no branch.
  * The run still completes; running it again retries the decision.
