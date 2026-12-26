@@ -10,8 +10,9 @@ import {
   type WorkflowWakeMode,
 } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
-import { useChatAgents } from "@/hooks/useChatAgents"
+import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { cn } from "@/lib/utils"
 import {
   fieldControl,
@@ -122,28 +123,44 @@ export const WorkflowOwnershipFields: Component<
   // Never suspend: guard `.data` behind `isSuccess`.
   const agentsQuery = useChatAgents({ dittoAgentsOnly: true })
 
-  const isMainId = (id: string) => id === "main" || id.startsWith("main:")
   const currentOwnerId = () => {
     const raw = props.owner?.agentId?.trim() || "main"
-    return isMainId(raw) ? "main" : raw
+    return isMainAgentID(raw) ? "main" : raw
   }
   const routing = createMemo(() =>
     normalizeWorkflowRouting(props.outputRouting)
   )
 
+  const loadedAgents = () =>
+    agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
+  // A saved workflow can belong to an agent that is archived by now. The list
+  // above holds active agents only, so its name is looked up on its own.
+  const unlistedOwnerIds = createMemo(() => {
+    const id = currentOwnerId()
+    return !agentsQuery.isSuccess ||
+      id === "main" ||
+      loadedAgents().some((a) => a.id === id && a.status !== "archived")
+      ? []
+      : [id]
+  })
+  const unlistedOwnerQuery = useArtifactOwnerAgents(unlistedOwnerIds)
+
   const agentOptions = createMemo(() => {
-    const loaded = agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
-    const mainAgent = loaded.find((a) => a.kind === "main" || isMainId(a.id))
+    const loaded = loadedAgents()
+    const mainAgent = loaded.find(
+      (a) => a.kind === "main" || isMainAgentID(a.id)
+    )
     const options: Array<{ id: string; label: string }> = [
       {
         id: "main",
-        label: mainAgent?.name?.trim() || t(msg("Main Agent")),
+        label: mainAgentVisibleName(mainAgent?.name, t(msg("Ditto"))),
       },
     ]
     const seen = new Set<string>(["main"])
     const specialists = loaded
       .filter(
-        (a) => a.status !== "archived" && a.kind !== "main" && !isMainId(a.id)
+        (a) =>
+          a.status !== "archived" && a.kind !== "main" && !isMainAgentID(a.id)
       )
       .sort((a, b) => a.name.localeCompare(b.name))
     for (const agent of specialists) {
@@ -156,7 +173,10 @@ export const WorkflowOwnershipFields: Component<
     }
     const selected = currentOwnerId()
     if (selected && !seen.has(selected)) {
-      options.push({ id: selected, label: selected })
+      const owner = unlistedOwnerQuery.isSuccess
+        ? unlistedOwnerQuery.data?.find((a) => a.id === selected)
+        : undefined
+      options.push({ id: selected, label: owner?.name?.trim() || selected })
     }
     return options
   })
