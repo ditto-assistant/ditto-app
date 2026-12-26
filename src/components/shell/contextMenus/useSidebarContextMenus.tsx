@@ -44,6 +44,10 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import {
+  isFocusDropped,
+  restoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -108,6 +112,7 @@ export function useSidebarContextMenus() {
   }
 
   let editRequest: AbortController | undefined
+  let stopPinFocus: (() => void) | undefined
   let disposed = false
 
   const cancelEditAgent = () => {
@@ -116,6 +121,7 @@ export function useSidebarContextMenus() {
   }
   onCleanup(() => {
     disposed = true
+    stopPinFocus?.()
     cancelEditAgent()
   })
 
@@ -571,6 +577,60 @@ export function useSidebarContextMenus() {
       "currentTarget" in event ? event.currentTarget : event.returnFocusTo
     const origin = trigger instanceof Element ? trigger : null
     const pane = origin?.closest(".bot-sidebar")
+    const uid = deps.auth.user()?.uid
+    const graph = deps.activeKgID()
+    const watchPinFocus = () => {
+      stopPinFocus?.()
+      const thread = origin?.getAttribute("data-agent-thread")
+      if (
+        !origin ||
+        !thread ||
+        !pane ||
+        disposed ||
+        (document.activeElement !== origin && !isFocusDropped())
+      )
+        return
+      // Directory updates can replace the button several frames after dispatch.
+      // Follow only this move, until the next interaction or a failed/slow save.
+      const selector = agent.pinned ? ".bot-row__open" : ".home-pin"
+      const deadline = performance.now() + 5000
+      const controller = new AbortController()
+      const config = { capture: true, signal: controller.signal }
+      let frame = 0
+      const stop = () => {
+        controller.abort()
+        cancelAnimationFrame(frame)
+        stopPinFocus = undefined
+      }
+      const watch = () => {
+        if (
+          performance.now() > deadline ||
+          !pane.isConnected ||
+          pane.closest("[hidden], [inert]") ||
+          deps.auth.user()?.uid !== uid ||
+          deps.activeKgID() !== graph ||
+          (document.activeElement !== origin && !isFocusDropped())
+        )
+          return stop()
+        if (!origin.isConnected) {
+          const target = Array.from(
+            pane.querySelectorAll<HTMLButtonElement>(selector)
+          ).find((row) => row.dataset.agentThread === thread)
+          if (target) {
+            stop()
+            if (!target.closest("[hidden], [inert]"))
+              restoreFocusIfDropped(target)
+            return
+          }
+        }
+        frame = requestAnimationFrame(watch)
+      }
+      stopPinFocus = stop
+      document.addEventListener("keydown", stop, config)
+      document.addEventListener("pointerdown", stop, config)
+      document.addEventListener("focusin", stop, config)
+      frame = requestAnimationFrame(watch)
+    }
     // Expanding the panel removes the rail. Keep its own persistent host
     // so keyboard selection can find the newly visible history there.
     const railHost = origin
@@ -749,6 +809,7 @@ export function useSidebarContextMenus() {
               label: agent.pinned ? t(msg("Unpin")) : t(msg("Pin")),
               icon: () => <BrandIcon name="pin" />,
               onSelect: options.onTogglePin,
+              beforeKeyboardSelect: watchPinFocus,
             },
           ]
         : []),

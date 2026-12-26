@@ -2981,6 +2981,97 @@ describe("BotSidebar", () => {
     })
   })
 
+  it.each([
+    "pin",
+    "detached",
+    "immediate",
+    "key",
+    "unpin",
+    "pointer",
+    "moved",
+    "press",
+    "inert",
+    "hidden",
+    "scope",
+    "unmount",
+  ])(
+    "keeps keyboard focus across delayed mobile pin changes (%s)",
+    async (scenario) => {
+      const pinned = scenario === "unpin"
+      const ops = agent("ops", { name: "Ops", pinned })
+      const [agents, setAgents] = createSignal([ops])
+      mocks.agents = agents
+      const view = render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const button = () =>
+        view.container.querySelector<HTMLButtonElement>(
+          '[data-agent-thread="ops-main"]'
+        )!
+      const original = button()
+      original.focus()
+      fireEvent.keyDown(original, { key: "F10", shiftKey: true })
+      flush()
+      const menu = screen.getByRole("menu")
+      const item = screen.getByRole("menuitem", {
+        name: pinned ? "Unpin" : "Pin",
+      })
+      if (scenario === "pointer") fireEvent.click(item, { detail: 1 })
+      else {
+        fireEvent.keyDown(menu, { key: "Home" })
+        flush()
+        fireEvent.keyDown(menu, { key: "ArrowDown" })
+        flush()
+        expect(menu).toHaveAttribute("aria-activedescendant", item.id)
+        if (scenario === "detached") {
+          setAgents([])
+          flush()
+          expect(original.isConnected).toBe(false)
+        }
+        fireEvent.keyDown(menu, { key: "Enter" })
+      }
+      flush()
+      expect(mocks.updateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: "ops", input: { pinned: !pinned } })
+      )
+      if (scenario === "key") fireEvent.keyDown(original, { key: "Tab" })
+      if (scenario !== "immediate") await new Promise(requestAnimationFrame)
+      const other = document.createElement("button")
+      view.container.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "press") fireEvent.pointerDown(other)
+      if (scenario === "hidden" || scenario === "inert")
+        view.container.setAttribute(scenario, "")
+      if (scenario === "scope")
+        mocks.graphState = {
+          alias: "work",
+          kgID: "work",
+          status: "resolved",
+          label: "Work",
+          canWrite: true,
+          ready: true,
+        }
+      if (scenario === "unmount") view.unmount()
+      setAgents([{ ...ops, pinned: !pinned }])
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(original.isConnected).toBe(false)
+      if (
+        scenario === "pin" ||
+        scenario === "detached" ||
+        scenario === "unpin" ||
+        scenario === "immediate"
+      )
+        expect(button()).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
+
   it("puts Ditto first and shows pinned agents only once on mobile", () => {
     mocks.agents = () => [
       agent("ops", { name: "Ops", pinned: true }),
