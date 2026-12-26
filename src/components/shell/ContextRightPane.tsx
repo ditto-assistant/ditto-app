@@ -429,7 +429,13 @@ export default function ContextRightPane(
       </section>
       <Show when={memoryAgent()}>
         {(agent) => (
-          <Loading>
+          <Loading
+            fallback={
+              <p role="status">
+                <T>Loading chat details…</T>
+              </p>
+            }
+          >
             <AgentMemoryView
               agentId={agent().id}
               name={agent().name}

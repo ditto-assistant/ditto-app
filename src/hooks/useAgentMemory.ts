@@ -18,7 +18,8 @@ export function useAgentMemory(
     queryKey: () => ["agentMemory", agentId(), kgId()],
     url: () => agentMemoryUrl(agentId(), kgId()),
     schema: AgentMemoryOverviewSchema,
-    enabled: () => !!agentId(),
+    // undefined is a graph that has not resolved yet; "" is Personal Main.
+    enabled: () => !!agentId() && kgId() !== undefined,
     retry: false,
     staleTime: STALE_MS,
   })
@@ -40,7 +41,10 @@ export function useAgentMemories(
     ],
     url: () => agentMemoriesUrl(agentId(), kgId(), filter()),
     schema: AgentMemoryListSchema,
-    enabled: () => !!agentId() && !!(filter().subjectId || filter().q),
+    enabled: () =>
+      !!agentId() &&
+      kgId() !== undefined &&
+      !!(filter().subjectId || filter().q),
     retry: false,
     staleTime: STALE_MS,
   })

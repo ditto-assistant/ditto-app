@@ -260,6 +260,7 @@ export default function AgentMemoryView(props: {
                   <label class="agent-memory__search">
                     <Search size={16} aria-hidden="true" />
                     <input
+                      class="directory-search-input"
                       type="search"
                       value={query()}
                       maxlength={100}

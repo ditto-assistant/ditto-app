@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AgentMemoryRow from "./AgentMemoryRow"
 import AgentMemoryView from "./AgentMemoryView"
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  kgId: "" as string | undefined,
+}))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }), isLoading: () => false }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => undefined,
+  useActiveGraphKgID: () => () => mocks.kgId,
 }))
 
 const solar = { id: "s1", name: "Solar", description: "Roof array.", count: 60 }
@@ -29,6 +32,7 @@ let urls: string[]
 beforeEach(() => {
   overview = { topics: [solar, tariffs], total: 63, privateTotal: 4 }
   urls = []
+  mocks.kgId = ""
   // The cloud needs a size to lay out in; jsdom reports none.
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(420)
@@ -71,6 +75,18 @@ const mountView = () =>
   ))
 
 describe("AgentMemoryView", () => {
+  it("reads nothing until the active space is known", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.kgId = undefined
+      mountView()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(urls).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("opens a topic from the cloud and comes back to it", async () => {
     mountView()
     fireEvent.click(await screen.findByRole("button", { name: /^Solar, 60/ }))
