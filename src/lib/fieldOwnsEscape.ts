@@ -41,14 +41,16 @@ export function filledTextField(
 }
 
 /**
- * Lets the focused field take Escape when it holds text. Returns true when it
- * did, so the caller must not act on the event.
+ * Returns true when the input method or a filled field owns Escape and the
+ * caller must leave the page open.
  *
  * A search box is cleared and keeps focus (browsers disagree on doing this
  * natively). Any other field keeps its text and loses focus, so a second
  * Escape reaches the page.
  */
 export function yieldEscapeToFilledField(event: KeyboardEvent): boolean {
+  // Candidate selection can begin before the field has any committed text.
+  if (event.isComposing || event.keyCode === 229) return true
   const field = filledTextField(event.target)
   if (!field) return false
   if (field instanceof HTMLInputElement && field.type === "search") {
