@@ -2690,7 +2690,9 @@ function MobileSidebar(props: {
         role="dialog"
         aria-modal="true"
         data-modal-root="true"
-        data-modal-z-index="120"
+        // The lowest layer: dialogs number themselves from 1, and any dialog
+        // opened from here takes Escape and Tab first.
+        data-modal-z-index="0"
         data-sidebar-state="app-menu"
         aria-label={t(msg("App menu"))}
         tabindex="-1"
