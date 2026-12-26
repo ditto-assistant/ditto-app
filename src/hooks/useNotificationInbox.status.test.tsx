@@ -17,6 +17,7 @@ import {
   unreadNotificationCount,
 } from "@/components/notifications/notificationList"
 import { queryClient } from "@/lib/queryClient"
+import { DittoHTTPError } from "@/types/errors"
 import {
   clearInboxNotifications,
   decidableApprovalsKey,
@@ -177,6 +178,27 @@ it("keeps open decisions when everything else is cleared", () => {
   expect(hasClearableNotifications()).toBe(false)
 })
 
+it("offers to clear a row collapsed under one that cannot be dismissed", () => {
+  setNotificationScope("reader")
+  const row = (id: string, timestamp: number, extra = {}) => ({
+    id: `srv:${id}`,
+    serverId: id,
+    kind: "system" as const,
+    title: id,
+    body: "",
+    groupKey: "daily",
+    timestamp,
+    ...extra,
+  })
+  replaceServerNotifications([
+    row("lead", 2, { feedback: { status: "error", dismissible: false } }),
+    row("hidden", 1),
+  ])
+  flush()
+  expect(notificationList().map((entry) => entry.title)).toEqual(["lead"])
+  expect(hasClearableNotifications()).toBe(true)
+})
+
 describe("history past the first page (DITTO-4110)", () => {
   /** A server with 60 unread rows, newest first, paged like the real one. */
   const serve = () => {
@@ -257,6 +279,24 @@ describe("history past the first page (DITTO-4110)", () => {
       "2026-01-01T00:00:00.000Z"
     )
     expect(api.dismiss).toHaveBeenCalledExactlyOnceWith("live")
+    await waitFor(() => expect(hasOlderNotifications()).toBe(false))
+    expect(notificationList()).toHaveLength(0)
+  })
+
+  it("counts a row the bulk clear already removed as cleared", async () => {
+    serve()
+    await waitFor(() => expect(unreadNotificationCount()).toBe(60))
+    ingestSocketNotification({
+      type: "notification",
+      data: { notificationId: "live", type: "system", title: "Just in" },
+    })
+    api.clear.mockImplementation(async () => {
+      api.inbox.mockResolvedValue({ items: [] })
+      return { ok: true }
+    })
+    api.dismiss.mockRejectedValue(new DittoHTTPError(404, "not found"))
+
+    clearInboxNotifications((text) => text)
     await waitFor(() => expect(hasOlderNotifications()).toBe(false))
     expect(notificationList()).toHaveLength(0)
   })

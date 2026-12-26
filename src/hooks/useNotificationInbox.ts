@@ -34,6 +34,7 @@ import { queryClient } from "@/lib/queryClient"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import { notifyError } from "@/lib/errors/notifyError"
+import { DittoHTTPError } from "@/types/errors"
 import {
   canDismissNotification,
   errorDetailFromMetadata,
@@ -827,7 +828,13 @@ export function clearInboxNotifications(t: TranslateFn): void {
   )
   void Promise.all([
     ...(through ? [clearNotifications(through)] : []),
-    ...arrivedSince.map((id) => dismissNotification(id)),
+    ...arrivedSince.map((id) =>
+      dismissNotification(id).catch((error) => {
+        // The bulk clear can reach a row first when its time is in range.
+        if (!(error instanceof DittoHTTPError && error.status === 404))
+          throw error
+      })
+    ),
   ])
     // The refetch below brings back whatever the server still has.
     .catch((error) => {

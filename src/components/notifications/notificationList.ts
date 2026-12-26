@@ -1055,9 +1055,9 @@ export function canDismissNotification(entry: Notification): boolean {
 const isClearable = (entry: Notification): boolean =>
   entry.feedback?.retention !== "transient" && canDismissNotification(entry)
 
-/** Whether Clear all has anything to remove. */
+/** Whether Clear all has anything to remove, collapsed group rows included. */
 export const hasClearableNotifications = createMemo(() =>
-  notificationList().some(isClearable)
+  [...entries().values()].some(isClearable)
 )
 
 /**
