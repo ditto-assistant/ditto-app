@@ -89,6 +89,10 @@ vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
   useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
+vi.mock("@/hooks/useDraftCredits", () => ({
+  LOW_DRAFT_CREDITS: 300_000_000,
+  useDraftCredits: () => () => undefined,
+}))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))

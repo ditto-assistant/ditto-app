@@ -165,10 +165,14 @@ import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
+import { LOW_DRAFT_CREDITS, useDraftCredits } from "@/hooks/useDraftCredits"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { draftRefusal } from "./draftRefusal"
 import {
+  errorActionHandler,
+  errorActionLabel,
   formatErrorDetails,
   notifyError,
   toUserFacingError,
@@ -580,6 +584,9 @@ export const WorkflowEditor: Component<{
   )
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // The last draft was refused for a reason rewording can't fix (no credits
+  // left, a spending limit): what to do about it is offered beside the error.
+  const [genRefusal, setGenRefusal] = createSignal<UserFacingError | null>(null)
   // The last thing asked for was a change made on the outline.
   const [onOutline, setOnOutline] = createSignal(false)
   const outlineError = () => (onOutline() ? genError() : "")
@@ -609,6 +616,16 @@ export const WorkflowEditor: Component<{
   const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
   // Credits the last draft took from the balance; 0 when it took none.
   const [draftCredits, setDraftCredits] = createSignal(0)
+  // What is left to draft with, once it is little enough that one draft can
+  // take the balance below zero: the last call before the funds run out is
+  // charged in full.
+  const spendable = useDraftCredits()
+  const lowDraftCredits = () => {
+    const credits = spendable()
+    return credits !== undefined && credits < LOW_DRAFT_CREDITS
+      ? { credits }
+      : undefined
+  }
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -689,6 +706,7 @@ export const WorkflowEditor: Component<{
     )
     setGenerating(true)
     setGenError("")
+    setGenRefusal(null)
     setDeclined(false)
     setUnfinished(false)
     // What the last request could not do says nothing about this one.
@@ -843,7 +861,13 @@ export const WorkflowEditor: Component<{
       )
       if (stale() || wasStopped(res)) return
       if (res.err || !res.ok) {
-        setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
+        const refusal = res.err && draftRefusal(res.err, t)
+        setGenRefusal(refusal ?? null)
+        setGenError(
+          refusal
+            ? `${refusal.title}. ${refusal.message}`
+            : t(msg("Couldn't draft a workflow — try rephrasing."))
+        )
         return
       }
       let reply = res.ok
@@ -976,6 +1000,9 @@ export const WorkflowEditor: Component<{
       if (genAttempt === attempt) genAttempt = undefined
       // A draft that failed or was refused can have been charged too.
       void queryClient.invalidateQueries({ queryKey: userQueryKey(uid) })
+      void queryClient.invalidateQueries({
+        queryKey: ["billingResources", uid],
+      })
       if (!disposed) {
         setDraftCredits(charged)
         setGenerating(false)
@@ -3462,10 +3489,51 @@ export const WorkflowEditor: Component<{
                     })}
                   </Show>
                 </p>
+                {/* A refused draft says it is out of credits itself. */}
+                <Show when={!genRefusal() && lowDraftCredits()}>
+                  {(left) => (
+                    <p class={helperText} data-testid="workflow-draft-low">
+                      {left().credits > 0
+                        ? t(
+                            msg(
+                              "You have {{credits}} left. A draft can cost more than that and take your balance below zero."
+                            ),
+                            { credits: formatCredits(left().credits, t) }
+                          )
+                        : t(
+                            msg(
+                              "You're out of credits, so Ditto may not be able to draft this until you add some."
+                            )
+                          )}
+                    </p>
+                  )}
+                </Show>
               </Show>
             </div>
             <Show when={genError()}>
-              <p class="mt-2 text-xs text-destructive">{genError()}</p>
+              {/* A change made on the outline is announced there instead. */}
+              <p
+                class="mt-2 text-xs text-destructive"
+                role={onOutline() ? undefined : "alert"}
+              >
+                {genError()}
+              </p>
+            </Show>
+            <Show when={genRefusal()}>
+              {(refusal) => (
+                <Show when={errorActionLabel(refusal().action!, t)}>
+                  {(label) => (
+                    <TextAction
+                      class="mt-2"
+                      onClick={() =>
+                        errorActionHandler(refusal().action)?.(refusal())
+                      }
+                    >
+                      {label()}
+                    </TextAction>
+                  )}
+                </Show>
+              )}
             </Show>
             <Show when={generating() && stage()}>
               {(at) => (
