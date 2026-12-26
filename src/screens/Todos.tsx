@@ -1484,7 +1484,8 @@ function IssueEditor(props: {
       fallback={
         <TodoAction
           icon="pencil"
-          label={t(msg("Edit details"))}
+          label={t(msg("Edit {{name}}"), { name: props.item.title })}
+          hint={t(msg("Edit details"))}
           ref={(el) => {
             editAction = el
           }}
