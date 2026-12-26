@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry failed replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Try again from the failed reply notice",
+          "description": "Failed reply notices in chat and the drawer now include a Try again action to rerun the saved turn. If the retry also fails, you’ll see that it didn’t go through."
+        }
+      ]
+    }
+  ]
+}

@@ -84793,6 +84793,166 @@
     "Sent by an agent": {
       "hash": "8b0a8dbd01dbd75e",
       "source": "Sent by an agent"
+    },
+    "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran.": {
+      "source": "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran.",
+      "hash": "7b09dc628ad13416"
+    },
+    "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box.": {
+      "source": "Agent avatars now appear as small 3D characters in the agent list and beside the newest reply. This brings Pixel’s character closer to the conversation, replacing the larger figure above the message box.",
+      "hash": "239b9c3ea21f5196"
+    },
+    "Catch up on workflows that ran while you were away": {
+      "source": "Catch up on workflows that ran while you were away",
+      "hash": "0e89fe79ab0a98e1"
+    },
+    "Check an agent’s message and approval": {
+      "source": "Check an agent’s message and approval",
+      "hash": "47085cf25bb924ee"
+    },
+    "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use.": {
+      "source": "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use.",
+      "hash": "12c615be3176237f"
+    },
+    "Choose when workflows interrupt": {
+      "source": "Choose when workflows interrupt",
+      "hash": "2ae45fc2f657533b"
+    },
+    "Control who can open your apps": {
+      "source": "Control who can open your apps",
+      "hash": "e614b1ddafbede04"
+    },
+    "Create an app without starting a code run": {
+      "source": "Create an app without starting a code run",
+      "hash": "18610cb4794f9a88"
+    },
+    "Failed reply notices in chat and the drawer now include a Try again action to rerun the saved turn. If the retry also fails, you’ll see that it didn’t go through.": {
+      "source": "Failed reply notices in chat and the drawer now include a Try again action to rerun the saved turn. If the retry also fails, you’ll see that it didn’t go through.",
+      "hash": "4914efb0dd084ac2"
+    },
+    "Find token cost details when you need them": {
+      "source": "Find token cost details when you need them",
+      "hash": "7d7a6ae76a9a3f92"
+    },
+    "Go straight to the organization’s limit controls": {
+      "source": "Go straight to the organization’s limit controls",
+      "hash": "e73fe1d27aa0cdae"
+    },
+    "Keep computer sessions ready": {
+      "source": "Keep computer sessions ready",
+      "hash": "c47c8b7caf0af510"
+    },
+    "Keep model picks current offline": {
+      "source": "Keep model picks current offline",
+      "hash": "93b96a37a82df0e6"
+    },
+    "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared.": {
+      "source": "Links to shared content now use that share’s own preview card, making it clearer what people will see when the link is shared.",
+      "hash": "88ea70173b4202ad"
+    },
+    "Make deployed apps private to a Space": {
+      "source": "Make deployed apps private to a Space",
+      "hash": "801d1990aade92e8"
+    },
+    "Manage organization spending limits": {
+      "source": "Manage organization spending limits",
+      "hash": "ed215e80bb419ed1"
+    },
+    "Meet Pixel in 3D": {
+      "source": "Meet Pixel in 3D",
+      "hash": "9824c502ef0ef863"
+    },
+    "Messages an agent sends through a connected chat now show you which agent sent them and their approval status. Open the note beneath a message to view the chat it came from.": {
+      "source": "Messages an agent sends through a connected chat now show you which agent sent them and their approval status. Open the note beneath a message to view the chat it came from.",
+      "hash": "79b580863cc22ab3"
+    },
+    "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting.": {
+      "source": "Minimizing and reopening a computer view now keeps its live connection in place, so you can return to the session without reconnecting.",
+      "hash": "0c49357f606029a0"
+    },
+    "Open question cards now have a Skip action, so you can dismiss a question without submitting answers. You can skip even when the card has required fields.": {
+      "source": "Open question cards now have a Skip action, so you can dismiss a question without submitting answers. You can skip even when the card has required fields.",
+      "hash": "762d9818bd8b9eb8"
+    },
+    "Open the cost note from an info button": {
+      "source": "Open the cost note from an info button",
+      "hash": "b82c7de9d0d7bc8f"
+    },
+    "Preview shared content at a glance": {
+      "source": "Preview shared content at a glance",
+      "hash": "e96607616a88456c"
+    },
+    "Reconnect less when reopening a minimized view": {
+      "source": "Reconnect less when reopening a minimized view",
+      "hash": "9a46274581c762a7"
+    },
+    "Retry failed replies": {
+      "source": "Retry failed replies",
+      "hash": "a03cbec9e9d747cc"
+    },
+    "See the current Ditto Picks without a connection": {
+      "source": "See the current Ditto Picks without a connection",
+      "hash": "81a62a0d6451bff8"
+    },
+    "See who sent connected-chat messages": {
+      "source": "See who sent connected-chat messages",
+      "hash": "18619096b7738ec9"
+    },
+    "See your agents alongside their replies": {
+      "source": "See your agents alongside their replies",
+      "hash": "405c44b274c9f5f9"
+    },
+    "Set how each workflow gets your attention": {
+      "source": "Set how each workflow gets your attention",
+      "hash": "665b15627010ebbb"
+    },
+    "Show the shared card in link previews": {
+      "source": "Show the shared card in link previews",
+      "hash": "0fe8fd35d4f6e682"
+    },
+    "Skip a question card": {
+      "source": "Skip a question card",
+      "hash": "fd71521da4a4a4b5"
+    },
+    "Skip without submitting answers": {
+      "source": "Skip without submitting answers",
+      "hash": "d6511eff9a5160e7"
+    },
+    "The model picker’s offline Ditto Picks now match the current recommendations, keeping the list up to date when you’re offline.": {
+      "source": "The model picker’s offline Ditto Picks now match the current recommendations, keeping the list up to date when you’re offline.",
+      "hash": "c6b1a8c366e91413"
+    },
+    "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.": {
+      "source": "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find.",
+      "hash": "f15d80baea53ea7f"
+    },
+    "Try again from the failed reply notice": {
+      "source": "Try again from the failed reply notice",
+      "hash": "19842a66a35a2b0b"
+    },
+    "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed.": {
+      "source": "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed.",
+      "hash": "b47f86bc214fb470"
+    },
+    "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls.": {
+      "source": "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls.",
+      "hash": "58abf76d3d1cb093"
+    },
+    "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app.": {
+      "source": "You can choose to let only Space members open a deployed app, or make it public. Members can open private apps from Ditto, including in previews, while access controls are available to people who can manage the app.",
+      "hash": "268df786dcb816bb"
+    },
+    "Email sign-up now asks only for your email address. If your account needs a name, you can add it during onboarding.": {
+      "hash": "a6afa3c8a230aad4",
+      "source": "Email sign-up now asks only for your email address. If your account needs a name, you can add it during onboarding."
+    },
+    "Sign up with your email address": {
+      "hash": "855c570bb0f10cdb",
+      "source": "Sign up with your email address"
+    },
+    "Simpler email sign-up": {
+      "hash": "b41b4616f2431a9c",
+      "source": "Simpler email sign-up"
     }
   }
 }
