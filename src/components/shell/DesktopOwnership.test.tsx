@@ -276,6 +276,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     mode: "personal" as const,
     ready: true,
   }),
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
 }))
 
 vi.mock("@/hooks/useFriends", () => {
