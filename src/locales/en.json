@@ -21239,5 +21239,13 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "{{name}}'s memory": "{{name}}'s memory",
+  "Search what it remembers": "Search what it remembers",
+  "Often comes up with": "Often comes up with",
+  "Latest {{shown}} of {{count}} memories": "Latest {{shown}} of {{count}} memories",
+  "{{name}} doesn't remember anything about that.": "{{name}} doesn't remember anything about that.",
+  "Only recent memories were searched.": "Only recent memories were searched.",
+  "What you tell {{name}} from now on shows up here.": "What you tell {{name}} from now on shows up here.",
+  "{{count}} private": "{{count}} private"
 }

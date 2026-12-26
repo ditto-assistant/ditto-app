@@ -21239,5 +21239,13 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "{{name}}'s memory": "{{name}} の記憶",
+  "Search what it remembers": "覚えていることを検索",
+  "Often comes up with": "よく一緒に出てくる話題",
+  "Latest {{shown}} of {{count}} memories": "{{count}} 件中最新の {{shown}} 件の記憶",
+  "{{name}} doesn't remember anything about that.": "{{name}} はそれについて何も覚えていません。",
+  "Only recent memories were searched.": "最近の記憶のみを検索しました。",
+  "What you tell {{name}} from now on shows up here.": "これから {{name}} に話したことがここに表示されます。",
+  "{{count}} private": "{{count}} 件は非公開"
 }

@@ -21239,5 +21239,13 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "{{name}}'s memory": "Memoria de {{name}}",
+  "Search what it remembers": "Busca en lo que recuerda",
+  "Often comes up with": "Suele aparecer con",
+  "Latest {{shown}} of {{count}} memories": "Últimos {{shown}} de {{count}} recuerdos",
+  "{{name}} doesn't remember anything about that.": "{{name}} no recuerda nada sobre eso.",
+  "Only recent memories were searched.": "Solo se buscó en los recuerdos recientes.",
+  "What you tell {{name}} from now on shows up here.": "Lo que le cuentes a {{name}} a partir de ahora aparecerá aquí.",
+  "{{count}} private": "{{count}} privados"
 }

@@ -21239,5 +21239,13 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "{{name}}'s memory": "{{name}}의 기억",
+  "Search what it remembers": "기억하는 내용 검색",
+  "Often comes up with": "자주 함께 나오는 주제",
+  "Latest {{shown}} of {{count}} memories": "기억 {{count}}개 중 최근 {{shown}}개",
+  "{{name}} doesn't remember anything about that.": "{{name}}은(는) 그에 대해 기억하는 것이 없습니다.",
+  "Only recent memories were searched.": "최근 기억만 검색했습니다.",
+  "What you tell {{name}} from now on shows up here.": "이제부터 {{name}}에게 말하는 내용이 여기에 표시됩니다.",
+  "{{count}} private": "비공개 {{count}}개"
 }

@@ -1,0 +1,296 @@
+.agent-memory-row {
+  display: grid;
+  grid-template-columns: var(--context-icon-column, 22px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--context-row-padding, 6px 10px);
+  border-radius: var(--context-row-radius, 10px);
+  color: var(--app-muted);
+  text-align: left;
+}
+.agent-memory-row:hover {
+  background: var(--context-row-hover, var(--app-control-hover));
+}
+.agent-memory-row:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+.agent-memory-row > svg:first-child {
+  justify-self: center;
+}
+.agent-memory-row__copy {
+  display: grid;
+  min-width: 0;
+}
+.agent-memory-row strong {
+  color: var(--app-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.agent-memory-row small {
+  overflow: hidden;
+  min-height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-memory {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  color: var(--app-ink);
+  font-size: 14px;
+}
+.agent-memory :is(button, input, summary):focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+.agent-memory__header {
+  display: flex;
+  flex: none;
+  min-height: 56px;
+  align-items: center;
+  padding: 0 10px 0 8px;
+}
+.agent-memory__header h2 {
+  overflow: hidden;
+  flex: 1;
+  margin: 0 8px 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-memory__icon-button {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--app-muted);
+}
+.agent-memory__columns {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.agent-memory__main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 4px 16px 16px;
+}
+.agent-memory__search {
+  display: flex;
+  flex: none;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--app-raised);
+  color: var(--app-muted);
+}
+.agent-memory__search:focus-within {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+.agent-memory__search input {
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 14px;
+}
+.agent-memory .agent-memory__search input:focus-visible {
+  outline: none;
+}
+.agent-memory__search input::placeholder {
+  color: var(--app-muted);
+  opacity: 1;
+}
+.agent-memory__cloud {
+  position: relative;
+  overflow: hidden;
+  min-height: 300px;
+  max-height: 640px;
+  flex: 1;
+  margin: 10px 0;
+}
+.agent-memory__bubble {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 50%;
+  background: color-mix(
+    in oklab,
+    var(--agent-memory-color) var(--agent-memory-tint),
+    var(--app-surface)
+  );
+  color: var(--app-ink);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+.agent-memory__bubble:hover {
+  background: color-mix(
+    in oklab,
+    var(--agent-memory-color) calc(var(--agent-memory-tint) + 10%),
+    var(--app-surface)
+  );
+}
+.agent-memory__bubble[aria-pressed="true"] {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.agent-memory__bubble > span {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.agent-memory__bubble > small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.agent-memory__note {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.agent-memory > .agent-memory__note,
+.agent-memory__topic > .agent-memory__note,
+.agent-memory__results > .agent-memory__note {
+  padding: 24px 16px;
+}
+.agent-memory__note button {
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--app-ink);
+  text-decoration: underline;
+}
+.agent-memory__empty {
+  display: grid;
+  gap: 6px;
+  margin: auto;
+  padding: 24px 32px 96px;
+  text-align: center;
+}
+.agent-memory__empty p {
+  margin: 0;
+  color: var(--app-muted);
+}
+.agent-memory__results,
+.agent-memory__topic {
+  min-height: 0;
+  overflow-y: auto;
+}
+.agent-memory__results {
+  flex: 1;
+  padding-top: 12px;
+}
+.agent-memory__topic {
+  min-width: 0;
+  flex: 1;
+  padding: 0 16px 24px;
+}
+.agent-memory.is-split .agent-memory__topic {
+  flex: 0 0 400px;
+  padding-top: 4px;
+  border-left: 1px solid var(--app-line);
+}
+.agent-memory__topic h3 {
+  margin: 8px 0 2px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.agent-memory__topic h4 {
+  margin: 20px 0 8px;
+  color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.agent-memory__meta {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.agent-memory__description {
+  margin: 10px 0 0;
+  line-height: 1.5;
+}
+.agent-memory__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-memory__chips button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: color-mix(
+    in oklab,
+    var(--agent-memory-color) 16%,
+    var(--app-surface)
+  );
+  font-size: 13px;
+}
+.agent-memory__items {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-memory__items li + li {
+  border-top: 1px solid var(--app-line);
+}
+.agent-memory__items summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.agent-memory__items summary::-webkit-details-marker {
+  display: none;
+}
+.agent-memory__items summary > span:first-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.agent-memory__items summary > :is(svg, time, .agent-memory__private) {
+  flex: none;
+  color: var(--app-muted);
+}
+.agent-memory__items time {
+  font-size: 12px;
+}
+.agent-memory__items details[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.agent-memory__items details > p {
+  margin: 0;
+  padding: 0 0 14px;
+  color: var(--app-muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
