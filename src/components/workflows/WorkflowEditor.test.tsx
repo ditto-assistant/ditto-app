@@ -480,6 +480,40 @@ describe("describing a workflow", () => {
     unregister()
   })
 
+  it("saves no draft for a name only the plan filled in when the draft is refused", async () => {
+    const steps = deferred<{ err: Error }>()
+    state.brief.mockResolvedValueOnce(
+      planReply({ name: "Lighthouse haiku", task: "Write a haiku." })
+    )
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "A haiku")
+    await waitFor(() => expect(state.synthesize).toHaveBeenCalledOnce())
+    expect(screen.getByDisplayValue("Lighthouse haiku")).toBeInTheDocument()
+    // Longer than autosave waits.
+    await new Promise((done) => setTimeout(done, 1000))
+    steps.resolve({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    await screen.findByText(/You're out of credits/)
+    expect(screen.queryByDisplayValue("Lighthouse haiku")).toBeNull()
+    await new Promise((done) => setTimeout(done, 1000))
+    expect(state.create).not.toHaveBeenCalled()
+    expect(screen.queryByText("Draft saved.")).toBeNull()
+
+    // A name the person types is still saved.
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "My haiku" },
+    })
+    flush()
+    await waitFor(() => expect(state.create).toHaveBeenCalledOnce(), {
+      timeout: 2000,
+    })
+    expect(state.create.mock.calls[0][1]).toMatchObject({ name: "My haiku" })
+  })
+
   it("says what is missing instead of drafting, and keeps the request to reword", async () => {
     state.synthesize.mockResolvedValueOnce(
       draftReply({

@@ -656,6 +656,9 @@ export const WorkflowEditor: Component<{
   const [changedBlock, setChangedBlock] = createSignal<string | null>(null)
   // A saved workflow Ditto has changed here, not yet saved.
   const [unsaved, setUnsaved] = createSignal(false)
+  // The name a plan put in while its steps are still being written: nothing
+  // the person typed, and taken back if there is no draft.
+  let plannedName: { filled: string; before: string } | undefined
   const generate = () => runGenerate()
   // `edit` is a change made on the outline instead of typed in the box: a
   // described change to one part, or words typed straight into one.
@@ -790,10 +793,12 @@ export const WorkflowEditor: Component<{
                 s.runMode = "cron"
               })
             }
-            if (brief.name && !f.name.trim())
+            if (brief.name && !f.name.trim()) {
+              plannedName = { filled: brief.name.trim(), before: name.trim() }
               set((s) => {
                 s.name = brief.name!
               })
+            }
             const before = { cronExpr, runMode, name }
             const after = {
               cronExpr:
@@ -1014,6 +1019,7 @@ export const WorkflowEditor: Component<{
           setPlan(null)
           undoPlanFill?.()
         }
+        plannedName = undefined
       }
     }
   }
@@ -1830,11 +1836,23 @@ export const WorkflowEditor: Component<{
   // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
   // draft pattern; `defer` skips the initial run so an untouched form never
   // creates an empty draft.
+  // Nor does one the person has not changed: a name the plan filled in is not
+  // theirs, and goes again when the draft is refused, fails or is stopped.
   if (!isEdit()) {
+    const untouched = JSON.stringify(untrack(recipeSpec))
+    const nothingToKeep = (spec: RecipeWriteSpec) =>
+      !draft.draftId() &&
+      !draft.pending() &&
+      JSON.stringify(
+        plannedName && spec.name === plannedName.filled
+          ? { ...spec, name: plannedName.before }
+          : spec
+      ) === untouched
     createEffect(
       () => recipeSpec(),
       (spec) => {
-        if (spec && user()?.uid === editorUserID) draft.autosave(spec)
+        if (spec && user()?.uid === editorUserID && !nothingToKeep(spec))
+          draft.autosave(spec)
       },
       { defer: true }
     )
