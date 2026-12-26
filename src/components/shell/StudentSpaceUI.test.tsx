@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
+  focusMainInput: vi.fn(),
+  focusOnSwitch: false,
   openNewChat: vi.fn(),
   openSettings: vi.fn(),
   openSidebar: vi.fn(),
@@ -132,8 +134,12 @@ vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => false,
 }))
 
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => false,
+  useFeature: (flag: string) => () =>
+    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
 
@@ -254,6 +260,8 @@ describe("Student Space UI and private thread routing", () => {
     mocks.readSessions = undefined
     mocks.threadsPending = false
     mocks.openAgentContextMenu.mockReset()
+    mocks.focusMainInput.mockReset()
+    mocks.focusOnSwitch = false
     mocks.openFiles.mockReset()
     mocks.openPrimary.mockReset()
     mocks.openThread.mockReset()
@@ -350,6 +358,8 @@ describe("Student Space UI and private thread routing", () => {
   )
 
   it("replaces Code with Lessons on StudioRail and opens the student private thread on agent click", async () => {
+    mocks.focusOnSwitch = true
+    mocks.activeThreadId = "another-thread"
     mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
 
     render(() => (
@@ -394,10 +404,13 @@ describe("Student Space UI and private thread routing", () => {
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["chatAgentThreads", "coach-agent-1"],
     })
+    expect(mocks.focusMainInput).toHaveBeenCalledOnce()
     expect(mocks.openThread).not.toHaveBeenCalledWith("coach-shared-main")
   })
 
   it("surfaces errors via notifyError when student private thread creation fails on StudioRail", async () => {
+    mocks.focusOnSwitch = true
+    mocks.activeThreadId = "another-thread"
     mocks.createChatAgentThread.mockResolvedValue({
       err: new Error("network failed"),
     })
@@ -423,6 +436,7 @@ describe("Student Space UI and private thread routing", () => {
     await waitFor(() => {
       expect(mocks.notifyError).toHaveBeenCalled()
     })
+    expect(mocks.focusMainInput).not.toHaveBeenCalled()
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 

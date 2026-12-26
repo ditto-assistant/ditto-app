@@ -1,14 +1,18 @@
 import { Component, createMemo, createUniqueId, For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import {
   defaultWorkflowOutputRouting,
+  WORKFLOW_NOTIFY_ABOUT_MAX,
   type WorkflowDestKind,
+  type WorkflowNotifyPolicy,
   type WorkflowOutputRouting,
   type WorkflowOwner,
   type WorkflowWakeMode,
 } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
-import { useChatAgents } from "@/hooks/useChatAgents"
+import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { cn } from "@/lib/utils"
 import {
   fieldControl,
@@ -23,6 +27,14 @@ export interface WorkflowOwnershipFieldsProps {
   outputRouting?: WorkflowOutputRouting | null
   onChangeOwner: (owner: WorkflowOwner) => void
   onChangeRouting: (routing: WorkflowOutputRouting) => void
+  /**
+   * What applies while the routing carries no interrupt setting: a new workflow
+   * is saved as "matters", one from before the setting pushes "every" run, and
+   * a proposed update leaves whatever is saved ("keep").
+   */
+  notifyWhenUnset?: "matters" | "every" | "keep"
+  /** Drawn under the interrupt setting: what it would have done lately. */
+  notifyReplay?: JSX.Element
   compact?: boolean
   disabled?: boolean
 }
@@ -51,6 +63,8 @@ export function normalizeWorkflowRouting(
       ...(routing.wake?.when ? { when: routing.wake.when } : {}),
       allowStepOverride: routing.wake?.allowStepOverride ?? true,
     },
+    // Left out when unset: what that means depends on the workflow.
+    ...(routing.notify ? { notify: routing.notify } : {}),
   }
 }
 
@@ -103,32 +117,50 @@ export const WorkflowOwnershipFields: Component<
   const sessionInputId = createUniqueId()
   const wakeSelectId = createUniqueId()
   const overrideCheckId = createUniqueId()
+  const notifySelectId = createUniqueId()
+  const notifyAboutId = createUniqueId()
 
   // Never suspend: guard `.data` behind `isSuccess`.
   const agentsQuery = useChatAgents({ dittoAgentsOnly: true })
 
-  const isMainId = (id: string) => id === "main" || id.startsWith("main:")
   const currentOwnerId = () => {
     const raw = props.owner?.agentId?.trim() || "main"
-    return isMainId(raw) ? "main" : raw
+    return isMainAgentID(raw) ? "main" : raw
   }
   const routing = createMemo(() =>
     normalizeWorkflowRouting(props.outputRouting)
   )
 
+  const loadedAgents = () =>
+    agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
+  // A saved workflow can belong to an agent that is archived by now. The list
+  // above holds active agents only, so its name is looked up on its own.
+  const unlistedOwnerIds = createMemo(() => {
+    const id = currentOwnerId()
+    return !agentsQuery.isSuccess ||
+      id === "main" ||
+      loadedAgents().some((a) => a.id === id && a.status !== "archived")
+      ? []
+      : [id]
+  })
+  const unlistedOwnerQuery = useArtifactOwnerAgents(unlistedOwnerIds)
+
   const agentOptions = createMemo(() => {
-    const loaded = agentsQuery.isSuccess ? (agentsQuery.data?.agents ?? []) : []
-    const mainAgent = loaded.find((a) => a.kind === "main" || isMainId(a.id))
+    const loaded = loadedAgents()
+    const mainAgent = loaded.find(
+      (a) => a.kind === "main" || isMainAgentID(a.id)
+    )
     const options: Array<{ id: string; label: string }> = [
       {
         id: "main",
-        label: mainAgent?.name?.trim() || t(msg("Main Agent")),
+        label: mainAgentVisibleName(mainAgent?.name, t(msg("Ditto"))),
       },
     ]
     const seen = new Set<string>(["main"])
     const specialists = loaded
       .filter(
-        (a) => a.status !== "archived" && a.kind !== "main" && !isMainId(a.id)
+        (a) =>
+          a.status !== "archived" && a.kind !== "main" && !isMainAgentID(a.id)
       )
       .sort((a, b) => a.name.localeCompare(b.name))
     for (const agent of specialists) {
@@ -141,7 +173,10 @@ export const WorkflowOwnershipFields: Component<
     }
     const selected = currentOwnerId()
     if (selected && !seen.has(selected)) {
-      options.push({ id: selected, label: selected })
+      const owner = unlistedOwnerQuery.isSuccess
+        ? unlistedOwnerQuery.data?.find((a) => a.id === selected)
+        : undefined
+      options.push({ id: selected, label: owner?.name?.trim() || selected })
     }
     return options
   })
@@ -149,26 +184,26 @@ export const WorkflowOwnershipFields: Component<
   const updateDestinationKind = (kind: WorkflowDestKind) => {
     const cur = routing()
     props.onChangeRouting({
+      ...cur,
       destination:
         kind === "thread"
           ? { kind, sessionId: cur.destination.sessionId ?? "" }
           : { kind },
-      wake: cur.wake,
     })
   }
 
   const updateSessionId = (sessionId: string) => {
     const cur = routing()
     props.onChangeRouting({
+      ...cur,
       destination: { kind: "thread", sessionId: sessionId.trim() },
-      wake: cur.wake,
     })
   }
 
   const updateWakeMode = (mode: WorkflowWakeMode) => {
     const cur = routing()
     props.onChangeRouting({
-      destination: cur.destination,
+      ...cur,
       wake: {
         ...cur.wake,
         mode,
@@ -179,11 +214,23 @@ export const WorkflowOwnershipFields: Component<
   const updateAllowStepOverride = (allowStepOverride: boolean) => {
     const cur = routing()
     props.onChangeRouting({
-      destination: cur.destination,
+      ...cur,
       wake: {
         ...cur.wake,
         allowStepOverride,
       },
+    })
+  }
+
+  const notifyWhen = () =>
+    routing().notify?.when ?? props.notifyWhenUnset ?? "matters"
+  const updateNotify = (next: Partial<WorkflowNotifyPolicy>) => {
+    const cur = routing()
+    const when = next.when ?? cur.notify?.when ?? "matters"
+    const about = next.about ?? cur.notify?.about
+    props.onChangeRouting({
+      ...cur,
+      notify: { when, ...(about ? { about } : {}) },
     })
   }
 
@@ -322,6 +369,53 @@ export const WorkflowOwnershipFields: Component<
           </label>
         </Show>
       </Show>
+
+      <div class={fieldStack}>
+        <label for={notifySelectId} class={fieldLabel}>
+          <T>Interrupt me</T>
+        </label>
+        <select
+          id={notifySelectId}
+          data-testid="workflow-notify-select"
+          class={fieldControl}
+          value={notifyWhen()}
+          onChange={(e) => {
+            const when = e.currentTarget.value
+            if (when === "every" || when === "matters" || when === "never")
+              updateNotify({ when })
+          }}
+        >
+          <Show when={notifyWhen() === "keep"}>
+            <option value="keep">{t(msg("As it is set now"))}</option>
+          </Show>
+          <option value="matters">{t(msg("Only when it matters"))}</option>
+          <option value="every">{t(msg("Every run"))}</option>
+          <option value="never">{t(msg("Never"))}</option>
+        </select>
+        <Show when={notifyWhen() === "matters"}>
+          <label for={notifyAboutId} class="sr-only">
+            <T>What matters to you</T>
+          </label>
+          <Input
+            id={notifyAboutId}
+            data-testid="workflow-notify-about-input"
+            value={routing().notify?.about ?? ""}
+            maxlength={WORKFLOW_NOTIFY_ABOUT_MAX}
+            onInput={(e) => updateNotify({ about: e.currentTarget.value })}
+            placeholder={t(
+              msg("What matters? For example: a flight under $400 (optional)")
+            )}
+          />
+        </Show>
+        <p class={helperText}>
+          <T>
+            For runs that start on their own. Every run is still in your
+            notifications, and failures, questions and approvals always reach
+            you.
+          </T>
+        </p>
+        {props.notifyReplay}
+      </div>
 
       <p class={helperText}>
         <T>

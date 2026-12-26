@@ -411,55 +411,73 @@ function LibraryActiveFilters(props: { searchField: SearchField }) {
   )
 }
 
+const AppTemplateDialog = lazy(() => import("./AppTemplateDialog"))
+
 function LibraryNewMenu() {
   const t = useT()
   const directory = useFilesDirectory()
+  const [templatesOpen, setTemplatesOpen] = createSignal(false)
   return (
-    <DropdownMenu placement="bottom-end">
-      <DropdownMenuTrigger
-        class="library-new"
-        aria-label={t(msg("New"))}
-        disabled={directory.createPending()}
-      >
-        <BrandIcon name="plus" />
-        <span>{t(msg("New"))}</span>
-        <BrandIcon name="down" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="library-menu portal-scope">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel class="library-menu-label">
-            {t(msg("Create new"))}
-          </DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => void directory.createDocument()}>
-            <span class="library-menu-glyph is-document">
-              <BrandIcon name="file-doc" />
+    <>
+      <DropdownMenu placement="bottom-end">
+        <DropdownMenuTrigger
+          class="library-new"
+          aria-label={t(msg("New"))}
+          disabled={directory.createPending()}
+        >
+          <BrandIcon name="plus" />
+          <span>{t(msg("New"))}</span>
+          <BrandIcon name="down" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="library-menu portal-scope">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel class="library-menu-label">
+              {t(msg("Create new"))}
+            </DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => void directory.createDocument()}>
+              <span class="library-menu-glyph is-document">
+                <BrandIcon name="file-doc" />
+              </span>
+              <span>{t(msg("Document"))}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void directory.createDocument("spreadsheet")}
+            >
+              <span class="library-menu-glyph is-document">
+                <BrandIcon name="file-doc" />
+              </span>
+              <span>{t(msg("Spreadsheet"))}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTemplatesOpen(true)}>
+              <span class="library-menu-glyph is-app">
+                <BrandIcon name="grid" />
+              </span>
+              <span>{t(msg("App from template"))}</span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={directory.openUploadPicker}>
+            <span class="library-menu-glyph">
+              <BrandIcon name="paperclip" />
             </span>
-            <span>{t(msg("Document"))}</span>
+            <span>{t(msg("Upload files"))}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => void directory.createDocument("spreadsheet")}
-          >
-            <span class="library-menu-glyph is-document">
-              <BrandIcon name="file-doc" />
+          <DropdownMenuItem onSelect={() => requestSettings("apps")}>
+            <span class="library-menu-glyph is-logo">
+              <DriveLogo size={16} aria-hidden="true" />
             </span>
-            <span>{t(msg("Spreadsheet"))}</span>
+            <span>{t(msg("Connect an app"))}</span>
           </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={directory.openUploadPicker}>
-          <span class="library-menu-glyph">
-            <BrandIcon name="paperclip" />
-          </span>
-          <span>{t(msg("Upload files"))}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => requestSettings("apps")}>
-          <span class="library-menu-glyph is-logo">
-            <DriveLogo size={16} aria-hidden="true" />
-          </span>
-          <span>{t(msg("Connect an app"))}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Mounted only while open: its code and template list load when someone
+        asks for them, not with every Library. */}
+      <Show when={templatesOpen()}>
+        <Loading>
+          <AppTemplateDialog open onOpenChange={setTemplatesOpen} />
+        </Loading>
+      </Show>
+    </>
   )
 }
 

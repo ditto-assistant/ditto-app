@@ -26,7 +26,7 @@ import {
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
-import { APP_LABELS } from "@/components/shell/agentPane"
+import { APP_LABELS, sidebarDrill } from "@/components/shell/agentPane"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -567,6 +567,10 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const trigger =
+      "currentTarget" in event ? event.currentTarget : event.returnFocusTo
+    const sidebar =
+      trigger instanceof Element ? trigger.closest(".bot-sidebar") : null
     const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
@@ -751,6 +755,19 @@ export function useSidebarContextMenus() {
               label: t(msg("All chats")),
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
+              keyboardFocusTarget: () => {
+                const current = sidebarDrill()
+                if (
+                  !sidebar?.isConnected ||
+                  sidebar.closest("[hidden], [inert]") ||
+                  current?.kind !== "agent" ||
+                  current.agent.id !== agent.id
+                )
+                  return
+                return sidebar.querySelector<HTMLButtonElement>(
+                  ".bot-threads__back"
+                )
+              },
             },
           ]
         : []),

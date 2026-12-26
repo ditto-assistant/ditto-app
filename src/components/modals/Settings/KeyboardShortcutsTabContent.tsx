@@ -166,7 +166,15 @@ const KeyboardShortcutsTabContent: Component = () => {
 
   const resetShortcut = (action: KeyboardShortcutAction) => {
     if (editingAction() === action) recorder.cancelRecording()
-    resetKeyboardShortcut(action)
+    const conflict = resetKeyboardShortcut(action)
+    if (conflict) {
+      toast.error(
+        t(msg("Already used by {{label}}. Try another."), {
+          label: t(shortcutCopy[conflict.id][0]),
+        })
+      )
+      return
+    }
     toast.success(t(msg("Shortcut restored to its default")))
   }
 

@@ -104,9 +104,14 @@ function rememberDurableId(key: string, id: string): void {
   }
 }
 
-function coalesceKey(ue: UserFacingError, where: string | undefined): string {
-  return ue.referenceId
-    ? `ref:${ue.referenceId}`
+function coalesceKey(
+  ue: UserFacingError,
+  where: string | undefined,
+  occurrence?: string
+): string {
+  if (ue.referenceId) return `ref:${ue.referenceId}`
+  return occurrence
+    ? `occurrence:${occurrence}`
     : `local:${ue.title}|${ue.code ?? ""}|${where ?? ""}`
 }
 
@@ -162,6 +167,11 @@ export function fileErrorNotification(
   context: {
     where?: string
     id?: string
+    /**
+     * Names this one failure when it has no reference, so a second failure
+     * with the same copy is not taken for a re-raise of the first.
+     */
+    occurrence?: string
     retention?: "transient" | "history"
     runtime?: NotificationRuntime
     actions?: { id: string; label: string; role: "primary" | "secondary" }[]
@@ -170,7 +180,7 @@ export function fileErrorNotification(
   try {
     const now = Date.now()
     const retention = context.retention ?? "history"
-    const key = coalesceKey(ue, context.where)
+    const key = coalesceKey(ue, context.where, context.occurrence)
     const localId = context.id ? `err:${context.id}` : `err:${key}`
     if (retention === "transient" && hasLiveDurableEntry(key, localId)) {
       return

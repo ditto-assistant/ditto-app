@@ -47,6 +47,7 @@ import {
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
+  hasClearableNotifications,
   isNotificationActionPending,
   isNotificationPending,
   isNotificationUnread,
@@ -59,6 +60,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  othersInGroup,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -77,6 +79,7 @@ import { NotificationPreview } from "./NotificationPreview"
 import { PanelDivider } from "@/components/shell/PanelDivider"
 import { notificationsDock } from "@/lib/notificationsDock"
 import {
+  clearInboxNotifications,
   dismissInboxNotification,
   forgetOlderNotifications,
   hasOlderNotifications,
@@ -278,6 +281,7 @@ const requestTime = new Intl.DateTimeFormat(undefined, {
 function closedWorkflowRequest(entry: Notification): boolean {
   return (
     entry.serverKind === "workflow_needs_you" &&
+    !entry.workflowFailed &&
     (entry.done === true || entry.actionable === false)
   )
 }
@@ -1075,16 +1079,30 @@ export const NotificationList: Component<{
                         {t(msg("Needs you"))}
                       </span>
                     </Show>
-                    <Show when={entry().done || entry().actionable === false}>
+                    <Show
+                      when={
+                        entry().done ||
+                        (entry().actionable === false &&
+                          !entry().workflowFailed)
+                      }
+                    >
                       <span>{t(msg("No action needed"))}</span>
+                    </Show>
+                    <Show when={othersInGroup(entry().id) > 0}>
+                      <span>
+                        {t(msg("{{count}} more"), {
+                          count: othersInGroup(entry().id),
+                        })}
+                      </span>
                     </Show>
                     <time
                       class="notification-time"
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {entry().serverKind === "workflow_needs_you" ||
-                      entry().serverKind === "workflow_run_finished"
+                      {!entry().groupKey &&
+                      (entry().serverKind === "workflow_needs_you" ||
+                        entry().serverKind === "workflow_run_finished")
                         ? requestTime.format(entry().timestamp)
                         : timeAgo(entry().timestamp)}
                     </time>
@@ -1411,8 +1429,34 @@ export const NotificationsPopover: Component<{
             onDismiss={dismissInboxNotification}
           />
         </Loading>
+        <Show when={hasClearableNotifications()}>
+          <footer class="notifications-footer">
+            <ClearAllButton focusAfter={() => panelRef ?? null} />
+          </footer>
+        </Show>
       </Show>
     </section>
+  )
+}
+
+/** Clearing removes this button, so keyboard focus moves to the list. */
+const ClearAllButton: Component<{ focusAfter: () => HTMLElement | null }> = (
+  props
+) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      class="notifications-view-all"
+      onClick={() => {
+        clearInboxNotifications(t)
+        scheduleRestoreFocusIfDropped(props.focusAfter, {
+          preventScroll: true,
+        })
+      }}
+    >
+      {t(msg("Clear all"))}
+    </button>
   )
 }
 
@@ -1544,14 +1588,21 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             count: needsYouList().length,
           })}
         </span>
-        <button
-          type="button"
-          class="notifications-view-all"
-          disabled={!unreadNotificationCount()}
-          onClick={() => markAllNotificationsSeen()}
-        >
-          {t(msg("Mark all read"))}
-        </button>
+        <div class="notifications-header-actions">
+          <button
+            type="button"
+            class="notifications-view-all"
+            disabled={!unreadNotificationCount()}
+            onClick={() => markAllNotificationsSeen()}
+          >
+            {t(msg("Mark all read"))}
+          </button>
+          <Show when={tab() === "all" && hasClearableNotifications()}>
+            <ClearAllButton
+              focusAfter={() => document.getElementById("notifications-panel")}
+            />
+          </Show>
+        </div>
       </div>
       <div
         id="notifications-panel"

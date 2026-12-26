@@ -26,6 +26,7 @@ import { TestRouter } from "@/test/renderWithRouter"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
 import { rememberFilePreviewReturnFocusOrigin } from "./filePreviewFocusReturn"
 import type { FilePreviewTarget } from "./FilesDirectory"
@@ -47,6 +48,7 @@ const artifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  submitPairFeedback: vi.fn(),
   pdfMounts: 0,
   lastPdfProps: null as Record<string, unknown> | null,
   rename: vi.fn(),
@@ -94,6 +96,10 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isError: false as boolean | undefined,
   },
+  watchApp:
+    vi.fn<
+      (serviceUrl: string, onUrl: (url: string | null) => void) => () => void
+    >(),
   readAccessor: vi.fn<
     () => {
       data: unknown
@@ -144,6 +150,10 @@ vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   mintAgentArtifactStreamToken: mocks.mintStreamToken,
 }))
 
+vi.mock("@/api/pairFeedback", () => ({
+  submitPairFeedback: mocks.submitPairFeedback,
+  deletePairFeedback: vi.fn(),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [] }),
 }))
@@ -241,7 +251,15 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
 
+vi.mock("@/api/deployedApps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/deployedApps")>()),
+  getDeployedAppAccess: () => new Promise(() => {}),
+}))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deployedAppUrl")>()),
+  watchDeployedAppUrl: mocks.watchApp,
+}))
 
 // Details fields render normally; subject extraction is unrelated network work.
 vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
@@ -467,6 +485,8 @@ describe("FilePreview", () => {
     })
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.watchApp.mockReset()
+    mocks.watchApp.mockReturnValue(() => {})
     mocks.canAdministerAccessor.mockReset()
     mocks.canAdministerAccessor.mockReturnValue(true)
     mocks.activeGraphAccessor.mockReset()
@@ -2280,6 +2300,141 @@ describe("FilePreview", () => {
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
 
+  describe("live app", () => {
+    const liveApp = {
+      ...artifact,
+      title: "Dashboard",
+      path: "apps/dashboard/index.html",
+      artifactType: "code",
+      fileType: "html",
+      contentType: "text/html",
+      content: "",
+      metadata: { serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app" },
+    } as AgentArtifact
+
+    const showLiveApp = () => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: liveApp, content: "", revision: 3 },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: liveApp,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+    }
+
+    it("waits for the resolved address instead of loading the stored URL", async () => {
+      showLiveApp()
+      expect(await screen.findByText("Opening the live app…")).toBeVisible()
+      expect(mocks.watchApp).toHaveBeenCalledWith(
+        "https://ditto-app-0123456789ab-uc.a.run.app/",
+        expect.any(Function)
+      )
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("does not resolve the address when stored HTML renders instead", async () => {
+      const html = "<!doctype html><title>Dashboard</title><p>stored</p>"
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, content: html },
+          content: html,
+          revision: 3,
+        },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: { ...liveApp, content: html },
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await waitFor(() =>
+        expect(document.querySelector("iframe.html-preview")).not.toBeNull()
+      )
+      // Resolving can open a space session; nothing here would load it.
+      expect(mocks.watchApp).not.toHaveBeenCalled()
+    })
+
+    it("shows the live app bar above a deployed project's files only", async () => {
+      const metadata = { ...liveApp.metadata, projectDir: "apps/dashboard" }
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, metadata },
+          content: "",
+          revision: 3,
+        },
+      }
+      const target = {
+        artifactId: liveApp.id,
+        agentId: liveApp.agentId,
+        artifact: liveApp,
+      }
+      const first = render(() => (
+        <FilePreview target={target} onBack={vi.fn()} />
+      ))
+      expect(
+        await screen.findByRole("group", { name: "Live app" })
+      ).toBeVisible()
+      first.unmount()
+      // Metadata is editable: another site's address gets no bar.
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: {
+            ...liveApp,
+            metadata: {
+              ...metadata,
+              serviceUrl: "https://example.com/ditto-app-0123456789ab",
+            },
+          },
+          content: "",
+          revision: 3,
+        },
+      }
+      render(() => <FilePreview target={target} onBack={vi.fn()} />)
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).not.toBeNull()
+      )
+      expect(screen.queryByRole("group", { name: "Live app" })).toBeNull()
+    })
+
+    it("explains a Space app the caller may not open", async () => {
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(null)
+        return () => {}
+      })
+      showLiveApp()
+      expect(
+        await screen.findByText("This app is private to its Space.")
+      ).toBeVisible()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("loads the resolved session address", async () => {
+      const session = "https://apps.heyditto.ai/s/session-1/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      showLiveApp()
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).toHaveAttribute("src", session)
+      )
+    })
+  })
+
   it("hydrates ditto artifact image embeds through the active graph", async () => {
     const imageId = "22222222-2222-4222-8222-222222222222"
     mocks.read = {
@@ -2903,6 +3058,15 @@ describe("FilePreview", () => {
     const sandboxTokens = (frame: Element) =>
       (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
 
+    // A service URL loads whatever watchDeployedAppUrl resolves (DITTO-818):
+    // the URL itself for a public app or one that is not a Ditto deployment.
+    beforeEach(() => {
+      mocks.watchApp.mockImplementation((url, onUrl) => {
+        onUrl(url)
+        return () => {}
+      })
+    })
+
     it("renders stored HTML without the app's origin", async () => {
       const frame = await showHtmlFile(
         htmlFile("", "<script>void parent.localStorage.length</script>")
@@ -2975,6 +3139,26 @@ describe("FilePreview", () => {
         expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
       }
     )
+
+    it("keeps a Space-only app's session URL off the API's origin", async () => {
+      const session =
+        new URL(getAPIBaseURL()).origin +
+        "/api/v2/apps/ditto-app-0123456789ab/~s." +
+        "a".repeat(64) +
+        "/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", {
+          serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app/",
+        })
+      )
+      expect(frame).toHaveAttribute("src", session)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
 
     it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
       const live = "https://ditto-app-0123456789ab-uc.a.run.app/"
@@ -3249,6 +3433,64 @@ describe("FilePreview", () => {
         await fireEvent.click(item!)
         expect(mocks.viewMemory).toHaveBeenCalledWith("pair-origin")
       }
+    }
+  )
+  it.each([
+    ["image_generation", true],
+    ["attachment", false],
+  ])(
+    "offers Report image only for a generated image: %s",
+    async (artifactType, offered) => {
+      mocks.submitPairFeedback.mockResolvedValue({ ok: { success: true } })
+      const image = {
+        ...artifact,
+        artifactType,
+        fileType: "png",
+        contentType: "image/png",
+        path: "generated-images/bird.png",
+        previewURL: "https://storage.example/bird.png",
+        sourcePairID: "pair-image",
+        editable: false,
+      }
+      mocks.read.data = { artifact: image, content: "", revision: 3 }
+      const onBack = renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: /^More file actions for/,
+      })
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const item = screen.queryByRole("menuitem", { name: "Report image" })
+      if (!offered) {
+        expect(item).not.toBeInTheDocument()
+        return
+      }
+      await fireEvent.click(item!)
+      const dialog = await screen.findByRole("dialog", { name: "Report image" })
+
+      // Back (Escape) leaves the report, never the preview under it.
+      await fireEvent.keyDown(document, { key: "Escape" })
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(onBack).not.toHaveBeenCalled()
+
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Report image" })
+      )
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Harmful" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Submit report" })
+      )
+      await waitFor(() =>
+        expect(mocks.submitPairFeedback).toHaveBeenCalledExactlyOnceWith({
+          pairId: "pair-image",
+          kgId: "",
+          feedbackType: "dislike",
+          comment: `[FLAG] Reason: harmful\nDetails: Generated image: generated-images/bird.png (artifact ${image.id}, agent ${image.agentId})`,
+        })
+      )
     }
   )
   it("does not apply an old save after leaving and returning to the same scope", async () => {

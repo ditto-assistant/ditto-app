@@ -32,6 +32,7 @@ import {
   UserRound,
   X,
 } from "lucide-solid"
+import AgentMemoryRow from "@/components/memories/agentMemory/AgentMemoryRow"
 import { AgentPanelWorkflows } from "@/components/workflows/AgentPanelWorkflows"
 import { useShellNavigation } from "./ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -171,6 +172,8 @@ export default function ChatContactsSidebar(props: {
   detailsPresentation?: "nested" | "surface"
   onOpenDetails?: (contactId: string) => void
   embeddedDetails?: boolean
+  /** Opens an agent's memory in the panel these details are embedded in. */
+  onOpenAgentMemory?: (agent: ChatAgent) => void
   contextContent?: JSX.Element
   contextFooter?: JSX.Element
   onCloseDetails?: () => void
@@ -1142,6 +1145,12 @@ export default function ChatContactsSidebar(props: {
       ? current
       : "chats"
   }
+  /** Only an agent the person made has memories of its own. */
+  const memoryAgent = (): ChatAgent | undefined => {
+    const contact = selectedContact()
+    const agent = contact && agentFor(contact)
+    return agent?.kind === "chat" ? agent : undefined
+  }
   const embeddedResourceTabs = (contact: ChatContact) => {
     const base = CONTACT_TABS.filter(
       (tab) => tab.id === "files" || tab.id === "images"
@@ -1212,6 +1221,14 @@ export default function ChatContactsSidebar(props: {
           <div class="chat-contact-detail is-embedded">
             <Show when={selectedContact()}>
               {(contact) => <ContactProfile contact={contact()} />}
+            </Show>
+            <Show when={props.onOpenAgentMemory && memoryAgent()}>
+              {(agent) => (
+                <AgentMemoryRow
+                  agentId={agent().id}
+                  onOpen={() => props.onOpenAgentMemory?.(agent())}
+                />
+              )}
             </Show>
             <div class="contact-context-slot">{props.contextContent}</div>
             <Show when={selectedContact()}>

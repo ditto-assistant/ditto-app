@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See which model answered",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Auto’s model visible on replies",
+          "description": "When you use Auto, the reply’s action row now keeps the name of the model that answered in view, so you can see it without opening the more-actions menu."
+        }
+      ]
+    }
+  ]
+}

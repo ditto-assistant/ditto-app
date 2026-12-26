@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   AlertTriangle,
   Check,
@@ -381,6 +382,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
   }
 
+  useWaiting(() => local() === "pending")
   const canCollapse = createMemo(() => local() === "cancelled")
   const collapse = createApprovalCollapse(
     canCollapse,

@@ -372,6 +372,7 @@ function patchCardStateIntoQueryCaches(
         registerGenUIAnswer(state.cardId, {
           label: state.answer.actionLabel ?? "",
           response: state.answer.response,
+          actionId: state.answer.actionId,
         })
         clearGenUIDraft(state.cardId)
       }
