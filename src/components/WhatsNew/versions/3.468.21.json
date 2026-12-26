@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after pinning an agent",
+          "description": "After you pin or unpin an agent from its context menu, keyboard focus now stays with that agent, even when the menu trigger moves or disappears."
+        }
+      ]
+    }
+  ]
+}

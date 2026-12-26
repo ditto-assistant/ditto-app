@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get help when a workflow run needs credits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add credits when a run can’t start",
+          "description": "When your balance is empty, Ditto now offers a direct way to add credits from the run details and chat card, and tells you why the run couldn’t start."
+        }
+      ]
+    }
+  ]
+}
