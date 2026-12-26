@@ -269,7 +269,8 @@ export function followAppHistory(event: MouseEvent, provider: string): void {
   )
     return
   const home = button.closest(".is-mobile-home")
-  const pane = home ?? button.closest(".bot-sidebar")
+  // The collapsed rail unmounts on expansion. Its sidebar owns both views.
+  const pane = home ?? button.closest(".bot-sidebar, .studio-sidebar")
   if (!pane) return
   const opener = home?.querySelector(
     button.closest(".mobile-home-search")

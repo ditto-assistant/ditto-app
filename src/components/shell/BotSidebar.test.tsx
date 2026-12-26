@@ -2168,35 +2168,59 @@ describe("BotSidebar", () => {
     flush()
   }
 
+  function renderCollapsedSidebar(inert = false) {
+    const [collapsed, setCollapsed] = createSignal(true)
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ContextMenuProvider>
+          <ShellNavigationContext
+            value={{
+              openSidebar: () => setCollapsed(false),
+              sidebarOpen: () => !collapsed(),
+              openQuickSearch: vi.fn(),
+            }}
+          >
+            <div class="studio-sidebar is-paned">
+              <section hidden={collapsed()} inert={collapsed() || inert}>
+                <BotSidebar />
+              </section>
+              <Show when={collapsed()}>
+                <StudioRail account={null} settingsNav={() => null} />
+              </Show>
+            </div>
+          </ShellNavigationContext>
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+  }
+
+  it.each(["keyboard", "pointer"])(
+    "follows app history from the collapsed rail and back (%s)",
+    async (scenario) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      renderCollapsedSidebar()
+      const tile = () => screen.getByRole("button", { name: /^Telegram/ })
+      tile().focus()
+      fireEvent.click(tile(), { detail: scenario === "keyboard" ? 0 : 1 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (scenario === "pointer") {
+        expect(back).not.toHaveFocus()
+        return
+      }
+      expect(back).toHaveFocus()
+      fireEvent.click(back, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(tile()).toHaveFocus()
+    }
+  )
+
   it.each(["keyboard", "inert", "pointer"])(
     "follows All chats from the collapsed rail into its own expanded pane (%s)",
     async (scenario) => {
-      const [collapsed, setCollapsed] = createSignal(true)
-      render(() => (
-        <QueryClientProvider client={new QueryClient()}>
-          <ContextMenuProvider>
-            <ShellNavigationContext
-              value={{
-                openSidebar: () => setCollapsed(false),
-                sidebarOpen: () => !collapsed(),
-                openQuickSearch: vi.fn(),
-              }}
-            >
-              <div class="studio-sidebar is-paned">
-                <section
-                  hidden={collapsed()}
-                  inert={collapsed() || scenario === "inert"}
-                >
-                  <BotSidebar />
-                </section>
-                <Show when={collapsed()}>
-                  <StudioRail account={null} settingsNav={() => null} />
-                </Show>
-              </div>
-            </ShellNavigationContext>
-          </ContextMenuProvider>
-        </QueryClientProvider>
-      ))
+      renderCollapsedSidebar(scenario === "inert")
       const ops = screen.getByRole("button", { name: "Ops agent" })
       ops.focus()
       fireEvent.contextMenu(ops)

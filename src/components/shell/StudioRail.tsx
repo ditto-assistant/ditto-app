@@ -65,6 +65,7 @@ import { useShellNavigation } from "./ShellNavigationContext"
 import {
   agentAvatarMood,
   APP_LABELS,
+  followAppHistory,
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
@@ -609,7 +610,11 @@ function RailAgents(props: {
                     label={APP_LABELS[app().provider] ?? app().provider}
                     current={activeApp() === app().provider}
                     badge={unreadBadge(app().unread ?? 0)}
-                    onClick={() => openApp(app().provider)}
+                    onClick={(event) => {
+                      const provider = app().provider
+                      followAppHistory(event, provider)
+                      openApp(provider)
+                    }}
                     onContextMenu={(event) =>
                       contextMenus.openAppContextMenu(event, app(), {
                         onOpen: () => openApp(app().provider),
