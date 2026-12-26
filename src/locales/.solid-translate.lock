@@ -85601,6 +85601,42 @@
     "Use a file’s row menu in the Library to rename or delete documents, images, and other files. Deleting uses the same confirmation and Space Trash behavior as deleting from an open file.": {
       "hash": "e5bb2870310b417e",
       "source": "Use a file’s row menu in the Library to rename or delete documents, images, and other files. Deleting uses the same confirmation and Space Trash behavior as deleting from an open file."
+    },
+    "After you rename an image, its new name now appears in the viewer as well as in the Library list.": {
+      "source": "After you rename an image, its new name now appears in the viewer as well as in the Library list.",
+      "hash": "574650600597f180"
+    },
+    "Keep sharing separate from saving agent changes": {
+      "source": "Keep sharing separate from saving agent changes",
+      "hash": "437ac8cd3fb5a5f6"
+    },
+    "See renamed images clearly": {
+      "source": "See renamed images clearly",
+      "hash": "70506956c74d0023"
+    },
+    "Share agents without losing your edits": {
+      "source": "Share agents without losing your edits",
+      "hash": "e6d0ccb017398fd7"
+    },
+    "Sharing an agent no longer submits the agent editor. You can also confirm a recipient in the sharing field without accidentally submitting your edits.": {
+      "source": "Sharing an agent no longer submits the agent editor. You can also confirm a recipient in the sharing field without accidentally submitting your edits.",
+      "hash": "f3169a2281e21091"
+    },
+    "Show the updated name in the image viewer": {
+      "source": "Show the updated name in the image viewer",
+      "hash": "58ee6978e851c84c"
+    },
+    "Recognize your main agent across the Library": {
+      "hash": "6bd6ad9299394218",
+      "source": "Recognize your main agent across the Library"
+    },
+    "The Library now uses the name shown in your sidebar for the main agent in image information, file rows, and agent filters, including when you’ve given it a custom name.": {
+      "hash": "a9508f168ecaf9ef",
+      "source": "The Library now uses the name shown in your sidebar for the main agent in image information, file rows, and agent filters, including when you’ve given it a custom name."
+    },
+    "Use your agent’s name in file details": {
+      "hash": "a6ef79c4e8742de3",
+      "source": "Use your agent’s name in file details"
     }
   }
 }

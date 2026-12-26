@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize your main agent across the Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use your agent’s name in file details",
+          "description": "The Library now uses the name shown in your sidebar for the main agent in image information, file rows, and agent filters, including when you’ve given it a custom name."
+        }
+      ]
+    }
+  ]
+}
