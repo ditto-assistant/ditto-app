@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { notifyError } from "@/lib/errors"
@@ -66,7 +66,7 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "alice" }),
+    user: () => ({ uid: uid() }),
     isAuthLoading: () => false,
   }),
 }))
@@ -91,6 +91,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   }),
 }))
 
+const [uid, setUid] = createSignal("alice")
 const focusedName = () => document.activeElement?.getAttribute("aria-label")
 const press = (role: string, name: string) => {
   const control = screen.getByRole(role, { name })
@@ -112,6 +113,8 @@ const type = (field: HTMLElement, value: string) => {
 }
 
 beforeEach(async () => {
+  setUid("alice")
+  flush()
   server.fail = false
   server.gate = undefined
   server.rows = [
@@ -133,21 +136,87 @@ beforeEach(async () => {
 })
 afterEach(cleanup)
 
-it("keeps focus in the add box, so several to-dos can be typed in a row", async () => {
+const submit = (title: string) => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  type(box, title)
+  fireEvent.submit(box.closest("form")!)
+  flush()
+  return box
+}
+const holdWrites = () => {
   let release = () => {}
   server.gate = new Promise((resolve) => (release = resolve))
-  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
-  box.focus()
-  type(box, "Delta")
-  fireEvent.submit(box.closest("form")!)
-  await waitFor(() => expect(box.readOnly).toBe(true))
-  // A disabled field loses focus in a browser, though not in jsdom.
-  expect(box.disabled).toBe(false)
-  release()
-  await screen.findByText("Delta")
-  await waitFor(() => expect(box.value).toBe(""))
+  return () => release()
+}
+const added = () => server.rows.slice(3).map((row) => row.title)
+
+it("takes the next to-do while the last one saves (DITTO-4462)", async () => {
+  const release = holdWrites()
+  screen.getByLabelText("New to-do").focus()
+  const box = submit("Delta")
+  expect(box.value).toBe("")
   expect(box.readOnly).toBe(false)
+  expect(box.disabled).toBe(false)
+  // Enter again on the emptied box adds nothing.
+  fireEvent.submit(box.closest("form")!)
+  submit("Echo")
+  type(box, "Fox")
+  release()
+  await screen.findByText("Echo")
+  expect(added()).toEqual(["Delta", "Echo"])
+  expect(box.isConnected).toBe(true)
+  expect(box.value).toBe("Fox")
   expect(document.activeElement === box).toBe(true)
+})
+
+it("puts a to-do that couldn't be added back in the box", async () => {
+  server.fail = true
+  const box = submit("Delta")
+  await waitFor(() => expect(box.value).toBe("Delta"))
+  expect(screen.queryByText("Not added")).toBeNull()
+})
+
+it("keeps a failed to-do beside the one being typed", async () => {
+  const release = holdWrites()
+  server.fail = true
+  const box = submit("Delta")
+  type(box, "Echo")
+  release()
+  const retry = await screen.findByRole("button", { name: "Try again Delta" })
+  expect(box.value).toBe("Echo")
+
+  server.fail = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(added()).toEqual(["Delta"]))
+  await waitFor(() => expect(screen.queryByText("Not added")).toBeNull())
+  expect(box.value).toBe("Echo")
+  expect(document.activeElement === box).toBe(true)
+})
+
+it("removes a failed to-do that is no longer wanted", async () => {
+  const release = holdWrites()
+  server.fail = true
+  const box = submit("Delta")
+  type(box, "Echo")
+  release()
+  await screen.findByText("Not added")
+  press("button", "Remove “Delta”")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(box.value).toBe("Echo")
+  expect(added()).toEqual([])
+})
+
+it("doesn't show one account's unsent to-dos to the next", async () => {
+  const release = holdWrites()
+  server.fail = true
+  type(submit("Delta"), "Echo")
+  release()
+  await screen.findByText("Not added")
+  setUid("bob")
+  flush()
+  await screen.findByText("Alpha")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>("New to-do").value).toBe("")
 })
 
 it("moves focus from the Add button to the box", async () => {

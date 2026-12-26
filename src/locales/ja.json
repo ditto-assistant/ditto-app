@@ -12036,6 +12036,7 @@
   "Not a quote. Estimates follow your recent usage and change when it does. Months are in UTC.": "見積もりであり、確定額ではありません。最近のご利用状況に基づいており、利用状況に応じて変わります。月はUTC基準です。",
   "Not a template": "テンプレートではありません",
   "Not a valid email address": "有効なメールアドレスではありません",
+  "Not added": "未追加",
   "Not allowed": "許可されていません",
   "Not answering from Ditto? Mention Ditto in the question, or check that the connection is turned on in that chat.": "Dittoから回答されませんか？質問にDittoと記載するか、そのチャットで接続がオンになっていることを確認してください。",
   "Not authenticated": "認証されていません",
