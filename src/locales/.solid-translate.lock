@@ -84953,6 +84953,66 @@
     "Simpler email sign-up": {
       "hash": "b41b4616f2431a9c",
       "source": "Simpler email sign-up"
+    },
+    "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.": {
+      "source": "Image previews attached to a draft can now be reached with the keyboard, making it easier to review them before sending your message.",
+      "hash": "d1eebc613c986e0a"
+    },
+    "Navigate image previews with the keyboard": {
+      "source": "Navigate image previews with the keyboard",
+      "hash": "3d0f49aee6f70ca4"
+    },
+    "Reach unsent image previews by keyboard": {
+      "source": "Reach unsent image previews by keyboard",
+      "hash": "b0712da23bb55b77"
+    },
+    "Avoid duplicate keyboard shortcuts": {
+      "hash": "83ff93ea6eda742c",
+      "source": "Avoid duplicate keyboard shortcuts"
+    },
+    "Avoid submitting workflow answers mid-composition": {
+      "hash": "47350565a639d4d5",
+      "source": "Avoid submitting workflow answers mid-composition"
+    },
+    "Finish text composition before changing categories": {
+      "hash": "10fe7e7c8224dbca",
+      "source": "Finish text composition before changing categories"
+    },
+    "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again.": {
+      "hash": "17a66ad796446bb4",
+      "source": "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again."
+    },
+    "Keep edits and shortcuts reliable": {
+      "hash": "eb0a9c479fd5aab7",
+      "source": "Keep edits and shortcuts reliable"
+    },
+    "Keep report history available while it loads": {
+      "hash": "df3d7284618c4b33",
+      "source": "Keep report history available while it loads"
+    },
+    "Keep reports and keyboard input working smoothly": {
+      "hash": "330103df7621ea20",
+      "source": "Keep reports and keyboard input working smoothly"
+    },
+    "Keep task edits when you collapse a task": {
+      "hash": "8e56c00c73385e3c",
+      "source": "Keep task edits when you collapse a task"
+    },
+    "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete.": {
+      "hash": "a2a857918860d583",
+      "source": "Pressing Enter while composing an answer with an input method editor no longer submits the workflow form before the text is complete."
+    },
+    "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected.": {
+      "hash": "00e50f71dd4e2ff3",
+      "source": "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected."
+    },
+    "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it.": {
+      "hash": "3eb617e6072ff54f",
+      "source": "When you use an input method editor to enter text in the app catalog, category navigation now waits for text composition to finish instead of interrupting it."
+    },
+    "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports.": {
+      "hash": "f535de33d6e4ca41",
+      "source": "Your memory report history remains visible while a new report loads or if loading fails, so you can still review previous reports."
     }
   }
 }
