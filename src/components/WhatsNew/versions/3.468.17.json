@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Settings edits when you press Escape",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep text fields from closing Settings",
+          "description": "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place."
+        }
+      ]
+    }
+  ]
+}

@@ -85801,6 +85801,30 @@
     "Give agent names room beside sidebar actions": {
       "hash": "6c89c84c6bf7587b",
       "source": "Give agent names room beside sidebar actions"
+    },
+    "Clearer to-do editing": {
+      "source": "Clearer to-do editing",
+      "hash": "3024a7010864d057"
+    },
+    "Hear which to-do you’re editing": {
+      "source": "Hear which to-do you’re editing",
+      "hash": "4d9ac1b1608b8266"
+    },
+    "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.": {
+      "source": "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.",
+      "hash": "db5f76f724689f71"
+    },
+    "Keep Settings edits when you press Escape": {
+      "hash": "8240d6eca5678805",
+      "source": "Keep Settings edits when you press Escape"
+    },
+    "Keep text fields from closing Settings": {
+      "hash": "c709878250918170",
+      "source": "Keep text fields from closing Settings"
+    },
+    "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place.": {
+      "hash": "dbec2927da6e3b45",
+      "source": "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place."
     }
   }
 }
