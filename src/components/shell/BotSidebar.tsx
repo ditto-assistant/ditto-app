@@ -1604,10 +1604,9 @@ export default function BotSidebar(props: {
                             ).finally(() => {
                               queueMicrotask(() => {
                                 if (
-                                  !sidebar ||
+                                  !sidebar?.isConnected ||
                                   (document.activeElement &&
-                                    document.activeElement !== document.body &&
-                                    sidebar.contains(document.activeElement))
+                                    document.activeElement !== document.body)
                                 ) {
                                   return
                                 }

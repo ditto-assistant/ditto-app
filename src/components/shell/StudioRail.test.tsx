@@ -8,6 +8,7 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { clearActiveGroupChat, selectGroupChat } from "@/lib/groupChatState"
 import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { ShellNavigationContext } from "./ShellNavigationContext"
@@ -29,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   sessions: [] as { id: string; metadata?: { provider?: string } }[],
   surface: "chat",
   openMainAgent: vi.fn(),
+  focusMainInput: vi.fn(),
+  focusOnSwitch: false,
   openThread: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -91,7 +94,13 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({ createOpenHandler: () => mocks.openNewAgent }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => ({ focusMainInput: mocks.focusMainInput }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "composer_focus_on_agent_switch" && mocks.focusOnSwitch,
+}))
 vi.mock("@/hooks/usePendingAgentThread", () => ({
   pendingAgentThread: () => null,
 }))
@@ -180,11 +189,13 @@ beforeEach(() => {
   ]
   mocks.activeThreadId = "thread-romanee"
   mocks.sessions = []
+  mocks.focusOnSwitch = false
   mocks.surface = "chat"
 })
 
 afterEach(() => {
   cleanup()
+  clearActiveGroupChat()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   resetPixelStage()
@@ -326,6 +337,22 @@ describe("StudioRail", () => {
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
     // Code moved into the Tools launcher; the rail has no Code button.
     expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
+  })
+
+  it("keeps Main unselected during a group chat and restores it on return", () => {
+    // Opening a group clears the regular thread, just like personal Main.
+    mocks.activeThreadId = null
+    selectGroupChat("group:synthetic")
+    flush()
+    renderRail()
+    const ditto = screen.getByRole("button", { name: /^Ditto/ })
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(ditto.querySelector(".pixel-avatar--active")).toBeNull()
+
+    clearActiveGroupChat()
+    flush()
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector(".pixel-avatar--active")).not.toBeNull()
   })
 
   it("marks the chat app whose chat is open, as the pane does", () => {
@@ -507,4 +534,19 @@ describe("StudioRail", () => {
       "Telegram, 98 unread messages",
     ])
   })
+  it.each([false, true])(
+    "requests composer focus only on agent changes when enabled (flag=%s)",
+    (enabled) => {
+      mocks.focusOnSwitch = enabled
+      renderRail()
+      fireEvent.click(screen.getByRole("button", { name: "Romanee" }))
+      expect(mocks.focusMainInput).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: /^subnet/ }))
+      expect(mocks.openThread).toHaveBeenLastCalledWith("thread-subnet")
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 1 : 0)
+      fireEvent.click(screen.getByRole("button", { name: /^Ditto/ }))
+      expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+      expect(mocks.focusMainInput).toHaveBeenCalledTimes(enabled ? 2 : 0)
+    }
+  )
 })
