@@ -103,11 +103,16 @@ export const isImageAttachment = (
   )
 }
 
+/** An image Ditto made, as opposed to one the user uploaded. */
+export const isGeneratedImageArtifact = (artifact: {
+  artifactType?: string
+}): boolean => artifact.artifactType === "image_generation"
+
 export const isImageArtifact = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null
 ) =>
-  artifact.artifactType === "image_generation" ||
+  isGeneratedImageArtifact(artifact) ||
   artifact.contentType.toLowerCase().startsWith("image/") ||
   imageFileTypes.has(artifact.fileType.toLowerCase()) ||
   imageFileTypes.has(artifactExtension(artifact)) ||
@@ -567,7 +572,7 @@ export const getArtifactKindLabel = (
 ): string => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isGeneratedImageArtifact(artifact)) return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"

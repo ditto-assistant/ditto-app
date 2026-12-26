@@ -2117,7 +2117,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         [makeText("Create a memory map sketch I can inspect in Files.")],
         [
           makeText(
-            "Here is the [finished sketch](ditto://artifact/main/sim-image-1)."
+            "Here is the [finished sketch](ditto://artifact/main/sim-generated-image)."
           ),
           {
             type: "tool_result_image",
@@ -2126,7 +2126,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
               id: "sim-generated-image-result",
               output: JSON.stringify({
                 title: "Generated memory map sketch",
-                artifactId: "sim-image-1",
+                artifactId: "sim-generated-image",
                 agentId: "main",
               }),
             },

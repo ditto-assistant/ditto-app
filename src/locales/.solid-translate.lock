@@ -15286,6 +15286,10 @@
       "hash": "3f3ec00ef0699f67",
       "source": "Report content that may be inappropriate, harmful, or offensive."
     },
+    "Report image": {
+      "hash": "3d95f16d417315a4",
+      "source": "Report image"
+    },
     "Report response": {
       "hash": "a87a5697a4165a02",
       "source": "Report response"

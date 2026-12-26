@@ -48,6 +48,7 @@ const artifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  submitPairFeedback: vi.fn(),
   pdfMounts: 0,
   lastPdfProps: null as Record<string, unknown> | null,
   rename: vi.fn(),
@@ -149,6 +150,10 @@ vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   mintAgentArtifactStreamToken: mocks.mintStreamToken,
 }))
 
+vi.mock("@/api/pairFeedback", () => ({
+  submitPairFeedback: mocks.submitPairFeedback,
+  deletePairFeedback: vi.fn(),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [] }),
 }))
@@ -3428,6 +3433,64 @@ describe("FilePreview", () => {
         await fireEvent.click(item!)
         expect(mocks.viewMemory).toHaveBeenCalledWith("pair-origin")
       }
+    }
+  )
+  it.each([
+    ["image_generation", true],
+    ["attachment", false],
+  ])(
+    "offers Report image only for a generated image: %s",
+    async (artifactType, offered) => {
+      mocks.submitPairFeedback.mockResolvedValue({ ok: { success: true } })
+      const image = {
+        ...artifact,
+        artifactType,
+        fileType: "png",
+        contentType: "image/png",
+        path: "generated-images/bird.png",
+        previewURL: "https://storage.example/bird.png",
+        sourcePairID: "pair-image",
+        editable: false,
+      }
+      mocks.read.data = { artifact: image, content: "", revision: 3 }
+      const onBack = renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: /^More file actions for/,
+      })
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const item = screen.queryByRole("menuitem", { name: "Report image" })
+      if (!offered) {
+        expect(item).not.toBeInTheDocument()
+        return
+      }
+      await fireEvent.click(item!)
+      const dialog = await screen.findByRole("dialog", { name: "Report image" })
+
+      // Back (Escape) leaves the report, never the preview under it.
+      await fireEvent.keyDown(document, { key: "Escape" })
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(onBack).not.toHaveBeenCalled()
+
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Report image" })
+      )
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Harmful" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Submit report" })
+      )
+      await waitFor(() =>
+        expect(mocks.submitPairFeedback).toHaveBeenCalledExactlyOnceWith({
+          pairId: "pair-image",
+          kgId: "",
+          feedbackType: "dislike",
+          comment: `[FLAG] Reason: harmful\nDetails: Generated image: generated-images/bird.png (artifact ${image.id}, agent ${image.agentId})`,
+        })
+      )
     }
   )
   it("does not apply an old save after leaving and returning to the same scope", async () => {
