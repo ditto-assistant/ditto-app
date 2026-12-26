@@ -12,7 +12,18 @@ import { createSignal } from "solid-js"
 export type GenUIAnswer = {
   label: string
   response: string
+  /** The action that sent it. Tells a skipped card from an answered one. */
+  actionId?: string
 }
+
+/**
+ * The action id a card sends when the person skips it. The card adds this
+ * button itself, so the question is never a dead end when it is the wrong one.
+ */
+export const GEN_UI_SKIP_ACTION_ID = "skip_question"
+
+export const isGenUISkip = (answer: GenUIAnswer): boolean =>
+  answer.actionId === GEN_UI_SKIP_ACTION_ID
 
 const [answers, setAnswers] = createSignal<ReadonlyMap<string, GenUIAnswer>>(
   new Map()
@@ -25,7 +36,8 @@ export function registerGenUIAnswer(uiId: string, answer: GenUIAnswer): void {
     if (
       existing &&
       existing.response === answer.response &&
-      existing.label === answer.label
+      existing.label === answer.label &&
+      existing.actionId === answer.actionId
     ) {
       return current
     }

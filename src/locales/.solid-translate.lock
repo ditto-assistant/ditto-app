@@ -84750,6 +84750,26 @@
       "hash": "1fdfaef082806dd7",
       "source": "This space already has a project with that name."
     },
+    "Skip all questions": {
+      "hash": "2f39554a7ecf9fea",
+      "source": "Skip all questions"
+    },
+    "Skipping…": {
+      "hash": "3aaedc1f875512fb",
+      "source": "Skipping…"
+    },
+    "You skipped this": {
+      "hash": "e9ff992f0148fa70",
+      "source": "You skipped this"
+    },
+    "Ditto could not skip this question.": {
+      "hash": "86faadcb14f6a08d",
+      "source": "Ditto could not skip this question."
+    },
+    "I'm skipping this question. Don't guess my answers or ask it again.": {
+      "hash": "d31ffac65cb22760",
+      "source": "I'm skipping this question. Don't guess my answers or ask it again."
+    },
     "Open the chat that sent this": {
       "hash": "6636205832a17a32",
       "source": "Open the chat that sent this"

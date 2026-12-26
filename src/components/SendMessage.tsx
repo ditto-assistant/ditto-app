@@ -8932,6 +8932,7 @@ export default function SendMessage(props: SendMessageProps) {
         a2uiAction,
         sessionId,
         uiId,
+        actionId,
         cardTitle,
         actionLabel,
       }) => {
@@ -9049,6 +9050,7 @@ export default function SendMessage(props: SendMessageProps) {
             registerGenUIAnswer(uiId, {
               label: actionLabel ?? "",
               response,
+              actionId,
             })
           }
           return receipt
