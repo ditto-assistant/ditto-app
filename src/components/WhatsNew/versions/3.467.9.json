@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry chat search when history fails to load",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep search errors and retry available",
+          "description": "If chat history fails while searching, the error and retry option now stay visible so you can try loading history again."
+        }
+      ]
+    }
+  ]
+}

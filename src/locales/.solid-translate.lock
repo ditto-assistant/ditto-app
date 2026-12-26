@@ -85209,6 +85209,254 @@
     "Ditto used {{credits}} to draft this.": {
       "hash": "871aee9e13866fe0",
       "source": "Ditto used {{credits}} to draft this."
+    },
+    "After removing a Space mention, focus now returns to the message composer so you can continue typing.": {
+      "source": "After removing a Space mention, focus now returns to the message composer so you can continue typing.",
+      "hash": "3acc5cb998f5e8b4"
+    },
+    "Agent avatars now show the expression for the active Space, and working labels stay consistent between the sidebar and rail.": {
+      "source": "Agent avatars now show the expression for the active Space, and working labels stay consistent between the sidebar and rail.",
+      "hash": "4bde61961128bc9d"
+    },
+    "Avoid opening a cached deleted workflow": {
+      "source": "Avoid opening a cached deleted workflow",
+      "hash": "3321f82e8de6b3fc"
+    },
+    "Cancel a recording when you switch chats": {
+      "source": "Cancel a recording when you switch chats",
+      "hash": "4e33a0a023a32080"
+    },
+    "Check who made an image and when": {
+      "source": "Check who made an image and when",
+      "hash": "b53cee334e818c0c"
+    },
+    "Explore connections between memory topics": {
+      "source": "Explore connections between memory topics",
+      "hash": "c989e59adb8e6167"
+    },
+    "Find every connection that needs attention": {
+      "source": "Find every connection that needs attention",
+      "hash": "9226977b40f21d87"
+    },
+    "Finish moving an agent as its Space refreshes": {
+      "source": "Finish moving an agent as its Space refreshes",
+      "hash": "7a92a9839701180b"
+    },
+    "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them.": {
+      "source": "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them.",
+      "hash": "4910240667d0160d"
+    },
+    "If chat history fails while searching, the error and retry option now stay visible so you can try loading history again.": {
+      "source": "If chat history fails while searching, the error and retry option now stay visible so you can try loading history again.",
+      "hash": "07bfee581b89ef0e"
+    },
+    "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.": {
+      "source": "If you switch chats while recording a voice message, Ditto now cancels the recording. Its audio or transcript won’t end up in the chat you switched to.",
+      "hash": "57becf5a669a9a01"
+    },
+    "Include Google Workspace in Needs attention": {
+      "source": "Include Google Workspace in Needs attention",
+      "hash": "5e871c13abd6befe"
+    },
+    "Keep agent moves on course": {
+      "source": "Keep agent moves on course",
+      "hash": "7cfd4a3b6e02b963"
+    },
+    "Keep agent status consistent across Spaces": {
+      "source": "Keep agent status consistent across Spaces",
+      "hash": "43fd00cc36a3f35b"
+    },
+    "Keep chat selection and composer focus in sync": {
+      "source": "Keep chat selection and composer focus in sync",
+      "hash": "f0178af4282de611"
+    },
+    "Keep each review tied to the same attempt": {
+      "source": "Keep each review tied to the same attempt",
+      "hash": "c61cc755b4926040"
+    },
+    "Keep keyboard focus when opening All chats": {
+      "source": "Keep keyboard focus when opening All chats",
+      "hash": "d8b0c141ce427078"
+    },
+    "Keep keyboard focus when opening chat history": {
+      "source": "Keep keyboard focus when opening chat history",
+      "hash": "8a4c3bcb668c1677"
+    },
+    "Keep profile changes when saving": {
+      "source": "Keep profile changes when saving",
+      "hash": "6cc6b41b031c6304"
+    },
+    "Keep search errors and retry available": {
+      "source": "Keep search errors and retry available",
+      "hash": "e1d040c1ede3dc0d"
+    },
+    "Keep typing after removing a Space mention": {
+      "source": "Keep typing after removing a Space mention",
+      "hash": "4f23b5408ab72fb8"
+    },
+    "Keep voice recordings in their conversation": {
+      "source": "Keep voice recordings in their conversation",
+      "hash": "e4fd6ccaae0f1602"
+    },
+    "Know when a workflow is no longer available": {
+      "source": "Know when a workflow is no longer available",
+      "hash": "b7f399cb1797b2a0"
+    },
+    "Match agent expressions and working labels to their Space": {
+      "source": "Match agent expressions and working labels to their Space",
+      "hash": "e5ace1ee59dcc597"
+    },
+    "Navigate chats consistently across layouts": {
+      "source": "Navigate chats consistently across layouts",
+      "hash": "333c8e7989fd0ccc"
+    },
+    "Navigate tool access with the keyboard": {
+      "source": "Navigate tool access with the keyboard",
+      "hash": "645b63b4ba9ec9c0"
+    },
+    "Opening All chats from the sidebar now restores keyboard focus to the chat list, so you can continue navigating chats with the keyboard.": {
+      "source": "Opening All chats from the sidebar now restores keyboard focus to the chat list, so you can continue navigating chats with the keyboard.",
+      "hash": "ed041fd02f3809a6"
+    },
+    "Opening chat history from the collapsed sidebar rail now restores keyboard focus to the history view, so you can continue navigating with the keyboard.": {
+      "source": "Opening chat history from the collapsed sidebar rail now restores keyboard focus to the history view, so you can continue navigating with the keyboard.",
+      "hash": "f6fc4a3d666aab95"
+    },
+    "Preserve your name edits": {
+      "source": "Preserve your name edits",
+      "hash": "13fe871942488969"
+    },
+    "Recognize workflow owners by name": {
+      "source": "Recognize workflow owners by name",
+      "hash": "e52b41eb8ae21244"
+    },
+    "Retry chat search when history fails to load": {
+      "source": "Retry chat search when history fails to load",
+      "hash": "4db8049bb3983af8"
+    },
+    "Return focus to history from the collapsed rail": {
+      "source": "Return focus to history from the collapsed rail",
+      "hash": "26f9a3919e1d15b8"
+    },
+    "Return focus to the chat list": {
+      "source": "Return focus to the chat list",
+      "hash": "530b0ac28faf6539"
+    },
+    "Return focus to the message composer": {
+      "source": "Return focus to the message composer",
+      "hash": "372a15038af20dfc"
+    },
+    "Review workflow fixes with consistent results": {
+      "source": "Review workflow fixes with consistent results",
+      "hash": "1fbbb15adf481168"
+    },
+    "Saving account settings now preserves your profile edits, including a saved surname when your first name is missing.": {
+      "source": "Saving account settings now preserves your profile edits, including a saved surname when your first name is missing.",
+      "hash": "0b4715841dfbf9cd"
+    },
+    "See image details in the Information panel": {
+      "source": "See image details in the Information panel",
+      "hash": "4e437606d111bef9"
+    },
+    "See which topics come up together": {
+      "source": "See which topics come up together",
+      "hash": "b65209be97aba97d"
+    },
+    "See workflow costs in credits": {
+      "source": "See workflow costs in credits",
+      "hash": "9f3600d2c4def054"
+    },
+    "Selecting a chat from the sidebar now keeps the active chat and composer focus consistent across the available layouts, so you can continue your conversation without losing your place.": {
+      "source": "Selecting a chat from the sidebar now keeps the active chat and composer focus consistent across the available layouts, so you can continue your conversation without losing your place.",
+      "hash": "678ff64ec053bdc7"
+    },
+    "Show agent names in workflow details": {
+      "source": "Show agent names in workflow details",
+      "hash": "688c2bef23fb104b"
+    },
+    "Switch tool access modes without a mouse": {
+      "source": "Switch tool access modes without a mouse",
+      "hash": "a2ed1750bdee1eb3"
+    },
+    "The Information panel now shows the image creator and its creation time.": {
+      "source": "The Information panel now shows the image creator and its creation time.",
+      "hash": "c320a63d8b115cb4"
+    },
+    "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.": {
+      "source": "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects.",
+      "hash": "3dfafba7850d5fde"
+    },
+    "Understand workflow costs and credits": {
+      "source": "Understand workflow costs and credits",
+      "hash": "47dce6f73f4c9872"
+    },
+    "Use the arrow keys, Home, or End to move between All tools and Limited access when configuring an agent.": {
+      "source": "Use the arrow keys, Home, or End to move between All tools and Limited access when configuring an agent.",
+      "hash": "055b88dd53d69955"
+    },
+    "When someone deletes a workflow, Ditto now tells you it’s no longer available rather than opening an outdated cached copy.": {
+      "source": "When someone deletes a workflow, Ditto now tells you it’s no longer available rather than opening an outdated cached copy.",
+      "hash": "de73697d87c483cb"
+    },
+    "When you move an agent to another Space, Ditto keeps the destination selected and completes the move even if that Space refreshes before the move finishes.": {
+      "source": "When you move an agent to another Space, Ditto keeps the destination selected and completes the move even if that Space refreshes before the move finishes.",
+      "hash": "818bdeed0ff221cc"
+    },
+    "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.": {
+      "source": "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions.",
+      "hash": "aa790968a54f44c0"
+    },
+    "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.": {
+      "source": "Workflow and automation run costs now use credits, matching the balance shown in the app. Drafting also tells you when it charges credits, and your balance refreshes after a draft or run.",
+      "hash": "7021aaecf16fc259"
+    },
+    "Workflow owner and delivery details now use the agent’s name, including Ditto’s name for the main agent, instead of a generic label or an ID.": {
+      "source": "Workflow owner and delivery details now use the agent’s name, including Ditto’s name for the main agent, instead of a generic label or an ID.",
+      "hash": "e3a81a2b7db4e88a"
+    },
+    "Account navigation now remains available as you move between account views. If switching accounts fails, the error stays visible so you know the change did not complete.": {
+      "hash": "9a5b2c35b0f15bfb",
+      "source": "Account navigation now remains available as you move between account views. If switching accounts fails, the error stays visible so you know the change did not complete."
+    },
+    "Avoid unintended submissions while editing": {
+      "hash": "c5a3fc49b66284a9",
+      "source": "Avoid unintended submissions while editing"
+    },
+    "Before saving agent changes, add a typed note to the agent or clear it. Ditto now keeps an unadded note visible instead of silently leaving it out.": {
+      "hash": "f532af1856818f7b",
+      "source": "Before saving agent changes, add a typed note to the agent or clear it. Ditto now keeps an unadded note visible instead of silently leaving it out."
+    },
+    "Confirming text with an input method, or pressing Enter in model and tool searches, no longer submits the agent editor unexpectedly.": {
+      "hash": "7e0675b9ceb2358c",
+      "source": "Confirming text with an input method, or pressing Enter in model and tool searches, no longer submits the agent editor unexpectedly."
+    },
+    "Edit profile links with the keyboard": {
+      "hash": "c1d3b9045254cb7b",
+      "source": "Edit profile links with the keyboard"
+    },
+    "Keep account navigation and switch errors visible": {
+      "hash": "5d61017360713b0f",
+      "source": "Keep account navigation and switch errors visible"
+    },
+    "Keep focus on profile links after editing": {
+      "hash": "96e77ded089b99da",
+      "source": "Keep focus on profile links after editing"
+    },
+    "Keep note drafts from being silently dropped": {
+      "hash": "78aff4fa2639f36d",
+      "source": "Keep note drafts from being silently dropped"
+    },
+    "Protect agent notes and prevent accidental saves": {
+      "hash": "eea3b9855ed41650",
+      "source": "Protect agent notes and prevent accidental saves"
+    },
+    "Stay oriented while managing your account": {
+      "hash": "875c47212630431a",
+      "source": "Stay oriented while managing your account"
+    },
+    "When you add or remove a profile link using the keyboard, focus moves to a useful link field or back to Add, so you can continue editing without losing your place.": {
+      "hash": "60aad6e944880d34",
+      "source": "When you add or remove a profile link using the keyboard, focus moves to a useful link field or back to Add, so you can continue editing without losing your place."
     }
   }
 }
