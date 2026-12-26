@@ -1077,6 +1077,22 @@ let simulatorGroupChatCounter = 0
 let simulatorGroupMessageCounter = 0
 const simulatorGroupChats: SimulatorGroupChatSummary[] = []
 const simulatorGroupMessages = new Map<string, SimulatorGroupChatMessage[]>()
+// clientRequestId -> the first create's chat and opener, so a retried create
+// returns that answer again.
+const simulatorGroupChatRequests = new Map<
+  string,
+  { chatId: string; openingMessageId: string }
+>()
+
+/** The creator by any handle an invite may use: uid, @username or email. */
+const isSimulatorCreatorRef = (ref: string) => {
+  const clean = ref.trim().replace(/^@/, "").toLowerCase()
+  return (
+    clean === SIMULATOR_USER_ID.toLowerCase() ||
+    clean === simulatorUser.username.toLowerCase() ||
+    clean === SIMULATOR_EMAIL.toLowerCase()
+  )
+}
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -4740,19 +4756,42 @@ const handleSimulatorRequest = (
         title?: string
         spaceKgId?: string
         kgId?: string
-        agents?: Array<{ agent?: string; spaceKgId?: string; role?: string }>
+        agents?: Array<{ agent?: string; spaceKgId?: string }>
         humans?: Array<{
           ref?: string
           uid?: string
           email?: string
           username?: string
         }>
+        leadAgent?: string
         openingMessage?: string
+        clientRequestId?: string
         turnPolicy?: {
           mode?: "addressed_or_lead" | "lead_only" | "all_on_human"
           maxAgentHops?: number
           maxRepliesPerTurn?: number
           allowAgentToAgent?: boolean
+        }
+      }
+      const requestId = (body.clientRequestId ?? "").trim()
+      const firstCreate = requestId
+        ? simulatorGroupChatRequests.get(requestId)
+        : undefined
+      const retried = firstCreate
+        ? simulatorGroupChats.find((gc) => gc.id === firstCreate.chatId)
+        : undefined
+      if (firstCreate && retried) {
+        // Same answer as the first attempt: no second chat, no second opener.
+        return {
+          handled: true,
+          status: 201,
+          body: {
+            groupChat: retried,
+            openingMessage:
+              simulatorGroupMessages
+                .get(retried.id)
+                ?.find((m) => m.id === firstCreate.openingMessageId) ?? null,
+          },
         }
       }
       const resolvedSpaceKgId = (body.spaceKgId ?? body.kgId ?? "").trim()
@@ -4776,11 +4815,26 @@ const handleSimulatorRequest = (
       for (const h of body.humans ?? []) {
         const ref = (h.ref ?? h.uid ?? h.email ?? h.username ?? "").trim()
         if (!ref) continue
+        // The creator is already a participant, whichever handle names them.
+        if (
+          [ref, h.uid, h.email, h.username].some(
+            (r) => r && isSimulatorCreatorRef(r)
+          )
+        )
+          continue
         const clean = ref.replace(/^@/, "")
+        const participantId = h.uid?.trim() || `sim-user-${clean}`
+        if (
+          participants.some(
+            (p) =>
+              p.participantType === "human" && p.participantId === participantId
+          )
+        )
+          continue
         participants.push({
           id: `${id}:human:${clean}`,
           participantType: "human",
-          participantId: h.uid?.trim() || `sim-user-${clean}`,
+          participantId,
           agentUserId: "",
           agentKgId: "",
           role: "member",
@@ -4791,16 +4845,30 @@ const handleSimulatorRequest = (
           createdAt: now,
         })
       }
-      ;(body.agents ?? []).forEach((a, idx) => {
+      const agentIds = (body.agents ?? [])
+        .map((a) => (a.agent ?? "").trim())
+        .filter(Boolean)
+      // The requested lead when it is one of the agents, else the first agent.
+      const requestedLead = (body.leadAgent ?? "").trim()
+      const leadId = agentIds.includes(requestedLead)
+        ? requestedLead
+        : agentIds[0]
+      ;(body.agents ?? []).forEach((a) => {
         const agentId = (a.agent ?? "").trim()
         if (!agentId) return
+        if (
+          participants.some(
+            (p) => p.participantType === "agent" && p.participantId === agentId
+          )
+        )
+          return
         participants.push({
           id: `${id}:agent:${agentId}`,
           participantType: "agent",
           participantId: agentId,
           agentUserId: SIMULATOR_USER_ID,
           agentKgId: (a.spaceKgId ?? "").trim() || resolvedSpaceKgId,
-          role: a.role || (idx === 0 ? "lead" : "member"),
+          role: agentId === leadId ? "lead" : "member",
           name: agentId,
           username: "",
           email: "",
@@ -4854,6 +4922,12 @@ const handleSimulatorRequest = (
       }
       simulatorGroupChats.unshift(groupChat)
       simulatorGroupMessages.set(id, messages)
+      if (requestId) {
+        simulatorGroupChatRequests.set(requestId, {
+          chatId: id,
+          openingMessageId: openingMessage?.id ?? "",
+        })
+      }
       return {
         handled: true,
         status: 201,
@@ -4895,6 +4969,20 @@ const handleSimulatorRequest = (
             body: { error: "Message content is required." },
           }
         }
+        const clientMessageId = (body.clientMessageId ?? "").trim()
+        const duplicate = clientMessageId
+          ? list.find(
+              (m) =>
+                m.authorType === "human" &&
+                m.authorUid === SIMULATOR_USER_ID &&
+                m.clientMessageId === clientMessageId
+            )
+          : undefined
+        if (duplicate) {
+          // A retry of a message that already landed: the backend answers 200
+          // with the stored message and does not run the turn again.
+          return { handled: true, status: 200, body: { message: duplicate } }
+        }
         const now = new Date().toISOString()
         const msgId = `sim-gm-${++simulatorGroupMessageCounter}`
         const humanMsg: SimulatorGroupChatMessage = {
@@ -4913,7 +5001,7 @@ const handleSimulatorRequest = (
           hop: 0,
           mentionedAgentIds: body.mentionedAgentIds ?? [],
           status: "sent",
-          clientMessageId: body.clientMessageId ?? "",
+          clientMessageId,
           createdAt: now,
         }
         list.push(humanMsg)
