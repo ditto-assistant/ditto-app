@@ -126,7 +126,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ai.omniaura.ditto
           releaseFiles: android/wear/build/outputs/bundle/release/*.aab
-          track: wear:qa
+          track: wear:internal
           status: completed
           releaseName: Watch ${{ steps.version.outputs.version }}
 

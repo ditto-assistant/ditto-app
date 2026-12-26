@@ -1390,6 +1390,7 @@ export default function BotSidebar(props: {
                     <button
                       type="button"
                       class="bot-primary__card"
+                      data-agent-thread={mainThreadOf(main())}
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
@@ -2375,7 +2376,14 @@ function BotThreads(props: {
   return (
     <section class="bot-threads" aria-label={title()}>
       <header class="bot-threads__head">
-        <BackToAgents onBack={props.onBack} />
+        <BackToAgents
+          onBack={props.onBack}
+          returnToThread={
+            props.drill.kind === "agent"
+              ? mainThreadIdOf(props.drill.agent)
+              : undefined
+          }
+        />
         <span class="bot-threads__spacer" />
         <Show when={agent()}>
           {(current) => (

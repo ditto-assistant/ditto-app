@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createChatScrollController } from "@/lib/chat/scrollController"
 import type { Memory } from "@/types/memory"
@@ -9,6 +9,8 @@ import { requestChatSearch } from "./chatSearchRequest"
 const mocks = vi.hoisted(() => ({
   messages: [] as unknown[],
   hasNextPage: false,
+  error: (): string => "",
+  refetch: vi.fn(),
   fetchNextPage: vi.fn(),
   viewArtifact: vi.fn(),
   artifactCalls: [] as Array<{ agentId: string; filters: unknown }>,
@@ -22,8 +24,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     hasUnrevealedPages: () => false,
     isFetchingNextPage: () => false,
     isLoading: () => false,
-    isError: () => false,
-    refetch: vi.fn(),
+    isError: () => mocks.error() === "Links",
+    refetch: mocks.refetch,
     fetchNextPage: mocks.fetchNextPage,
   }),
 }))
@@ -44,7 +46,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mocks.artifactCalls.push({ agentId: agentId(), filters: filters() })
     return {
       isPending: false,
-      isError: false,
+      get isError() {
+        return mocks.error() === "Files"
+      },
+      refetch: mocks.refetch,
       isSuccess: true,
       hasNextPage: false,
       isFetchingNextPage: false,
@@ -91,6 +96,8 @@ describe("ChatSearchMedia", () => {
     mocks.artifacts = []
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
+    mocks.error = () => ""
+    mocks.refetch.mockReset()
   })
   afterEach(() => {
     cleanup()
@@ -165,6 +172,56 @@ describe("ChatSearchMedia", () => {
       controller.dispose()
     }
   })
+
+  it.each([
+    "Files",
+    "Links",
+    "moved",
+    "unmounted",
+    "pointer",
+    "switched",
+    "failed again",
+  ])(
+    "keeps keyboard focus in chat details after retry (%s)",
+    async (scenario) => {
+      const tab = scenario === "Links" ? "Links" : "Files"
+      const [error, setError] = createSignal<string>(tab)
+      mocks.error = error
+      const retry = Promise.withResolvers<void>()
+      mocks.refetch.mockReturnValueOnce(retry.promise)
+      const [thread, setThread] = createSignal("thread-1")
+      const panel = render(() => <ChatSearchMedia threadId={thread()} />)
+      const selected = screen.getByRole("button", { name: tab })
+      fireEvent.click(selected)
+      flush()
+      const button = screen.getByRole("button", { name: "Try again" })
+      button.focus()
+      fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      const field = screen.getByRole("searchbox")
+      if (scenario === "moved") field.focus()
+      if (scenario === "unmounted") panel.unmount()
+      setError("")
+      flush()
+      if (scenario === "switched") setThread("thread-2")
+      if (scenario === "failed again") setError(tab)
+      flush()
+      retry.resolve()
+      await retry.promise
+      await new Promise(requestAnimationFrame)
+      expect(button).not.toBeInTheDocument()
+      if (scenario === "moved") expect(field).toHaveFocus()
+      else if (scenario === "failed again")
+        expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+      else if (
+        scenario === "unmounted" ||
+        scenario === "pointer" ||
+        scenario === "switched"
+      )
+        expect(document.body).toHaveFocus()
+      else expect(selected).toHaveFocus()
+    }
+  )
 
   it("says so when nothing matches, and offers older messages", () => {
     mocks.hasNextPage = true

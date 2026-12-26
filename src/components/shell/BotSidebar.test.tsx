@@ -1741,6 +1741,49 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
   })
 
+  it.each([
+    "desktop",
+    "phone pin",
+    "missing",
+    "moved",
+    "pointer",
+    "unmount",
+    "inert",
+  ])("returns keyboard focus after Back to agents (%s)", async (scenario) => {
+    const ops = agent("ops", { name: "Ops agent", pinned: true })
+    const [agents, setAgents] = createSignal([
+      agent("main", { kind: "main", name: "" }),
+      ops,
+    ])
+    mocks.agents = agents
+    const view = render(() => <BotSidebar mobile={scenario === "phone pin"} />)
+    if (scenario === "phone pin") setSidebarDrill({ kind: "agent", agent: ops })
+    else
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    if (scenario === "missing") setAgents(agents().slice(0, 1))
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    back.focus()
+    fireEvent.click(back, { detail: scenario === "pointer" ? 1 : 0 })
+    flush()
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    if (scenario === "moved") ditto.focus()
+    if (scenario === "unmount") view.unmount()
+    if (scenario === "inert") view.container.setAttribute("inert", "")
+    await new Promise(requestAnimationFrame)
+    if (scenario === "missing" || scenario === "moved")
+      expect(ditto).toHaveFocus()
+    else if (
+      scenario === "pointer" ||
+      scenario === "unmount" ||
+      scenario === "inert"
+    )
+      expect(document.body).toHaveFocus()
+    else
+      expect(screen.getByRole("button", { name: /^Ops agent$/ })).toHaveFocus()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
   it("opens a thread from an agent's history and returns to the agents", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <BotSidebar />)

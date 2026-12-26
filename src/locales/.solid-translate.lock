@@ -94,6 +94,10 @@
       "hash": "08499ba978f78346",
       "source": "Couldn't check your memory protection."
     },
+    "Couldn't clear notifications": {
+      "hash": "aa32ed59dc41bb33",
+      "source": "Couldn't clear notifications"
+    },
     "Couldn't restore your vault": {
       "hash": "b84a74c7614b8989",
       "source": "Couldn't restore your vault"
@@ -7874,10 +7878,6 @@
       "hash": "7dc70093fc2b1e64",
       "source": "That step already leads here, so a forward connection would create a loop. Add a"
     },
-    "That workspace is not public or the username was not found": {
-      "hash": "cc79df43c6ec9c10",
-      "source": "That workspace is not public or the username was not found"
-    },
     "That workspace isn't available right now. Switch workspaces and try again.": {
       "hash": "aa96ce4cf558530e",
       "source": "That workspace isn't available right now. Switch workspaces and try again."
@@ -8049,6 +8049,10 @@
     "The subjects your knowledge graph organised your memories into.": {
       "hash": "5e4e57605e5e5348",
       "source": "The subjects your knowledge graph organised your memories into."
+    },
+    "The text of this reply is sent to the Ditto team.": {
+      "hash": "4028f5bb738ba306",
+      "source": "The text of this reply is sent to the Ditto team."
     },
     "The typeface used across the app, menus, and settings.": {
       "hash": "b35c38ec018aec79",
@@ -15285,6 +15289,10 @@
     "Report content that may be inappropriate, harmful, or offensive.": {
       "hash": "3f3ec00ef0699f67",
       "source": "Report content that may be inappropriate, harmful, or offensive."
+    },
+    "Report image": {
+      "hash": "3d95f16d417315a4",
+      "source": "Report image"
     },
     "Report response": {
       "hash": "a87a5697a4165a02",
@@ -84730,6 +84738,10 @@
       "hash": "369f2fb6de7af6fa",
       "source": "No app templates are available right now."
     },
+    "No public Space with that handle.": {
+      "hash": "87304f7cfb816e49",
+      "source": "No public Space with that handle."
+    },
     "Only members of this space can open it. Its files are in Projects as {{folder}}.": {
       "hash": "cba7bb8df2e69794",
       "source": "Only members of this space can open it. Its files are in Projects as {{folder}}."
@@ -84953,6 +84965,38 @@
     "Simpler email sign-up": {
       "hash": "b41b4616f2431a9c",
       "source": "Simpler email sign-up"
+    },
+    "{{name}}'s memory": {
+      "hash": "c449cacec50d95fb",
+      "source": "{{name}}'s memory"
+    },
+    "Search what it remembers": {
+      "hash": "2564f10fe4a92840",
+      "source": "Search what it remembers"
+    },
+    "Often comes up with": {
+      "hash": "3945821eb0344326",
+      "source": "Often comes up with"
+    },
+    "Latest {{shown}} of {{count}} memories": {
+      "hash": "8427010b702802a5",
+      "source": "Latest {{shown}} of {{count}} memories"
+    },
+    "{{name}} doesn't remember anything about that.": {
+      "hash": "21f3182e5b06afb8",
+      "source": "{{name}} doesn't remember anything about that."
+    },
+    "Only recent memories were searched.": {
+      "hash": "98d7e10b866f269a",
+      "source": "Only recent memories were searched."
+    },
+    "What you tell {{name}} from now on shows up here.": {
+      "hash": "ddaae27570ecf545",
+      "source": "What you tell {{name}} from now on shows up here."
+    },
+    "{{count}} private": {
+      "hash": "d5228059eb5847dc",
+      "source": "{{count}} private"
     }
   }
 }
