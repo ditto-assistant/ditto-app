@@ -996,6 +996,44 @@ describe("FilesDirectory", () => {
       vi.stubGlobal("crypto", originalCrypto)
     }
   })
+  it.each([
+    ["Main Agent", "Ditto"],
+    ["Main Ditto", "Ditto"],
+    ["Charles", "Charles"],
+  ])(
+    "names the main agent in image information like the sidebar (%s)",
+    (serverName, shown) => {
+      mocks.chatAgents = [
+        { ...financialAdviceAgent, id: "main", name: serverName },
+      ]
+      const image = {
+        ...artifact,
+        id: "photo-main",
+        agentId: "main",
+        contentType: "image/png",
+        fileType: "png",
+        previewURL: "https://storage.example.com/a.png",
+        downloadURL: "https://storage.example.com/a.png",
+      }
+      mocks.feed.loaded = [{ items: [image] }]
+      mocks.feed.bump()
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.openArtifact(image)
+      flush()
+      const [, metadata] = mocks.openImage.mock.calls.at(-1)!
+      expect(metadata.artifact.agentName).toBe(shown)
+    }
+  )
+
   it("names viewer images by their current title, not the uploaded filename", () => {
     // A rename changes the title and path and leaves `originalFilename`
     // (QA-136).
@@ -2180,9 +2218,7 @@ describe("FilesDirectory", () => {
     ))
 
     await fireEvent.click(screen.getByRole("button", { name: "Main Agent" }))
-    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
-      "Main Agent"
-    )
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent("Ditto")
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Meeting notes,Shared roadmap"
     )
@@ -2345,7 +2381,7 @@ describe("FilesDirectory", () => {
     // Telegram owns no file on page one, and its twelve per-thread agents fold
     // into ONE row rather than twelve identical ones.
     expect(screen.getByTestId("agent-options")).toHaveTextContent(
-      "Main Agent,Financial Advice,Research Agent,Telegram"
+      "Ditto,Financial Advice,Research Agent,Telegram"
     )
     // And a row from that agent is named after the agent, not after whichever
     // thread title happened to be loaded.

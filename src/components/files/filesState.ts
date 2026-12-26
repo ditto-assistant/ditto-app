@@ -93,7 +93,6 @@ export const FILE_SORT_OPTIONS: ReadonlyArray<{
 ]
 
 export const MAIN_AGENT_ID = "main"
-export const MAIN_AGENT_LABEL = "Main Agent"
 
 /**
  * One row of the Files → Agent filter. `id` is the option's identity, NOT an
@@ -141,7 +140,6 @@ function agentGroupKey(agent: ChatAgent): string {
 }
 
 function agentGroupLabel(agent: ChatAgent): string {
-  if (agent.id === MAIN_AGENT_ID) return MAIN_AGENT_LABEL
   return agent.name.trim() || `Agent ${agent.id.slice(-6)}`
 }
 
@@ -161,6 +159,8 @@ function agentGroupLabel(agent: ChatAgent): string {
  */
 export function buildAgentFilterOptions(input: {
   agents: readonly ChatAgent[]
+  /** The main agent's name as the sidebar shows it. */
+  mainLabel: string
   artifactAgentIds?: readonly string[]
   /** Thread titles, used only to name an agent the roster no longer has. */
   sessionTitles?: ReadonlyMap<string, string>
@@ -174,7 +174,7 @@ export function buildAgentFilterOptions(input: {
     [
       MAIN_AGENT_ID,
       {
-        label: MAIN_AGENT_LABEL,
+        label: input.mainLabel,
         agentIds: [MAIN_AGENT_ID],
         kind: "agent",
       },
