@@ -144,7 +144,7 @@ it("explains why a provider reference cannot start a Code draft", () => {
   expect(
     screen.getByRole("button", { name: "Ship in Ditto Code" })
   ).toBeDisabled()
-  expect(screen.getByRole("status").textContent).toContain("Ditto issue key")
+  expect(screen.getByRole("status").textContent).toContain("to-do key")
 })
 
 it("keeps safe file stems and derives the extension from the response type", () => {

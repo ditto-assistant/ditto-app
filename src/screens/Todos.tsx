@@ -588,7 +588,7 @@ function Board(props: {
                 <p class="text-xs text-muted-foreground">
                   <T>
                     Use 2–10 letters or digits, starting with a letter. Add the
-                    first issue to create the project.
+                    first to-do to create the project.
                   </T>
                 </p>
               </Show>
@@ -596,7 +596,7 @@ function Board(props: {
                 class="min-w-36 flex-1"
                 type="search"
                 aria-label={t(msg("Search to-dos"))}
-                placeholder={t(msg("Search issues, people or sources"))}
+                placeholder={t(msg("Search to-dos, people or sources"))}
                 value={filter()}
                 onInput={(e) => {
                   setFilter(e.currentTarget.value)
@@ -1180,7 +1180,7 @@ function TodoCard(props: {
                 linkAction = el
               }}
               icon="link"
-              label={t(msg("Link {{title}} to an issue"), {
+              label={t(msg("Add link to {{title}}"), {
                 title: props.item.title,
               })}
               hint={t(msg("Add link"))}
@@ -1263,7 +1263,7 @@ function TodoCard(props: {
               <TodoAction
                 icon="trash"
                 label={t(msg("Delete {{title}}"), { title: props.item.title })}
-                hint={t(msg("Delete issue"))}
+                hint={t(msg("Delete to-do"))}
                 onClick={props.onDelete}
               />
             </div>
@@ -1494,7 +1494,7 @@ function IssueEditor(props: {
     >
       <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
         <label class="block">
-          <T>Issue title</T>
+          <T>To-do title</T>
           <textarea
             ref={(el) => {
               titleField = el
@@ -1518,7 +1518,7 @@ function IssueEditor(props: {
         </label>
         <Show when={conflict()}>
           <p role="alert">
-            <T>This issue changed. Copy your edits before reopening it.</T>
+            <T>This to-do changed. Copy your edits before reopening it.</T>
           </p>
         </Show>
         <div class="flex flex-wrap gap-2">

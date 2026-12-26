@@ -489,7 +489,7 @@ describe("Todos", () => {
     expect(mocks.removeLink).toHaveBeenCalledWith({ id: "k1", linkId: "l1" })
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Link Fix login to an issue" })
+      screen.getByRole("button", { name: "Add link to Fix login" })
     )
     flush()
     const field = screen.getByLabelText("Link URL") as HTMLInputElement
@@ -513,7 +513,7 @@ describe("Todos", () => {
     expand("Fix login")
     flush()
     fireEvent.click(
-      screen.getByRole("button", { name: "Link Fix login to an issue" })
+      screen.getByRole("button", { name: "Add link to Fix login" })
     )
     flush()
     const field = screen.getByLabelText("Link URL") as HTMLInputElement
@@ -871,7 +871,7 @@ describe("Space to-dos", () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
       flush()
     }
-    const title = () => screen.getByLabelText("Issue title")
+    const title = () => screen.getByLabelText("To-do title")
     const notes = () => screen.getByLabelText("Description")
     edit()
     fireEvent.input(title(), { target: { value: "Discard this" } })
@@ -880,7 +880,7 @@ describe("Space to-dos", () => {
     const collapsedBar = title().closest("[hidden]")
     expect(collapsedBar).toBeTruthy()
     expect(collapsedBar).not.toHaveClass("flex")
-    expect(screen.queryByRole("textbox", { name: "Issue title" })).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "To-do title" })).toBeNull()
     expect(screen.queryByLabelText("Comment")).toBeNull()
     expand("Planning")
     expect(title()).toHaveValue("Discard this")
@@ -905,7 +905,7 @@ describe("Space to-dos", () => {
       expectedUserID: "alice",
       patch,
     })
-    expect(screen.queryByLabelText("Issue title")).toBeNull()
+    expect(screen.queryByLabelText("To-do title")).toBeNull()
   })
   it("edits the full description without rewriting the title", () => {
     mocks.query.data = {
