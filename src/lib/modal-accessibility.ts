@@ -451,6 +451,8 @@ export function activateModalFocusTrap({
     if (!isTopmostModalElement(modalElement)) return
 
     if (event.key === "Escape") {
+      // Let the input method dismiss its candidate list first.
+      if (event.isComposing || event.keyCode === 229) return
       event.preventDefault()
       onClose()
       return
