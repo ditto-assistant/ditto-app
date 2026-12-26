@@ -1,0 +1,309 @@
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { For } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { queryData } from "@/lib/queryData"
+import { DittoHTTPError } from "@/types/errors"
+import FileRowMenu from "./FileRowMenu"
+
+const mocks = vi.hoisted(() => ({
+  graph: { ready: true, kgID: "", canWrite: true, canAdminister: true },
+  rename: vi.fn(),
+  remove: vi.fn(),
+  trash: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  renameAgentArtifact: mocks.rename,
+  deleteAgentArtifact: mocks.remove,
+}))
+vi.mock("@/api/spaceRetention", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/spaceRetention")>()),
+  changeRetainedFile: mocks.trash,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.success, error: mocks.error },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.graph,
+  useActiveGraphKgID: () => () => mocks.graph.kgID,
+}))
+vi.mock("@/hooks/useFeatures", () => ({ useCachedFeature: () => () => false }))
+vi.mock("@/hooks/useArtifactFileDownload", () => ({
+  useArtifactFileDownload: () => ({
+    download: vi.fn(),
+    downloading: () => false,
+    downloadingId: () => null,
+  }),
+}))
+vi.mock("@/components/artifacts/ArtifactDetailsDialog", () => ({
+  ArtifactDetailsDialog: () => null,
+}))
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+
+const file = (id: string, over: Partial<AgentArtifact> = {}) =>
+  ({
+    id,
+    agentId: "main",
+    title: `${id}.txt`,
+    path: `${id}.txt.md`,
+    artifactType: "markdown",
+    fileType: "markdown",
+    contentType: "text/markdown",
+    editable: true,
+    revision: 3,
+    ...over,
+  }) as AgentArtifact
+
+const image = (over: Partial<AgentArtifact> = {}) =>
+  file("photo", {
+    title: "photo.png",
+    path: "images/photo.png",
+    artifactType: "attachment",
+    fileType: "png",
+    contentType: "image/png",
+    editable: false,
+    ...over,
+  })
+
+const KEY = ["agent-artifacts", "main"]
+
+/** A list that reads the real cache, so a deleted row really leaves it. */
+function renderRows(files: AgentArtifact[]) {
+  let server = files
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const list = () => ({
+    items: server,
+    page: 1,
+    pageSize: 20,
+    total: server.length,
+  })
+  client.setQueryData(KEY, list())
+  const Rows = () => {
+    const query = useQuery(() => ({
+      queryKey: KEY,
+      queryFn: async () => list(),
+      staleTime: Infinity,
+    }))
+    return (
+      <ul>
+        <For
+          each={queryData(query)?.items ?? []}
+          keyed={(item: AgentArtifact) => item.id}
+        >
+          {(item) => (
+            <li data-layout-key={item().id}>
+              <FileRowMenu artifact={item()} onOpen={vi.fn()} />
+            </li>
+          )}
+        </For>
+      </ul>
+    )
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Rows />
+    </QueryClientProvider>
+  ))
+  return {
+    drop: (id: string) => {
+      server = server.filter((item) => item.id !== id)
+    },
+  }
+}
+
+const rowMenu = (name: string) =>
+  screen.queryByRole("button", {
+    name: `File actions for ${name}`,
+    hidden: true,
+  })
+
+async function openMenu(name: string) {
+  const trigger = rowMenu(name)!
+  trigger.focus()
+  await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  await fireEvent.click(trigger)
+  await screen.findByRole("menuitem", { name: "Open" })
+}
+
+/**
+ * jsdom runs no exit animation, so the closing menu can keep the dialog's
+ * portal aria-hidden. A browser has removed the menu by then.
+ */
+const inDialog = (role: "dialog" | "textbox" | "button", name: string) =>
+  screen.findByRole(role, { name, hidden: true })
+
+async function choose(name: string, item: string) {
+  await openMenu(name)
+  await fireEvent.click(screen.getByRole("menuitem", { name: item }))
+}
+
+describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
+  beforeEach(() => {
+    mocks.graph = {
+      ready: true,
+      kgID: "",
+      canWrite: true,
+      canAdminister: true,
+    }
+    for (const mock of [
+      mocks.rename,
+      mocks.remove,
+      mocks.trash,
+      mocks.success,
+      mocks.error,
+    ])
+      mock.mockReset()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  const offered = async (artifact: AgentArtifact) => {
+    renderRows([artifact])
+    await openMenu(artifact.title)
+    return ["Rename", "Delete"].filter((name) =>
+      screen.queryByRole("menuitem", { name })
+    )
+  }
+
+  it("offers both for documents and images", async () => {
+    expect(await offered(file("notes"))).toEqual(["Rename", "Delete"])
+    cleanup()
+    expect(await offered(image())).toEqual(["Rename", "Delete"])
+  })
+
+  it("offers neither without write access or for a stored project file", async () => {
+    mocks.graph.canWrite = false
+    expect(await offered(file("notes"))).toEqual([])
+    cleanup()
+    mocks.graph.canWrite = true
+    expect(await offered(image({ metadata: { projectDir: "site" } }))).toEqual(
+      []
+    )
+  })
+
+  it("leaves deleting a Space recording to its admins", async () => {
+    mocks.graph.kgID = "app_1_owner"
+    mocks.graph.canAdminister = false
+    const recording = image({
+      title: "call.mp3",
+      path: "call.mp3",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      kgId: "app_1_owner",
+    })
+    expect(await offered(recording)).toEqual(["Rename"])
+  })
+
+  it("renames the file and closes the dialog", async () => {
+    mocks.rename.mockImplementation(async (input) =>
+      file("notes", { title: input.title, path: input.path, revision: 4 })
+    )
+    renderRows([file("notes")])
+    await choose("notes.txt", "Rename")
+    const field = await inDialog("textbox", "File name")
+    expect(field).toHaveValue("notes.txt")
+    await fireEvent.input(field, { target: { value: "ideas.txt" } })
+    await fireEvent.click(await inDialog("button", "Rename"))
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { hidden: true })
+      ).not.toBeInTheDocument()
+    )
+    expect(mocks.rename).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        artifactId: "notes",
+        kg: "",
+        path: "ideas.txt.md",
+        title: "ideas.txt",
+        baseRevision: 3,
+      })
+    )
+    expect(mocks.success).toHaveBeenCalledWith("File renamed")
+  })
+
+  it("keeps the typed name and says why a rename failed", async () => {
+    mocks.rename.mockRejectedValue(new DittoHTTPError(409, "taken"))
+    renderRows([file("notes")])
+    await choose("notes.txt", "Rename")
+    const field = await inDialog("textbox", "File name")
+    await fireEvent.input(field, { target: { value: "ideas.txt" } })
+    await fireEvent.click(await inDialog("button", "Rename"))
+
+    expect(
+      await screen.findByRole("alert", { hidden: true })
+    ).toHaveTextContent(/path is already taken/)
+    expect(field).toHaveValue("ideas.txt")
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
+  it("deletes after confirming and moves focus to the next row", async () => {
+    const rows = renderRows([file("a"), file("b"), file("c")])
+    mocks.remove.mockImplementation(async () => rows.drop("b"))
+    await choose("b.txt", "Delete")
+    await inDialog("dialog", "Delete this file?")
+    expect(mocks.remove).not.toHaveBeenCalled()
+    await fireEvent.click(await inDialog("button", "Delete"))
+
+    await waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledWith("File deleted")
+    )
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("main", "b", "")
+    expect(rowMenu("b.txt")).toBeNull()
+    await waitFor(() => expect(rowMenu("c.txt")).toHaveFocus())
+  })
+
+  it("brings the row back and says so when deleting fails", async () => {
+    mocks.remove.mockRejectedValue(new DittoHTTPError(500, "nope"))
+    renderRows([file("a"), file("b")])
+    await choose("b.txt", "Delete")
+    await inDialog("dialog", "Delete this file?")
+    await fireEvent.click(await inDialog("button", "Delete"))
+
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith("Failed to delete file")
+    )
+    await waitFor(() => expect(rowMenu("b.txt")).toBeInTheDocument())
+  })
+
+  it("moves a Space file to the Trash at the revision shown", async () => {
+    mocks.graph.kgID = "app_1_owner"
+    mocks.trash.mockResolvedValue({ id: "a", revision: 4 })
+    renderRows([file("a", { kgId: "app_1_owner" })])
+    await choose("a.txt", "Delete")
+    await inDialog("dialog", "Move to Space Trash?")
+    await fireEvent.click(await inDialog("button", "Move to Trash"))
+
+    await waitFor(() =>
+      expect(mocks.trash).toHaveBeenCalledExactlyOnceWith(
+        { kg: "app_1_owner", uid: "user-1" },
+        { agentId: "main", id: "a", revision: 3 },
+        "trash"
+      )
+    )
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+})

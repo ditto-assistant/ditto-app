@@ -21384,5 +21384,7 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Delete this file?": "Excluir este arquivo?",
+  "“{{name}}” is removed from your files. This cannot be undone.": "“{{name}}” será removido dos seus arquivos. Esta ação não pode ser desfeita."
 }

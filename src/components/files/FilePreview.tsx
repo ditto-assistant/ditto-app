@@ -39,7 +39,6 @@ import {
   Loader2,
   MessagesSquare,
   Pencil,
-  TriangleAlert,
   WandSparkles,
   X,
 } from "lucide-solid"
@@ -161,7 +160,6 @@ import {
   getArtifactKindLabel,
   htmlFrameSandbox,
   isGeneratedImageArtifact,
-  isSpreadsheetArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
@@ -180,6 +178,12 @@ import {
   previewStatusLabel,
   previewTitle,
 } from "@/components/files/filePreviewChrome"
+import FileDeleteDialog from "@/components/files/FileDeleteDialog"
+import {
+  renamedFile,
+  renameSelection,
+  renameValue,
+} from "@/components/files/fileRename"
 import type { ComponentProps, JSX } from "@solidjs/web"
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
@@ -1664,25 +1668,12 @@ export default function FilePreview(props: {
     }
   })
 
-  const hasExplicitFileExtension = (base: string): boolean =>
-    base.lastIndexOf(".") > 0 && /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(base)
-
-  const extensionOf = (base: string): string =>
-    base.slice(base.lastIndexOf("."))
-
   createEffect(renaming, (isRenaming, previous) => {
     if (previous === undefined) return
     if (isRenaming) {
       renameInputRef?.focus()
       if (renameInputRef) {
-        const value = renameInputRef.value
-        const slash = value.lastIndexOf("/")
-        const start = slash >= 0 ? slash + 1 : 0
-        const base = value.slice(start)
-        const dotInBase = hasExplicitFileExtension(base)
-          ? base.lastIndexOf(".")
-          : -1
-        const end = dotInBase > 0 ? start + dotInBase : value.length
+        const [start, end] = renameSelection(renameInputRef.value)
         if (typeof renameInputRef.setSelectionRange === "function") {
           renameInputRef.setSelectionRange(start, end)
         } else {
@@ -2165,64 +2156,15 @@ export default function FilePreview(props: {
     return undefined
   }
 
-  // Renaming edits the title people see, not the storage path: a new document's
-  // path carries a generated ID. A title with a slash would read as a folder,
-  // so that one still edits the path.
-  const renameValue = (): string => {
-    const name = title()
-    return name.includes("/") ? (artifact()?.path ?? name) : name
-  }
-
   const commitRename = (nextName: string): void => {
     const file = artifact()
-    let trimmed = nextName.trim()
-    // A spreadsheet's name always ends in .xlsx, as it does when it is saved.
-    const isSpreadsheet = !!file && isSpreadsheetArtifact(file)
-    if (isSpreadsheet && trimmed !== renameValue()) {
-      const stem = trimmed.replace(/(\.md|\.xlsx)+$/i, "")
-      trimmed = stem && !stem.endsWith("/") ? `${stem}.xlsx` : ""
-    }
     setRenaming(false)
-    if (!file || !trimmed || trimmed === renameValue()) return
-    const currentPath = file.path
-    const currentSlash = currentPath.lastIndexOf("/")
-    const currentDir =
-      currentSlash >= 0 ? currentPath.slice(0, currentSlash + 1) : ""
-    const currentBase =
-      currentSlash >= 0 ? currentPath.slice(currentSlash + 1) : currentPath
-    const currentDot = hasExplicitFileExtension(currentBase)
-      ? currentBase.lastIndexOf(".")
-      : -1
-    const currentExt = currentDot > 0 ? currentBase.slice(currentDot) : ""
-
-    const hasExplicitDir = trimmed.includes("/")
-    let resolvedPath = hasExplicitDir ? trimmed : `${currentDir}${trimmed}`
-    const resolvedSlash = resolvedPath.lastIndexOf("/")
-    const resolvedBase =
-      resolvedSlash >= 0 ? resolvedPath.slice(resolvedSlash + 1) : resolvedPath
-    if (!resolvedBase) return
-    const userProvidedExt = hasExplicitFileExtension(resolvedBase)
-    // An uploaded "notes.txt" is stored as "notes.txt.md": an extension that was
-    // already in the name doesn't ask for a different file type.
-    const shownName = renameValue()
-    const keepsShownExt =
-      userProvidedExt &&
-      (isSpreadsheet ||
-        (hasExplicitFileExtension(shownName) &&
-          extensionOf(resolvedBase) === extensionOf(shownName))) &&
-      extensionOf(resolvedBase) !== currentExt
-    if ((!userProvidedExt || keepsShownExt) && currentExt) {
-      resolvedPath = `${resolvedPath}${currentExt}`
-    }
-    const nextTitle = userProvidedExt
-      ? resolvedBase
-      : trimmed.split("/").pop() || resolvedBase
-    if (resolvedPath === currentPath && nextTitle === file.title) return
+    const renamed = file && renamedFile(file, nextName)
+    if (!file || !renamed) return
     renameArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
-      path: resolvedPath,
-      title: nextTitle,
+      ...renamed,
       baseRevision: detail()?.revision,
     })
     track("files", { action: "rename", entry: "v2_preview" })
@@ -2397,7 +2339,7 @@ export default function FilePreview(props: {
           renameInputRef = element
         }}
         class="preview-rename"
-        value={renameValue()}
+        value={renameValue(artifact())}
         aria-label={t(msg("File name"))}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -3383,72 +3325,17 @@ export default function FilePreview(props: {
       </Show>
 
       <Show when={confirmingDelete() && canRemove()}>
-        <Dialog
-          open={confirmingDelete()}
-          onOpenChange={(open) => {
-            if (!deleteArtifact.isPending) {
-              setConfirmingDelete(open)
-              if (!open) restoreDialogFocus()
-            }
+        <FileDeleteDialog
+          name={title()}
+          inSpace={!!activeKgID()}
+          pending={deleteArtifact.isPending}
+          error={deleteError()}
+          onConfirm={() => void remove()}
+          onClose={() => {
+            setConfirmingDelete(false)
+            restoreDialogFocus()
           }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {activeKgID()
-                  ? t(msg("Move to Space Trash?"))
-                  : "Delete this file?"}
-              </DialogTitle>
-              <DialogDescription>
-                <Show
-                  when={activeKgID()}
-                  fallback={
-                    <>
-                      “{title()}” is removed from your files. This cannot be
-                      undone.
-                    </>
-                  }
-                >
-                  {t(
-                    msg(
-                      "Editors can restore “{{name}}” for 30 days. Space admins can permanently delete it sooner."
-                    ),
-                    { name: title() }
-                  )}
-                </Show>
-              </DialogDescription>
-            </DialogHeader>
-            <Show when={deleteError()}>
-              <div role="alert" class="feedback-dialog-error">
-                <TriangleAlert size={20} aria-hidden="true" />
-                <p>{deleteError()}</p>
-              </div>
-            </Show>
-            <DialogFooter class="flex-row gap-2 sm:flex-row">
-              <Button
-                variant="outline"
-                disabled={deleteArtifact.isPending}
-                onClick={() => {
-                  setConfirmingDelete(false)
-                  restoreDialogFocus()
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={deleteArtifact.isPending}
-                onClick={() => void remove()}
-              >
-                {deleteArtifact.isPending
-                  ? "Deleting…"
-                  : activeKgID()
-                    ? t(msg("Move to Trash"))
-                    : "Delete"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        />
       </Show>
     </div>
   )
