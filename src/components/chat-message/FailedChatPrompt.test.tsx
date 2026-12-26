@@ -51,6 +51,17 @@ vi.mock("@/lib/providerKeys", async (importOriginal) => ({
   openProviderKeys: settingsNav.openProviderKeys,
 }))
 
+const workflowNav = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock(
+  "@/components/workflows/workflowNavigation",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/workflows/workflowNavigation")
+    >()),
+    openWorkflowTarget: workflowNav.open,
+  })
+)
+
 const spendLink = vi.hoisted(() => ({ allowed: true }))
 vi.mock("@/hooks/useOrgSpendLimitsLink", () => ({
   useOrgSpendLimitsLink: () => () => spendLink.allowed,
@@ -446,6 +457,60 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Connect API key" })
     ).toBeInTheDocument()
+  })
+
+  describe("Ditto's own turn about a workflow run", () => {
+    const wake = (over: Partial<ChatSocketEvent> = {}): ChatSocketEvent => ({
+      ...failedMessage(),
+      clientMessageID: "workflow-run:0a1b:failed",
+      content: "Hello note failed",
+      code: "wallet_funds_exhausted",
+      metadata: { href: "/settings/recipes?r=r1&run=run-1" },
+      ...over,
+    })
+    const show = (message: ChatSocketEvent) =>
+      render(() => (
+        <FailedChatPrompt
+          message={message}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+    it("claims no message of the person's, and opens the run", () => {
+      const { container } = show(wake())
+      expect(
+        screen.getByText("Ditto couldn't respond to a workflow")
+      ).toBeInTheDocument()
+      expect(screen.getByText("Hello note failed")).toBeInTheDocument()
+      expect(container.textContent).toContain("You're out of credits.")
+      expect(container.textContent).not.toMatch(/your message|retry/i)
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible()
+      expect(screen.getByRole("button", { name: "Add credits" })).toBeVisible()
+
+      fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+      flush()
+      expect(workflowNav.open).toHaveBeenCalledWith({
+        recipeId: "r1",
+        runId: "run-1",
+      })
+    })
+
+    it.each([
+      "generation_failed",
+      "provider_insufficient_credits",
+      "provider_authentication_failed",
+    ])("says nothing about a saved message for %s", (code) => {
+      const { container } = show(wake({ code }))
+      expect(container.textContent).not.toMatch(/your message|try again/i)
+    })
+
+    it("offers no run without a link to one", () => {
+      show(wake({ metadata: {} }))
+      expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+    })
   })
 
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
