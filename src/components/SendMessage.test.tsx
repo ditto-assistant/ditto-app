@@ -5890,7 +5890,7 @@ describe("SendMessage", () => {
       expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
     })
 
-    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+    const cacheMentionSpaces = () => {
       mockCacheClient.setQueryData(
         ["accessibleKnowledgeGraphs", "test-user-123"],
         {
@@ -5929,7 +5929,10 @@ describe("SendMessage", () => {
           ],
         }
       )
+    }
 
+    it("offers readable spaces on @ when space_mentions is enabled and renders a dismissible scope chip", () => {
+      cacheMentionSpaces()
       // Flag off: no spaces offered and no scope chip.
       spaceMentionsFeature.enabled = false
       const { unmount } = renderSendMessage()
@@ -5984,6 +5987,60 @@ describe("SendMessage", () => {
       flush()
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
+
+    it.each(["Enter", "Space", "pointer", "moved"])(
+      "preserves the draft and keyboard focus on space scope removal (%s)",
+      async (action) => {
+        cacheMentionSpaces()
+        spaceMentionsFeature.enabled = true
+        renderSendMessage()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        fireEvent.input(editor, {
+          target: { value: "draft @crm", selectionStart: 10 },
+        })
+        flush()
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)![0]
+        const space = picker.items.find((item) => item.kind === "space")
+        picker.onSelect(space!)
+        flush()
+        await new Promise(requestAnimationFrame)
+        const remove = screen.getByRole("button", {
+          name: "Remove space scope",
+        })
+        remove.focus()
+        const key = action === "Space" ? " " : "Enter"
+        if (action !== "pointer") fireEvent.keyDown(remove, { key })
+        fireEvent.click(remove, { detail: action === "pointer" ? 1 : 0 })
+        flush()
+        const other = document.createElement("button")
+        document.body.append(other)
+        try {
+          if (action === "moved") other.focus()
+          await new Promise(requestAnimationFrame)
+          expect(remove).not.toBeInTheDocument()
+          expect(mockMessage[0]()).toBe("draft ")
+          if (action === "pointer") expect(editor).not.toHaveFocus()
+          else if (action === "moved") expect(other).toHaveFocus()
+          else {
+            expect(editor).toHaveFocus()
+            if (action === "Enter") {
+              const repeat = new KeyboardEvent("keydown", {
+                key,
+                repeat: true,
+                bubbles: true,
+                cancelable: true,
+              })
+              editor.dispatchEvent(repeat)
+              expect(repeat.defaultPrevented).toBe(true)
+            }
+          }
+          expect(mockPrompt).not.toHaveBeenCalled()
+        } finally {
+          fireEvent.keyUp(document, { key })
+          other.remove()
+        }
+      }
+    )
 
     it("warms scoped mentions on editor press but not agent autofocus", async () => {
       const sources = await import("@/lib/prefetchMentionSources")

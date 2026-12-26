@@ -5949,9 +5949,14 @@ export default function SendMessage(props: SendMessageProps) {
       activeSpaceContext()
     )
   })
-  const clearSpaceScopeMention = () => {
+  const clearSpaceScopeMention = (event: MouseEvent) => {
     const scope = visibleSpaceScope()
     if (!scope) return
+    // The chip is about to disappear. A held Enter must not send the draft.
+    if (event.detail === 0 && document.activeElement === event.currentTarget) {
+      ignoreHeldKey()
+      focusableComposer()?.focus({ preventScroll: true })
+    }
     setComposerMentions((current) =>
       current.filter(({ mention }) => mention.type !== "space")
     )
