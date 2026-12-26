@@ -1377,3 +1377,59 @@
   height: 44px;
   flex-basis: 44px;
 }
+
+/* Smaller agents while the account menu is open below them, so Chat apps and
+   the headings stay in view (createAgentRowFitting). Scaling the Pixel rather
+   than resizing it keeps its name in place and its drawing untouched. */
+.studio-panel-home .bot-row__subtitle {
+  max-height: 16px;
+}
+
+.studio-panel-home[data-compact-agents] {
+  .bot-row {
+    contain-intrinsic-block-size: auto 32px;
+  }
+
+  .bot-row__open {
+    min-height: 30px;
+    padding-block: 3px;
+  }
+
+  .bot-row__open > .agent-avatar {
+    margin-block: -6px;
+    transform: scale(0.667);
+  }
+
+  .bot-row__subtitle {
+    max-height: 0;
+    opacity: 0;
+  }
+
+  .bot-row__line .bot-row__menu {
+    margin-block: -4px;
+  }
+
+  .bot-recent .bot-thread__open {
+    min-height: 26px;
+    padding-block: 3px;
+  }
+}
+
+/* Only while the menu opens or closes: rows built during a scroll are already
+   the right size. */
+[data-fitting-agents]
+  :is(
+    .bot-row__open,
+    .bot-row__open > .agent-avatar,
+    .bot-row__subtitle,
+    .bot-row__menu,
+    .bot-recent .bot-thread__open
+  ) {
+  transition:
+    min-height 240ms var(--app-ease-out-quart),
+    max-height 240ms var(--app-ease-out-quart),
+    padding 240ms var(--app-ease-out-quart),
+    margin 240ms var(--app-ease-out-quart),
+    transform 240ms var(--app-ease-out-quart),
+    opacity 160ms var(--app-ease-out-quart);
+}

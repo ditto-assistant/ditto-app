@@ -59,6 +59,7 @@ import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
 import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import {
+  createAgentRowFitting,
   createInlineMenus,
   foldInlineMenu,
   type InlineMenu,
@@ -292,6 +293,14 @@ function StudioDesktopSidebar(props: {
   const [settingsSpaceHost, setSettingsSpaceHost] = createSignal<HTMLElement>()
   const [accountHost, setAccountHost] = createSignal<HTMLElement>()
   const inlineMenu = createInlineMenus<"space" | "tools" | "account">()
+  const accountMenu = inlineMenu("account", accountHost)
+  let agentsHome: HTMLElement | undefined
+  const fitAgentRows = createAgentRowFitting(() => agentsHome)
+  createEffect(
+    () => accountMenu.open(),
+    // After the slot has started to fold, which holds the list's height.
+    (open) => queueMicrotask(() => fitAgentRows(open))
+  )
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -461,7 +470,13 @@ function StudioDesktopSidebar(props: {
         {/* The agents stay mounted (hidden) while another panel is open, so
             an open history and its scroll position are there on the way
             back. */}
-        <div class="studio-panel-home" hidden={!agentsActive()}>
+        <div
+          ref={(element) => {
+            agentsHome = element
+          }}
+          class="studio-panel-home"
+          hidden={!agentsActive()}
+        >
           <div class="studio-sidebar-scroll">
             <Loading
               fallback={
@@ -501,7 +516,7 @@ function StudioDesktopSidebar(props: {
               }
             >
               <StudioAccount
-                inline={inlineMenu("account", accountHost)}
+                inline={accountMenu}
                 onNavigate={props.onNavigate}
               />
             </Loading>

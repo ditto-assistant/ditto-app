@@ -47,9 +47,75 @@ export function inlineMenuContent(inline: InlineMenu | undefined) {
 }
 
 /** Matches --studio-inline-menu-motion and --app-ease-out-quart. */
+const FOLD_MS = 240
 const FOLD: KeyframeAnimationOptions = {
-  duration: 240,
+  duration: FOLD_MS,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+}
+
+/** Closes the agents list, and is only there while the pane shows it. */
+const AGENT_ROWS_END = ".bot-rows-end"
+
+/**
+ * Makes the agent rows small while a menu under them is open, so they give it
+ * the room and Chat apps and the headings above them stay in view. In a list
+ * that was scrolled, the first agent in view keeps its place, and closing the
+ * menu puts the list back where it was.
+ */
+export function createAgentRowFitting(home: () => HTMLElement | undefined) {
+  let frame = 0
+  let opened: { row: Element; top: number } | undefined
+  // Where fitting left the list; anywhere else, the person scrolled it.
+  let settled: { row: Element; top: number } | undefined
+
+  return (compact: boolean): void => {
+    const pane = home()
+    if (!pane || compact === pane.hasAttribute("data-compact-agents")) return
+    const end = pane.querySelector(AGENT_ROWS_END)
+    const list = end?.closest(".studio-sidebar-scroll")
+    if (compact && !end) return
+    cancelAnimationFrame(frame)
+
+    const topOf = (row: Element) =>
+      row.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0)
+    const firstInView = () => {
+      if (!list) return undefined
+      const card = list.querySelector(".bot-primary__sticky")
+      const from = card instanceof HTMLElement ? card.offsetHeight : 0
+      const rows = [...list.querySelectorAll(".bot-row")]
+      // With the first agent in view, what is above it holds the list still.
+      if (!rows[0] || topOf(rows[0]) >= from) return undefined
+      const row = rows.find((candidate) => topOf(candidate) >= from)
+      return row && { row, top: topOf(row) }
+    }
+
+    const untouched =
+      !settled ||
+      (settled.row.isConnected &&
+        Math.abs(topOf(settled.row) - settled.top) < 2)
+    const back = !compact && untouched && opened?.row.isConnected
+    const anchor = back ? opened : firstInView()
+    opened = compact ? anchor : undefined
+    settled = undefined
+
+    const animated = !window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches
+    pane.toggleAttribute("data-fitting-agents", animated)
+    pane.toggleAttribute("data-compact-agents", compact)
+
+    const until = performance.now() + (animated ? FOLD_MS + 60 : 0)
+    const hold = () => {
+      if (list && anchor?.row.isConnected)
+        list.scrollTop += topOf(anchor.row) - anchor.top
+      if (performance.now() < until) {
+        frame = requestAnimationFrame(hold)
+        return
+      }
+      pane.removeAttribute("data-fitting-agents")
+      if (compact) settled = firstInView()
+    }
+    hold()
+  }
 }
 
 /**
@@ -68,6 +134,8 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
     // Where each list was before the resize. The browser may already have
     // clamped a list that was scrolled to its end when the slot gives room back.
     const positions = new WeakMap<Element, number>()
+    // Agents that got smaller to make room (see fitAgentRows) stay put.
+    let rowsMadeRoom = false
     const pane = () => host.closest(".studio-panel")
     const scrollLists = (by: number) => {
       if (!options?.pushUp) return
@@ -77,6 +145,7 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
         ) ?? []
       for (const list of lists) {
         if (!list.clientHeight) continue
+        if (rowsMadeRoom && list.querySelector(AGENT_ROWS_END)) continue
         list.scrollTop = (positions.get(list) ?? list.scrollTop) + by
         positions.set(list, list.scrollTop)
       }
@@ -99,7 +168,9 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
           { capture: true, passive: true }
         )
       )
-    new ResizeObserver(() => {
+    // As soon as the menu goes, before anything measures the empty slot: a
+    // list scrolled to its end would lose its place.
+    new MutationObserver(() => {
       if (closing && host.childElementCount) stopClosing()
       if (
         !closing &&
@@ -108,7 +179,6 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
         host.closest("[hidden]") === null &&
         !window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ) {
-        // Runs before the frame is painted, so the slot never shows empty.
         host.setAttribute("data-closing", "")
         closing = host.animate(
           [{ height: `${height}px` }, { height: "0px" }],
@@ -116,6 +186,10 @@ export function foldInlineMenu(options?: { pushUp?: boolean }) {
         )
         closing.onfinish = stopClosing
       }
+    }).observe(host, { childList: true })
+    new ResizeObserver(() => {
+      if (height === 0)
+        rowsMadeRoom = !!pane()?.querySelector("[data-compact-agents]")
       const next = host.offsetHeight
       scrollLists(next - height)
       height = next
