@@ -292,6 +292,34 @@ export function AgentToolPicker(props: {
     props.onModeChange(mode)
   }
 
+  let allTools: HTMLButtonElement | undefined
+  let limitedTools: HTMLButtonElement | undefined
+  const onModeKeyDown = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    let next: AgentToolMode
+    switch (event.key) {
+      case "Home":
+        next = "all"
+        break
+      case "End":
+        next = "custom"
+        break
+      case "ArrowLeft":
+      case "ArrowRight":
+      case "ArrowUp":
+      case "ArrowDown":
+        // With two choices, both directions wrap to the other radio.
+        next = event.target === allTools ? "custom" : "all"
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    if (next !== props.mode) setMode(next)
+    const target = next === "all" ? allTools : limitedTools
+    target?.focus()
+  }
+
   // A user can choose Limited access before the catalog resolves. Seed it once
   // the tools arrive so the initial state still means "everything is on".
   let catalogEffectInitialized = false
@@ -423,10 +451,13 @@ export function AgentToolPicker(props: {
         class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
+        onKeyDown={onModeKeyDown}
       >
         <button
           type="button"
           role="radio"
+          ref={allTools}
+          tabindex={props.mode === "all" ? 0 : -1}
           aria-checked={props.mode === "all" ? "true" : "false"}
           onClick={() => setMode("all")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
@@ -450,6 +481,8 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
+          ref={limitedTools}
+          tabindex={props.mode === "custom" ? 0 : -1}
           aria-checked={props.mode === "custom" ? "true" : "false"}
           onClick={() => setMode("custom")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
