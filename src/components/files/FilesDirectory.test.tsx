@@ -996,6 +996,54 @@ describe("FilesDirectory", () => {
       vi.stubGlobal("crypto", originalCrypto)
     }
   })
+  it("names viewer images by their current title, not the uploaded filename", () => {
+    // A rename changes the title and path and leaves `originalFilename`
+    // (QA-136).
+    const image = (id: string, title: string, originalFilename: string) => ({
+      ...artifact,
+      id,
+      title,
+      path: `uploads/${title}`,
+      originalFilename,
+      fileType: "png",
+      contentType: "image/png",
+      previewURL: `https://storage.example.com/${id}.png`,
+      downloadURL: `https://storage.example.com/${id}.png`,
+    })
+    const renamed = image("photo-a", "New name.png", "Old name.png")
+    const neighbour = image("photo-b", "Other new.png", "Other old.png")
+    const screenshot = image(
+      "photo-c",
+      "Computer screenshot – Google Flights",
+      "Computer screenshot – Google Flights.png"
+    )
+    mocks.feed.loaded = [{ items: [renamed, neighbour, screenshot] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    flush()
+    directory.openArtifact(renamed)
+    flush()
+    const [, metadata] = mocks.openImage.mock.calls.at(-1)!
+    expect(metadata.filename).toBe("New name.png")
+    expect(
+      metadata.gallery.map((item: { filename: string }) => item.filename).sort()
+    ).toEqual([
+      "Computer screenshot – Google Flights",
+      "New name.png",
+      "Other new.png",
+    ])
+  })
+
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
@@ -1045,7 +1093,7 @@ describe("FilesDirectory", () => {
     expect(mocks.openImage).toHaveBeenCalledWith(
       "https://storage.example.com/beach.jpg?X-Amz-Signature=a",
       expect.objectContaining({
-        filename: "beach.jpg",
+        filename: "Beach",
         artifact: expect.objectContaining({
           id: "photo-a",
           agentId: "agent-9",

@@ -3206,7 +3206,7 @@ export default function FilePreview(props: {
                 onOpenImage={(src) =>
                   handleImageClick(src, {
                     contentType: file().contentType,
-                    filename: previewDownloadName(file()),
+                    filename: previewTitle(file()),
                     artifact: { ...file(), kg: activeKgID() },
                   })
                 }
