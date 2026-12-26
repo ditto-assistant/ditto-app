@@ -2309,15 +2309,14 @@ function BotThreads(props: {
         ?.parentElement === history
     await lane.fetchNextPage()
     if (!retryFocused) return
-    // Retry disappears on success. Stay in this history without opening the
-    // mobile keyboard or moving focus away from a later interaction.
+    // With no cached page, pending removes Retry even if the request fails
+    // again. Stay in this history unless focus has moved elsewhere.
     scheduleRestoreFocusIfDropped(() => {
-      if (
-        !history.isConnected ||
-        history.closest("[hidden], [inert]") ||
-        lane.isError()
-      )
-        return
+      if (!history.isConnected || history.closest("[hidden], [inert]")) return
+      if (lane.isError())
+        return history.querySelector<HTMLButtonElement>(
+          "[data-infinite-sentinel] button"
+        )
       return (
         history.querySelector<HTMLButtonElement>(".bot-thread__open") ??
         history.querySelector<HTMLButtonElement>(".bot-threads__back")

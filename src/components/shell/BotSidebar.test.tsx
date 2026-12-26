@@ -1518,12 +1518,21 @@ describe("BotSidebar", () => {
     expect(mocks.laneNext).toHaveBeenCalledOnce()
   })
 
-  it.each(["cached", "empty", "switch", "moved", "inert", "hidden"])(
-    "restores only dropped history focus after Retry succeeds (%s)",
-    async (scenario) => {
+  it.each([
+    ...["cached", "empty", "switch", "moved", "inert", "hidden"].map(
+      (scenario) => ({ scenario, result: "success" })
+    ),
+    ...["empty", "switch", "moved", "inert", "hidden"].map((scenario) => ({
+      scenario,
+      result: "failure",
+    })),
+  ])(
+    "restores only dropped history focus after Retry ($result, $scenario)",
+    async ({ scenario, result }) => {
       const [failed, setFailed] = createSignal(true)
       mocks.laneError = failed
-      mocks.laneRows = scenario === "empty" ? [] : [thread("cached")]
+      mocks.laneRows =
+        result === "failure" || scenario === "empty" ? [] : [thread("cached")]
       const request = Promise.withResolvers<void>()
       mocks.laneNext.mockReturnValueOnce(request.promise)
       render(() => <BotSidebar />)
@@ -1546,11 +1555,19 @@ describe("BotSidebar", () => {
       }
       setFailed(false)
       flush()
+      expect(retry).not.toBeInTheDocument()
+      if (result === "failure") {
+        setFailed(true)
+        flush()
+      }
       request.resolve()
       await request.promise
       await new Promise(requestAnimationFrame)
-      expect(retry).not.toBeInTheDocument()
-      if (scenario === "cached")
+      if (scenario === "empty" && result === "failure")
+        expect(
+          screen.getByRole("button", { name: "Retry loading chats" })
+        ).toHaveFocus()
+      else if (scenario === "cached")
         expect(screen.getByRole("button", { name: /^cached/ })).toHaveFocus()
       else if (scenario === "empty" || scenario === "moved")
         expect(back).toHaveFocus()
