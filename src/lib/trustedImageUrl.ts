@@ -79,12 +79,14 @@ export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
 
 export function extractExternalImageHost(rawSrc: string): string {
   try {
-    const base = RELATIVE_BASES[0]!
-    const url = new URL(rawSrc.trim(), base)
-    return (url.origin !== base && url.hostname) || "external host"
+    for (const base of RELATIVE_BASES) {
+      const url = new URL(rawSrc.trim(), base)
+      if (url.origin !== base && url.hostname) return url.hostname
+    }
   } catch {
-    return "external host"
+    // Not an address.
   }
+  return "external host"
 }
 
 /** Label of the button that loads an outside image. */

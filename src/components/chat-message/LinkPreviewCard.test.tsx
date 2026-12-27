@@ -514,6 +514,29 @@ describe("link preview card", () => {
     fetchDittoAPIMock.mockReset()
   })
 
+  it("can be asked again after a failure", async () => {
+    fetchDittoAPIMock.mockResolvedValueOnce({ err: new Error("timeout") })
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: { url: "u", domain: "example.com", title: "Second", fetched: true },
+    })
+    render(() => <LinkPreviewCard url="https://example.com/retry" />)
+    await showPreview()
+    await waitFor(() =>
+      expect(screen.getByTestId("link-preview-card")).toHaveAttribute(
+        "data-preview-state",
+        "fallback"
+      )
+    )
+    await showPreview()
+    await waitFor(() =>
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "Second"
+      )
+    )
+    expect(fetchDittoAPIMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByTestId("link-preview-show")).not.toBeInTheDocument()
+  })
+
   it("asks again when the card gets another address", async () => {
     fetchDittoAPIMock.mockImplementation(() =>
       Promise.resolve({

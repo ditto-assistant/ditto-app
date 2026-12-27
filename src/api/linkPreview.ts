@@ -80,6 +80,11 @@ export function getCachedLinkPreview(
   return entry.data
 }
 
+/** Forgets a failed try, so that a person who asks again gets a new one. */
+export function forgetFailedLinkPreview(url: string): void {
+  if (!previewCache.get(url)?.data?.fetched) previewCache.delete(url)
+}
+
 /** Test-only helper to reset in-memory preview cache and in-flight map. */
 export function clearLinkPreviewCache(): void {
   previewCache.clear()

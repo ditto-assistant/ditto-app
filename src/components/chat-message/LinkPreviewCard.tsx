@@ -8,6 +8,7 @@ import {
 import { Check, Copy, ExternalLink, Globe } from "lucide-solid"
 import {
   fetchLinkPreview,
+  forgetFailedLinkPreview,
   getCachedLinkPreview,
   type LinkPreviewData,
 } from "@/api/linkPreview"
@@ -50,7 +51,9 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     LinkPreviewData | null | undefined
   >(initialCached())
   // The address the person asked to preview; another address asks again.
-  const [requestedUrl, setRequestedUrl] = createSignal<string | null>(null)
+  // Each press is a new object, so asking again after a failure works.
+  const [requested, setRequested] = createSignal<{ url: string } | null>(null)
+  const isRequested = () => requested()?.url === props.url.trim()
   const [imageFailed, setImageFailed] = createSignal(false)
   const [copied, setCopied] = createSignal(false)
 
@@ -69,7 +72,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   createEffect(
     () => ({
       rawUrl: props.url.trim(),
-      mayFetch: !props.streaming && requestedUrl() === props.url.trim(),
+      mayFetch: isRequested() && !props.streaming,
       customFetcher: props.fetcher,
     }),
     ({ rawUrl, mayFetch, customFetcher }) => {
@@ -161,7 +164,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
   const previewState = createMemo(() => {
     if (hasRichMetadata()) return "loaded"
     if (preview() === null || preview()) return "fallback"
-    return requestedUrl() === props.url.trim() ? "loading" : "idle"
+    return isRequested() ? "loading" : "idle"
   })
 
   const handleShowPreview = (e: MouseEvent) => {
@@ -169,7 +172,9 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     e.stopPropagation()
     // This button goes away; keep the focus in the card.
     cardLink?.focus({ preventScroll: true })
-    setRequestedUrl(props.url.trim())
+    const url = props.url.trim()
+    forgetFailedLinkPreview(url)
+    setRequested({ url })
   }
 
   const copyFullUrl = async () => {
@@ -313,7 +318,9 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
         </span>
       </a>
 
-      <Show when={previewState() === "idle" && !props.streaming}>
+      <Show
+        when={!props.streaming && ["idle", "fallback"].includes(previewState())}
+      >
         <button
           type="button"
           class="link-preview-show-btn"
