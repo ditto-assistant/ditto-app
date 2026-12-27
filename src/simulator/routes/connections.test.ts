@@ -341,6 +341,22 @@ describe("simulator app connections", () => {
 describe("simulator secrets vault", () => {
   beforeEach(() => resetSimulatorVault())
 
+  it("refuses a second create-only Telegram bot in the same slot", async () => {
+    const create = () =>
+      fetchDittoAPI("/api/v5/secrets", SecretMetadataSchema, {
+        method: "PUT",
+        body: {
+          provider: "telegram_bot",
+          scope: "example",
+          name: "EXAMPLE_BOT",
+          value: "fixture",
+          passphrase: "fixture",
+          createOnly: true,
+        },
+      })
+    expect((await create()).ok?.providerAccount?.id).toBeTruthy()
+    expect((await create()).err).toBeTruthy()
+  })
   it("returns the real rename collision code and preserves the existing secrets", async () => {
     const collision = await fetchDittoAPI(
       "/api/v5/secrets/rename",

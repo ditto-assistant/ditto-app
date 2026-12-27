@@ -17,6 +17,7 @@ import { linkPreviewRoutes } from "./linkPreviews"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
+import { todoRoutes } from "./todos"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
@@ -36,4 +37,5 @@ export const handleSimulatorRoutes = createRouter([
   ...crossToolRoutes,
   ...orchestrationRoutes,
   ...linkPreviewRoutes,
+  ...todoRoutes,
 ])

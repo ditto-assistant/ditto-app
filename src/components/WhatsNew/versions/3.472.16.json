@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when closing dialogs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the control that opened a dialog",
+          "description": "When you close a child dialog, keyboard focus now returns to the control that opened it, making it easier to continue where you left off."
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,11 @@ if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true") {
 }
 
 import { render } from "@solidjs/web"
+// The cascade production has always shipped: these three before global.css and
+// app.css, whose rules override some of theirs.
+import "./components/brand/brand.css"
+import "./components/WhatsNew/WhatsNew.css"
+import "./components/ui/context-menu/context-menu.css"
 import "./styles/global.css"
 import App from "./App"
 import { getBuildAPIBaseURL } from "./lib/apiBase"

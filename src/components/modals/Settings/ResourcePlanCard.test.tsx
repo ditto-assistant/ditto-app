@@ -61,7 +61,8 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   previewResourceCheckout: mocks.checkoutPreview,
   assignOrgSeat: mocks.assign,
 }))
-vi.mock("@/api/payg", () => ({
+vi.mock("@/api/payg", async (original) => ({
+  ...(await original<typeof import("@/api/payg")>()),
   getPayg: mocks.payg,
   previewPaygDeposit: mocks.paygPreview,
   startPaygCheckout: mocks.paygCheckout,
@@ -98,7 +99,7 @@ async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   })
   fireEvent.click(
     within(choices).getByRole("radio", {
-      name: new RegExp(`^(?:Choose|Manage) ${label}$`),
+      name: label,
     })
   )
   flush()
@@ -273,7 +274,7 @@ describe("resource plans and voluntary migrations", () => {
       const currentLabel =
         key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
       expect(
-        within(choices).getByRole("radio", { name: `Manage ${currentLabel}` })
+        within(choices).getByRole("radio", { name: currentLabel })
       ).toHaveTextContent("Manage")
     }
   )
@@ -409,21 +410,24 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(choices).getByText(FREE_TIER)).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
     const [payg, plus, pro] = within(choices).getAllByRole("radio")
-    expect(payg).toHaveAccessibleName("Manage Pay as you go")
-    expect(plus).toHaveAccessibleName("Choose Plus")
-    expect(pro).toHaveAccessibleName("Choose Pro")
+    expect(payg).toHaveAccessibleName("Pay as you go")
+    expect(plus).toHaveAccessibleName("Plus")
+    expect(pro).toHaveAccessibleName("Pro")
+    expect(payg).toHaveAccessibleDescription(
+      /^Current plan \$0\s?\/ month Start free .* included for free\.$/
+    )
+    expect(plus).toHaveAccessibleDescription(
+      /^\$19\s?\/ month Monthly usage included .* higher limits\.$/
+    )
+    expect(pro).toHaveAccessibleDescription(/^\$97\s?\/ month 6× .* models\.$/)
     expect(payg).toHaveTextContent("$0/ month")
     expect(payg).toHaveTextContent("Start free · Optional 5B starter pack ($5)")
     expect(payg).toHaveTextContent(
       "Slack, Telegram and one review at a time are included for free"
     )
-    expect(plus).toHaveTextContent(
-      "$19/ month10B credits / month ($10 of usage)"
-    )
-    expect(pro).toHaveTextContent("$97/ month60B credits / month")
-    expect(pro).toHaveTextContent(
-      "4 seats included (+10B/mo per extra seat at $25/mo)"
-    )
+    expect(plus).toHaveTextContent("$19/ monthMonthly usage included")
+    expect(pro).toHaveTextContent("$97/ month6× the monthly usage of Plus")
+    expect(pro).toHaveTextContent("4 seats included (extra seats $25/mo each)")
     expect(choices).not.toHaveTextContent(/top-up|deposit|\.00/)
     expect(screen.queryByText(/1B credits = \$1/)).toBeNull()
     fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
@@ -449,7 +453,7 @@ describe("resource plans and voluntary migrations", () => {
     })
     fireEvent.click(
       within(choices).getByRole("radio", {
-        name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+        name: FREE_TIER,
       })
     )
     flush()
@@ -490,7 +494,7 @@ describe("resource plans and voluntary migrations", () => {
       [FREE_TIER, FLEX_REVIEW],
     ]) {
       const button = within(choices).getByRole("radio", {
-        name: new RegExp(`^(?:Choose|Manage) ${name}$`),
+        name: name,
       })
       button.focus()
       fireEvent.click(button)
@@ -811,27 +815,48 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const flex = within(choices).getByRole("radio", {
-      name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+      name: FREE_TIER,
     })
     expect(flex).toHaveTextContent("Start free · add credits anytime")
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
     expect(flex).not.toHaveTextContent(/\$5/)
   })
+  it.each(["deposit", "old-version", "different-window"])(
+    "avoids a misleading comparison with a %s baseline",
+    async (variant) => {
+      const plans = plansFixture()
+      const plus = plans.plans.find((plan) => plan.planKey === "solo")!
+      if (variant === "deposit") plus.purchaseType = "deposit"
+      if (variant === "old-version") plus.planVersion = "legacy"
+      if (variant === "different-window") plus.weeklyCreditUnits = 10000000000
+      mocks.plans.mockResolvedValue(plans)
+      renderCard()
+      const choices = await screen.findByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      expect(
+        within(choices).getByRole("radio", { name: /Pro/ })
+      ).not.toHaveTextContent("6×")
+    }
+  )
   it("does not convert non-credit inference quantities into credits", async () => {
     const plans = plansFixture()
     const allowance = plans.plans
       .find((plan) => plan.planKey === "solo")!
       .resources.find((resource) => resource.resource === "inference")!
     allowance.quantityUnit = "standard_unit"
-    allowance.included = 1_000_000_000
+    allowance.included = 10_000_000_000
     mocks.plans.mockResolvedValue(plans)
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
-    expect(plus).toHaveTextContent("0 credits / month")
-    expect(plus).not.toHaveTextContent("1B credits / month")
+    expect(plus).toHaveTextContent("Monthly usage included")
+    expect(plus).not.toHaveTextContent("10B credits / month")
+    expect(
+      within(choices).getByRole("radio", { name: /Pro/ })
+    ).toHaveTextContent("Shared monthly usage")
   })
   it.each([
     ["plus", "Plus"],
@@ -862,9 +887,10 @@ describe("resource plans and voluntary migrations", () => {
       )
       renderCard()
       await screen.findByRole("heading", { name: `Review ${name}` })
-      expect(
-        screen.getByRole("radio", { name: `Choose ${name}` })
-      ).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByRole("radio", { name })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      )
       expect(mocks.hostedCheckout).not.toHaveBeenCalled()
     } finally {
       window.history.replaceState({}, "", previous)
@@ -1040,7 +1066,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: false,
     })
@@ -1064,7 +1090,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await screen.findByText(/Quoted amount due:/)
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: true,
     })
@@ -1200,13 +1226,17 @@ describe("resource plans and voluntary migrations", () => {
       name: "Pro pricing summary",
     })
     expect(within(summary).getByText(/\$97.00/)).toBeTruthy()
-    expect(within(summary).getByText(/60B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     fireEvent.input(screen.getByLabelText("Total licensed seats"), {
       target: { value: "6" },
     })
     flush()
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
-    expect(within(summary).getByText(/80B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     expect(summary).not.toHaveTextContent(/GB/)
     expect(within(summary).getByText(/uses your credit balance/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
@@ -1358,10 +1388,10 @@ describe("resource plans and voluntary migrations", () => {
       "Refill size: 25B credits ($25 plus tax)."
     )
     expect(screen.getByText(/Monthly cap:/)).toHaveTextContent(
-      "Monthly cap: includes tax and resets on the 1st of each month (UTC)."
+      "Monthly cap: includes fees and tax and resets on the 1st of each month (UTC)."
     )
     const consent = screen.getByRole("checkbox", {
-      name: "I authorize the $7 starter pack and let Ditto save my card for $25 auto-refills when my balance drops below 2B credits, up to my monthly refill cap including tax.",
+      name: "I authorize the $7 starter pack and let Ditto save my card for $25 auto-refills (plus tax) when my balance drops below 2B credits, up to my monthly refill cap including fees and tax.",
     })
     // Invalid cap surfaces an explicit inline error rather than silently disabling.
     const capInput = screen.getByLabelText("Monthly refill cap (USD)")
@@ -1390,6 +1420,65 @@ describe("resource plans and voluntary migrations", () => {
           amountCents: 2500,
           thresholdCents: 200,
           monthlyBudgetCents: 10000,
+        }
+      )
+    )
+  })
+  it("shows and sends $5 refills with their fee when the quote offers them", async () => {
+    mocks.plans.mockResolvedValue(plansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.paygPreview.mockResolvedValue({
+      quoteId: "payg-fee-quote",
+      currency: "usd",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+      minimumAutoTopupBudgetCents: 3250,
+      minimumAutoTopupAmountCents: 500,
+      autoTopupProcessingFeeCents: 98,
+      minimumAutoTopupBudgetWithFeeCents: 778,
+    })
+    renderCard()
+    await choosePlan("Flex")
+    const preview = screen.getByRole("button", { name: "Preview starter pack" })
+    await waitFor(() => expect(preview).toBeEnabled())
+    fireEvent.click(preview)
+    flush()
+    await screen.findByText(/You get 5B credits/)
+    expect(screen.getByText(/Refill size:/).closest("li")).toHaveTextContent(
+      "Refill size: 5B credits ($5.98 plus tax). Each charge includes a $0.98 processing fee, which adds no credits."
+    )
+    const capInput = screen.getByLabelText("Monthly refill cap (USD)")
+    fireEvent.input(capInput, { target: { value: "7.77" } })
+    flush()
+    expect(screen.getByRole("alert")).toHaveTextContent("at least $7.78")
+    fireEvent.input(capInput, { target: { value: "50" } })
+    flush()
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /save my card for \$5\.98 auto-refills \(plus tax\)/,
+      })
+    )
+    flush()
+    const checkout = screen.getByRole("button", {
+      name: "Continue to Checkout",
+    })
+    await waitFor(() => expect(checkout).toBeEnabled())
+    fireEvent.click(checkout)
+    flush()
+    await waitFor(() =>
+      expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
+        "payg-fee-quote",
+        {
+          consent: true,
+          amountCents: 500,
+          thresholdCents: 200,
+          monthlyBudgetCents: 5000,
+          acceptProcessingFee: true,
         }
       )
     )

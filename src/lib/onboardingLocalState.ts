@@ -39,7 +39,14 @@ const EMPTY: LocalOnboardingState = {
   touched: false,
 }
 
-const storageKey = (uid: string) => `ditto.onboarding.v3.${uid}`
+// A Firebase preview URL and Google UID can outlive the isolated database.
+export function onboardingBrowserKey(key: string): string {
+  const generation = import.meta.env.VITE_PREVIEW_GENERATION
+  return generation ? `preview:${generation}:${key}` : key
+}
+
+const storageKey = (uid: string) =>
+  onboardingBrowserKey(`ditto.onboarding.v3.${uid}`)
 
 const [revision, setRevision] = createSignal(0)
 

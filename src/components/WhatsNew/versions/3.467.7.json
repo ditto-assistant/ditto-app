@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when a workflow is no longer available",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid opening a cached deleted workflow",
+          "description": "When someone deletes a workflow, Ditto now tells you it’s no longer available rather than opening an outdated cached copy."
+        }
+      ]
+    }
+  ]
+}

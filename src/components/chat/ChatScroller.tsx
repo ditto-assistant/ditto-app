@@ -178,15 +178,12 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       // Only the main feed resumes a reading position, so only it is the
       // primary controller a surface departure saves.
       primary: !!props.resumeReadingPosition,
+      onResize: scheduleMeasure,
     })
     props.onController?.(controller)
     flushOpen()
-    const observer = new ResizeObserver(scheduleMeasure)
-    observer.observe(scrollRef)
-    observer.observe(contentRef)
     scheduleMeasure()
     return () => {
-      observer.disconnect()
       if (measureFrame !== undefined) cancelAnimationFrame(measureFrame)
       props.onController?.(null)
       controller?.dispose()

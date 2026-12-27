@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Earn Ditto Credits with Mac Compute",
+      "features": [
+        {
+          "type": "new",
+          "title": "Share idle Mac compute when available",
+          "description": "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Say it once</title>
+    <link rel="stylesheet" href="/brand/themes.css" />
+    <link rel="stylesheet" href="/engine/film.css" />
+    <style>
+      .device {
+        box-sizing: content-box;
+        border: 14px solid #0e0f12;
+        border-radius: 64px !important;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background: url("/brand/wavegrids/ditto-wavegrid-tide-dark.png") center / cover;
+      }
+      .center {
+        left: 0;
+        right: 0;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="film">
+      <section data-scene="ask" data-beats="7" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 class="center" style="top: 170px; font-size: 176px" data-at="-0.4">Say it once.</h1>
+        <div data-lift="composer" data-width="1660" data-type="0.4,2.6" data-at="-0.4" style="left: 130px; top: 470px"></div>
+        <i data-cursor="composer.send" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="remember" data-beats="5" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <div class="grid"></div>
+        <h1 style="left: 150px; top: 180px">“My friend”?<br />It knows who.</h1>
+        <div data-lift="memory" data-width="1300" data-tilt="-2" data-at="0.45" style="left: 440px; top: 560px"></div>
+        <i data-event="answer" data-at="0.5"></i>
+      </section>
+
+      <section data-scene="catch" data-beats="6" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px">The class<br />moved.<br />It caught that.</h1>
+        <div data-lift="reply" data-width="800" data-pad="48" data-tilt="2" data-at="0.4" style="left: 1010px; top: 210px"></div>
+        <i data-event="answer" data-at="0.55"></i>
+      </section>
+
+      <section data-scene="page" data-beats="6" data-in="wipe" data-ditto-theme="tide" data-ditto-mode="light" style="background: #a32b22; color: #f3e8d6">
+        <h1 style="left: 120px; top: 390px">It builds<br />the page.</h1>
+        <div data-rise data-at="0.2" style="position: absolute; left: 830px; top: 70px; width: 960px; height: 1100px; rotate: -3deg; overflow: hidden; border-radius: 28px">
+          <img data-pan="0,-560" data-at="1" data-dur="2.1" src="/work/lifts/page.png" alt="" style="width: 960px; display: block" />
+        </div>
+        <i data-event="success" data-at="0.3"></i>
+      </section>
+
+      <section data-scene="approve" data-beats="7" data-in="push" data-ditto-theme="tide" data-ditto-mode="light">
+        <h1 style="left: 120px; top: 330px">Nothing<br />sends<br />without you.</h1>
+        <div data-lift="approval" data-width="880" data-tilt="-2" data-at="0.3" data-bands="message,send" style="left: 930px; top: 170px"></div>
+        <i data-cursor="approval.send" data-name="Maya"></i>
+      </section>
+
+      <section data-scene="phone" data-beats="6" data-in="iris" data-ditto-theme="tide" data-ditto-mode="dark">
+        <div class="grid"></div>
+        <h1 style="left: 150px; top: 330px">Theo’s got<br />the plan.</h1>
+        <div class="device" data-lift="phone" data-width="700" data-tilt="4" data-at="0.3" data-bleed style="left: 1030px; top: -420px"></div>
+        <i data-event="message" data-at="0.7"></i>
+      </section>
+
+      <section data-scene="end" data-beats="8" data-in="fade" data-ditto-theme="tide" data-ditto-mode="light">
+        <img data-rise data-at="0.1" src="/icons/round/ditto-icon-512x512.png" alt="" style="position: absolute; left: 850px; top: 190px; width: 220px; border-radius: 50px" />
+        <h1 class="center" data-at="0.25" style="top: 440px; font-size: 168px">HeyDitto</h1>
+        <p class="center" data-rise data-at="0.6" style="top: 660px; font-size: 56px; font-weight: 600">Make a free account at heyditto.ai</p>
+      </section>
+    </main>
+  </body>
+</html>

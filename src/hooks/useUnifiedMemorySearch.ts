@@ -205,8 +205,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       }
 
       const hasError =
-        subjectsResult.status === "rejected" &&
-        memoriesResult.status === "rejected"
+        memoriesResult.status === "rejected" &&
+        (subjectsResult.status === "rejected" || !!subjectsResult.value.err)
 
       // A newer search superseded this one (e.g. graph switched mid-flight);
       // discard these results so the latest invocation's state wins.

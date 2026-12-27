@@ -1216,18 +1216,33 @@ function SharedWithYouPanel() {
 
 function SubscribePanel() {
   const t = useT()
-  const subscribe = useSubscribeKnowledgeGraph()
+  const subscribe = useSubscribeKnowledgeGraph({ inlineNotFound: true })
   const [username, setUsername] = createSignal("")
+  const [notFound, setNotFound] = createSignal(false)
+  const errorId = "kg-subscribe-error"
   const normalized = () => username().trim().replace(/^@/, "")
 
+  const editUsername = (value: string) => {
+    setUsername(value)
+    setNotFound(false)
+  }
+
   const submit = () => {
-    if (!normalized() || subscribe.isPending) return
+    const target = normalized()
+    if (!target || subscribe.isPending) return
+    // Clearing first lets a second failure be announced again.
+    setNotFound(false)
     void subscribe
-      .mutate(normalized())
+      .mutate(target)
       .then(() => {
         setUsername("")
       })
-      .catch(() => {})
+      .catch((error) => {
+        // The field stays editable while the request runs.
+        if (hasErrorStatus(error, 404) && normalized() === target) {
+          setNotFound(true)
+        }
+      })
   }
 
   return (
@@ -1245,8 +1260,10 @@ function SubscribePanel() {
           value={username()}
           placeholder="@minos"
           aria-label={t(msg("Space handle to subscribe to"))}
-          onInput={setUsername}
-          onSelect={setUsername}
+          aria-invalid={notFound() ? "true" : undefined}
+          aria-describedby={notFound() ? errorId : undefined}
+          onInput={editUsername}
+          onSelect={editUsername}
           onEnter={submit}
           useSuggestions={useSubscribableGraphSearch}
         />
@@ -1263,6 +1280,21 @@ function SubscribePanel() {
           <T>Subscribe</T>
         </Button>
       </div>
+      <Show when={notFound()}>
+        <p
+          id={errorId}
+          role="alert"
+          class="text-sm text-destructive"
+          // The field can sit at the bottom edge, with this line out of view.
+          ref={(line) =>
+            requestAnimationFrame(() =>
+              line.scrollIntoView?.({ block: "nearest" })
+            )
+          }
+        >
+          <T>No public Space with that handle.</T>
+        </p>
+      </Show>
     </section>
   )
 }
@@ -1598,6 +1630,7 @@ function AppGraphsPanel() {
  * encryption is offered for exactly the Spaces the caller can manage.
  */
 export default function KnowledgeGraphsTabContent(props: {
+  sovereignPersonal?: boolean
   view?: "sharing" | "encryption"
   /** Sharing view: opens the Encryption tab. */
   onOpenEncryption?: () => void
@@ -1863,6 +1896,12 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={user()?.uid} keyed>
               {(_uid) => (
                 <GraphEncryptionPanel
+                  managedBySovereign={
+                    props.sovereignPersonal &&
+                    activeAccessGraph()?.isMain &&
+                    !activeAccessGraph()?.companyID &&
+                    activeAccessGraph()?.mode === "personal"
+                  }
                   kg={() => activeAccessGraph()?.kgID ?? ""}
                 />
               )}

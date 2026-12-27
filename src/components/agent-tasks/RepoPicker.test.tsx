@@ -116,6 +116,42 @@ describe("RepoPicker", () => {
     expect(input).not.toHaveAttribute("aria-activedescendant")
   })
 
+  it("lists every connected repo, and says when more are hidden", () => {
+    const original = github.repos
+    const make = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...original[0],
+        id: index + 1,
+        name: `repo-${index + 1}`,
+        fullName: `acme/repo-${index + 1}`,
+        htmlUrl: `https://github.com/acme/repo-${index + 1}`,
+      }))
+    try {
+      github.repos = make(12)
+      const first = render(() => <RepoPickerHarness />)
+      fireEvent.focus(screen.getByRole("combobox"))
+      flush()
+      expect(screen.getAllByRole("option")).toHaveLength(12)
+      expect(screen.queryByText(/Type to narrow the list/)).toBeNull()
+      first.unmount()
+
+      github.repos = make(60)
+      render(() => <RepoPickerHarness />)
+      const input = screen.getByRole("combobox")
+      fireEvent.focus(input)
+      flush()
+      expect(screen.getAllByRole("option")).toHaveLength(50)
+      expect(screen.getByText("10 more. Type to narrow the list.")).toBeTruthy()
+
+      fireEvent.input(input, { target: { value: "repo-60" } })
+      flush()
+      expect(screen.getAllByRole("option")).toHaveLength(1)
+      expect(screen.queryByText(/Type to narrow the list/)).toBeNull()
+    } finally {
+      github.repos = original
+    }
+  })
+
   it("dismisses the list on Escape without reaching the modal", () => {
     const parentKeyDown = vi.fn()
     render(() => (

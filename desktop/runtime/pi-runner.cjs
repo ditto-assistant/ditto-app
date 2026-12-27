@@ -163,7 +163,9 @@ async function startPiTask({
         "--approve",
         ...(model.localModel
           ? ["--offline", "--provider", "ollama", "--model", model.localModel]
-          : []),
+          : model.cliProxyModel
+            ? ["--provider", "cliproxy", "--model", model.cliProxyModel]
+            : []),
         "--append-system-prompt",
         [SYSTEM(defaultWorkspace, workspace), task.systemNote]
           .filter(Boolean)

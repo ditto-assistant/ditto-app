@@ -242,7 +242,7 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
-  it("points a reached spending limit at Usage settings, not add credits", () => {
+  it("says who can raise a reached spending limit, and for which organization", () => {
     const ue = toUserFacingError({
       type: "error",
       code: "resource_spend_limit_reached",
@@ -251,9 +251,12 @@ describe("toUserFacingError", () => {
       retryable: true,
       ref: "ref-cap",
       message: RAW,
+      params: { companyId: "org-1" },
     })
+    expect(ue.spendLimitCompanyId).toBe("org-1")
     expect(ue.title).toBe("Monthly spending limit reached")
-    expect(ue.message).toContain("raise it in Usage settings")
+    expect(ue.message).toContain("Only the owner who funds the organization")
+    expect(ue.message).not.toMatch(/admin can|Usage settings/)
     expect(ue.message).not.toMatch(/out of credits|add credits/i)
     expect(ue.action).toBe("update_settings")
     expect(ue.reportable).toBe(false)
@@ -355,9 +358,32 @@ describe("toUserFacingError", () => {
         expect(ue.title).not.toContain(leak)
         expect(ue.message).not.toContain(leak)
       }
-      // ...but keeps it for the developer console.
-      expect(ue.technical).toContain("billing_ledger")
     }
+  })
+
+  it("keeps a server response's text out of the technical detail", () => {
+    const errors = [
+      new DittoHTTPError(500, `HTTP 500: ${RAW}`, {
+        bodyText: RAW,
+        payload: { code: "secret_save_failed", message: RAW },
+      }),
+      new DittoBackendError(
+        { status: 500, message: RAW, code: "secret_save_failed" },
+        { bodyText: RAW }
+      ),
+    ]
+    for (const error of errors) {
+      const { technical, code, status } = toUserFacingError(error)
+      expect(technical).toBe(`${error.name} · 500 · secret_save_failed`)
+      expect({ code, status }).toEqual({
+        code: "secret_save_failed",
+        status: 500,
+      })
+    }
+    // An error raised in the app is not a response, so its detail stays.
+    expect(toUserFacingError(new Error(RAW)).technical).toContain(
+      "billing_ledger"
+    )
   })
 
   it("puts what the user can do first", () => {
@@ -924,15 +950,50 @@ describe("chat failure classification codes", () => {
       "resource_access_denied",
       "Organization license required",
       "request_access",
-      false,
+      true,
       false,
     ],
     [
       "resource_subscription_required",
       "Organization funding requires a Pro plan",
       "upgrade",
+      true,
+      false,
+    ],
+    [
+      "provider_insufficient_credits",
+      "Provider credits needed",
+      "update_settings",
+      true,
+      false,
+    ],
+    [
+      "provider_key_limit_reached",
+      "Your API key reached its spending limit",
+      "update_settings",
+      true,
+      false,
+    ],
+    [
+      "saved_workflow_limit_reached",
+      "You've reached your saved workflow limit",
+      "upgrade",
       false,
       false,
+    ],
+    [
+      "active_workflow_limit_reached",
+      "You've reached your active workflow limit",
+      "upgrade",
+      false,
+      false,
+    ],
+    [
+      "workflow_capacity_unavailable",
+      "Couldn't check your workflow allowance",
+      "retry",
+      true,
+      true,
     ],
     [
       "resource_subscription_expired",

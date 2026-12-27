@@ -30,6 +30,7 @@ import {
 } from "@/api/mcpKeys"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Badge } from "@/components/ui/badge"
+import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -779,6 +780,9 @@ export default function DeviceAuth() {
                             endpoints, or pick an existing one.
                           </T>
                         </p>
+                        <ViewPlansButton
+                          leave={() => navigate("/settings/usage")}
+                        />
                       </Show>
                       <Switch>
                         <Match when={endpoints.isPending}>

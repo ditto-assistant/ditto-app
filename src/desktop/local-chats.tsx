@@ -1,3 +1,6 @@
+import { T } from "@/i18n"
+import { discordPause } from "../../desktop/discordPause"
+import { discordBlocked, discordHealth } from "./discord-health"
 import {
   bridge,
   channels,
@@ -183,6 +186,9 @@ function formatLocalStatusDetail(
   service: LocalService,
   rawDetail: string
 ): string {
+  if (service === "discord" && discordBlocked(rawDetail)) {
+    return "Discord blocked this request (Cloudflare 40333). Wait before trying again. You can still check your account in the Discord app."
+  }
   if (
     service === "discord" &&
     /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(rawDetail)
@@ -191,12 +197,11 @@ function formatLocalStatusDetail(
   }
   if (
     service === "discord" &&
-    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network|Discord requests paused/i.test(
       rawDetail
     )
   ) {
-    if (/retry after/i.test(rawDetail)) return rawDetail
-    return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    return discordPause(rawDetail)
   }
   if (
     service === "discord" &&
@@ -2997,6 +3002,8 @@ function LocalChatSurfaceInner(props: {
     }
   )
 
+  // Google's window hides itself once the chats load, so say that it worked.
+  let announceWebPairing = false
   const pollLogin = async (
     provider: LocalService,
     generation: number,
@@ -3013,6 +3020,12 @@ function LocalChatSurfaceInner(props: {
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
     if (completed) {
+      if (announceWebPairing) {
+        announceWebPairing = false
+        toast.success(
+          "Google Messages is connected. Ditto keeps its window running in the background."
+        )
+      }
       clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
@@ -3095,6 +3108,7 @@ function LocalChatSurfaceInner(props: {
   createEffect(service, (provider) => {
     setShowAlternatives(false)
     setWebPairing(false)
+    announceWebPairing = false
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
@@ -3116,7 +3130,10 @@ function LocalChatSurfaceInner(props: {
       const status = channels()[provider]?.status
       if (status?.loginPending || status?.restoring) {
         const isAdd = Boolean(status.addAccountPending)
-        setWebPairing(String(status.pairingMethod) === "web")
+        const web = String(status.pairingMethod) === "web"
+        setWebPairing(web)
+        // Restoring a saved pairing at launch is not news.
+        announceWebPairing = web && status.loginPending === true
         setBusy(true)
         setAddingAccount(isAdd)
         void pollLogin(
@@ -3224,6 +3241,7 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(qrExpiryTimer)
     setShowAlternatives(false)
     setWebPairing(method === "web")
+    announceWebPairing = provider === "googlemessages" && method === "web"
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -3240,6 +3258,7 @@ function LocalChatSurfaceInner(props: {
           : addAccount
             ? { addAccount: true }
             : undefined
+      if (provider === "discord") discordHealth("qr", "started")
       const result = loginOptions
         ? await bridge().channelLogin(provider, loginOptions)
         : await bridge().channelLogin(provider)
@@ -3265,7 +3284,9 @@ function LocalChatSurfaceInner(props: {
       )
     } catch (failure) {
       if (generation === loginGeneration) {
-        setError(localError(failure))
+        const message = localError(failure)
+        if (provider === "discord") discordHealth("qr", "failed", message)
+        setError(formatLocalStatusDetail(provider, message))
         setBusy(false)
         setAddingAccount(false)
       }
@@ -4615,6 +4636,22 @@ function LocalChatSurfaceInner(props: {
             <Show
               when={
                 service() === "discord" &&
+                (!state()?.status?.connected ||
+                  canAddDiscordAccount() ||
+                  addingAccount())
+              }
+            >
+              <p role="note" class="ditto-local-add-account-hint">
+                <T>
+                  Discord prohibits personal account automation and may ban your
+                  account. Use a bot for automation. Avoid repeated searches and
+                  bulk sends. Stop if you see a warning.
+                </T>
+              </p>
+            </Show>
+            <Show
+              when={
+                service() === "discord" &&
                 Boolean(
                   qrRateLimitWarning() || state()?.status?.rateLimitWarning
                 )
@@ -4627,7 +4664,11 @@ function LocalChatSurfaceInner(props: {
               >
                 <strong>Network rate-limited by Discord</strong>
                 <p>
-                  {qrRateLimitWarning() || state()?.status?.rateLimitWarning}
+                  {discordPause(
+                    qrRateLimitWarning() ||
+                      state()?.status?.rateLimitWarning ||
+                      ""
+                  )}
                 </p>
               </div>
             </Show>
@@ -4715,7 +4756,9 @@ function LocalChatSurfaceInner(props: {
                     }
                   >
                     {supportsWebPairing()
-                      ? "Pair with Google"
+                      ? state()?.status?.unreadable
+                        ? "Open Google Messages"
+                        : "Pair with Google"
                       : busy()
                         ? "Waiting for sign-in…"
                         : needsGoogleVerification()

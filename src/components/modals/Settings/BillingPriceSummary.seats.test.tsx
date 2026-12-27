@@ -65,6 +65,6 @@ describe("monthly seat-credit pricing", () => {
     ))
     expect(
       screen.getByRole("region", { name: "Pro pricing summary" })
-    ).toHaveTextContent("60B credits")
+    ).toHaveTextContent("Shared monthly usage")
   })
 })

@@ -225,6 +225,30 @@ const PdfPreview: Component<{
     window.open(props.url, "_blank", "noopener,noreferrer")
   }
 
+  const recoveryAction = () => (
+    <Show
+      when={downloadRecovery()}
+      fallback={
+        <Show when={props.url}>
+          <Button size="sm" variant="outline" onClick={openPDF}>
+            <ExternalLink class="h-4 w-4" />
+            <T>Open PDF</T>
+          </Button>
+        </Show>
+      }
+    >
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={props.downloading}
+        onClick={() => void props.onDownload?.()}
+      >
+        <Download class="h-4 w-4" />
+        <T>Download PDF</T>
+      </Button>
+    </Show>
+  )
+
   return (
     <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
       <Show
@@ -266,32 +290,26 @@ const PdfPreview: Component<{
                   </Show>
                 </p>
               </div>
-              <Show
-                when={downloadRecovery()}
-                fallback={
-                  <Show when={props.url}>
-                    <Button size="sm" variant="outline" onClick={openPDF}>
-                      <ExternalLink class="h-4 w-4" />
-                      <T>Open PDF</T>
-                    </Button>
-                  </Show>
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={props.downloading}
-                  onClick={() => void props.onDownload?.()}
-                >
-                  <Download class="h-4 w-4" />
-                  <T>Download PDF</T>
-                </Button>
-              </Show>
+              {recoveryAction()}
             </Show>
           </div>
         }
       >
         <div class="h-full min-h-0 overflow-auto bg-background">
+          <Show when={error()}>
+            <div
+              class="sticky top-2 z-10 mx-auto mb-2 flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-border bg-card/95 px-3 py-2 text-center text-xs text-muted-foreground shadow-sm backdrop-blur"
+              role="status"
+            >
+              <span>
+                <T>
+                  Only <Var>{renderedCount()}</Var> of <Var>{pageCount()}</Var>{" "}
+                  PDF pages could be displayed.
+                </T>
+              </span>
+              {recoveryAction()}
+            </div>
+          </Show>
           <Show when={isLoading() && renderedCount() < pageCount()}>
             <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />

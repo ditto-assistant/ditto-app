@@ -19,17 +19,6 @@
   color: var(--app-ink);
   background: transparent;
 }
-.studio-shell .studio-settings-heading {
-  flex: none;
-  margin: 0 0 28px;
-}
-.studio-shell .studio-settings-heading h1 {
-  margin: 0;
-  font-size: 28px;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-}
 .studio-shell .studio-settings-body {
   display: grid;
   grid-template-columns: 184px minmax(0, 1fr);
@@ -439,7 +428,7 @@ body.platform-native
   background: var(--app-accent-soft, var(--app-raised));
   color: var(--app-accent-ink, var(--app-ink));
 }
-.studio-shell .studio-settings-content .profile-card h1 {
+.studio-shell .studio-settings-content .profile-card h2 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
@@ -578,11 +567,6 @@ body.platform-native
   }
   .studio-shell
     .studio-settings-layout[data-space="settings"]
-    > .studio-settings-heading {
-    display: none;
-  }
-  .studio-shell
-    .studio-settings-layout[data-space="settings"]
     [data-account-detail="overview"]
     .settings-depth-header {
     padding-block-end: 12px;
@@ -613,9 +597,6 @@ body.platform-native
 @media (max-width: 1023px) {
   .studio-shell .studio-settings-layout[data-space="settings"] {
     padding: 16px 0 0;
-  }
-  .studio-shell .studio-settings-heading {
-    display: none;
   }
   .studio-shell .studio-settings-body {
     display: flex;
@@ -648,9 +629,6 @@ body.platform-native
 @media (max-width: 559px) {
   .studio-shell .studio-settings-layout[data-space="settings"] {
     padding-inline: 0;
-  }
-  .studio-shell .studio-settings-heading h1 {
-    font-size: 26px;
   }
   .studio-shell .studio-settings-layout[data-space="settings"] .settings-row {
     gap: 16px;
@@ -1250,7 +1228,10 @@ html[data-interface-input="keyboard"]
      The child rules below ask "is there a switch anywhere in this action?"
      from the child (itself, inside it, a sibling after or before it), not
      with `.settings-row-action:not(:has(…)) > button`: a bare tag after a
-     :has() makes every DOM insertion restyle the page (hasInvalidation.test). */
+     :has() makes every DOM insertion restyle the page (hasInvalidation.test).
+     The sibling before is matched by the switch's class alone: with
+     `[role="switch"] ~ *` or `:has(…) ~ *`, adding any element that has a role
+     restyles every element after it. */
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
@@ -1272,14 +1253,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     width: 100%;
     max-width: 100%;
   }
@@ -1295,14 +1269,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1319,14 +1286,7 @@ html[data-interface-input="keyboard"]
         ~ :is(.ditto-switch-hit, [role="switch"]),
         ~ * :is(.ditto-switch-hit, [role="switch"])
       )
-    ):not(
-      :is(
-          .ditto-switch-hit,
-          [role="switch"],
-          :has(.ditto-switch-hit, [role="switch"])
-        )
-        ~ *
-    ) {
+    ):not(.ditto-switch-hit ~ *) {
     justify-content: center;
   }
   .studio-shell
@@ -1450,7 +1410,7 @@ html
   &
     :is(
       .settings-depth-title,
-      .profile-card h1,
+      .profile-card h2,
       .settings-intro-copy h1,
       .settings-intro-copy h2,
       .settings-mobile-section.is-page-title .settings-section-trigger > span
@@ -1773,7 +1733,7 @@ html
     &
       :is(
         .settings-depth-title,
-        .profile-card h1,
+        .profile-card h2,
         .settings-intro-copy h1,
         .settings-intro-copy h2,
         .settings-mobile-section.is-page-title .settings-section-trigger > span
@@ -2199,4 +2159,86 @@ details[open] > .billing-disclosure::after {
 .billing-disclosure:focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 3px;
+}
+
+/* Settings > On this computer: a list of areas, so every row's text starts at
+   the page title's edge and every control ends at the same right edge. */
+@media (min-width: 1024px) {
+  .studio-shell .studio-settings-content:has(.local-computer-list) {
+    /* The list scrolls under a line instead of being cut by the title. */
+    & .settings-page-head {
+      /* The page's 760px column less its own 32px sides. */
+      max-width: 696px;
+      padding-block-end: 16px;
+      border-block-end: 1px solid var(--app-line);
+    }
+    & .local-computer-list .settings-group {
+      gap: 0;
+    }
+    & .local-computer-list .settings-group-heading {
+      align-items: center;
+      min-height: 44px;
+      padding: 0;
+    }
+    & .local-computer-list .settings-group-title {
+      color: var(--app-muted);
+      font-size: 0.875rem;
+    }
+    & .local-computer-list .settings-row {
+      padding-inline: 0;
+    }
+    & .local-computer-list .settings-row-copy {
+      max-width: 64ch;
+    }
+    &
+      .local-computer-list
+      .settings-row
+      > :is(.settings-row-action, .settings-row-meta) {
+      margin-inline-start: auto;
+    }
+    & .local-computer-list .settings-action-row:is(:hover, :focus-within) {
+      background: transparent;
+    }
+    & .local-computer-list .settings-action-row:hover .settings-row-chevron {
+      color: var(--app-ink);
+    }
+  }
+}
+
+/* The drawer's surface is the --input color, which hides a field's edges. */
+#v2-top-drawer-root
+  .settings-side-panel
+  :is(
+    input:not([type="checkbox"], [type="radio"], [role="switch"]),
+    select,
+    textarea
+  ) {
+  border-color: color-mix(in oklab, var(--app-ink) 30%, transparent);
+}
+
+#v2-top-drawer-root .settings-side-panel .settings-row {
+  padding-inline: 0;
+}
+
+/* The details a Settings row opens. Wide windows give them a panel beside the
+   list; elsewhere they use the app's own top drawer. */
+@media (min-width: 1024px) {
+  #v2-top-drawer-root .top-drawer-dialog.settings-side-panel {
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    width: 560px !important;
+    height: 100dvh;
+    max-height: none !important;
+    gap: 20px;
+    padding: 12px 24px 24px !important;
+    border-block: 0;
+    border-inline: 1px solid var(--app-line);
+    border-inline-end: 0;
+    border-radius: 0 !important;
+  }
+  #v2-top-drawer-root .top-drawer-dialog.settings-side-panel.is-wide {
+    width: 672px !important;
+  }
 }

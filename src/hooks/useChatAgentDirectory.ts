@@ -765,6 +765,14 @@ export function useChatAgentDirectory(
     isFetching: () => query.fetchStatus === "fetching",
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),
+    // A refetch only refreshes pages already loaded. Resume a failed
+    // continuation at its original cursor instead.
+    retry: () => {
+      if (query.fetchStatus === "fetching") return
+      return query.isFetchNextPageError
+        ? query.fetchNextPage()
+        : query.refetch()
+    },
     refetch: () => query.refetch(),
   }
 }

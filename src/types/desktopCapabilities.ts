@@ -30,10 +30,39 @@ export interface DesktopPiStatus {
   workspace: string
   defaultWorkspace: string
   available: boolean
-  model: { ready: boolean; model: string; localModel: string | null }
+  model: {
+    ready: boolean
+    model: string
+    localModel: string | null
+    viaCliProxy?: boolean
+    cliProxyModel?: string | null
+  }
   omnisynthAccess: boolean
   active: number | null
   runs: DesktopPiRun[]
+}
+
+export interface DesktopCliProxyProvider {
+  id: string
+  label: string
+  modelCount: number
+  sampleModels: string[]
+}
+
+export interface DesktopCliProxyStatus {
+  state: "ready" | "auth_required" | "unavailable"
+  available: boolean
+  baseUrl: string
+  port: number
+  modelCount: number
+  providers: DesktopCliProxyProvider[]
+  detail?: string
+}
+
+export interface DesktopEngineCliProxyCoverage {
+  available: boolean
+  provider?: string
+  modelCount: number
 }
 
 export interface DesktopEngine {
@@ -43,6 +72,7 @@ export interface DesktopEngine {
   version: string | null
   updatable: boolean
   detail: string
+  cliProxy?: DesktopEngineCliProxyCoverage
 }
 
 export interface DesktopBrowserStatus {
@@ -447,9 +477,12 @@ export interface DesktopCapabilitiesBridge {
   piRun(uid: string, prompt: string, sessionId?: string): Call<{ id: number }>
   piCancel(uid: string): Call<boolean>
   piLogin(uid: string): Call<boolean>
-  enginesStatus(
-    uid: string
-  ): Call<{ engines: DesktopEngine[]; updating: string | null; busy: boolean }>
+  enginesStatus(uid: string): Call<{
+    engines: DesktopEngine[]
+    cliproxy?: DesktopCliProxyStatus
+    updating: string | null
+    busy: boolean
+  }>
   enginesUpdate(uid: string, provider: string): Call<DesktopEngine>
   enginesLogin(uid: string, provider: string): Call<boolean>
   terminalOpen(

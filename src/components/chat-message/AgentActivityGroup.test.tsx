@@ -85,4 +85,38 @@ describe("AgentActivityGroupRow", () => {
     flush()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
+
+  it("counts a run of Discord events and says where they came from", () => {
+    render(() => (
+      <AgentActivityGroupRow
+        group={group({
+          senders: ["Discord"],
+          messages: 4,
+          discordSources: ["SN118 #118"],
+        })}
+        expanded={false}
+        onToggle={() => {}}
+      />
+    ))
+    const trigger = screen.getByTestId("agent-activity-group-trigger")
+    expect(trigger.textContent).toContain("4 Discord events")
+    expect(trigger.textContent).toContain("SN118 #118")
+    expect(trigger.getAttribute("aria-label")).toBe(
+      "Show agent activity: 4 Discord events, SN118 #118"
+    )
+    expect(screen.getByTestId("agent-activity-discord-mark")).toBeTruthy()
+  })
+
+  it("leaves out the place when no event names one", () => {
+    render(() => (
+      <AgentActivityGroupRow
+        group={group({ messages: 2, discordSources: [] })}
+        expanded
+        onToggle={() => {}}
+      />
+    ))
+    const trigger = screen.getByTestId("agent-activity-group-trigger")
+    expect(trigger.textContent!.trim()).toBe("2 Discord events")
+    expect(trigger.getAttribute("aria-label")).toBe("2 Discord events")
+  })
 })

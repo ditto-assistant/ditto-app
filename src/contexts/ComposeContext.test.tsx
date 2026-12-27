@@ -4,7 +4,13 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ChatSocketClient, ChatSocketEvent } from "@/api/chatSocket"
+import type { Session } from "@/api/sessions"
 import { rememberCodeThread } from "@/lib/codeThreads"
+import {
+  createOptimisticAgentId,
+  getResolvedOptimisticSession,
+  registerOptimisticAgentCreation,
+} from "@/lib/optimisticAgentCreation"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
@@ -94,6 +100,18 @@ const authMock = vi.hoisted(() => ({
   accountScopedStateVersion: (() => 0) as () => number,
 }))
 
+const attachmentSurface = vi.hoisted(() => ({
+  temporary: (() => false) as () => boolean,
+  chatID: (() => null) as () => string | null,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => (attachmentSurface.temporary() ? "temporary" : "chat"),
+}))
+vi.mock("@/lib/temporaryChats", () => ({
+  activeTemporaryChatID: () => attachmentSurface.chatID(),
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: authMock.user,
@@ -166,6 +184,8 @@ beforeEach(() => {
   authMock.accountScopedStateVersion = () => 0
   activeGraphMock.kgID = () => ""
   activeGraphMock.ready = () => true
+  attachmentSurface.temporary = () => false
+  attachmentSurface.chatID = () => null
 })
 
 afterEach(() => {
@@ -760,6 +780,324 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
 // ditto-app#2243: every Ditto (graph) has a "main" thread, so a waiting flag
 // keyed by the thread id alone lit up another Ditto's Streaming pill and Stop.
+describe("ComposeProvider attachment draft ownership", () => {
+  const file = (name: string) => new File([name], name)
+  const scopedComposer = () => {
+    const [scope, setScope] = createSignal("chat-a")
+    promptStorageMock.scopeKey = scope
+    return { compose: renderComposeProvider(), setScope }
+  }
+
+  it("keeps all attachment kinds in their own chat or graph and restores them on return", () => {
+    const { compose, setScope } = scopedComposer()
+    const image = file("a.png")
+    const document = file("a.pdf")
+    const audio = file("a.wav")
+    compose().setImages([image, "data:image/png;base64,owned"])
+    compose().setDocuments([document])
+    compose().setAudios([audio])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+    const b = file("b.md")
+    compose().setDocuments([b])
+    flush()
+    setScope("graph-b:chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().images()).toEqual([image, "data:image/png;base64,owned"])
+    expect(compose().documents()).toEqual([document])
+    expect(compose().audios()).toEqual([audio])
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([b])
+  })
+
+  it("leaves an edit's original attachment draft in its own chat", () => {
+    const { compose, setScope } = scopedComposer()
+    const original = file("draft.pdf")
+    compose().setDocuments([original])
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    compose().setDocuments([file("edit.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("hides saved files while the destination graph is still resolving", () => {
+    const [ready, setReady] = createSignal(true)
+    activeGraphMock.ready = ready
+    const { compose } = scopedComposer()
+    const original = file("personal.pdf")
+    compose().setDocuments([original])
+    flush()
+    setReady(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setReady(true)
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("drops temporary chips on New and restores the destination saved chat's own draft", () => {
+    const [temporary, setTemporary] = createSignal(false)
+    const [chatID, setChatID] = createSignal<string | null>("temp-a")
+    attachmentSurface.temporary = temporary
+    attachmentSurface.chatID = chatID
+    const { compose, setScope } = scopedComposer()
+    const saved = file("saved.pdf")
+    compose().setDocuments([saved])
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setDocuments([file("temp.md")])
+    flush()
+    setChatID(null)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setImages([file("empty-state.png")])
+    flush()
+    setChatID("temp-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    setScope("chat-b")
+    setTemporary(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([saved])
+  })
+
+  it("forgets cached files on account lifecycle changes, including while temporary", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const [temporary, setTemporary] = createSignal(false)
+    attachmentSurface.temporary = temporary
+    const { compose, setScope } = scopedComposer()
+    compose().setDocuments([file("private.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    setTemporary(true)
+    flush()
+    setVersion(1)
+    flush()
+    setTemporary(false)
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("keeps files with a new agent when its real id replaces the pending one", async () => {
+    const { compose, setScope } = scopedComposer()
+    const pendingID = createOptimisticAgentId()
+    const keyFor = (id: string) => JSON.stringify([0, "user-1", id, ""])
+    const creation = Promise.resolve({ id: "agent-real" } as Session)
+    registerOptimisticAgentCreation(pendingID, creation)
+    setScope(keyFor(pendingID))
+    flush()
+    const document = file("brief.pdf")
+    compose().setDocuments([document])
+    flush()
+    await creation
+    await vi.waitFor(() =>
+      expect(getResolvedOptimisticSession(pendingID)?.id).toBe("agent-real")
+    )
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope(keyFor("agent-real"))
+    flush()
+    expect(compose().documents()).toEqual([document])
+  })
+
+  it("keeps files picked while the Space was still loading", () => {
+    const [ready, setReady] = createSignal(false)
+    activeGraphMock.ready = ready
+    const { compose } = scopedComposer()
+    const early = file("early.pdf")
+    compose().setDocuments([early])
+    flush()
+    setReady(true)
+    flush()
+    expect(compose().documents()).toEqual([early])
+  })
+
+  it.each(["thread", "graph"])(
+    "keeps a document validated after a %s switch with its original draft",
+    (destination) => {
+      const { compose, setScope } = scopedComposer()
+      const append = compose().captureDocumentAttachmentTarget()
+      setScope(destination)
+      flush()
+      const current = file("current.pdf")
+      compose().setDocuments([current])
+      flush()
+      const validated = file("validated.docx")
+      append([validated])
+      flush()
+      expect(compose().documents()).toEqual([current])
+      setScope("chat-a")
+      flush()
+      expect(compose().documents()).toEqual([validated])
+    }
+  )
+
+  it("adds a pending ordinary document to the draft kept behind an edit", () => {
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const validated = file("validated.docx")
+    append([validated])
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().documents()).toEqual([validated])
+  })
+
+  it("does not attach a document from a canceled edit to a later edit of the same message", () => {
+    const { compose } = scopedComposer()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().cancelMessageEdit()
+    flush()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    append([file("old-edit.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("drops delayed temporary documents after departure even when the same chat reopens", () => {
+    const [temporary, setTemporary] = createSignal(true)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setTemporary(false)
+    flush()
+    setTemporary(true)
+    flush()
+    append([file("departed.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("never restores a validated document across account lifecycle changes", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setVersion(1)
+    flush()
+    append([file("private.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("waits for every concurrent document validation and settles each once", () => {
+    const { compose } = scopedComposer()
+    const first = compose().beginDocumentValidation()
+    const second = compose().beginDocumentValidation()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    first()
+    first()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    second()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+
+  it("only waits for validations owned by the active chat", () => {
+    const { compose, setScope } = scopedComposer()
+    const finishA = compose().beginDocumentValidation()
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishB = compose().beginDocumentValidation()
+    finishA()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    setScope("chat-a")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    finishB()
+  })
+
+  it("keeps validation ownership separate for an edit and the draft behind it", () => {
+    const { compose } = scopedComposer()
+    const finishDraft = compose().beginDocumentValidation()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishEdit = compose().beginDocumentValidation()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishDraft()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    finishEdit()
+  })
+
+  it("does not let an old validation settlement clear a new account's wait", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const finishOld = compose().beginDocumentValidation()
+    setVersion(1)
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishNew = compose().beginDocumentValidation()
+    finishOld()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishNew()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+
+  it("does not revive a departed Temporary Chat's pending validation", () => {
+    const [temporary, setTemporary] = createSignal(true)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    const finishOld = compose().beginDocumentValidation()
+    setTemporary(false)
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+    const finishNew = compose().beginDocumentValidation()
+    finishOld()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(true)
+    finishNew()
+    flush()
+    expect(compose().isValidatingDocuments()).toBe(false)
+  })
+})
+
 describe("ComposeProvider graph-scoped thread waiting", () => {
   const COMPANY = "app_42_owner-uid"
 

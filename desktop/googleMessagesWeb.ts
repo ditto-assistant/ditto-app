@@ -27,6 +27,43 @@ type Profile = {
   connected: boolean
   sendRevision: number
   queue: Promise<void>
+  // Still paired as far as Ditto can tell, but the page can't be read.
+  unreadableSince?: number
+  // The window was already shown to an agent since the page was last readable.
+  shownUnreadable?: boolean
+  // The person is looking at a saved pairing. Closing the window keeps it.
+  review?: { slot?: string; signInChanged: boolean }
+  // Which of Google's signed-in accounts the pairing uses, from the page URL.
+  slot?: string
+  // The last check landed on Google's sign-in or pairing page.
+  gone: boolean
+}
+
+// A popup or a slow chat list is usually gone within seconds.
+const UNREADABLE_GRACE_MS = 45_000
+const UNREADABLE_DETAIL =
+  "Google Messages is still paired, but Ditto can’t read the page. Open it, close any message Google is showing, and wait for your chats to load."
+
+// Only Google's own sign-in and pairing pages prove that a pairing is gone.
+// Everything else might be a popup, a slow load or a changed layout.
+function signedOut(raw: string) {
+  try {
+    const url = new URL(raw)
+    if (url.origin === "https://accounts.google.com") return true
+    return (
+      url.origin === "https://messages.google.com" &&
+      /^\/web\/(?:u\/\d+\/)?(?:welcome|authentication)(?:\/|$)/.test(
+        url.pathname
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
+function accountSlot(raw: string) {
+  const match = /\/web\/(?:u\/(\d+)\/)?conversations(?:\/|$)/.exec(raw)
+  return match ? (match[1] ?? "0") : undefined
 }
 
 function onMessages(contents: WebContents) {
@@ -50,7 +87,8 @@ export class GoogleMessagesWeb {
   constructor(
     private owner: () => string | null,
     private root: () => string,
-    private register: (contents: WebContents) => void
+    private register: (contents: WebContents) => void,
+    private computerUseReady: () => boolean = () => false
   ) {}
 
   private marker(owner: string) {
@@ -106,6 +144,7 @@ export class GoogleMessagesWeb {
       restoringUntil: create ? 0 : Date.now() + 20_000,
       pending: false,
       connected: false,
+      gone: false,
       sendRevision: 0,
       queue: Promise.resolve(),
     }
@@ -144,7 +183,12 @@ export class GoogleMessagesWeb {
         void this.forget(profile.owner).catch(() => {})
         return
       }
+      if (profile.review?.signInChanged && this.profile === profile) {
+        void this.forget(profile.owner).catch(() => {})
+        return
+      }
       profile.win = undefined
+      profile.review = undefined
       profile.pending = false
       profile.connected = false
     })
@@ -158,6 +202,8 @@ export class GoogleMessagesWeb {
     contents.on("did-navigate", (_event, url) => {
       const origin = messagesOrigin(url)
       if (!origin) return win.destroy()
+      // A sign-in page during a review means the account may have changed.
+      if (profile.review && signedOut(url)) profile.review.signInChanged = true
       win.setTitle("Google Messages — " + origin)
     })
     void contents.loadURL("https://messages.google.com/web/").catch(() => {
@@ -211,14 +257,31 @@ export class GoogleMessagesWeb {
     }
   }
 
+  private unreadable(profile: Profile) {
+    return (
+      !profile.connected &&
+      !profile.pending &&
+      profile.unreadableSince !== undefined &&
+      profile.restoringUntil <= Date.now()
+    )
+  }
+
   private state(profile: Profile) {
+    const unreadable = this.unreadable(profile)
     return {
       configured: true,
       readOnly: false,
       connected: profile.connected,
       sendInDitto: profile.connected && this.allowed(profile),
       restoring: profile.restoringUntil > Date.now(),
-      loginPending: profile.pending,
+      loginPending: profile.pending || Boolean(profile.review),
+      ...(unreadable
+        ? {
+            unreadable: true,
+            detail: UNREADABLE_DETAIL,
+            pairedAccountId: profile.id,
+          }
+        : {}),
       pairingMethod: "web",
       user: profile.connected
         ? { id: profile.id, displayName: "Google Messages" }
@@ -235,6 +298,8 @@ export class GoogleMessagesWeb {
       if (existing.restoringUntil > Date.now())
         throw new Error("Google Messages is still reconnecting.")
       if (!existing.pending) {
+        // Only a sign-out seen on Google's own pages may delete a pairing.
+        if (!existing.gone) return this.reviewPairing(existing)
         await this.forget(existing.owner)
         if (this.owner() !== existing.owner || this.active()) throw changed()
       }
@@ -246,6 +311,40 @@ export class GoogleMessagesWeb {
     win.show()
     win.focus()
     return this.state(profile)
+  }
+
+  // Show the saved session instead of deleting it. The person can close
+  // whatever Google is showing, and the next readable status hides it again.
+  private reviewPairing(profile: Profile) {
+    const win = this.beginReview(profile)
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    return this.state(profile)
+  }
+
+  private beginReview(profile: Profile) {
+    const win = this.open(profile)
+    profile.review ??= {
+      slot: profile.slot ?? accountSlot(win.webContents.getURL()),
+      signInChanged: false,
+    }
+    return win
+  }
+
+  // Lets an agent with Computer Use see the page that Ditto can't read. The
+  // window opens behind the person's work, and only once until the page is
+  // readable again, so closing it keeps it closed. True while it is on screen.
+  showUnreadable(accountId: string) {
+    const profile = this.current()
+    if (profile.id !== accountId) throw changed()
+    if (!this.unreadable(profile) || !this.computerUseReady()) return false
+    if (!profile.shownUnreadable) {
+      profile.shownUnreadable = true
+      const win = this.beginReview(profile)
+      if (!win.isVisible()) win.showInactive()
+    }
+    return Boolean(profile.win?.isVisible() && !profile.win.isMinimized())
   }
 
   async status() {
@@ -260,10 +359,12 @@ export class GoogleMessagesWeb {
   private async probe(profile: Profile, win: BrowserWindow) {
     const contents = win.webContents
     let connected = false
-    if (onMessages(contents)) {
+    let gone = signedOut(contents.getURL())
+    if (!gone && onMessages(contents)) {
       try {
         const state = await probeMessagesPage(contents, { op: "status" })
         connected = state?.connected === true
+        gone = state?.signedOut === true || signedOut(contents.getURL())
       } catch {
         // A probe interruption is inconclusive. The origin check below
         // still disconnects immediately if the window navigated away.
@@ -271,8 +372,41 @@ export class GoogleMessagesWeb {
       }
     }
     this.check(profile, win)
-    profile.connected = connected && onMessages(contents)
+    profile.gone = gone
+    const review = profile.review
+    const slot = accountSlot(contents.getURL())
+    const expected = review?.slot ?? profile.slot
+    if (
+      (review && (gone || review.signInChanged)) ||
+      (connected && expected !== undefined && slot !== expected)
+    ) {
+      // Retire the local ID so an old chat or sending permission can never
+      // reach whichever account signs in next.
+      await this.forget(profile.owner)
+      profile.connected = false
+      profile.review = undefined
+      profile.unreadableSince = undefined
+      return this.state(profile)
+    }
+    const readable = connected && onMessages(contents)
+    if (readable) {
+      profile.slot = slot
+      profile.shownUnreadable = false
+    }
+    if (readable || gone) profile.unreadableSince = undefined
+    else if (!profile.pending) profile.unreadableSince ??= Date.now()
+    profile.connected =
+      readable ||
+      (profile.connected &&
+        !gone &&
+        onMessages(contents) &&
+        profile.unreadableSince !== undefined &&
+        Date.now() - profile.unreadableSince < UNREADABLE_GRACE_MS)
     if (profile.connected) profile.restoringUntil = 0
+    if (readable && review) {
+      profile.review = undefined
+      win.hide()
+    }
     if (profile.connected && profile.pending) {
       profile.pending = false
       win.hide()
@@ -344,6 +478,7 @@ export class GoogleMessagesWeb {
       if (
         !profile.connected ||
         profile.pending ||
+        profile.review ||
         revision !== profile.sendRevision ||
         (inDitto && !this.allowed(profile)) ||
         (!presented && win.isVisible()) ||
@@ -432,6 +567,15 @@ export class GoogleMessagesWeb {
 
   async cancelLogin() {
     const profile = this.current()
+    if (profile.review?.signInChanged) {
+      await this.forget(profile.owner)
+      return { configured: true, connected: false, loginPending: false }
+    }
+    if (profile.review) {
+      profile.review = undefined
+      profile.win?.hide()
+      return this.state(profile)
+    }
     if (profile.connected) return this.state(profile)
     await this.forget(profile.owner)
     return { configured: true, connected: false, loginPending: false }

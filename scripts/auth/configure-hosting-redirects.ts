@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { randomUUID } from "node:crypto"
 
@@ -83,6 +83,30 @@ export async function productionConsentConfig(
   return JSON.stringify(config, null, 2) + "\n"
 }
 
+/**
+ * Replaces the config in one step, so a deploy never reads half a file. If
+ * writing or renaming fails, the config is untouched and this call's own
+ * temporary file is removed.
+ */
+export function replaceConfigFile(
+  configPath: string,
+  contents: string,
+  files = { writeFileSync, renameSync }
+): void {
+  const temporary = configPath + ".auth-consent-" + randomUUID()
+  try {
+    files.writeFileSync(temporary, contents, { flag: "wx" })
+    files.renameSync(temporary, configPath)
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      // The first failure is the one worth reporting.
+    }
+    throw error
+  }
+}
+
 if (import.meta.main) {
   const enabled = productionConsentEnabled(process.env)
   if (!enabled) {
@@ -91,9 +115,7 @@ if (import.meta.main) {
     const configPath = resolve(process.argv[2] || "firebase.json")
     const original = readFileSync(configPath, "utf8")
     const generated = await productionConsentConfig(original, true)
-    const temporary = configPath + ".auth-consent-" + randomUUID()
-    writeFileSync(temporary, generated, { flag: "wx" })
-    renameSync(temporary, configPath)
+    replaceConfigFile(configPath, generated)
     console.log(
       "Healthy auth service verified; enabled two temporary production consent redirects."
     )

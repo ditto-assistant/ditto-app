@@ -148,6 +148,7 @@ class DesktopDevices {
       ...(typeof snapshot.checkedAt === "string" && snapshot.checkedAt
         ? { checkedAt: snapshot.checkedAt }
         : {}),
+      ...(typeof snapshot.browserCdp === "boolean" ? { browserCdp: snapshot.browserCdp } : {}),
       ...(allowAutonomous
         ? {
             allowAutonomousLocalSocialWrites: true,

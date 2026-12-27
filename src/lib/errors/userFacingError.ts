@@ -51,9 +51,14 @@ export type UserFacingError = {
   reportable: boolean
   code?: string
   status?: number
+  /** The organization whose spending limit refused the work, when known. */
+  spendLimitCompanyId?: string
   /** The backend `ref` (request id). Finds the log line and error_events row. */
   referenceId?: string
-  /** Raw detail for the report/copy payload. Never render this. */
+  /**
+   * Detail for the console and the report. Never render this. Holds no server
+   * response text (DITTO-2337).
+   */
   technical: string
 }
 
@@ -123,10 +128,16 @@ function backendRetryable(error: unknown): boolean | undefined {
   return typeof retryable === "boolean" ? retryable : undefined
 }
 
+/**
+ * An HTTP error's message and body are the server's response text, which can
+ * repeat what the person submitted (a secret, a key). Only its kind, status
+ * and code are kept; the reference finds the rest in the server's own record.
+ */
 function technicalOf(error: unknown): string {
   if (error instanceof DittoHTTPError) {
-    return [error.name, error.status, error.message, error.bodyText]
-      .filter((part) => part !== undefined && part !== "")
+    const code = payloadOf(error)?.code
+    return [error.name, error.status, typeof code === "string" ? code : ""]
+      .filter((part) => part !== "")
       .join(" · ")
   }
   if (error instanceof Error) return `${error.name}: ${error.message}`
@@ -176,7 +187,7 @@ export function isRequestCancelledError(error: unknown, depth = 0): boolean {
 
 type Verdict = Omit<
   UserFacingError,
-  "code" | "status" | "referenceId" | "technical"
+  "code" | "status" | "spendLimitCompanyId" | "referenceId" | "technical"
 >
 
 const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
@@ -206,6 +217,42 @@ export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
  */
 export function isSpendLimitErrorCode(code: string | undefined): boolean {
   return code === "resource_spend_limit_reached"
+}
+
+/**
+ * The organization whose limit was reached: `params.companyId` on an API
+ * error, `spendLimitCompanyId` on a failed chat turn.
+ */
+function spendLimitCompanyOf(
+  payload: Record<string, unknown> | undefined
+): string | undefined {
+  const id =
+    payload?.spendLimitCompanyId ?? asRecord(payload?.params)?.companyId
+  return typeof id === "string" && id ? id : undefined
+}
+
+/**
+ * The organization cannot fund this member (backend DQ006): no assigned
+ * license, or its owner's plan lapsed. An owner or admin fixes it, after which
+ * the saved turn can be retried.
+ */
+export function isOrgFundingErrorCode(code: string | undefined): boolean {
+  return (
+    code === "resource_access_denied" ||
+    code === "resource_subscription_required"
+  )
+}
+
+/**
+ * The person's own provider key cannot pay for the turn: its account is out of
+ * credits, or the key hit a spending limit set with the provider. Never the
+ * Ditto balance.
+ */
+export function isProviderKeyFundsErrorCode(code: string | undefined): boolean {
+  return (
+    code === "provider_insufficient_credits" ||
+    code === "provider_key_limit_reached"
+  )
 }
 
 /**
@@ -255,6 +302,9 @@ export function toUserFacingError(
     reportable: verdict.reportable && !isUserFixable(action),
     code,
     status,
+    ...(isSpendLimitErrorCode(code)
+      ? { spendLimitCompanyId: spendLimitCompanyOf(payload) }
+      : {}),
     referenceId: getErrorReference(error),
     technical: technicalOf(error),
   }
@@ -487,14 +537,14 @@ function classify(
     }
   }
   // An org's monthly spending limit (or this member's share of it) is used
-  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
-  // raises the limit. Before the 402 fallback below.
+  // up. Credits may remain, so "add credits" would be wrong; only the owner
+  // whose plan funds the org can raise it (admins can't). Before the 402 fallback below.
   if (isSpendLimitErrorCode(code)) {
     return {
       title: t(msg("Monthly spending limit reached")),
       message: t(
         msg(
-          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+          "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period."
         )
       ),
       action: "update_settings",
@@ -507,11 +557,11 @@ function classify(
       title: t(msg("Organization license required")),
       message: t(
         msg(
-          "Ask an organization admin to assign you a license in Usage settings, then try again."
+          "Ask an organization owner or admin to assign you a license, then try again."
         )
       ),
       action: "request_access",
-      retryable: false,
+      retryable: true,
       reportable: false,
     }
   }
@@ -524,7 +574,7 @@ function classify(
         )
       ),
       action: "upgrade",
-      retryable: false,
+      retryable: true,
       reportable: false,
     }
   }
@@ -548,11 +598,79 @@ function classify(
       reportable: false,
     }
   }
+  // The person's own provider key, not their Ditto balance. Before the 402
+  // fallback below.
+  if (code === "provider_insufficient_credits") {
+    return {
+      title: t(msg("Provider credits needed")),
+      message: t(
+        msg(
+          "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "provider_key_limit_reached") {
+    return {
+      title: t(msg("Your API key reached its spending limit")),
+      message: t(
+        msg(
+          "Raise the limit with the provider, switch models, or remove your API key to use Ditto billing. Your message is saved."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "saved_workflow_limit_reached") {
+    return {
+      title: t(msg("You've reached your saved workflow limit")),
+      message: t(
+        msg(
+          "Delete a workflow you no longer need or upgrade your plan, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "active_workflow_limit_reached") {
+    return {
+      title: t(msg("You've reached your active workflow limit")),
+      message: t(
+        msg(
+          "Pause a workflow you no longer need or upgrade your plan, then try again."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // The plan is missing its workflow allowance: ours to repair, so the turn
+  // can be retried and reported.
+  if (code === "workflow_capacity_unavailable") {
+    return {
+      title: t(msg("Couldn't check your workflow allowance")),
+      message: t(
+        msg(
+          "Nothing was changed. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (
     status === 402 ||
     isOutOfCreditsErrorCode(code) ||
-    isUsageAccessError(error) ||
-    code === "provider_insufficient_credits"
+    isUsageAccessError(error)
   ) {
     return {
       title: t(msg("You're out of credits")),
@@ -756,7 +874,7 @@ function classify(
       title: t(msg("Ditto couldn't respond")),
       message: t(
         msg(
-          "Your message is saved. Try again, or send feedback if it keeps happening."
+          "This may be temporary. Your message is saved, so you can try again."
         )
       ),
       action: "retry",
@@ -849,6 +967,21 @@ function classify(
       message: t(
         msg(
           "Your message is saved. Try rewording it or removing an attachment."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: true,
+    }
+  }
+  // The provider's own safety filter withheld the reply. The same message to
+  // the same model is refused again, so this never suggests a plain retry.
+  if (code === "provider_content_filtered") {
+    return {
+      title: t(msg("The AI provider blocked this reply")),
+      message: t(
+        msg(
+          "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model."
         )
       ),
       action: "fix_input",

@@ -1,7 +1,9 @@
-import { createMemo, createSignal, Loading, Show } from "solid-js"
+import { ToolApprovalCard } from "@/components/chat-message/feedCards"
+import { ChevronDown, ChevronRight, X } from "lucide-solid"
+import { createMemo, createSignal, For, Loading, Show } from "solid-js"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
-import { ToolApprovalCard } from "@/components/chat-message/ToolApprovalCard"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -17,9 +19,21 @@ const actionSchema = z.object({
   failed: z.boolean().optional(),
   state: z.enum(["skipped", "opened"]).optional(),
 })
+const workflowSchema = z.object({
+  recipeId: z.string().min(1),
+  runId: z.string().optional(),
+  name: z.string(),
+  headline: z.string().optional(),
+  runs: z.number().default(1),
+  failures: z.number().optional(),
+  failing: z.boolean().optional(),
+})
 export const digestSchema = z.object({
   awaySince: z.string().min(1),
   actions: z.array(actionSchema).max(61).default([]),
+  // What ran while they were away. A list this build cannot read is left out
+  // rather than taking the decisions down with it.
+  workflows: z.array(workflowSchema).optional().catch(undefined),
   dismissed: z.boolean().default(false),
 })
 type Snapshot = z.infer<typeof digestSchema>
@@ -115,13 +129,45 @@ export default function AwayActions(props: {
   }
   const button =
     "min-h-10 rounded-full px-3 text-sm font-medium hover:bg-muted disabled:opacity-40"
+  const workflows = () => data().workflows ?? []
+  // Nothing to page through: the summary is just the reply above, so show a
+  // small toggle under it instead of an empty card.
+  const bare = () =>
+    data().dismissed || (count() === 0 && workflows().length === 0)
+  const toggle = () => (
+    <button
+      type="button"
+      data-away-summary-toggle
+      class="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+      disabled={busy()}
+      onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
+    >
+      <Show
+        when={data().dismissed}
+        fallback={<X class="size-3.5" aria-hidden="true" />}
+      >
+        <ChevronDown class="size-3.5" aria-hidden="true" />
+      </Show>
+      {data().dismissed ? t(msg("Show summary")) : t(msg("Hide summary"))}
+    </button>
+  )
   return (
     <section
-      class="mx-auto my-2 w-full max-w-xl rounded-2xl border border-border bg-card p-3 text-card-foreground"
+      class={cn(
+        "mx-auto w-full max-w-xl",
+        bare()
+          ? "-mt-1 mb-2"
+          : "my-2 rounded-2xl border border-border bg-card p-3 text-card-foreground"
+      )}
       aria-label={t(msg("While you were away"))}
       aria-busy={busy() ? "true" : "false"}
     >
-      <div class="flex items-center justify-between gap-1">
+      <div
+        class={cn(
+          "flex items-center gap-1",
+          bare() || count() === 0 ? "justify-start" : "justify-between"
+        )}
+      >
         <Show when={!data().dismissed && count() > 0}>
           <div class="flex items-center gap-1">
             <button
@@ -147,14 +193,7 @@ export default function AwayActions(props: {
             </button>
           </div>
         </Show>
-        <button
-          type="button"
-          class={button}
-          disabled={busy()}
-          onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
-        >
-          {data().dismissed ? t(msg("Show summary")) : t(msg("Dismiss"))}
-        </button>
+        {toggle()}
       </div>
       <Show when={!data().dismissed && current()} keyed>
         {(item) => (
@@ -246,6 +285,66 @@ export default function AwayActions(props: {
             </Show>
           </div>
         )}
+      </Show>
+      <Show when={!data().dismissed && workflows().length > 0}>
+        <ul
+          class="mt-2 border-t border-border pt-1"
+          aria-label={t(msg("Workflows"))}
+        >
+          <For each={workflows()}>
+            {(workflow) => (
+              <li>
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-muted"
+                  onClick={() =>
+                    openWorkflowTarget({
+                      recipeId: workflow.recipeId,
+                      runId: workflow.runId,
+                    })
+                  }
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-baseline gap-x-2 text-sm">
+                      <span class="font-medium break-words">
+                        {workflow.name}
+                      </span>
+                      <Show
+                        when={workflow.failing}
+                        fallback={
+                          <Show when={workflow.runs > 1}>
+                            <span class="text-xs text-muted-foreground">
+                              {t(msg("{{count}} runs"), {
+                                count: workflow.runs,
+                              })}
+                            </span>
+                          </Show>
+                        }
+                      >
+                        <span class="text-xs text-destructive">
+                          {(workflow.failures ?? 1) > 1
+                            ? t(msg("Failed {{count}} times in a row"), {
+                                count: workflow.failures ?? 1,
+                              })
+                            : t(msg("Failed"))}
+                        </span>
+                      </Show>
+                    </span>
+                    <Show when={workflow.headline}>
+                      <span class="block text-sm text-muted-foreground break-words">
+                        {workflow.headline}
+                      </span>
+                    </Show>
+                  </span>
+                  <ChevronRight
+                    class="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
       </Show>
       <Show when={error()}>
         <p role="alert">{t(msg("Couldn’t save your choice. Try again."))}</p>

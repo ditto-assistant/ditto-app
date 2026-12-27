@@ -13,6 +13,7 @@ function Menu(props: {
   modal?: boolean
   onOpenAutoFocus?: (event: Event) => void
   onCloseAutoFocus?: (event: Event) => void
+  onSelect?: () => void
 }) {
   const [open, setOpen] = createSignal(false)
   return (
@@ -43,7 +44,9 @@ function Menu(props: {
             onOpenAutoFocus={props.onOpenAutoFocus}
             onCloseAutoFocus={props.onCloseAutoFocus}
           >
-            <DropdownMenu.Item>Menu action</DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={props.onSelect}>
+              Menu action
+            </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu>
@@ -142,6 +145,37 @@ describe("patched dropdown close autofocus", () => {
       expect(onOpenAutoFocus).toHaveBeenCalledOnce()
       expect(textarea).toHaveFocus()
       expect(onBlur).not.toHaveBeenCalled()
+    }
+  )
+})
+
+describe("patched modal dropdown open focus", () => {
+  // Item focus runs on a timer and the focus trap on animation frames, so
+  // either can finish first. Hold the frames to pick the order.
+  it.each(["before", "after"])(
+    "keeps focus on the highlighted item when the trap runs %s item focus",
+    async (trapRuns) => {
+      const frames: FrameRequestCallback[] = []
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) =>
+        frames.push(frame)
+      )
+      const runFrames = () => {
+        while (frames.length > 0) frames.shift()?.(performance.now())
+      }
+      const onSelect = vi.fn()
+      render(() => <Menu modal onSelect={onSelect} />)
+      const trigger = screen.getByRole("button", { name: "Open menu" })
+      trigger.focus()
+      fireEvent.keyDown(trigger, { key: "Enter" })
+      const item = await screen.findByRole("menuitem", { name: "Menu action" })
+
+      if (trapRuns === "before") runFrames()
+      await waitFor(() => expect(item).toHaveFocus(), { timeout: 500 })
+      runFrames()
+
+      expect(item).toHaveFocus()
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" })
+      expect(onSelect).toHaveBeenCalledOnce()
     }
   )
 })

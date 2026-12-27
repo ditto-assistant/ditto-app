@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { parseBrowserActionProposal } from "./BrowserActionApprovalCard"
+import { parseBrowserActionProposal } from "./browserActionApprovalCardProtocol"
 
 describe("parseBrowserActionProposal", () => {
   test("accepts a backend-bound consequential action", () => {

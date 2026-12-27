@@ -9,6 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import { activeChatEmote, resetChatEmotes } from "@/lib/chatEmote"
 import {
+  LIVE_QUIET_CALL_GRACE_MS,
+  LIVE_QUIET_CALL_MS,
+} from "@/lib/liveQuietCall"
+import {
   setComputerLiveAvailable,
   setDesktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
@@ -85,6 +89,7 @@ const mocks = vi.hoisted(() => ({
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
   isNative: false,
+  isDesktop: false,
   openNativeAppSettings: vi.fn(async () => true),
 }))
 
@@ -145,6 +150,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isDesktopApp: () => mocks.isDesktop,
   isNativeIOSPlatform: () => false,
   isNativeAndroidPlatform: () => false,
   getPlatformString: () => "web",
@@ -180,7 +186,10 @@ class MockWebSocket {
     this.readyState = MockWebSocket.CLOSED
   })
 
-  constructor(public readonly url: string) {
+  constructor(
+    public readonly url: string,
+    public readonly protocols: string[] = []
+  ) {
     webSockets.push(this)
   }
 }
@@ -289,6 +298,7 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
   mocks.isNative = false
+  mocks.isDesktop = false
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
@@ -1481,7 +1491,11 @@ describe("LiveModeProvider websocket setup", () => {
     const url = new URL(webSockets[0].url)
 
     flush()
-    expect(url.searchParams.get("token")).toBe("test-token")
+    expect(url.searchParams.has("token")).toBe(false)
+    expect(webSockets[0].protocols).toEqual([
+      "ditto-realtime.v1",
+      "firebase-token.test-token",
+    ])
 
     flush()
     expect(url.searchParams.get("session_id")).toBe("thread-42")
@@ -1533,6 +1547,22 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().isActive()).toBe(false)
+  })
+
+  it("gives Desktop app-level guidance when microphone access is denied", async () => {
+    mocks.isDesktop = true
+    mocks.audio.startCapture.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    )
+    const liveMode = renderLiveModeProvider()
+    await liveMode().startLiveMode()
+    flush()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith("Microphone Permission Needed", {
+      description:
+        "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
+    })
   })
 
   it("offers native Settings recovery when microphone access is denied", async () => {
@@ -1605,6 +1635,114 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().state()).toBe("speaking")
+  })
+
+  describe("a call nobody is on (DITTO-3196)", () => {
+    const asked = () =>
+      vi
+        .mocked(toast.info)
+        .mock.calls.filter(([title]) => title === "Still there?")
+    const ended = (socket: MockWebSocket) =>
+      socket.send.mock.calls.some(
+        ([data]) => data === JSON.stringify({ type: "stop_session" })
+      )
+
+    beforeEach(() => {
+      vi.mocked(toast.info).mockClear()
+      vi.mocked(toast.dismiss).mockClear()
+    })
+    afterEach(() => vi.useRealTimers())
+
+    async function quietCall(kind: "live" | "meeting" = "live") {
+      const live = renderLiveModeProvider()
+      await (kind === "live"
+        ? live().startLiveMode()
+        : live().startMeetingMode())
+      vi.useFakeTimers()
+      const socket = openSocket()
+      return { live, socket }
+    }
+    const pass = (ms: number) => {
+      vi.advanceTimersByTime(ms)
+      flush()
+    }
+
+    it.each(["live", "meeting"] as const)(
+      "asks after ten silent minutes of a %s call, then hangs up",
+      async (kind) => {
+        const { live, socket } = await quietCall(kind)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(asked()).toHaveLength(0)
+        pass(1)
+        expect(asked()).toHaveLength(1)
+        expect(live().isActive()).toBe(true)
+
+        pass(LIVE_QUIET_CALL_GRACE_MS)
+        expect(ended(socket)).toBe(true)
+        expect(live().isActive()).toBe(false)
+        expect(toast.dismiss).toHaveBeenCalledWith("live-quiet-call")
+        expect(toast.info).toHaveBeenLastCalledWith(
+          "Call ended because it was quiet",
+          expect.objectContaining({ duration: Infinity })
+        )
+      }
+    )
+
+    it("keeps the call when someone speaks, types or taps the button", async () => {
+      const { live, socket } = await quietCall()
+      const answers = [
+        () => mocks.audio.startCapture.mock.lastCall![0].onActivityStart(),
+        () => live().sendText("Still here"),
+        () => asked().at(-1)![1]!.action!.onClick!({} as MouseEvent),
+        () =>
+          receiveMessage(socket, {
+            type: "transcript",
+            role: "user",
+            text: "Hello",
+          }),
+      ]
+      for (const [index, answer] of answers.entries()) {
+        pass(LIVE_QUIET_CALL_MS)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+        flush()
+        expect(toast.dismiss).toHaveBeenCalledTimes(index + 1)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(live().isActive()).toBe(true)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+      }
+    })
+
+    it("counts one long stretch of speech, but not silence from an open mic", async () => {
+      await quietCall()
+      const capture = mocks.audio.startCapture.mock.lastCall![0]
+      capture.onActivityStart()
+      for (let minute = 0; minute < 30; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("speech")
+      }
+      capture.onActivityEnd()
+      expect(asked()).toHaveLength(0)
+      for (let minute = 0; minute < 10; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("silence")
+      }
+      expect(asked()).toHaveLength(1)
+    })
+
+    it("never asks during a conversation, or after the call is over", async () => {
+      const { live, socket } = await quietCall()
+      for (let minute = 0; minute < 30; minute += 9) {
+        pass(9 * 60_000)
+        receiveMessage(socket, { type: "audio", data: "reply" })
+      }
+      expect(asked()).toHaveLength(0)
+      live().stopLiveMode()
+      flush()
+      pass(LIVE_QUIET_CALL_MS * 2)
+      expect(asked()).toHaveLength(0)
+    })
   })
 
   it("starts a passive meeting session with silent rolling notes", async () => {
@@ -3474,9 +3612,7 @@ describe("LiveModeProvider websocket setup", () => {
       expect(webSockets).toHaveLength(2)
 
       flush()
-      expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
-        "fresh-token"
-      )
+      expect(webSockets[1].protocols).toContain("firebase-token.fresh-token")
 
       flush()
       expect(mocks.getToken).toHaveBeenCalledTimes(2)
@@ -4365,6 +4501,29 @@ describe("LiveModeProvider websocket setup", () => {
 })
 
 describe("Live camera connection safety", () => {
+  it("keeps Desktop calls connected without offering camera capture", async () => {
+    mocks.isDesktop = true
+    const live = renderLiveModeProvider()()
+    await live.startLiveMode()
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "session_started" }),
+    } as MessageEvent)
+    flush()
+
+    expect(live.isActive()).toBe(true)
+    expect(live.cameraAvailable()).toBe(false)
+    await live.toggleCamera()
+    await live.selectCamera("fixture-camera")
+    await live.flipCamera()
+    expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.selectCamera).not.toHaveBeenCalled()
+    expect(mocks.camera.flipCamera).not.toHaveBeenCalled()
+    expect(live.state()).toBe("listening")
+  })
+
   it("reports a rejected camera acquisition once", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()

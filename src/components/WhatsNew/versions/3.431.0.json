@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Simpler Google setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Make one optional Google sign-in choice",
+          "description": "During setup, decide whether to connect Google services with one optional sign-in step. You can skip it and continue to Main."
+        }
+      ]
+    }
+  ]
+}

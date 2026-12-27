@@ -47,17 +47,21 @@ const ERROR_CODES = new Set([
   "not_startable",
 ]);
 // Fields of a session.start frame heyditto reads; anything else is dropped.
+const CHAT_SESSION_PROJECT = "__ditto_chat__";
+const SESSION_MODES = new Set(["chat", "coding"]);
 const FRAME_FIELDS = [
   "type",
   "requestId",
   "harness",
   "project",
+  "sessionMode",
   "model",
   "inference",
   "endpoint",
   "worktree",
   "permissionMode",
   "title",
+  "attachToken",
 ];
 const MAX_STDOUT = 4 * 1024 * 1024;
 // Least to most permissive. Absent means "default": prompts surface to Ditto.
@@ -414,9 +418,14 @@ class SessionStartHost {
     });
   }
 
-  redact(text, key) {
-    const value = String(text || "");
-    return key ? value.split(key).join("[redacted]") : value;
+  redact(text, ...secrets) {
+    let value = String(text || "");
+    for (const secret of secrets) {
+      if (typeof secret === "string" && secret) {
+        value = value.split(secret).join("[redacted]");
+      }
+    }
+    return value;
   }
 
   attachmentKey() {
@@ -610,6 +619,15 @@ class SessionStartHost {
     for (const field of ARGV_FIELDS)
       if (typeof frame[field] === "string" && frame[field].startsWith("-"))
         return failure(requestId, "invalid_request", `The ${field} must not start with "-".`);
+    const rawSessionMode =
+      frame.sessionMode === undefined
+        ? frame.project === CHAT_SESSION_PROJECT || !frame.project
+          ? "chat"
+          : "coding"
+        : frame.sessionMode;
+    if (typeof rawSessionMode !== "string" || !SESSION_MODES.has(rawSessionMode))
+      return failure(requestId, "invalid_request", "Unknown session mode.");
+    const isChatSession = rawSessionMode === "chat" || frame.project === CHAT_SESSION_PROJECT;
     if (this.runningCount() >= this.maxRunning)
       return failure(
         requestId,
@@ -617,7 +635,7 @@ class SessionStartHost {
         `${this.maxRunning} coding sessions are already running on this computer.`,
       );
     const projectArgs = this.projectArgs();
-    if (!projectArgs.length)
+    if (!isChatSession && !projectArgs.length)
       return failure(requestId, "unknown_project", "No project folder is chosen in Ditto Desktop.");
     const key = this.attachmentKey();
     const hostId = this.attachment?.getHostId?.() || null;
@@ -625,6 +643,10 @@ class SessionStartHost {
       return failure(requestId, "disabled", "This computer is not connected to Ditto.");
     const forwarded = {};
     for (const field of FRAME_FIELDS) if (frame[field] !== undefined) forwarded[field] = frame[field];
+    if (isChatSession) {
+      forwarded.project = CHAT_SESSION_PROJECT;
+      forwarded.sessionMode = "chat";
+    }
     const fleet = frame.type === "session.fleet.start";
     const grant = this.fleetGrant();
     if (fleet || frame.fleet !== undefined) {
@@ -641,6 +663,8 @@ class SessionStartHost {
     // overrun the cap before either one is recorded.
     this.launching++;
     try {
+      const attachToken =
+        typeof frame.attachToken === "string" && frame.attachToken ? frame.attachToken : null;
       const outcome = await this.runCli(["host", "start", ...projectArgs, ...(fleet ? this.fleetArgs() : [])], {
         key,
         hostId,
@@ -650,7 +674,10 @@ class SessionStartHost {
       if (!line || line.type !== RESULT || line.requestId !== requestId || typeof line.ok !== "boolean") {
         this.log(
           "Ditto CLI returned no session start result",
-          new Error(this.redact(outcome.stderr.trim().slice(-500), key) || `exit ${outcome.code}`),
+          new Error(
+            this.redact(outcome.stderr.trim().slice(-500), key, attachToken) ||
+              `exit ${outcome.code}`,
+          ),
         );
         return failure(
           requestId,
@@ -664,7 +691,7 @@ class SessionStartHost {
         const code = ERROR_CODES.has(line.error?.code) ? line.error.code : "launch_failed";
         const message =
           typeof line.error?.message === "string" && line.error.message
-            ? this.redact(line.error.message, key).slice(0, 500)
+            ? this.redact(line.error.message, key, attachToken).slice(0, 500)
             : "The session could not start.";
         return failure(requestId, code, message);
       }
@@ -682,9 +709,15 @@ class SessionStartHost {
 
   record(frame, requestId, sessionId, pid) {
     const harness = this.inventory?.harnesses.find((entry) => entry.id === frame.harness);
-    const project = this.inventory?.projects.find(
-      (entry) => entry.name === frame.project || entry.path === frame.project,
-    );
+    const isChatSession =
+      frame.sessionMode === "chat" ||
+      frame.project === CHAT_SESSION_PROJECT ||
+      (frame.sessionMode === undefined && !frame.project);
+    const project = isChatSession
+      ? null
+      : this.inventory?.projects.find(
+          (entry) => entry.name === frame.project || entry.path === frame.project,
+        );
     const tracked = Number.isInteger(pid) && pid > 0;
     this.sessions.set(requestId, {
       requestId,
@@ -692,7 +725,10 @@ class SessionStartHost {
       pid: tracked ? pid : null,
       harness: typeof frame.harness === "string" ? frame.harness : "",
       harnessName: typeof harness?.name === "string" ? harness.name : null,
-      project: project?.name ?? (typeof frame.project === "string" ? frame.project : ""),
+      project: isChatSession
+        ? CHAT_SESSION_PROJECT
+        : (project?.name ?? (typeof frame.project === "string" ? frame.project : "")),
+      sessionMode: isChatSession ? "chat" : "coding",
       model: typeof frame.model === "string" ? frame.model : null,
       inference:
         typeof frame.inference === "string" ? frame.inference : (this.inventory?.defaultInference ?? null),

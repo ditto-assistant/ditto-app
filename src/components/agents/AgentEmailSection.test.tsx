@@ -3,6 +3,7 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 
 type EmailState = {
@@ -157,13 +158,15 @@ vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection() {
+function renderSection(onViewPlans?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentEmailSection agentId="main" />
+      <form aria-label="Edit agent">
+        <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -182,6 +185,29 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentEmailSection", () => {
+  it("does not let mailbox or test email fields submit or invalidate Edit agent", async () => {
+    renderSection()
+    const editor = screen.getByRole("form", {
+      name: "Edit agent",
+    }) as HTMLFormElement
+    const mailbox = await screen.findByLabelText("Mailbox name")
+    expect.soft(mailbox).toHaveProperty("form", null)
+    fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test email" })
+    )
+    const recipient = (await screen.findByLabelText(
+      "Recipient"
+    )) as HTMLInputElement
+    fireEvent.input(recipient, { target: { value: "unfinished@" } })
+    flush()
+    expect(recipient.validity.typeMismatch).toBe(true)
+    expect.soft(editor.checkValidity()).toBe(true)
+    expect.soft(recipient.form).toBeNull()
+    expect(screen.getByLabelText("Subject")).toHaveProperty("form", null)
+    expect(requests.some(({ url }) => url.endsWith("/send"))).toBe(false)
+  })
+
   it("renders nothing when agent_email feature flag is unavailable", async () => {
     state.available = false
     renderSection()
@@ -224,7 +250,26 @@ describe("AgentEmailSection", () => {
     expect(
       screen.getByTestId("agent-email-limit-banner").textContent
     ).not.toContain("Upgrade to Pro")
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
   })
+
+  it.each([
+    { planKey: "free", used: 0, limit: 0 },
+    { planKey: "solo", used: 1, limit: 1 },
+  ])(
+    "offers the plans on $planKey only after the editor has closed",
+    async (quota) => {
+      Object.assign(state, quota)
+      let open: (() => void) | undefined
+      renderSection((next) => {
+        open = next
+      })
+      fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
+      expect(requestSettings).not.toHaveBeenCalled()
+      open!()
+      expect(requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    }
+  )
 
   it("supports allowlist entry during creation and sends status-only PATCH on pause", async () => {
     renderSection()

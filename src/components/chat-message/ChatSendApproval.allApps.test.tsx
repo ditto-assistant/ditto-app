@@ -18,11 +18,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
 const content = vi.hoisted(() => vi.fn())
 vi.mock("@/api/agentArtifacts", async (original) => ({

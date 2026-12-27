@@ -39,6 +39,8 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
 ]);
 
 function classifyDiagnosticError(code, rawMessage) {
+  if (typeof rawMessage === "string" && /"code"\s*:\s*40333\b/.test(rawMessage))
+    return "discord_blocked_40333";
   const cleanCode = typeof code === "string" ? code.trim().toLowerCase() : "";
   if (SAFE_DIAGNOSTIC_CODES.has(cleanCode)) return cleanCode;
   const raw = typeof rawMessage === "string" ? rawMessage : "";
@@ -409,7 +411,22 @@ class LocalChannels {
         )
           onEvent({ service, ...message });
       },
-      onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
+      onDiagnostic: (diagnostic) => {
+        writeDiagnostic(service, diagnostic);
+        if (service === "discord" && diagnostic.method === "connection.restore") {
+          // A successful RPC can still return connected:false. An empty
+          // account list alone is not evidence of a failed sign-in.
+          const reason = diagnostic.connected
+            ? "success"
+            : diagnostic.code || diagnostic.detailCode ||
+              (diagnostic.outcome === "ok" ? "disconnected" : "other");
+          try {
+            onEvent({ service, event: "connection.restore_result", data: { reason } });
+          } catch {
+            // A closing renderer must not interrupt the restore RPC.
+          }
+        }
+      },
       onExit: () => {
         if (service === "discord") {
           this.invalidateDiscordCaptcha();

@@ -36,10 +36,14 @@ import {
 } from "./foregroundNotifications"
 import { setVisibleNotificationThread } from "./notificationPresence"
 import {
+  dismissNotificationPeek,
   getNotification,
+  markAllNotificationsSeen,
   notificationList as notificationListSignal,
   notificationPeek as notificationPeekSignal,
+  replaceServerNotifications,
   resetNotificationsForTest,
+  setNotificationReadSync,
 } from "@/components/notifications/notificationList"
 
 // The store commits on Solid's schedule (it cannot flush from inside a
@@ -203,6 +207,146 @@ describe("foreground native notification policy", () => {
     expect(presentForegroundNotification(notification)).toBe(true)
     expect(presentForegroundNotification(notification)).toBe(false)
     expect(notificationList()).toHaveLength(1)
+  })
+
+  describe("provisional copy (#2928)", () => {
+    // A redacted push whose inbox row could not be read shows generic copy;
+    // the socket frame for the same id still brings the sender.
+    const generic = {
+      id: "n-share",
+      kind: "file_shared",
+      title: "A file was shared with you",
+      body: "Open Ditto to see it.",
+      provisional: true,
+    }
+    const hydrated = {
+      id: "n-share",
+      kind: "file_shared",
+      eyebrow: "Files",
+      title: "Ada shared a file",
+      body: "Project notes",
+      actionLabel: "View",
+      onAction: vi.fn(),
+    }
+
+    it("lets the real alert replace it in place", () => {
+      expect(presentForegroundNotification(generic)).toBe(true)
+      expect(notificationPeek()?.title).toBe("A file was shared with you")
+
+      expect(presentForegroundNotification(hydrated)).toBe(true)
+
+      expect(notificationList()).toHaveLength(1)
+      expect(notificationPeek()).toMatchObject({
+        id: "srv:n-share",
+        title: "Ada shared a file",
+        body: "Project notes",
+      })
+      expect(getNotification("srv:n-share")?.feedback?.actions).toEqual([
+        { id: "open", label: "View", role: "primary" },
+      ])
+      // The real alert claims the id like any other.
+      expect(presentForegroundNotification(hydrated)).toBe(false)
+    })
+
+    it("corrects the drawer without a new alert once the reply is on screen", () => {
+      mocks.native = false
+      const reply = {
+        id: "n-reply",
+        kind: "turn_completed",
+        title: "Ada replied",
+        body: "The plan is ready",
+        graphId: "",
+        sessionId: "main",
+      }
+      expect(
+        presentForegroundNotification({
+          ...generic,
+          id: "n-reply",
+          kind: "turn_completed",
+        })
+      ).toBe(true)
+      dismissNotificationPeek("srv:n-reply", "action")
+      expect(notificationPeek()).toBeUndefined()
+
+      // The person opens the conversation before the socket frame lands.
+      setVisibleNotificationThread("", "main")
+      expect(presentForegroundNotification(reply)).toBe(false)
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList()).toHaveLength(1)
+      expect(getNotification("srv:n-reply")).toMatchObject({
+        title: "Ada replied",
+        body: "The plan is ready",
+        thread: { graphId: "", sessionId: "main" },
+      })
+      // And it stays consumed after they navigate away.
+      setVisibleNotificationThread("", "")
+      expect(presentForegroundNotification(reply)).toBe(false)
+      expect(notificationPeek()).toBeUndefined()
+    })
+
+    it("never shows twice, nor after the real alert", () => {
+      expect(presentForegroundNotification(generic)).toBe(true)
+      expect(presentForegroundNotification(generic)).toBe(false)
+
+      resetForegroundNotificationsForTest()
+      resetNotificationsForTest()
+      expect(presentForegroundNotification(hydrated)).toBe(true)
+      expect(presentForegroundNotification(generic)).toBe(false)
+      expect(notificationPeek()?.title).toBe("Ada shared a file")
+    })
+
+    it("is server-backed when it names its inbox row", () => {
+      // The inbox could not resolve the row, so the stand-in is all the drawer
+      // has. It must still converge with the server like any other arrival.
+      expect(
+        presentForegroundNotification({ ...generic, serverId: "n-share" })
+      ).toBe(true)
+      expect(getNotification("srv:n-share")?.serverId).toBe("n-share")
+
+      // A list asked for before the push arrived cannot hold the row.
+      replaceServerNotifications([], { requestedAt: Date.now() - 60_000 })
+      expect(getNotification("srv:n-share")).toBeDefined()
+
+      // Reading it reaches the server, so other devices clear it too.
+      const readSync = vi.fn()
+      setNotificationReadSync(readSync)
+      markAllNotificationsSeen()
+      expect(readSync).toHaveBeenCalledWith(["n-share"])
+
+      // A list asked for afterwards is authoritative: dismissed elsewhere.
+      replaceServerNotifications([], { requestedAt: Date.now() + 1 })
+      expect(getNotification("srv:n-share")).toBeUndefined()
+    })
+
+    it("keeps the server id an existing entry already has", () => {
+      presentForegroundNotification({ ...hydrated, serverId: "row-1" })
+      resetForegroundNotificationsForTest()
+      presentForegroundNotification({ ...hydrated, serverId: "other" })
+      expect(getNotification("srv:n-share")?.serverId).toBe("row-1")
+    })
+
+    it("stays local without a server id", () => {
+      presentForegroundNotification(generic)
+      expect(getNotification("srv:n-share")?.serverId).toBeUndefined()
+    })
+
+    it("keeps an existing entry's text for a real alert that upgrades nothing", () => {
+      // The inbox already holds the row; a late push for it must not
+      // overwrite the richer text with its own.
+      expect(
+        presentForegroundNotification({ ...hydrated, id: "n-inbox" })
+      ).toBe(true)
+      resetForegroundNotificationsForTest()
+      expect(
+        presentForegroundNotification({
+          ...hydrated,
+          id: "n-inbox",
+          title: "Someone shared a file",
+        })
+      ).toBe(true)
+      expect(getNotification("srv:n-inbox")?.title).toBe("Ada shared a file")
+    })
   })
 })
 

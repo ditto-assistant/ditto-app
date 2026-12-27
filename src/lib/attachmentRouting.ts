@@ -13,11 +13,7 @@
  * attachment.
  */
 
-import {
-  DOCX_CONTENT_TYPE,
-  validateDocxFileAsync,
-  validateDocxFilename,
-} from "@/lib/docx"
+import { DOCX_CONTENT_TYPE, validateDocxFilename } from "@/lib/docxFile"
 import { getErrorMessage } from "@/types/errors"
 import {
   isAudioFile,
@@ -34,7 +30,23 @@ export type UploadedDocumentContentType =
   | "application/pdf"
   | "text/markdown"
   | "text/csv"
+  | "application/json"
+  | "application/x-subrip"
+  | "text/vtt"
   | typeof DOCX_CONTENT_TYPE
+
+const isNativeJSON = (file: File) =>
+  file.type === "application/json" && /[.]json$/i.test(file.name)
+
+function subtitleType(file: File) {
+  const mime = file.type.split(";")[0]?.trim().toLowerCase()
+  if (mime === "text/vtt") return "text/vtt"
+  if (mime === "text/srt" || mime === "application/x-subrip")
+    return "application/x-subrip"
+  if (/\.srt$/i.test(file.name)) return "application/x-subrip"
+  if (/\.vtt$/i.test(file.name)) return "text/vtt"
+  return null
+}
 
 export function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -55,6 +67,9 @@ export function documentContentTypeFor(
   file: File,
   responseContentType: string
 ): UploadedDocumentContentType | null {
+  if (isNativeJSON(file)) return "application/json"
+  const subtitle = subtitleType(file)
+  if (subtitle) return subtitle
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -83,13 +98,16 @@ export type AttachmentRouting = {
   unsupportedAudioCount: number
   /** .docx files rejected because the docx flag is off for this account. */
   docxDisabledCount: number
+  subtitlesDisabledCount: number
 }
 
 export type AttachmentRoutingCapabilities = {
   supportsImageInput: boolean
   supportsFileInput: boolean
   supportsAudioInput: boolean
+  jsonInspected?: boolean
   docxEnabled: boolean
+  subtitlesEnabled?: boolean
 }
 
 /**
@@ -123,6 +141,7 @@ export function routeAttachmentFiles(
     unsupportedDocumentCount: 0,
     unsupportedAudioCount: 0,
     docxDisabledCount: 0,
+    subtitlesDisabledCount: 0,
   }
 
   for (const file of files) {
@@ -131,6 +150,14 @@ export function routeAttachmentFiles(
     const wordFormatError = validateDocxFilename(file)
     if (wordFormatError) {
       onFileError(wordFormatError)
+      continue
+    }
+
+    if (subtitleType(file)) {
+      if (!capabilities.subtitlesEnabled) routing.subtitlesDisabledCount += 1
+      else if (!capabilities.supportsFileInput)
+        routing.unsupportedDocumentCount += 1
+      else routing.documents.push(file)
       continue
     }
 
@@ -145,6 +172,7 @@ export function routeAttachmentFiles(
       isPDFFile(file) ||
       isMarkdownFile(file) ||
       isCsvFile(file) ||
+      (capabilities.jsonInspected && isNativeJSON(file)) ||
       isDocxFile(file)
     ) {
       // Gate the DOCX feature flag before model file-input support so accounts
@@ -188,14 +216,26 @@ export async function validateDocxDocuments(
   documents: File[],
   onFileError: (message: string) => void
 ): Promise<File[]> {
+  // The parser is only needed once someone attaches a Word document. Failing to
+  // load it says nothing about the files, so it gets its own message.
+  const docx = await import("@/lib/docx").catch((error: unknown) => {
+    console.warn("[attachments] Word document check unavailable", error)
+    return null
+  })
   const valid: File[] = []
   for (const file of documents) {
     if (!isDocxFile(file)) {
       valid.push(file)
       continue
     }
+    if (!docx) {
+      onFileError(
+        `Couldn't check ${file.name}. Check your connection and attach it again.`
+      )
+      continue
+    }
     try {
-      await validateDocxFileAsync(file)
+      await docx.validateDocxFileAsync(file)
       valid.push(file)
     } catch (error) {
       onFileError(getErrorMessage(error))

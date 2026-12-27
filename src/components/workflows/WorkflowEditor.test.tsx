@@ -14,6 +14,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
+import { setErrorActionHandlers } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
@@ -36,10 +37,16 @@ const state = vi.hoisted(() => ({
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
   copied: [] as string[],
+  // Credits left to draft with (undefined: not known).
+  draftCredits: undefined as number | undefined,
   graph: { alias: "main", kgID: "", ready: true, canWrite: true },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
+}))
+vi.mock("@/hooks/useDraftCredits", () => ({
+  LOW_DRAFT_CREDITS: 300_000_000,
+  useDraftCredits: () => () => state.draftCredits,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => state.graph,
@@ -47,6 +54,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -76,6 +84,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
     return { isPending: false, mutate: state.promote }
@@ -143,6 +152,7 @@ vi.mock("@/i18n", () => ({
 
 beforeEach(() => {
   state.uid = "workflow-user"
+  state.draftCredits = undefined
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
@@ -209,10 +219,12 @@ function deferred<T>() {
 }
 
 describe("workflow draft exits", () => {
-  it("persists the final edit before Cancel unmounts the editor", async () => {
+  it("persists the final edit before leaving unmounts the editor", async () => {
     const closed = renderEditor()
     editGoal("Original goal, with the final sentence")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(1)
@@ -226,7 +238,9 @@ describe("workflow draft exits", () => {
     state.create.mockResolvedValueOnce({ err: new Error("Offline") })
     const closed = renderEditor()
     editGoal("Final offline edit")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save your draft"
@@ -236,10 +250,133 @@ describe("workflow draft exits", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
     flush()
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(2)
+  })
+
+  const workflowLimit = (code: string) => ({
+    err: new DittoHTTPError(402, "limit", {
+      payload: { code, action: "upgrade" },
+    }),
+  })
+
+  it("says the plan is full when a draft can't be saved, and lets the person leave", async () => {
+    state.create.mockResolvedValue(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null)
+    const closed = renderEditor()
+    editGoal("A sixth workflow")
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("You've reached your saved workflow limit")
+    expect(alert).not.toHaveTextContent("Couldn't save your draft")
+    // Leaving on its own still waits: the text would be lost unasked.
+    expect(closed).not.toHaveBeenCalled()
+
+    // The plans open beside the editor, which keeps what was typed.
+    fireEvent.click(within(alert).getByRole("button", { name: "See plans" }))
+    expect(openWindow).toHaveBeenCalledWith(
+      "/settings/usage",
+      "_blank",
+      "noopener,noreferrer"
+    )
+    expect(screen.getByDisplayValue("A sixth workflow")).toBeVisible()
+
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Leave without saving" })
+    )
+    flush()
+    expect(closed).toHaveBeenCalledTimes(1)
+    openWindow.mockRestore()
+  })
+
+  it("doesn't offer to leave without saving while a save is on its way", async () => {
+    state.create.mockResolvedValueOnce(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    renderEditor()
+    editGoal("Waiting for room")
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    const leave = await screen.findByRole("button", {
+      name: "Leave without saving",
+    })
+    await waitFor(() => expect(leave).toBeEnabled())
+
+    let refuse = (_: ReturnType<typeof workflowLimit>) => {}
+    state.create.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
+    flush()
+    await waitFor(() => expect(leave).toBeDisabled())
+    refuse(workflowLimit("saved_workflow_limit_reached"))
+    await waitFor(() => expect(leave).toBeEnabled())
+  })
+
+  it("saves the kept draft once the plan has room again", async () => {
+    state.create.mockResolvedValueOnce(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    renderEditor()
+    editGoal("Waiting for room")
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    await screen.findByText("You've reached your saved workflow limit")
+    // The button is far below the reason, so a refused exit goes to it.
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus())
+    fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(state.create.mock.calls[1][1].steps[0].goal).toBe("Waiting for room")
+  })
+
+  it("keeps the ordinary retry message, without plans, for other failures", async () => {
+    state.create.mockResolvedValue({ err: new Error("Offline") })
+    renderEditor()
+    editGoal("Offline edit")
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't save your draft")
+    expect(
+      within(alert).queryByRole("button", { name: "See plans" })
+    ).toBeNull()
+  })
+
+  it("offers the plans when creating hits the active workflow limit", async () => {
+    state.promote.mockRejectedValue(
+      workflowLimit("active_workflow_limit_reached").err
+    )
+    renderEditor()
+    editGoal("One more schedule")
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create workflow" }).closest("form")!
+    )
+    flush()
+    const failure = await screen.findByTestId("workflow-save-failure")
+    expect(failure).toHaveTextContent(
+      "You've reached your active workflow limit"
+    )
+    expect(
+      within(failure).getByRole("button", { name: "See plans" })
+    ).toBeVisible()
   })
 
   it("waits for one draft save and follows the most recent destination", async () => {
@@ -287,7 +424,9 @@ describe("workflow draft exits", () => {
     state.create.mockReturnValueOnce(pending.promise)
     const closed = renderEditor()
     editGoal("Old account draft")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1))
     state.uid = "different-account"
@@ -315,6 +454,30 @@ describe("workflow draft exits", () => {
         steps: [expect.objectContaining({ goal: "Final goal before create" })],
       }),
     })
+  })
+
+  it("says leaving saves the draft once there is something to save", async () => {
+    const closed = renderEditor()
+    expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(2)
+    editGoal("Something worth keeping")
+    flush()
+    const leave = screen.getAllByRole("button", {
+      name: "Save draft and close",
+    })
+    expect(leave).toHaveLength(2)
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
+    fireEvent.click(leave[1])
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create.mock.calls[0][1]).toMatchObject({ status: "draft" })
+  })
+
+  it("closes an unchanged new workflow without saving a draft", async () => {
+    const closed = renderEditor()
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[1])
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create).not.toHaveBeenCalled()
   })
 
   it("keeps existing active edits explicit and does not autosave them on Cancel", async () => {
@@ -387,6 +550,121 @@ describe("describing a workflow", () => {
       ],
     })
     expect(screen.queryByTestId("workflow-question")).toBeNull()
+  })
+
+  it("says how many credits a draft used, and only for that draft", async () => {
+    state.synthesize
+      .mockResolvedValueOnce(
+        draftReply({
+          chargedCredits: 153_400_000,
+          steps: [{ key: "a", kind: "agentic", goal: "Say hello" }],
+        })
+      )
+      .mockResolvedValueOnce(
+        draftReply({
+          steps: [{ key: "a", kind: "agentic", goal: "Say goodbye" }],
+        })
+      )
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-cost")).toHaveTextContent(
+      "Drafting can use credits."
+    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(await screen.findByDisplayValue("Say hello")).toBeVisible()
+    expect(
+      await screen.findByText("Ditto used 153.4M credits to draft this.")
+    ).toBeVisible()
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Say goodbye"
+    )
+    expect(await screen.findByDisplayValue("Say goodbye")).toBeVisible()
+    expect(await screen.findByText("Drafting can use credits.")).toBeVisible()
+  })
+
+  it("warns before drafting when one draft can take the balance below zero", () => {
+    state.draftCredits = 119_400_000
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-low")).toHaveTextContent(
+      "You have 119.4M credits left. A draft can cost more than that and take your balance below zero."
+    )
+    expect(screen.getByRole("button", { name: "Draft it" })).toBeVisible()
+  })
+
+  it("says so before drafting when there are no credits left", () => {
+    state.draftCredits = -34_600_000
+    renderBlankEditor()
+    const note = screen.getByTestId("workflow-draft-low")
+    expect(note).toHaveTextContent("You're out of credits")
+    expect(note).not.toHaveTextContent("-34.6M")
+  })
+
+  it("says nothing about the balance when it covers a draft or isn't known", () => {
+    state.draftCredits = 300_000_000
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+    cleanup()
+    state.draftCredits = undefined
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+  })
+
+  it("offers credits, not rewording, when a draft is refused for lack of them", async () => {
+    const addCredits = vi.fn()
+    const unregister = setErrorActionHandlers({ add_credits: addCredits })
+    state.synthesize.mockResolvedValueOnce({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(
+      await screen.findByText(
+        "You're out of credits. Add credits, then try drafting again."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/try rephrasing/)).toBeNull()
+    // The request stays in the box for after they have added some.
+    expect(screen.getByDisplayValue("Say hello")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+    expect(addCredits).toHaveBeenCalledOnce()
+    unregister()
+  })
+
+  it("saves no draft for a name only the plan filled in when the draft is refused", async () => {
+    const steps = deferred<{ err: Error }>()
+    state.brief.mockResolvedValueOnce(
+      planReply({ name: "Lighthouse haiku", task: "Write a haiku." })
+    )
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "A haiku")
+    await waitFor(() => expect(state.synthesize).toHaveBeenCalledOnce())
+    expect(screen.getByDisplayValue("Lighthouse haiku")).toBeInTheDocument()
+    // Longer than autosave waits.
+    await new Promise((done) => setTimeout(done, 1000))
+    steps.resolve({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    await screen.findByText(/You're out of credits/)
+    expect(screen.queryByDisplayValue("Lighthouse haiku")).toBeNull()
+    await new Promise((done) => setTimeout(done, 1000))
+    expect(state.create).not.toHaveBeenCalled()
+    expect(screen.queryByText("Draft saved.")).toBeNull()
+
+    // A name the person types is still saved.
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "My haiku" },
+    })
+    flush()
+    await waitFor(() => expect(state.create).toHaveBeenCalledOnce(), {
+      timeout: 2000,
+    })
+    expect(state.create.mock.calls[0][1]).toMatchObject({ name: "My haiku" })
   })
 
   it("says what is missing instead of drafting, and keeps the request to reword", async () => {
@@ -548,6 +826,29 @@ const planReply = (over: Record<string, unknown>) => ({
     question: "",
     ...over,
   },
+})
+
+describe("a description typed before backing out", () => {
+  it("is put back in the box and reported as it changes", () => {
+    const onDescription = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedPrompt="Email me on Mondays"
+        onDescription={onDescription}
+        onDone={() => {}}
+      />
+    ))
+    flush()
+    const box = screen.getByLabelText<HTMLTextAreaElement>(
+      "Describe it, and Ditto drafts it"
+    )
+    expect(box.value).toBe("Email me on Mondays")
+    expect(onDescription).toHaveBeenLastCalledWith("Email me on Mondays")
+
+    fireEvent.input(box, { target: { value: "Email me on Fridays" } })
+    flush()
+    expect(onDescription).toHaveBeenLastCalledWith("Email me on Fridays")
+  })
 })
 
 describe("the plan comes first", () => {
@@ -2143,6 +2444,41 @@ describe("the editor opened on a draft from a chat", () => {
       ).getByLabelText("Name")
     ).toHaveValue("Repo")
   })
+
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])(
+    "keeps the workflow title editable on IME $key ($keyCode)",
+    async (keys) => {
+      renderFromChat()
+      fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+      flush()
+      await Promise.resolve()
+      const field = screen.getByLabelText("Workflow name")
+      fireEvent.input(field, { target: { value: "週報" } })
+      flush()
+      // Reproduce the Settings Escape shortcut outside the editor.
+      const blurOnEscape = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && !event.defaultPrevented) field.blur()
+      }
+      window.addEventListener("keydown", blurOnEscape)
+      try {
+        expect(fireEvent.keyDown(field, keys)).toBe(true)
+      } finally {
+        window.removeEventListener("keydown", blurOnEscape)
+      }
+      flush()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("週報")
+      fireEvent.keyDown(field, { key: keys.key })
+      flush()
+      const name = keys.key === "Enter" ? "週報" : "Weekly PR digest"
+      expect(screen.getByRole("heading", { name })).toBeVisible()
+    }
+  )
 
   it("renames the workflow from its title", async () => {
     renderFromChat()

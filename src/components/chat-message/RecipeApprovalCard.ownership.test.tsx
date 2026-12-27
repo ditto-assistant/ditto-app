@@ -28,6 +28,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useChatAgents", () => ({
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
   useChatAgents: () => ({
     isSuccess: true,
     isPending: false,
@@ -121,9 +122,9 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
 
 import {
   __resetSupersededProposals,
-  parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -229,7 +230,7 @@ describe("RecipeApprovalCard owner & output destination consistency", () => {
     })
   })
 
-  it("displays Main Agent for main-chat proposals and saves main owner matching the card", async () => {
+  it("displays Ditto for main-chat proposals and saves main owner matching the card", async () => {
     const parsed = parseRecipeApprovalProposal(
       makeRawProposal({
         ownerAgentId: "main",
@@ -251,6 +252,7 @@ describe("RecipeApprovalCard owner & output destination consistency", () => {
       "workflow-owner-select"
     ) as HTMLSelectElement
     expect(ownerSelect.value).toBe("main")
+    expect(ownerSelect.selectedOptions[0]?.textContent).toBe("Ditto")
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     flush()

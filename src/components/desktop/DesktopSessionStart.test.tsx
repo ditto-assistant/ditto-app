@@ -123,6 +123,7 @@ function makeStatus(
     cliVersion: "3.39.0",
     inventoryState: "off",
     inventory: null,
+    projectPaths: [],
     sessions: [],
     ...patch,
   }
@@ -164,6 +165,22 @@ function setupBridge(initial: DesktopSessionStartStatus) {
       }
       return { ok: true as const, value: current }
     }),
+    addProject: vi.fn(async () => ({ ok: true as const, value: current })),
+    removeProject: vi.fn(async (_uid: string, projectPath: string) => {
+      current = {
+        ...current,
+        projectPaths: current.projectPaths.filter((p) => p !== projectPath),
+        inventory: current.inventory
+          ? {
+              ...current.inventory,
+              projects: current.inventory.projects.filter(
+                (p) => p.path !== projectPath
+              ),
+            }
+          : null,
+      }
+      return { ok: true as const, value: current }
+    }),
     stop: vi.fn(async () => ({ ok: true as const, value: { stopped: true } })),
     onEvent: vi.fn((callback: () => void) => {
       listener = callback
@@ -192,6 +209,10 @@ const mount = () =>
     </TranslationProvider>
   ))
 
+/** The page shows one row; everything but the switch opens in a drawer. */
+const openDetails = () =>
+  fireEvent.click(screen.getByTestId("desktop-session-start-open"))
+
 describe("DesktopSessionStart", () => {
   afterEach(() => {
     cleanup()
@@ -209,6 +230,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     const orgId = "00000000-1111-4222-8333-123456789012"
     const workflowId = "11111111-2222-4333-8444-555555555555"
     fireEvent.click(await screen.findByText("Organization workflow access"))
@@ -244,15 +266,16 @@ describe("DesktopSessionStart", () => {
   it("is off by default and names this computer", async () => {
     const { api } = setupBridge(makeStatus())
     mount()
+    const toggle = screen.getByRole("switch", {
+      name: "Let mobile and web start remote chat & coding sessions here",
+    }) as HTMLInputElement
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-connection").textContent
       ).toBe("Off")
     )
     expect(api.status).toHaveBeenCalledWith("u-1")
-    const toggle = screen.getByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
-    }) as HTMLInputElement
     expect(toggle.checked).toBe(false)
     expect(
       screen.getByTestId("desktop-session-start-machine").textContent
@@ -264,12 +287,13 @@ describe("DesktopSessionStart", () => {
     const { api } = setupBridge(makeStatus())
     mount()
     const toggle = await screen.findByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
+      name: "Let mobile and web start remote chat & coding sessions here",
     })
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     )
     fireEvent.click(toggle)
+    openDetails()
     await waitFor(() =>
       expect(api.setEnabled).toHaveBeenCalledWith("u-1", true)
     )
@@ -278,9 +302,11 @@ describe("DesktopSessionStart", () => {
         screen.getByTestId("desktop-session-start-connection").textContent
       ).toBe("On. Ditto can start coding sessions on Mac-mini.")
     )
-    expect(
-      screen.getByTestId("desktop-session-start-projects").textContent
-    ).toBe("app")
+    const projects = within(
+      screen.getByTestId("desktop-session-start-projects")
+    )
+    expect(projects.getByText("app")).toBeTruthy()
+    expect(projects.getByText("Active workspace")).toBeTruthy()
     expect(screen.getByTestId("desktop-session-start-route").textContent).toBe(
       "CLIProxy (heyditto profile default)"
     )
@@ -294,11 +320,11 @@ describe("DesktopSessionStart", () => {
       screen.getByTestId("desktop-session-start-harnesses")
     ).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
-      "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Ready",
+      "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Signed in · Ready",
       "CodexDitto RouterNot signed in",
       "CursorDitto can't start it yet",
-      "PiNot installed",
     ])
+    expect(screen.getByText("Not installed: Pi")).toBeInTheDocument()
   })
 
   it("explains a missing endpoint, project folder and connection", async () => {
@@ -315,6 +341,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-endpoint").textContent
@@ -322,7 +349,9 @@ describe("DesktopSessionStart", () => {
     )
     expect(
       screen.getByTestId("desktop-session-start-projects").textContent
-    ).toBe("None yet. Choose one under Local project & coding engine.")
+    ).toContain(
+      "None yet. Chat sessions work now; add a project folder here or choose one under Projects and coding tools for coding sessions."
+    )
     expect(
       screen.getByTestId("desktop-session-start-cliproxy").textContent
     ).toBe("Not running")
@@ -336,6 +365,7 @@ describe("DesktopSessionStart", () => {
   it("asks for a Desktop update when the bundled CLI is too old", async () => {
     setupBridge(makeStatus({ enabled: true, inventoryState: "outdated" }))
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-connection").textContent
@@ -355,6 +385,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     const stop = await screen.findByRole("button", {
       name: "Stop Claude Code session",
     })
@@ -398,6 +429,7 @@ describe("DesktopSessionStart", () => {
     )
     api.stop.mockResolvedValueOnce({ ok: true, value: { stopped: false } })
     mount()
+    openDetails()
     fireEvent.click(
       await screen.findByRole("button", { name: "Stop Claude Code session" })
     )
@@ -419,16 +451,16 @@ describe("DesktopSessionStart", () => {
   it("caps what Ditto-started sessions may do, asking first by default", async () => {
     const { api } = setupBridge(makeStatus())
     mount()
-    await screen.findByTestId("desktop-session-start-connection")
     expect(screen.queryByTestId("desktop-session-start-permission")).toBeNull()
 
     const toggle = await screen.findByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
+      name: "Let mobile and web start remote chat & coding sessions here",
     })
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
     )
     fireEvent.click(toggle)
+    openDetails()
     const select = (await screen.findByRole("combobox", {
       name: "What sessions started by Ditto may do without asking",
     })) as HTMLSelectElement
@@ -451,6 +483,7 @@ describe("DesktopSessionStart", () => {
       })
     )
     mount()
+    openDetails()
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-session-start-session").textContent
@@ -474,6 +507,7 @@ describe("DesktopSessionStart", () => {
       code: "session-start-failed",
     } as never)
     mount()
+    openDetails()
     const select = (await screen.findByRole("combobox", {
       name: "What sessions started by Ditto may do without asking",
     })) as HTMLSelectElement
@@ -509,6 +543,7 @@ describe("DesktopSessionStart", () => {
         }) as never
     )
     mount()
+    openDetails()
     fireEvent.click(
       await screen.findByRole("button", { name: "Stop Claude Code session" })
     )
@@ -518,5 +553,187 @@ describe("DesktopSessionStart", () => {
     await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-2"))
     await Promise.resolve()
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it("shows Gemini native subscription CLI and labels chat-mode sessions as Ditto Chat", async () => {
+    setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory({
+          projects: [],
+          harnesses: [
+            {
+              id: "gemini",
+              name: "Gemini",
+              installed: true,
+              signedIn: true,
+              startable: true,
+              inference: ["native"],
+              models: { native: ["gemini-2.5-pro"] },
+            },
+          ],
+        }),
+        sessions: [
+          session({
+            harness: "gemini",
+            harnessName: "Gemini",
+            project: "__ditto_chat__",
+            sessionMode: "chat",
+            model: "gemini-2.5-pro",
+            inference: "native",
+            title: "Morning planning",
+          }),
+        ],
+      })
+    )
+    mount()
+    openDetails()
+    const rows = within(
+      await screen.findByTestId("desktop-session-start-harnesses")
+    ).getAllByRole("listitem")
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "GeminiOwn sign-in (models: 1)Signed in · Ready",
+    ])
+    const sessionRow = screen.getByTestId("desktop-session-start-session")
+    expect(sessionRow.textContent).toContain("Ditto Chat · Own sign-in")
+    expect(sessionRow.textContent).not.toContain("__ditto_chat__")
+  })
+
+  it("adds and removes approved project folders while keeping the active workspace marked", async () => {
+    const initial = makeStatus({
+      enabled: true,
+      inventoryState: "ready",
+      inventory: inventory(),
+      projectPaths: [],
+    })
+    const { api } = setupBridge(initial)
+    api.addProject.mockResolvedValueOnce({
+      ok: true,
+      value: makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory({
+          projects: [
+            { name: "app", path: "/Users/me/code/app", git: true },
+            { name: "backend", path: "/Users/me/code/backend", git: true },
+          ],
+        }),
+        projectPaths: ["/Users/me/code/backend"],
+      }),
+    })
+    mount()
+    openDetails()
+
+    const addButton = await screen.findByTestId(
+      "desktop-session-start-add-project"
+    )
+    expect(screen.getAllByTestId("desktop-session-start-project")).toHaveLength(
+      1
+    )
+    expect(screen.queryByRole("button", { name: "Remove app" })).toBeNull()
+
+    fireEvent.click(addButton)
+    await waitFor(() => expect(api.addProject).toHaveBeenCalledWith("u-1"))
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("desktop-session-start-project")
+      ).toHaveLength(2)
+    )
+    const rows = screen.getAllByTestId("desktop-session-start-project")
+    expect(rows[0].textContent).toContain("app")
+    expect(rows[0].textContent).toContain("Active workspace")
+    expect(rows[1].textContent).toContain("backend")
+    expect(rows[1].textContent).toContain("/Users/me/code/backend")
+
+    const removeBackend = screen.getByRole("button", { name: "Remove backend" })
+    fireEvent.click(removeBackend)
+    await waitFor(() =>
+      expect(api.removeProject).toHaveBeenCalledWith(
+        "u-1",
+        "/Users/me/code/backend"
+      )
+    )
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId("desktop-session-start-project")
+      ).toHaveLength(1)
+    )
+    expect(screen.queryByRole("button", { name: "Remove backend" })).toBeNull()
+  })
+
+  it("ignores cancelled folder picks and reports limit-reached errors", async () => {
+    const { api } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory(),
+        projectPaths: [],
+      })
+    )
+    api.addProject
+      .mockResolvedValueOnce({ ok: false, code: "cancelled" } as never)
+      .mockResolvedValueOnce({ ok: false, code: "limit-reached" } as never)
+    mount()
+    openDetails()
+
+    const addButton = (await screen.findByTestId(
+      "desktop-session-start-add-project"
+    )) as HTMLButtonElement
+    fireEvent.click(addButton)
+    await waitFor(() => expect(api.addProject).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(addButton.disabled).toBe(false))
+    expect(toastError).not.toHaveBeenCalled()
+
+    fireEvent.click(addButton)
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "You can add up to 32 project folders."
+      )
+    )
+  })
+
+  it("only shows Ready via CLIProxy when cliproxy is actually available", async () => {
+    const inv = inventory({
+      cliproxy: { state: "stopped", available: false, models: [] },
+      harnesses: [
+        {
+          id: "claude-code",
+          name: "Claude Code",
+          installed: true,
+          startable: true,
+          signedIn: false,
+          inference: ["cliproxy", "native"],
+        },
+      ],
+    })
+    const { update } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inv,
+      })
+    )
+    mount()
+    openDetails()
+
+    expect(await screen.findByText("Not signed in")).toBeInTheDocument()
+    expect(screen.queryByText("Ready via CLIProxy")).toBeNull()
+
+    update(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: {
+          ...inv,
+          cliproxy: {
+            state: "ready",
+            available: true,
+            models: ["claude-sonnet-4-5"],
+          },
+        },
+      })
+    )
+    expect(await screen.findByText("Ready via CLIProxy")).toBeInTheDocument()
   })
 })

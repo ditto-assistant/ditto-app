@@ -29,6 +29,9 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/apiBase", () => ({
   getAPIBaseURL: () => "https://api.example.com",
 }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => true,
+}))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toast } }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
 vi.mock("@/api/workflowTemplates", () => ({
@@ -828,6 +831,30 @@ describe("native app OAuth completion", () => {
     expect(mocks.toast).toHaveBeenCalled()
     flush()
     expect(hook.busyApp()).toBe("")
+  })
+
+  // The connect response binds the attempt to this app's cookies, and the
+  // provider callback refuses any other browser. Every flag is on in this file,
+  // so this also holds with desktop_system_browser_oauth enabled.
+  it("signs in inside the desktop app, never in the system browser", async () => {
+    const openExternal = vi.fn(async () => ({ ok: true }))
+    const original = Object.getOwnPropertyDescriptor(window, "dittoDesktop")
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron", openExternal },
+    })
+    try {
+      const hook = mount()
+      await hook.connect("teamsnap", "teamsnap-native")
+      flush()
+      expect(openExternal).not.toHaveBeenCalled()
+      expect(window.open).toHaveBeenCalledTimes(1)
+      expect(popup.location.href).toBe("https://provider.example/authorize")
+      expect(hook.busyApp()).toBe("teamsnap")
+    } finally {
+      if (original) Object.defineProperty(window, "dittoDesktop", original)
+      else Reflect.deleteProperty(window, "dittoDesktop")
+    }
   })
 
   it("keeps compatibility with validated callback refresh for generic connectors without receipts", async () => {

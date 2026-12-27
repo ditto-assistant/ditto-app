@@ -7,6 +7,7 @@
  */
 
 export type FormalScrollAnchor = "bottom" | "detached"
+export type FormalVisibilityState = "visible" | "hidden"
 
 export class FormalDomSurface {
   mounted: boolean
@@ -14,6 +15,7 @@ export class FormalDomSurface {
   composing: boolean
   hasContent: boolean
   scrollAnchor: FormalScrollAnchor
+  visibilityState: FormalVisibilityState
 
   constructor() {
     this.mounted = true
@@ -21,6 +23,7 @@ export class FormalDomSurface {
     this.composing = false
     this.hasContent = false
     this.scrollAnchor = "bottom"
+    this.visibilityState = "visible"
   }
 
   mount(): void {
@@ -67,5 +70,9 @@ export class FormalDomSurface {
 
   setScrollAnchor(anchor: FormalScrollAnchor): void {
     this.scrollAnchor = anchor
+  }
+
+  setVisibility(state: FormalVisibilityState): void {
+    this.visibilityState = state
   }
 }

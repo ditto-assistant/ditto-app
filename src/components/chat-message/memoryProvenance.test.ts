@@ -467,4 +467,69 @@ describe("memoryProvenance", () => {
     )
     expect(rawAnchorBadge?.label).toBe("Timeline anchor")
   })
+
+  it("formats taxonomic_match, canonical_gloss, and date-anchored temporal_anchor badges", () => {
+    const taxFull = getProvenanceBadge(
+      { matchKind: "taxonomic_match", bridgeTerm: "French wine region" },
+      t
+    )
+    expect(taxFull?.kind).toBe("taxonomic_match")
+    expect(taxFull?.label).toBe("Category · French wine region")
+    expect(taxFull?.tooltip).toContain("French wine region")
+
+    const taxCompact = getProvenanceBadge(
+      { matchKind: "taxonomic_match", bridgeTerm: "French wine region" },
+      t,
+      { compact: true }
+    )
+    expect(taxCompact?.label).toBe("Category match")
+    expect(taxCompact?.tooltip).toContain("French wine region")
+
+    const glossFull = getProvenanceBadge(
+      { matchKind: "canonical_gloss", bridgeTerm: "copper" },
+      t
+    )
+    expect(glossFull?.kind).toBe("canonical_gloss")
+    expect(glossFull?.label).toBe("Alternate form · copper")
+    expect(glossFull?.tooltip).toContain("copper")
+
+    const glossCompact = getProvenanceBadge(
+      { matchKind: "canonical_gloss", bridgeTerm: "copper" },
+      t,
+      { compact: true }
+    )
+    expect(glossCompact?.label).toBe("Alternate form")
+
+    const dateAnchorFull = getProvenanceBadge(
+      { matchKind: "temporal_anchor", linkedDate: "2026-05-14" },
+      t
+    )
+    expect(dateAnchorFull?.kind).toBe("temporal_anchor")
+    expect(dateAnchorFull?.label).toBe("Timeline anchor · 2026-05-14")
+    expect(dateAnchorFull?.tooltip).toContain("2026-05-14")
+
+    const dateAnchorCompact = getProvenanceBadge(
+      { matchKind: "temporal_anchor", linkedDate: "2026-05-14" },
+      t,
+      { compact: true }
+    )
+    expect(dateAnchorCompact?.label).toBe("Timeline anchor")
+    expect(dateAnchorCompact?.tooltip).toContain("2026-05-14")
+
+    const parsed = MemorySchema.parse({
+      id: "tax-gloss-pair",
+      timestamp: "2026-05-10T10:00:00Z",
+      matchKind: "taxonomic_match",
+      bridgeTerm: "wine region",
+      seedMemories: [
+        {
+          pairID: "seed-gloss",
+          matchKind: "canonical_gloss",
+          bridgeTerm: "copper",
+        },
+      ],
+    })
+    expect(parsed.matchKind).toBe("taxonomic_match")
+    expect(parsed.seedMemories?.[0].matchKind).toBe("canonical_gloss")
+  })
 })

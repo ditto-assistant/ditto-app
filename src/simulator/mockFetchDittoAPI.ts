@@ -65,6 +65,7 @@ import {
   simulatorAgentAccountList,
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
+import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
@@ -131,6 +132,7 @@ import {
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
   listSimulatorConnectorMessages,
+  listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
   listSimulatorMutedThreads,
   listSimulatorSessions,
@@ -158,6 +160,7 @@ import {
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import {
+  isCardAskScenario,
   isEmptyAccountScenario,
   isNewUserScenario,
   isPublishALinkScenario,
@@ -459,6 +462,28 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
     }
   ),
   makeArtifact(
+    "sim-generated-image",
+    "generated-images/memory-map-sketch.png",
+    "Generated memory map sketch",
+    "",
+    {
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
+      artifactType: "image_generation",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      downloadURL: "/assets/simulator/memory-map-sketch.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+      originalFilename: "memory-map-sketch.png",
+      sourcePairID: "sim-generated-image-qa-1",
+      metadata: { source: "simulator", kind: "generated" },
+    }
+  ),
+  makeArtifact(
     "sim-telegram-image",
     "telegram/generated/memory-map.png",
     "Telegram memory map",
@@ -678,6 +703,7 @@ const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /** Google Workspace services the empty account's onboarding bundle offers. */
 const SIMULATOR_EMPTY_GOOGLE_APPS = [
+  ["googlesuper", "Google Super", "Connect Google services."],
   ["gmail", "Gmail", "Read, draft, and send email from Ditto."],
   ["googlecalendar", "Google Calendar", "See and schedule events."],
   ["googledrive", "Google Drive", "Find and read files in Drive."],
@@ -973,19 +999,22 @@ const resolvedSimulatorFeatures = () => ({
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
   mobile_egress_tunnel: false,
+  onboarding_card_ask: isCardAskScenario(),
   ...simulatorFlagOverrides(),
 })
 
 /**
  * `?awayDigest` (or `?awayDigest=quiet`) turns Ditto-speaks-first on in the
  * simulator (DITTO-2887): the first open answers with a message, later ones
- * replay it; `quiet` answers that nothing happened.
+ * replay it; `quiet` answers that nothing happened; `empty` speaks about one
+ * send made on your behalf with nothing waiting on you.
  */
-function simulatorAwayDigestMode(): "speak" | "quiet" | null {
+function simulatorAwayDigestMode(): "speak" | "empty" | "quiet" | null {
   if (typeof window === "undefined") return null
   const params = new URLSearchParams(window.location.search)
   if (!params.has("awayDigest")) return null
-  return params.get("awayDigest") === "quiet" ? "quiet" : "speak"
+  const value = params.get("awayDigest")
+  return value === "quiet" ? "quiet" : value === "empty" ? "empty" : "speak"
 }
 
 let simulatorAwayDigestSpoken = false
@@ -1048,6 +1077,22 @@ let simulatorGroupChatCounter = 0
 let simulatorGroupMessageCounter = 0
 const simulatorGroupChats: SimulatorGroupChatSummary[] = []
 const simulatorGroupMessages = new Map<string, SimulatorGroupChatMessage[]>()
+// clientRequestId -> the first create's chat and opener, so a retried create
+// returns that answer again.
+const simulatorGroupChatRequests = new Map<
+  string,
+  { chatId: string; openingMessageId: string }
+>()
+
+/** The creator by any handle an invite may use: uid, @username or email. */
+const isSimulatorCreatorRef = (ref: string) => {
+  const clean = ref.trim().replace(/^@/, "").toLowerCase()
+  return (
+    clean === SIMULATOR_USER_ID.toLowerCase() ||
+    clean === simulatorUser.username.toLowerCase() ||
+    clean === SIMULATOR_EMAIL.toLowerCase()
+  )
+}
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -1159,6 +1204,9 @@ export const simulatorUserResponse = () => {
     // A brand-new account has claimed no handle yet, so onboarding can ask.
     ...(isNewUserScenario() && !simulatorHandleClaimed
       ? { username: "", handle: "" }
+      : {}),
+    ...(isCardAskScenario()
+      ? { balance: 980_000_000, planTier: 0, subscriptionStatus: "free" }
       : {}),
   }
   if (!simulatorUsageBlocked()) return base
@@ -1461,6 +1509,14 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "api-key",
     docsUrl: "https://aistudio.google.com/app/apikey",
+  },
+  {
+    id: "qwencloud",
+    displayName: "QwenCloud",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://home.qwencloud.com/api-keys",
+    acceptsBaseUrl: true,
   },
   {
     id: "desearch",
@@ -4700,19 +4756,42 @@ const handleSimulatorRequest = (
         title?: string
         spaceKgId?: string
         kgId?: string
-        agents?: Array<{ agent?: string; spaceKgId?: string; role?: string }>
+        agents?: Array<{ agent?: string; spaceKgId?: string }>
         humans?: Array<{
           ref?: string
           uid?: string
           email?: string
           username?: string
         }>
+        leadAgent?: string
         openingMessage?: string
+        clientRequestId?: string
         turnPolicy?: {
           mode?: "addressed_or_lead" | "lead_only" | "all_on_human"
           maxAgentHops?: number
           maxRepliesPerTurn?: number
           allowAgentToAgent?: boolean
+        }
+      }
+      const requestId = (body.clientRequestId ?? "").trim()
+      const firstCreate = requestId
+        ? simulatorGroupChatRequests.get(requestId)
+        : undefined
+      const retried = firstCreate
+        ? simulatorGroupChats.find((gc) => gc.id === firstCreate.chatId)
+        : undefined
+      if (firstCreate && retried) {
+        // Same answer as the first attempt: no second chat, no second opener.
+        return {
+          handled: true,
+          status: 201,
+          body: {
+            groupChat: retried,
+            openingMessage:
+              simulatorGroupMessages
+                .get(retried.id)
+                ?.find((m) => m.id === firstCreate.openingMessageId) ?? null,
+          },
         }
       }
       const resolvedSpaceKgId = (body.spaceKgId ?? body.kgId ?? "").trim()
@@ -4736,11 +4815,26 @@ const handleSimulatorRequest = (
       for (const h of body.humans ?? []) {
         const ref = (h.ref ?? h.uid ?? h.email ?? h.username ?? "").trim()
         if (!ref) continue
+        // The creator is already a participant, whichever handle names them.
+        if (
+          [ref, h.uid, h.email, h.username].some(
+            (r) => r && isSimulatorCreatorRef(r)
+          )
+        )
+          continue
         const clean = ref.replace(/^@/, "")
+        const participantId = h.uid?.trim() || `sim-user-${clean}`
+        if (
+          participants.some(
+            (p) =>
+              p.participantType === "human" && p.participantId === participantId
+          )
+        )
+          continue
         participants.push({
           id: `${id}:human:${clean}`,
           participantType: "human",
-          participantId: h.uid?.trim() || `sim-user-${clean}`,
+          participantId,
           agentUserId: "",
           agentKgId: "",
           role: "member",
@@ -4751,16 +4845,30 @@ const handleSimulatorRequest = (
           createdAt: now,
         })
       }
-      ;(body.agents ?? []).forEach((a, idx) => {
+      const agentIds = (body.agents ?? [])
+        .map((a) => (a.agent ?? "").trim())
+        .filter(Boolean)
+      // The requested lead when it is one of the agents, else the first agent.
+      const requestedLead = (body.leadAgent ?? "").trim()
+      const leadId = agentIds.includes(requestedLead)
+        ? requestedLead
+        : agentIds[0]
+      ;(body.agents ?? []).forEach((a) => {
         const agentId = (a.agent ?? "").trim()
         if (!agentId) return
+        if (
+          participants.some(
+            (p) => p.participantType === "agent" && p.participantId === agentId
+          )
+        )
+          return
         participants.push({
           id: `${id}:agent:${agentId}`,
           participantType: "agent",
           participantId: agentId,
           agentUserId: SIMULATOR_USER_ID,
           agentKgId: (a.spaceKgId ?? "").trim() || resolvedSpaceKgId,
-          role: a.role || (idx === 0 ? "lead" : "member"),
+          role: agentId === leadId ? "lead" : "member",
           name: agentId,
           username: "",
           email: "",
@@ -4814,6 +4922,12 @@ const handleSimulatorRequest = (
       }
       simulatorGroupChats.unshift(groupChat)
       simulatorGroupMessages.set(id, messages)
+      if (requestId) {
+        simulatorGroupChatRequests.set(requestId, {
+          chatId: id,
+          openingMessageId: openingMessage?.id ?? "",
+        })
+      }
       return {
         handled: true,
         status: 201,
@@ -4855,6 +4969,20 @@ const handleSimulatorRequest = (
             body: { error: "Message content is required." },
           }
         }
+        const clientMessageId = (body.clientMessageId ?? "").trim()
+        const duplicate = clientMessageId
+          ? list.find(
+              (m) =>
+                m.authorType === "human" &&
+                m.authorUid === SIMULATOR_USER_ID &&
+                m.clientMessageId === clientMessageId
+            )
+          : undefined
+        if (duplicate) {
+          // A retry of a message that already landed: the backend answers 200
+          // with the stored message and does not run the turn again.
+          return { handled: true, status: 200, body: { message: duplicate } }
+        }
         const now = new Date().toISOString()
         const msgId = `sim-gm-${++simulatorGroupMessageCounter}`
         const humanMsg: SimulatorGroupChatMessage = {
@@ -4873,7 +5001,7 @@ const handleSimulatorRequest = (
           hop: 0,
           mentionedAgentIds: body.mentionedAgentIds ?? [],
           status: "sent",
-          clientMessageId: body.clientMessageId ?? "",
+          clientMessageId,
           createdAt: now,
         }
         list.push(humanMsg)
@@ -5681,6 +5809,18 @@ const handleSimulatorRequest = (
       ),
     }
   }
+  const connectorSendOriginsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/send-origins(?:\?|$)/
+  )
+  if (method === "GET" && connectorSendOriginsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: listSimulatorConnectorSendOrigins(
+        decodeURIComponent(connectorSendOriginsMatch[1])
+      ),
+    }
+  }
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -6005,7 +6145,14 @@ const handleSimulatorRequest = (
             {
               target: "ditto-primary",
               providerId: "hippius",
-              label: "Ditto storage",
+              label: "Ditto (hippius)",
+              required: true,
+              available: true,
+            },
+            {
+              target: "ditto-secondary",
+              providerId: "backblaze",
+              label: "Ditto (backblaze)",
               required: true,
               available: true,
             },
@@ -6490,6 +6637,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: getSimulatorComputersList(threadId, kgId),
+    }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/computers\/price(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { minHourMicroUsd: 0, maxHourMicroUsd: 0 },
     }
   }
 
@@ -8608,7 +8763,8 @@ const handleSimulatorRequest = (
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
-    if (event === "choice" && simulatorAwayDigestMode() === "speak") {
+    const mode = simulatorAwayDigestMode()
+    if (event === "choice" && (mode === "speak" || mode === "empty")) {
       const { choice, index } = options.body as {
         choice: string
         index?: number
@@ -8617,18 +8773,36 @@ const handleSimulatorRequest = (
       return { handled: true, status: 200, body: { state: "saved" } }
     }
     if (event === "seen") return { handled: true, status: 204 }
-    const mode = simulatorAwayDigestMode()
     if (mode === null)
       return { handled: true, status: 200, body: { state: "off" } }
     if (mode === "quiet")
       return { handled: true, status: 200, body: { state: "quiet" } }
-    const message = {
-      pairId: "sim-away-digest-1",
-      text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
-      awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      counts: { finishedJobs: 1, agentSends: 0, waitingChats: 2, needsYou: 1 },
-    }
+    const message =
+      mode === "empty"
+        ? {
+            pairId: "sim-away-digest-1",
+            text: "While you were away, one message was sent on your behalf through Telegram. Nothing is waiting on you.",
+            awaySince: new Date(Date.now() - 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 0,
+              agentSends: 1,
+              waitingChats: 0,
+              needsYou: 0,
+            },
+          }
+        : {
+            pairId: "sim-away-digest-1",
+            text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
+            awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 1,
+              agentSends: 0,
+              waitingChats: 2,
+              needsYou: 1,
+            },
+          }
     const state = simulatorAwayDigestSpoken ? "recent" : "new"
     simulatorAwayDigestSpoken = true
     return { handled: true, status: 200, body: { state, message } }
@@ -8751,11 +8925,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) =>
-            (p.fileCount as number) >= 2 ||
-            managedRepositories.has(p.projectDir as string)
-        ),
+        projects: [
+          ...simulatorTemplateProjects.values(),
+          ...[...byDir.values()].filter(
+            (p) =>
+              (p.fileCount as number) >= 2 ||
+              managedRepositories.has(p.projectDir as string)
+          ),
+        ],
       },
     }
   }
@@ -8851,9 +9028,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        projects: [...byDir.values()].filter(
-          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
-        ),
+        projects: [
+          ...[...simulatorTemplateProjects.values()].filter(
+            (p) => p.agentId === projectsAgentId
+          ),
+          ...[...byDir.values()].filter(
+            (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+          ),
+        ],
       },
     }
   }
@@ -9858,8 +10040,16 @@ export function parseDittoErrorResponse(
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    // As in the real client: a 402 that names its action is not "out of credits".
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {

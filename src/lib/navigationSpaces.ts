@@ -52,6 +52,7 @@ export const SETTINGS_TAB_LAYOUTS = {
     "ditto-code",
     "local-computer",
     "workflows",
+    "email-sequences",
     "agents",
   ],
   // What Ditto can reach, then where Ditto can be reached from (DITTO-2524).

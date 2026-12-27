@@ -29,10 +29,10 @@ vi.mock("@/api/composio", () => ({
 
 import {
   ComposioActionApprovalCard,
-  type ComposioActionProposal,
   composioActionProposalQueryKey,
   resolveComposioProposalStatus,
 } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const PROPOSAL_ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
 

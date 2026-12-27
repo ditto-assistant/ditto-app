@@ -140,8 +140,9 @@ async function ensureSafeProfileDir(profileDir) {
  * - ALWAYS uses `--user-data-dir=<profileDir>` and `--remote-debugging-pipe`
  *   (zero TCP debug port, zero DevToolsActivePort).
  * - NEVER passes `--remote-debugging-port`.
- * - NEVER passes `--enable-automation` (preserves navigator.webdriver=false and
- *   suppresses the automated-test infobar).
+ * - NEVER passes `--enable-automation`, which shows the automated-test infobar.
+ *   Sites can still see `navigator.webdriver === true`: the debugging pipe
+ *   turns it on by itself.
  * - NEVER passes `--disable-sync` (Google Sign-In and Chrome Sync remain
  *   user-opt-in with disclosure).
  * - Supports `appMode` (`--app=<url>`) and initial `windowBounds` so docked

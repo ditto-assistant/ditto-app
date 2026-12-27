@@ -43,6 +43,16 @@ describe("attentionFor", () => {
     expect(got?.resumable).toBe(false)
   })
 
+  it.each([
+    ["paused_funds", "credits"],
+    ["paused_spend_limit", "spend_limit"],
+  ])("points %s at restoring the money, not at Resume", (reason, restore) => {
+    const got = attentionFor(auto({ enabled: false, attention: reason }))
+    expect(got?.tone).toBe("critical")
+    expect(got?.restore).toBe(restore)
+    expect(got?.resumable).toBe(false)
+  })
+
   it("warns while a workflow is failing but still scheduled", () => {
     const got = attentionFor(
       auto({ consecutiveFailures: 3, attentionDetail: "step 0 failed" })

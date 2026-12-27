@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother first inbox setup",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish setup after connecting Gmail or Calendar",
+          "description": "If the setup chat changes while Gmail or Calendar is connecting, Ditto now recognizes the connection and continues with the encryption offer. If setup stops before that happens, Ditto can pick up the connection the next time you visit."
+        }
+      ]
+    }
+  ]
+}

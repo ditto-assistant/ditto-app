@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return focus after leaving a workflow",
+          "description": "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again."
+        }
+      ]
+    }
+  ]
+}

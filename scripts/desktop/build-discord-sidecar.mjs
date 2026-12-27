@@ -45,6 +45,9 @@ function build(targetArch, destination) {
       "build",
       "-mod=readonly",
       "-trimpath",
+      // A commit stamp would change this binary in every release, and people
+      // would download it again with every update.
+      "-buildvcs=false",
       "-ldflags=-s -w",
       "-o",
       destination,

@@ -64,6 +64,16 @@ const notificationCopy = {
     label: msg("Workflows waiting on you"),
     hint: msg("A workflow stopped to ask you a question or for your approval."),
   },
+  workflow_paused: {
+    label: msg("Workflows paused"),
+    hint: msg(
+      "When your workflows and event hooks pause because credits ran out or a spending limit was reached."
+    ),
+  },
+  workflow_paused_email: {
+    label: msg("Workflows paused, by email"),
+    hint: msg("An email with the steps to get your workflows running again."),
+  },
   workflow_draft_ready: {
     label: msg("Workflow drafts"),
     hint: msg("A workflow made from one of your chats is ready to review."),
@@ -123,6 +133,8 @@ const notificationGroups = [
       "agent_job_failed",
       "workflow_run_finished",
       "workflow_needs_you",
+      "workflow_paused",
+      "workflow_paused_email",
       "workflow_draft_ready",
       "tool_approval_requested",
     ],

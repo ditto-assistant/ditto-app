@@ -59,6 +59,9 @@ import {
 } from "../scenarios/shareMemory"
 
 /** Presigned URLs in the simulator never expire within a demo session. */
+// One page of a subject's memories, as on the backend.
+const SUBJECT_MEMORY_PAGE = 25
+
 const SIMULATOR_URL_EXPIRATION = "2026-12-31T23:59:59.000Z"
 /** Shown when a presign asks for a file this page never uploaded. */
 const SIMULATOR_FALLBACK_ASSET = "/assets/simulator/memory-map-sketch.png"
@@ -331,20 +334,30 @@ export const memoryRoutes: SimulatorRoute[] = [
       }
     }
   ),
-  route("GET", "/api/v5/users/:userID/kg/subjects/:subjectID", ({ params }) => {
-    const subject = findSimulatorSubject(params.subjectID)
-    return {
-      subject: {
-        id: subject.id,
-        subjectText: subject.subjectText,
-        description: subject.description,
-      },
-      memories: simulatorPairIDsForSubject(subject.id)
-        .map(simulatorSubjectMemoryPreview)
-        .filter((preview) => preview !== null),
-      files: [],
+  route(
+    "GET",
+    "/api/v5/users/:userID/kg/subjects/:subjectID",
+    ({ params, query }) => {
+      const subject = findSimulatorSubject(params.subjectID)
+      const offset = Number(query.get("offset") ?? "0") || 0
+      const pairIDs = simulatorPairIDsForSubject(subject.id)
+      const end = offset + SUBJECT_MEMORY_PAGE
+      return {
+        subject: {
+          id: subject.id,
+          subjectText: subject.subjectText,
+          description: subject.description,
+        },
+        memories: pairIDs
+          .slice(offset, end)
+          .map(simulatorSubjectMemoryPreview)
+          .filter((preview) => preview !== null),
+        files: [],
+        memoryCount: pairIDs.length,
+        ...(end < pairIDs.length ? { nextOffset: end } : {}),
+      }
     }
-  }),
+  ),
 
   // --- External (agent-saved) memories -----------------------------------------
   route("GET", "/api/v4/users/:userId/memories/external", ({ query }) => {

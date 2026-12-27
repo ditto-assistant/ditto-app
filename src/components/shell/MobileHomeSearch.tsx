@@ -1,15 +1,46 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { notifyError } from "@/lib/errors"
+import {
+  activeGraphIsStudent,
+  beginStudentThreadSelection,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
+} from "@/lib/studentPrivateThread"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
-import { APP_LABELS, setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import {
+  APP_LABELS,
+  followAppHistory,
+  isOtherAppsContainer,
+  MESSAGING_APPS,
+  setSidebarDrill,
+  sidebarAppDisplayName,
+  sidebarAppLogoKey,
+  useAgentPaneDirectory,
+} from "./agentPane"
 import { useShellNavigation } from "./ShellNavigationContext"
 
 export type MobileHomeSearchFilter = "all" | "unread" | "agents" | "apps"
@@ -26,6 +57,8 @@ interface AppResult {
   kind: "app"
   key: string
   provider: string
+  appAgent?: ChatAgent
+  threadId?: string
   name: string
   detail: string
   unread: number
@@ -47,7 +80,7 @@ export function filterMobileHomeResults(
     if (filter === "agents" && row.kind !== "agent") return false
     if (filter === "apps" && row.kind !== "app") return false
     if (filter === "unread" && row.unread <= 0) return false
-    if (!term) return true
+    if (!term) return row.kind !== "app" || !row.threadId || filter === "unread"
     return (
       row.name.toLocaleLowerCase().includes(term) ||
       row.detail.toLocaleLowerCase().includes(term)
@@ -69,11 +102,31 @@ export default function MobileHomeSearch(props: {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const navigation = useShellNavigation()
+  const activeGraph = useActiveGraphState()
+  const queryClient = tryUseQueryClient()
   const pane = useAgentPaneDirectory()
+  const { directory } = pane
   const [query, setQuery] = createSignal("")
   const [filter, setFilter] = createSignal<MobileHomeSearchFilter>("all")
   let sheetRef: HTMLDivElement | undefined
   let inputRef: HTMLInputElement | undefined
+
+  let requesting = false
+  const requestDirectory = async (event: MouseEvent, nextPage: boolean) => {
+    if (requesting || directory.isFetching()) return
+    if (nextPage && !directory.hasNextPage()) return
+    const keyboard =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    // A second activation can arrive before the query publishes its busy state.
+    requesting = true
+    try {
+      if (nextPage) await directory.fetchNextPage()
+      else await directory.retry()
+    } finally {
+      requesting = false
+      if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+    }
+  }
 
   onSettled(() => {
     if (!sheetRef) return
@@ -85,8 +138,13 @@ export default function MobileHomeSearch(props: {
   })
 
   const rows = createMemo<MobileHomeSearchResult[]>(() => {
-    const main = pane.primary()
-    const agents: AgentResult[] = [main, ...pane.others()]
+    const others = pane.others()
+    // Match the student sidebar before applying any search or chip filters.
+    const main =
+      !activeGraphIsStudent(activeGraph()) || others.length === 0
+        ? pane.primary()
+        : undefined
+    const agents: AgentResult[] = [main, ...others]
       .filter((agent): agent is ChatAgent => !!agent)
       .map((agent) => ({
         kind: "agent",
@@ -107,28 +165,132 @@ export default function MobileHomeSearch(props: {
       detail: "",
       unread: app.unread ?? 0,
     }))
+    const clients = pane.aiApps()
+    const byId = new Map(clients.map((a) => [a.id, a]))
+    for (const appAgent of clients) {
+      apps.push({
+        kind: "app",
+        appAgent,
+        key: "client:" + appAgent.id,
+        provider: sidebarAppLogoKey(appAgent),
+        name: isOtherAppsContainer(appAgent)
+          ? t(msg("Other apps"))
+          : sidebarAppDisplayName(appAgent) || appAgent.name,
+        detail: appAgent.lastMessage?.text ?? "",
+        unread: appAgent.unreadMessages ?? 0,
+      })
+    }
+    // Match individual loaded conversations too. Full search below still
+    // covers older messages outside the current session pages.
+    for (const session of threads.sessions()) {
+      if (
+        session.status === "deleted" ||
+        session.status === "archived" ||
+        !session.title
+      )
+        continue
+      const client = byId.get(session.agentId ?? "")
+      const provider = client
+        ? sidebarAppLogoKey(client)
+        : normalizeChatSidebarProvider(session.metadata?.provider)
+      if (!client && !MESSAGING_APPS.has(provider)) continue
+      apps.push({
+        kind: "app",
+        key: "thread:" + session.id,
+        threadId: session.id,
+        provider,
+        name: session.title,
+        detail: client
+          ? sidebarAppDisplayName(client) || client.name
+          : (APP_LABELS[provider] ?? provider),
+        unread: session.unreadMessages ?? Number(!!session.unread),
+      })
+    }
     return [...agents, ...apps]
   })
   const results = createMemo(() =>
     filterMobileHomeResults(rows(), query(), filter())
   )
-  const unreadTotal = createMemo(() =>
-    rows().reduce((total, row) => total + (row.unread > 0 ? 1 : 0), 0)
+  const unreadTotal = createMemo(
+    () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
-  const open = (row: MobileHomeSearchResult): void => {
+  // Keep the current chat and search sheet until the private conversation is
+  // ready. Sidebar selections and dismissal supersede a pending search result.
+  let finishSelection: (() => void) | undefined
+  onCleanup(() => finishSelection?.())
+
+  const openStudentChat = async (agent: ChatAgent, kgID: string) => {
+    const thread = threads.activeThreadId()
+    const surface = mainSurface()
+    const selection = beginStudentThreadSelection(kgID, thread)
+    finishSelection = selection.finish
+    try {
+      let session = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kgID
+      )
+      if (!session) {
+        const result = await ensureStudentPrivateThread(kgID, agent.id)
+        if (
+          !selection.isCurrent() ||
+          !activeGraphIsStudent(activeGraph()) ||
+          activeGraph().kgID !== kgID
+        )
+          return
+        if (!result.ok) {
+          notifyError(result.err, t, {
+            operation: t(msg("Couldn't open this chat")),
+            where: "Sidebar",
+          })
+          return
+        }
+        // Navigation cancels a late switch, not feedback on the current request.
+        if (mainSurface() !== surface || threads.activeThreadId() !== thread)
+          return
+        session = result.ok
+        invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+      }
+      threads.registerThreadMetadata(session, [agent])
+      surfaces.openThread(session.id)
+      props.onClose()
+      props.onNavigate?.()
+    } finally {
+      selection.finish()
+    }
+  }
+
+  const open = (row: MobileHomeSearchResult, event: MouseEvent): void => {
+    finishSelection?.()
     if (row.kind === "app") {
+      if (row.threadId) {
+        surfaces.openThread(row.threadId)
+        props.onClose()
+        props.onNavigate?.()
+        return
+      }
       // The app's chat list replaces the agents list on home; open it at its
       // header, not at the offset home was scrolled to (as ChatAppsSection).
       const scroller = document.querySelector<HTMLElement>(
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
-      setSidebarDrill({ kind: "app", provider: row.provider })
+      followAppHistory(event, row.appAgent ?? row.provider)
+      setSidebarDrill(
+        row.appAgent
+          ? { kind: "agent", agent: row.appAgent, appOrigin: "search" }
+          : { kind: "app", provider: row.provider, fromSearch: true }
+      )
       props.onClose()
       return
     }
     const agent = row.agent
+    const graph = activeGraph()
+    if (activeGraphIsStudent(graph) && graph.kgID) {
+      void openStudentChat(agent, graph.kgID)
+      return
+    }
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
@@ -180,6 +342,7 @@ export default function MobileHomeSearch(props: {
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
+                if (event.isComposing || event.keyCode === 229) return
                 if (event.key === "Enter" && query().trim()) searchEverything()
               }}
             />
@@ -222,7 +385,7 @@ export default function MobileHomeSearch(props: {
                 <button
                   type="button"
                   class="mobile-home-search__row"
-                  onClick={() => open(row())}
+                  onClick={(event) => open(row(), event)}
                 >
                   <Show
                     when={
@@ -251,7 +414,18 @@ export default function MobileHomeSearch(props: {
                     </Show>
                   </span>
                   <Show when={row().unread > 0}>
-                    <span class="bot-row__count" aria-hidden="true">
+                    {" "}
+                    <span
+                      class="bot-row__count"
+                      role="img"
+                      aria-label={
+                        row().unread === 1
+                          ? t(msg("1 unread message"))
+                          : t(msg("{{count}} unread messages"), {
+                              count: row().unread,
+                            })
+                      }
+                    >
                       {row().unread > 99 ? "99+" : row().unread}
                     </span>
                   </Show>
@@ -260,16 +434,47 @@ export default function MobileHomeSearch(props: {
             )}
           </For>
         </ul>
-        <Show when={results().length === 0}>
-          <p class="mobile-home-search__empty" role="status">
-            <Show
-              when={filter() === "unread" && !query().trim()}
-              fallback={<T>No agents or apps match.</T>}
+        <Switch>
+          <Match when={directory.isError()}>
+            <div class="mobile-home-search__empty" role="status">
+              <T>Couldn’t load your agents.</T>{" "}
+              <button
+                type="button"
+                class="min-h-11 min-w-11 px-2 underline"
+                onClick={(event) => void requestDirectory(event, false)}
+              >
+                <T>Try again</T>
+              </button>
+            </div>
+          </Match>
+          <Match
+            when={
+              directory.hasNextPage() &&
+              !directory.isFetching() &&
+              !directory.isPending()
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 px-2 underline"
+              onClick={(event) => void requestDirectory(event, true)}
             >
-              <T>You're all caught up.</T>
-            </Show>
-          </p>
-        </Show>
+              <T>Load more agents</T>
+            </button>
+          </Match>
+          <Match when={results().length === 0}>
+            <p class="mobile-home-search__empty" role="status">
+              <Switch fallback={<T>No agents or apps match.</T>}>
+                <Match when={directory.isPending() || directory.isFetching()}>
+                  <T>Loading agents…</T>
+                </Match>
+                <Match when={filter() === "unread" && !query().trim()}>
+                  <T>You're all caught up.</T>
+                </Match>
+              </Switch>
+            </p>
+          </Match>
+        </Switch>
         <Show when={query().trim()}>
           <button
             type="button"

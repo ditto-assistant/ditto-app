@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/gorilla/websocket"
 )
 
 func TestIsLoopbackHost(t *testing.T) {
@@ -47,7 +46,7 @@ func TestChromeRoundTripperBypassesLoopbackHTTP(t *testing.T) {
 	}
 }
 
-func TestRateLimitTrackerCooldownAndClear(t *testing.T) {
+func TestRateLimitTrackerCooldownAndExpiry(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	tracker := rateLimitTracker{nowFn: func() time.Time { return now }}
 
@@ -60,7 +59,7 @@ func TestRateLimitTrackerCooldownAndClear(t *testing.T) {
 	if active == nil || !active.Cloudflare {
 		t.Fatalf("expected active Cloudflare rate limit, got %+v", active)
 	}
-	if !strings.Contains(active.Error(), "switch this computer to a different network") {
+	if !strings.Contains(active.Error(), "Stop and wait") {
 		t.Fatalf("unexpected error copy: %q", active.Error())
 	}
 
@@ -71,14 +70,11 @@ func TestRateLimitTrackerCooldownAndClear(t *testing.T) {
 		t.Fatalf("remaining = %+v, want 1h", active)
 	}
 
-	// Clearing (e.g. after a 2xx response on a hotspot/VPN) immediately drops cooldown.
-	tracker.clear()
+	now = now.Add(time.Hour)
 	if tracker.active() != nil {
-		t.Fatal("expected clear() to drop active cooldown")
+		t.Fatal("cooldown should expire")
 	}
 
-	// Recording a zero RetryAfter still enforces the minimum 60s cooldown,
-	// and expires cleanly after advancing past the window.
 	tracker.record(&discordRateLimitError{RetryAfter: 0, Cloudflare: true})
 	if tracker.active() == nil {
 		t.Fatal("expected minimum cooldown to be active")
@@ -102,7 +98,7 @@ func TestRestoreShortCircuitsDuringActiveRateLimitCooldown(t *testing.T) {
 			return nil, nil, &discordRateLimitError{RetryAfter: time.Hour, Cloudflare: true}
 		},
 	}
-	s.recordRateLimit(&discordRateLimitError{RetryAfter: 3 * time.Hour, Cloudflare: true})
+	s.rateLimits.record(&discordRateLimitError{RetryAfter: 3 * time.Hour, Cloudflare: true})
 
 	status := s.restoreWithEvent(false)
 	if openerCalls != 0 {
@@ -116,48 +112,14 @@ func TestRestoreShortCircuitsDuringActiveRateLimitCooldown(t *testing.T) {
 	}
 }
 
-func TestStartLoginSurfacesActiveRateLimitWarningWithoutBlocking(t *testing.T) {
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	client, _, _ := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
-		handshake(t, conn, 60000)
-		_ = conn.WriteJSON(map[string]string{"op": "pending_remote_init", "fingerprint": "warn-fp"})
-		_, _, _ = conn.ReadMessage()
-	})
-
-	s := &sidecar{
-		ctx:        context.Background(),
-		accounts:   make(map[string]*discordAccount),
-		rateLimits: rateLimitTracker{nowFn: func() time.Time { return now }},
-		remoteAuthFactory: func() (*remoteAuthClient, error) {
-			return client, nil
-		},
-	}
-	s.recordRateLimit(&discordRateLimitError{RetryAfter: 5 * time.Hour, Cloudflare: true})
-
-	raw, err := s.startLogin(false)
-	if err != nil {
-		t.Fatalf("startLogin failed during cooldown: %v", err)
-	}
-	defer func() {
-		_, _ = s.dispatch("login.cancel", nil)
-	}()
-
-	res, ok := raw.(map[string]any)
-	if !ok {
-		t.Fatalf("unexpected startLogin response: %T", raw)
-	}
-	warn, _ := res["rateLimitWarning"].(string)
-	if !strings.Contains(warn, "Cloudflare 1015") {
-		t.Fatalf("expected rateLimitWarning in startLogin result, got %q", warn)
-	}
-	st := s.status()
-	if !st.LoginPending || !strings.Contains(st.RateLimitWarning, "Cloudflare 1015") {
-		t.Fatalf("expected status to preserve rateLimitWarning while loginPending, got %+v", st)
-	}
-	// A successful REST call clears the warning immediately.
-	s.clearRateLimit()
-	if st2 := s.status(); st2.RateLimitWarning != "" {
-		t.Fatalf("expected clearRateLimit to clear warning, got %q", st2.RateLimitWarning)
+func TestStartLoginStopsDuringCooldown(t *testing.T) {
+	s := &sidecar{remoteAuthFactory: func() (*remoteAuthClient, error) {
+		t.Fatal("login must not contact Discord during a pause")
+		return nil, nil
+	}}
+	s.rateLimits.record(&discordRateLimitError{RetryAfter: time.Hour})
+	if _, err := s.startLogin(false); err == nil || s.status().LoginPending {
+		t.Fatal("expected login to stop before starting a session")
 	}
 }
 
@@ -170,10 +132,6 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestLateSuccessDoesNotEraseNewerRateLimitCooldown(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	tracker := &rateLimitTracker{nowFn: func() time.Time { return now }}
-	tracker.record(&discordRateLimitError{RetryAfter: time.Hour, Cloudflare: true})
-
-	// Simulate an in-flight request that began at gen=1, during which a newer
-	// 429 was recorded (bumping gen=2), and then the first request completes 200.
 	client := guardLongRateLimitsWithTracker(&http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			tracker.record(&discordRateLimitError{RetryAfter: 2 * time.Hour, Cloudflare: true})
@@ -200,46 +158,8 @@ func TestLateSuccessDoesNotEraseNewerRateLimitCooldown(t *testing.T) {
 		t.Fatalf("expected newer 2h cooldown to survive late 200, got %+v", active)
 	}
 
-	// A subsequent clean 200 with no intervening 429 clears the cooldown.
-	cleanClient := guardLongRateLimitsWithTracker(&http.Client{
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
-				Header:     make(http.Header),
-				Request:    req,
-			}, nil
-		}),
-	}, tracker)
-	resp2, err := cleanClient.Do(req)
-	if err != nil {
-		t.Fatalf("clean request failed: %v", err)
-	}
-	_ = resp2.Body.Close()
-	if tracker.active() != nil {
-		t.Fatalf("expected subsequent clean 200 to clear cooldown")
-	}
-
-	// An authoritative Discord 401 (e.g. revoked token check after switching
-	// networks) also proves the IP is no longer blocked and clears the cooldown.
-	tracker.record(&discordRateLimitError{RetryAfter: time.Hour, Cloudflare: true})
-	unauthClient := guardLongRateLimitsWithTracker(&http.Client{
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusUnauthorized,
-				Body:       io.NopCloser(strings.NewReader(`{"message":"401: Unauthorized","code":0}`)),
-				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Request:    req,
-			}, nil
-		}),
-	}, tracker)
-	resp401, err := unauthClient.Do(req)
-	if err != nil {
-		t.Fatalf("401 request failed: %v", err)
-	}
-	_ = resp401.Body.Close()
-	if tracker.active() != nil {
-		t.Fatalf("expected authoritative Discord 401 to clear stale cooldown")
+	if _, err := client.Do(req); err == nil {
+		t.Fatal("a later request must respect the pause")
 	}
 }
 
@@ -279,7 +199,7 @@ func TestRateLimitGuardIgnoresNonDiscordHosts(t *testing.T) {
 	}
 
 	// A 429 from a CDN/third-party host must NOT record a Discord cooldown.
-	tracker.clear()
+	now = now.Add(3 * time.Hour)
 	reqCDN, _ := http.NewRequest(http.MethodGet, "https://cdn.discordapp.com/attachments/1/2/a.png", nil)
 	respCDN, err := client.Do(reqCDN)
 	if err != nil {

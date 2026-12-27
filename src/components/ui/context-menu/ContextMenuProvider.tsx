@@ -15,6 +15,7 @@ import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 import { shouldAllowNativeContextMenu } from "./guard"
 import { clampContextMenuPosition } from "./position"
@@ -307,8 +308,13 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     setMenu(null)
     setActiveKey(null)
     setExpandedSubmenus(EMPTY_SUBMENU_SET)
-    if (options?.restoreFocus && current.returnFocusTo?.isConnected) {
+    if (!options?.restoreFocus) return
+    if (current.returnFocusTo?.isConnected) {
       current.returnFocusTo.focus({ preventScroll: true })
+    } else {
+      // The opener is gone. The menu leaves the page only on the next flush, so
+      // let go of focus now: a chosen action can then see it needs a new home.
+      menuRef?.blur()
     }
   }
 
@@ -411,7 +417,11 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const activateItem = (entry: ContextMenuItemEntry, key: string) => {
+  const activateItem = (
+    entry: ContextMenuItemEntry,
+    key: string,
+    keyboard: boolean
+  ) => {
     if (entry.disabled) return
     const confirmConfig = resolveConfirmConfig(entry)
     if (confirmConfig && armedKey() !== key) {
@@ -436,9 +446,12 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     clearArmed({ reclamp: false })
     close({ restoreFocus: true })
     try {
+      if (keyboard) entry.beforeKeyboardSelect?.()
       void Promise.resolve(entry.onSelect()).catch((error) => {
         console.error("Context menu action failed:", error)
       })
+      if (keyboard && entry.keyboardFocusTarget)
+        scheduleRestoreFocusIfDropped(entry.keyboardFocusTarget)
     } catch (error) {
       console.error("Context menu action failed:", error)
     }
@@ -481,6 +494,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (!current) return
 
       const measured = measureAndClamp(current.point)
+      // Take focus now: on a slow page the next frame can be hundreds of
+      // milliseconds away, and arrow keys pressed before it would be lost.
+      menuRef?.focus({ preventScroll: true })
       const frame = requestAnimationFrame(() => {
         if (!measured) measureAndClamp(current.point)
         menuRef?.focus({ preventScroll: true })
@@ -620,7 +636,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       return
     }
     if (event.key === "Tab") {
-      close({ restoreFocus: false })
+      // Let native traversal continue from the opener instead of the portal.
+      close({ restoreFocus: menuRef?.contains(document.activeElement) })
       return
     }
     if (targets.length === 0) return
@@ -700,7 +717,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       if (target.kind === "submenu") {
         toggleSubmenu(target.entry.id)
       } else if (!target.entry.disabled) {
-        activateItem(target.entry, target.key)
+        activateItem(target.entry, target.key, true)
       }
       return
     }
@@ -774,12 +791,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           "ditto-context-menu__item",
           isNested && "ditto-context-menu__item--nested"
         )}
-        onPointerEnter={() => {
-          if (!entry.disabled) {
-            if (armedKey() !== null && armedKey() !== key) clearArmed()
-            if (activeKey() !== key) setActiveKey(key)
-          }
-        }}
+        // Not pointerenter: that also fires when the menu opens or scrolls under
+        // a resting mouse, which would move the keyboard's starting point.
         onPointerMove={() => {
           if (!entry.disabled) {
             if (armedKey() !== null && armedKey() !== key) clearArmed()
@@ -789,7 +802,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          activateItem(entry, key)
+          activateItem(entry, key, event.detail === 0)
         }}
       >
         <Show when={entry.icon}>
@@ -905,11 +918,6 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                           data-context-menu-index={index()}
                           data-active={activeKey() === key ? "true" : undefined}
                           class="ditto-context-menu__item ditto-context-menu__submenu-trigger"
-                          onPointerEnter={() => {
-                            if (!entry.disabled && activeKey() !== key) {
-                              setActiveKey(key)
-                            }
-                          }}
                           onPointerMove={() => {
                             if (!entry.disabled && activeKey() !== key) {
                               setActiveKey(key)

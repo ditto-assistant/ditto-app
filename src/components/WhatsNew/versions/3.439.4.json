@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother chat composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Type without slowing the sidebar",
+          "description": "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write."
+        }
+      ]
+    }
+  ]
+}

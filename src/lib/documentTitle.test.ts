@@ -66,15 +66,15 @@ describe("shellDocumentTitle", () => {
     ).toBe("Folders · Library · Ditto")
   })
 
-  it("names Memories under /files as its heading does", () => {
+  it("names Memories under /files with its translated label", () => {
     expect(
       shellDocumentTitle({
         ...base,
         surface: "files",
-        headerTitle: "Memory",
-        memoriesLabel: "Memories",
+        headerTitle: "Memories",
+        memoriesLabel: "Memorias",
       })
-    ).toBe("Memories · Ditto")
+    ).toBe("Memorias · Ditto")
   })
 
   it("names the open memory subject before Memories", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseRecipeApprovalProposal } from "./RecipeApprovalCard"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 /**
  * Incremental edits in chat. Two separate flows land on this card:

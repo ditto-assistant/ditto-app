@@ -34,13 +34,17 @@ import {
   requestThreadView,
 } from "@/hooks/useHomeScreen"
 import {
+  isSettingsNavItemVisible,
+  settingsHeadingForTab,
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
+import { useCachedFeatureLookup } from "@/hooks/useFeatures"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
@@ -313,6 +317,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     query: fileQuery,
     pageSize: () => 5,
   })
+  const filesFailed = () =>
+    filesEnabled() && fileQuery() === inputValue().trim() && fileSearch.isError
   const fileResults = displayed(() =>
     !presentedOpen() ||
     !hasSection("files") ||
@@ -510,12 +516,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     for (const list of failedWorkflowLists()) void list.refetch()
   }
 
+  const featureOn = useCachedFeatureLookup()
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
     if (!term) return [] // settings only surface once you type
 
     return settingsNavItems()
+      .filter((item) => isSettingsNavItemVisible(item, featureOn))
       .map((item, index) => ({
         item,
         index,
@@ -682,7 +690,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     (panel) => {
       if (!panel) return
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.isComposing) return
+        if (
+          event.key !== "Escape" ||
+          event.isComposing ||
+          event.keyCode === 229
+        )
+          return
         event.preventDefault()
         event.stopPropagation()
         dismiss()
@@ -883,9 +896,28 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const hasResults = () => navigationResults().length > 0
 
+  // Every section is its own listbox, so the controls between sections (load
+  // more, retry, loading rows) stay outside a role that only allows options.
+  const resultListIds = createMemo(
+    () =>
+      [
+        ...new Set(
+          navigationResults().map((result) => resultListId(result.type))
+        ),
+      ].join(" ") || undefined
+  )
+
+  const resultsSettled = () =>
+    !unifiedSearch.isSearching &&
+    !threadsLoading() &&
+    !filesLoading() &&
+    !workflowsLoading()
+
   const isSelectedResult = (key: string) =>
     navigationResults()[selectedResultIndex()]?.key === key
 
+  // A stationary pointer can enter a newly inserted or scrolled row. Only
+  // pointer movement should replace the keyboard selection.
   const selectResultByKey = (key: string) => {
     setSelectedResultKey(key)
   }
@@ -944,7 +976,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
-    if (event.isComposing) return
+    if (event.isComposing || event.keyCode === 229) return
     event.preventDefault()
     event.stopPropagation()
     return true
@@ -1040,6 +1072,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   "focus:outline-none"
                 )}
                 aria-label={props.placeholder ?? t(msg("Search Ditto"))}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-haspopup="listbox"
+                aria-expanded={hasResults() ? "true" : "false"}
+                aria-controls={resultListIds()}
                 aria-activedescendant={
                   navigationResults()[selectedResultIndex()]?.key
                 }
@@ -1059,6 +1096,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </button>
             </Show>
           </div>
+
+          {/* Stays mounted so a changed count is announced. It waits for every
+              section, or each late arrival would announce a new number. */}
+          <p
+            class="sr-only"
+            role="status"
+            data-testid="quick-search-result-count"
+          >
+            <Show
+              when={inputValue().trim() && resultsSettled() && hasResults()}
+            >
+              <Plural
+                n={navigationResults().length}
+                one="1 result"
+                other="{n} results"
+              />
+            </Show>
+          </p>
 
           {/* Results */}
           <div
@@ -1120,17 +1175,15 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show
               when={
                 inputValue().trim() &&
-                !unifiedSearch.isSearching &&
-                !threadsLoading() &&
-                !filesLoading() &&
-                !(filesEnabled() && fileSearch.isError) &&
-                !workflowsLoading() &&
+                resultsSettled() &&
+                !filesFailed() &&
                 !workflowsFailed() &&
                 !hasResults()
               }
             >
               <div
                 class="px-4 py-8 text-center text-sm text-muted-foreground"
+                role="status"
                 data-testid="quick-search-empty"
               >
                 {/* Memory content has not been searched yet, so "No results"
@@ -1152,12 +1205,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Settings */}
             <Show when={visibleSettingsResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}>
+                <div
+                  id={resultHeadingId("settings")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}
+                >
                   <T>
                     Settings (<Var>{settingsResults().length}</Var>)
                   </T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("settings")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("settings")}
+                  class="space-y-0.5"
+                >
                   <For each={visibleSettingsResults()}>
                     {(setting) => {
                       const resultKey = getSettingsResultKey(setting)
@@ -1166,10 +1227,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       return (
                         <button
                           id={resultKey}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleSettingsClick(setting)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1209,12 +1272,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Agents */}
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
+                <div
+                  id={resultHeadingId("thread")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}
+                >
                   <T>
                     Agents (<Var>{threadResults().length}</Var>)
                   </T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("thread")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("thread")}
+                  class="space-y-0.5"
+                >
                   <For each={visibleThreadResults()}>
                     {(thread, i) => {
                       const resultKey = getThreadResultKey(thread)
@@ -1248,7 +1319,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                         <>
                           <Show when={sectionLabel()}>
                             {(label) => (
-                              <div class="mx-1 my-2 flex items-center gap-2">
+                              <div
+                                role="presentation"
+                                class="mx-1 my-2 flex items-center gap-2"
+                              >
                                 <div class="h-px flex-1 bg-border" />
                                 <span class="quick-search-subsection text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
                                   {label()}
@@ -1259,10 +1333,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           </Show>
                           <button
                             id={resultKey}
+                            role="option"
+                            aria-selected={selected() ? "true" : "false"}
                             data-quick-search-result="true"
                             data-selected={selected() ? "true" : undefined}
                             onClick={() => handleThreadClick(thread)}
-                            onMouseEnter={() => selectResultByKey(resultKey)}
+                            onMouseMove={() => selectResultByKey(resultKey)}
                             class={cn(
                               ROW_BASE,
                               highlighted()
@@ -1339,25 +1415,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       )
                     }}
                   </For>
-                  <Show
-                    when={
-                      inputValue().trim() && serverThreadSearch.hasNextPage()
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
-                      disabled={serverThreadSearch.isFetching()}
-                      onClick={() => void serverThreadSearch.fetchNextPage()}
-                    >
-                      {serverThreadSearch.isFetching() ? (
-                        <T>Loading more agents...</T>
-                      ) : (
-                        <T>Load more agents</T>
-                      )}
-                    </button>
-                  </Show>
                 </div>
+                <Show
+                  when={inputValue().trim() && serverThreadSearch.hasNextPage()}
+                >
+                  <button
+                    type="button"
+                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
+                    disabled={serverThreadSearch.isFetching()}
+                    onClick={() => void serverThreadSearch.fetchNextPage()}
+                  >
+                    {serverThreadSearch.isFetching() ? (
+                      <T>Loading more agents...</T>
+                    ) : (
+                      <T>Load more agents</T>
+                    )}
+                  </button>
+                </Show>
               </div>
             </Show>
 
@@ -1381,12 +1455,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </Show>
             <Show when={visibleWorkflowResults().length > 0}>
               <section class="px-3 pt-3 pb-1" aria-label={t(msg("Workflows"))}>
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
+                <div
+                  id={resultHeadingId("workflow")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}
+                >
                   <T>
                     Workflows (<Var>{workflowResults().length}</Var>)
                   </T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("workflow")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("workflow")}
+                  class="space-y-0.5"
+                >
                   <For each={visibleWorkflowResults()}>
                     {(workflow) => {
                       const selected = () => isSelectedResult(workflow.key)
@@ -1394,10 +1476,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                         <button
                           type="button"
                           id={workflow.key}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleWorkflowClick(workflow)}
-                          onMouseEnter={() => selectResultByKey(workflow.key)}
+                          onMouseMove={() => selectResultByKey(workflow.key)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1441,10 +1525,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Features */}
             <Show when={featureResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.purple.header)}>
+                <div
+                  id={resultHeadingId("feature")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.purple.header)}
+                >
                   <T>Features</T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("feature")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("feature")}
+                  class="space-y-0.5"
+                >
                   <For each={featureResults()}>
                     {(feature) => {
                       const resultKey = getFeatureResultKey(feature)
@@ -1453,10 +1545,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       return (
                         <button
                           id={resultKey}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleFeatureClick(feature)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             "items-start",
@@ -1497,12 +1591,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Subjects */}
             <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
+                <div
+                  id={resultHeadingId("subject")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}
+                >
                   <T>
                     Subjects (<Var>{unifiedSearch.subjects.length}</Var>)
                   </T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("subject")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("subject")}
+                  class="space-y-0.5"
+                >
                   <For each={visibleSubjectResults()}>
                     {(subject) => {
                       const resultKey = getSubjectResultKey(subject)
@@ -1511,10 +1613,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       return (
                         <button
                           id={resultKey}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleSubjectClick(subject)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1565,17 +1669,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <T>Searching files…</T>
               </p>
             </Show>
-            <Show
-              when={
-                filesEnabled() && fileSearch.isError && !fileResults().length
-              }
-            >
+            <Show when={filesFailed() && !fileResults().length}>
               <div class="px-4 py-3 text-xs text-muted-foreground">
                 <T>Files could not be searched.</T>{" "}
                 <button
                   type="button"
                   class="underline min-h-11"
-                  onClick={() => void fileSearch.refetch()}
+                  onClick={(event) => {
+                    // Retrying removes this button as soon as the request starts.
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    void fileSearch.refetch()
+                  }}
                 >
                   <T>Retry files</T>
                 </button>
@@ -1583,10 +1688,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </Show>
             <Show when={fileResults().length > 0}>
               <section class="px-3 pt-3 pb-1" aria-label={t(msg("Files"))}>
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
+                <div
+                  id={resultHeadingId("file")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}
+                >
                   <T>Files</T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("file")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("file")}
+                  class="space-y-0.5"
+                >
                   <For each={fileResults()}>
                     {(file) => {
                       const key = fileResultKey(file)
@@ -1596,10 +1709,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           type="button"
                           id={key}
                           aria-label={`${file.title || file.originalFilename || file.path || t(msg("Untitled file"))} ${file.path || file.fileType}`}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleFileClick(file)}
-                          onMouseEnter={() => selectResultByKey(key)}
+                          onMouseMove={() => selectResultByKey(key)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1634,12 +1749,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Memories */}
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}>
+                <div
+                  id={resultHeadingId("memory")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}
+                >
                   <T>
                     Memories (<Var>{unifiedSearch.memories.length}</Var>)
                   </T>
                 </div>
-                <div class="space-y-0.5">
+                <div
+                  id={resultListId("memory")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("memory")}
+                  class="space-y-0.5"
+                >
                   <For each={visibleMemoryResults()}>
                     {(memory) => {
                       const resultKey = getMemoryResultKey(memory)
@@ -1650,10 +1773,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       return (
                         <button
                           id={resultKey}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleMemoryClick(memory)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             "items-start",
@@ -1840,6 +1965,14 @@ function formatTimestamp(ts: string): string {
   })
 }
 
+function resultListId(type: QuickSearchNavigationResult["type"]) {
+  return `quick-search-list-${type}`
+}
+
+function resultHeadingId(type: QuickSearchNavigationResult["type"]) {
+  return `quick-search-heading-${type}`
+}
+
 function getThreadResultKey(thread: QuickSearchThreadResult) {
   return `quick-search-thread-${thread.id ?? "main"}`
 }
@@ -1883,7 +2016,13 @@ function settingsMatchRank(
   term: string,
   t: ReturnType<typeof useT>
 ): number {
+  // The general tab is called Profile, but its Settings page is Account.
+  // Match the visible heading ahead of “Merge or delete account”.
+  const heading =
+    item.id === "general" ? settingsHeadingForTab(item.id) : undefined
   const primaryFields = [
+    heading,
+    heading ? t(heading) : undefined,
     item.label,
     t(item.label),
     item.pageTitle,

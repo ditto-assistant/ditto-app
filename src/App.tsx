@@ -24,6 +24,7 @@ import {
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { isAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
@@ -106,6 +107,26 @@ function applySnapshotThemeOverride() {
 
 function App() {
   applySnapshotThemeOverride()
+
+  // Not needed for the first screen, so it stays out of the startup bundle.
+  onSettled(() => {
+    let disposed = false
+    let uninstall: (() => void) | undefined
+    void import("@/lib/connectionRecovery").then(
+      ({ checkServerReady, installConnectionRecovery }) => {
+        if (!disposed)
+          uninstall = installConnectionRecovery(queryClient, (signal) =>
+            checkServerReady(`${getAPIBaseURL()}/api/v4/health`, signal)
+          )
+      },
+      // Without it, failed reads still have their own Retry.
+      () => {}
+    )
+    return () => {
+      disposed = true
+      uninstall?.()
+    }
+  })
 
   onSettled(() => {
     clearLegacyHomeSessions()

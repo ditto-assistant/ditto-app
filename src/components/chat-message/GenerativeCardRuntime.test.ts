@@ -1,7 +1,8 @@
+import { preloadFeedCards } from "./feedCards"
 import { simulatorGenUIForPrompt } from "@/simulator/streams/promptFixtures"
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
   canOwnAttentionDeckSlot,
@@ -98,6 +99,11 @@ const genUICard = (placement?: "inline" | "attention") => ({
     },
   ],
 })
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("GenerativeCardRuntime", () => {
   it("requires actual manage_billing provenance and keeps billing inline without a generic deck slot", async () => {
@@ -232,6 +238,7 @@ describe("GenerativeCardRuntime", () => {
       // backend#2125's general-purpose card, rendered through the A2UI catalog.
       "gen_ui",
       "ui_action",
+      "present_telegram_bot_setup",
       "discord_bot_setup",
       "provider_key_card",
       "login_secret_card",
@@ -268,6 +275,45 @@ describe("GenerativeCardRuntime", () => {
     }
   )
 
+  it("requires server provenance for the Telegram settings presenter", () => {
+    const value = {
+      kind: "ui_action",
+      action: { type: "open_setting", target: "apps.telegram-bot" },
+      agent: "a",
+      kg: "",
+    }
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "search_web" })
+    ).toBeNull()
+  })
+  it.each([{ agent: "a" }, { kg: "" }, { agent: "", kg: "" }])(
+    "rejects incomplete Telegram settings cards before rendering a wrapper",
+    (fields) => {
+      expect(
+        renderGenerativeCard(
+          {
+            kind: "ui_action",
+            action: { type: "open_setting", target: "apps.telegram-bot" },
+            ...fields,
+          },
+          { originToolName: "ui_action" }
+        )
+      ).toBeNull()
+    }
+  )
+  it("rejects Telegram setup from untrusted origins", () => {
+    const value = {
+      kind: "present_telegram_bot_setup",
+      version: "1",
+      agent: "a",
+      kg: "",
+    }
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "discord_bot_setup" })
+    ).toBeNull()
+  })
   it("draws the Discord setup card only for its own tool's result", () => {
     const value = { kind: "discord_bot_setup", version: "1" }
     expect(

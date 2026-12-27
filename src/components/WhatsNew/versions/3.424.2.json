@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Quieter chat catch-up",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See loading status only when a chat needs to catch up",
+          "description": "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while."
+        }
+      ]
+    }
+  ]
+}

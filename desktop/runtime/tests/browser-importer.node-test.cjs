@@ -1417,3 +1417,86 @@ test("reconciles cookie values by SHA-256, tracks CHIPS partitionKey in readback
   assert.equal(legacyCleared.cleared.cookies, 1, "legacy manifest without partitionKey hashes must still undo partitioned cookies");
   assert.equal(legacyRuntime.storedCookies.length, 0);
 });
+
+test("macOS blocking another browser's folder asks for Files & Folders access, then imports once allowed", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-import-blocked-"));
+  t.after(() => closeAndRemove(tmpDir));
+  const { userDataDir, profileDir } = createSyntheticProfileFixture(tmpDir);
+  const tempBaseDir = path.join(tmpDir, "tmp");
+  fs.mkdirSync(tempBaseDir);
+
+  // macOS 27: stat() works, open() on anything in the folder is refused.
+  let blocked = () => true;
+  const fsImpl = {
+    ...fs,
+    openSync: (p, ...rest) => {
+      if (String(p).includes("source-chrome") && blocked(String(p))) {
+        throw Object.assign(new Error(`EPERM: operation not permitted, open '${p}'`), {
+          code: "EPERM",
+        });
+      }
+      return fs.openSync(p, ...rest);
+    },
+    copyFileSync: () => {
+      throw new Error("macOS copies must not carry extended attributes");
+    },
+  };
+  const importer = new BrowserProfileImporter({
+    runtime: createFakeRuntime(path.join(tmpDir, "target")),
+    platform: "darwin",
+    tempBaseDir,
+    includeSafari: false,
+    fsImpl,
+    getSafeStoragePassword: async () => Buffer.from("synthetic-chrome-password"),
+    sourceBrowsers: [
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        keychainService: "Chrome Safe Storage",
+        userDataDir,
+      },
+    ],
+  });
+  const request = {
+    profileId: "chrome:Default",
+    consentConfirmed: true,
+    categories: { cookies: true, bookmarks: true },
+  };
+  const isAccessError = (err) => {
+    assert.equal(err.code, "browser_data_access_required");
+    assert.match(err.message, /Files & Folders/);
+    assert.doesNotMatch(err.message, /EPERM|\/source-chrome/);
+    return true;
+  };
+
+  const [placeholder] = importer.discoverProfiles().profiles;
+  assert.equal(placeholder.requiresBrowserDataAccess, true);
+  assert.equal(placeholder.displayName, "Google Chrome");
+  await assert.rejects(importer.importProfile(request), isAccessError);
+
+  // Access withdrawn between the scan and the copy, for the DB or its WAL.
+  blocked = (p) => p.endsWith("Cookies");
+  await assert.rejects(importer.importProfile(request), isAccessError);
+  fs.writeFileSync(path.join(profileDir, "Bookmarks-wal"), "x");
+  blocked = (p) => p.endsWith("-wal");
+  await assert.rejects(importer.importProfile(request), isAccessError);
+  fs.rmSync(path.join(profileDir, "Bookmarks-wal"));
+  assert.deepEqual(fs.readdirSync(tempBaseDir), []);
+
+  // A refused write to our own temp folder is not a browser permission.
+  blocked = () => false;
+  const { openSync } = fsImpl;
+  fsImpl.openSync = (p, flags, ...rest) => {
+    if (flags === "wx") throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    return openSync(p, flags, ...rest);
+  };
+  await assert.rejects(importer.importProfile(request), { code: "EPERM" });
+  fsImpl.openSync = openSync;
+
+  const [allowed] = importer.discoverProfiles().profiles;
+  assert.equal(allowed.requiresBrowserDataAccess, false);
+  assert.equal(allowed.displayName, "Work Profile");
+  const result = await importer.importProfile(request);
+  assert.ok(result.counts.cookies.imported > 0);
+  assert.ok(result.counts.bookmarks.imported > 0);
+});

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage email sequences",
+      "features": [
+        {
+          "type": "new",
+          "title": "Create and review email sequences",
+          "description": "For accounts with Email sequences available, you can build sequences with up to ten steps, review and approve or edit messages before sending, and add recipients from a pasted list after checking a dry run. You can also pause or resume the inboxes used to send them."
+        }
+      ]
+    }
+  ]
+}

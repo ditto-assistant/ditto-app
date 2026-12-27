@@ -40,17 +40,39 @@ export async function recallLocally(
   action: ProposedAction,
   request: UnlockRequest
 ) {
-  return runRecall(
-    ctx,
-    action,
-    async () => (await openFactSession(ctx, request)).initial
+  return runRecall(ctx, action, async (queries) =>
+    searchDevice(await openFactSession(ctx, request), queries)
   )
+}
+
+type Session = {
+  sync: () => Promise<{
+    facts: { topic: string; entity: string; value: string }[]
+  }>
+  recall: { find: (queries: string[]) => Promise<string[]> }
+}
+const maxHits = 20
+
+/** Saved facts that contain a query, then the best matching memories. */
+export async function searchDevice(session: Session, queries: string[]) {
+  const { facts } = await session.sync()
+  const saved = facts
+    .filter((f) =>
+      queries.some((q) =>
+        [f.topic, f.entity, f.value].some((v) =>
+          v.toLowerCase().includes(q.trim().toLowerCase())
+        )
+      )
+    )
+    .map((f) => f.value)
+  const found = await session.recall.find(queries)
+  return [...new Set([...saved, ...found])].slice(0, maxHits)
 }
 
 export async function runRecall(
   ctx: Parameters<typeof openFactSession>[0],
   action: ProposedAction,
-  read: Awaited<ReturnType<typeof openFactSession>>["sync"]
+  search: (queries: string[]) => Promise<string[]>
 ) {
   const queries = localQueries(action)
   const uid = ctx.uid
@@ -70,18 +92,8 @@ export async function runRecall(
   const device = await ctx.store.loadDevice(uid)
   if (!device) throw new Error("Device unavailable")
   check()
-  const initial = await read()
+  const hits = await search(queries)
   check()
-  const hits = initial.facts
-    .filter((f) =>
-      queries.some((q) =>
-        [f.topic, f.entity, f.value].some((v) =>
-          v.toLowerCase().includes(q.trim().toLowerCase())
-        )
-      )
-    )
-    .slice(0, 20)
-    .map((f) => f.value)
   const timestamp = Math.floor(Date.now() / 1000)
   const message = utf8(
     [

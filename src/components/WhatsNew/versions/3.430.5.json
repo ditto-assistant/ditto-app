@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Attach JSON files to chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send regular JSON files as attachments",
+          "description": "Ditto checks JSON files for supported chat history formats first. If a file isn't recognized as an export, you can still attach it to your message as text."
+        }
+      ]
+    }
+  ]
+}

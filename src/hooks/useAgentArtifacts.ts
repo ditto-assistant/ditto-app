@@ -1103,7 +1103,7 @@ export function useCreateAgentArtifact() {
       console.error("Failed to create artifact:", error)
       if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
-        toast.error(t(msg("Failed to create artifact")))
+        toast.error(t(msg("Failed to create file")))
     },
   }))
 }
@@ -1267,7 +1267,7 @@ export function useUpdateAgentArtifactContent() {
         ),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact saved")))
+        toast.success(t(msg("File saved")))
       }
     },
     onError: (error, input) => {
@@ -1293,13 +1293,16 @@ export function useUpdateAgentArtifactContent() {
         return
       }
       if (!input.silent) {
-        toast.error(t(msg("Failed to save artifact")))
+        toast.error(t(msg("Failed to save file")))
       }
     },
   }))
 }
 
-export function useRenameAgentArtifact() {
+/** A caller with its own dialog up passes `onFailure`; see the delete below. */
+export function useRenameAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1340,14 +1343,25 @@ export function useRenameAgentArtifact() {
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
       if (!input.silent) {
-        toast.success(t(msg("Artifact renamed")))
+        toast.success(t(msg("File renamed")))
       }
     },
     onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
-      if (!input.silent) {
-        toast.error(t(msg("Failed to rename artifact")))
+      if (input.silent) return
+      if (!options.onFailure) {
+        toast.error(t(msg("Failed to rename file")))
+        return
       }
+      options.onFailure(
+        hasErrorStatus(error, 409)
+          ? t(
+              msg(
+                "The file changed or that path is already taken. Refresh the Library or choose a different name."
+              )
+            )
+          : t(msg("Failed to rename file"))
+      )
     },
   }))
 }
@@ -1402,7 +1416,13 @@ export function useSmartNameAgentArtifact() {
   }))
 }
 
-export function useDeleteAgentArtifact() {
+/**
+ * Toasts stay hidden while a dialog is open. A caller that keeps its own dialog
+ * up during the delete passes `onFailure` to show the message there instead.
+ */
+export function useDeleteAgentArtifact(
+  options: { onFailure?: (message: string) => void } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
@@ -1445,18 +1465,18 @@ export function useDeleteAgentArtifact() {
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
-          : t(msg("Artifact deleted"))
+          : t(msg("File deleted"))
       )
     },
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      toast.error(
-        hasErrorStatus(error, 409)
-          ? input.retention
-            ? t(msg("The file changed. Reopen it before moving it to Trash."))
-            : t(msg("The file changed. Reopen it before deleting it."))
-          : t(msg("Failed to delete artifact"))
-      )
+      const message = hasErrorStatus(error, 409)
+        ? input.retention
+          ? t(msg("The file changed. Reopen it before moving it to Trash."))
+          : t(msg("The file changed. Reopen it before deleting it."))
+        : t(msg("Failed to delete file"))
+      if (options.onFailure) options.onFailure(message)
+      else toast.error(message)
     },
   }))
   return new Proxy(mutation, {

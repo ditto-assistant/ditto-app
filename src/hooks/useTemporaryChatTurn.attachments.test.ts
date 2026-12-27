@@ -137,6 +137,7 @@ describe("useTemporaryChatTurn attachments", () => {
     expect(input).toContainEqual({
       type: "image",
       content: "https://content/user-1/attachments/temporary/zebra.png?sig",
+      originalFilename: "zebra.png",
     })
     expect(input).toContainEqual({
       type: "text/markdown",
@@ -196,6 +197,22 @@ describe("useTemporaryChatTurn attachments", () => {
     })
     const context = input.at(-1)!.content
     expect(context).toContain("User: Read this (attached: note.md)")
+  })
+
+  it.each([
+    ["sample.vtt", "text/vtt"],
+    ["sample.srt", "application/x-subrip"],
+  ])("carries %s into a follow-up", async (name, type) => {
+    uploadsSucceed()
+    const file = new File(["Hello"], name, { type })
+    await runTurn("Read this", files({ documents: [file] }))
+    promptMock.mockClear()
+    await runTurn("Repeat it")
+    expect(promptMock.mock.calls[0]![0].input).toContainEqual({
+      type,
+      content: `https://content/user-1/attachments/temporary/${name}?sig`,
+      originalFilename: name,
+    })
   })
 
   it("does not send a turn without its files when an upload fails", async () => {

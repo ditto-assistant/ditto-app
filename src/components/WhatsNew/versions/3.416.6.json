@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send X replies more reliably",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify X reply forms before sending",
+          "description": "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form."
+        }
+      ]
+    }
+  ]
+}

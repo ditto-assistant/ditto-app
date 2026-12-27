@@ -10,6 +10,7 @@ import {
   assertNoPendingComposioConnection,
   cancelPendingComposioAppConnection,
   isComposioAppConnectionPending,
+  markComposioAuthorizationReturned,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
@@ -37,6 +38,7 @@ export function ChatComposioConnectButton(props: {
    * would land in another chat and leave the person a way out of setup.
    */
   reply?: boolean
+  onStart?: () => void
   /**
    * Flag-gated recovery for Google Search Console: uses Desktop system browser
    * (so OS passkey prompts appear) and lets the user cancel/retry a pending
@@ -86,8 +88,7 @@ export function ChatComposioConnectButton(props: {
 
   const reconnect = () =>
     props.connectionStatus === "needs_attention" && Boolean(props.reconnectId)
-  const notFinished = () =>
-    Boolean(props.gscRecovery) && props.connectionStatus === "not_finished"
+  const notFinished = () => props.connectionStatus === "not_finished"
   const actionable = () =>
     !props.connectionStatus ||
     props.connectionStatus === "available" ||
@@ -164,8 +165,15 @@ export function ChatComposioConnectButton(props: {
     }
     // Reserve the window synchronously, before the network request, so the
     // provider's consent can open from this single user gesture.
+    let connectionId = ""
     const popup = openComposioConnectPopup(props.slug, {
       closeButtonText: t(msg("Cancel")),
+      // The packaged desktop and native windows catch Ditto's callback without
+      // loading it here, so no storage event says this attempt came back.
+      onReturn: (reason) => {
+        if (reason === "callback")
+          markComposioAuthorizationReturned(uid, connectionId)
+      },
       ...(props.gscRecovery || desktopSystemBrowserOAuth()
         ? {
             useDesktopSystemBrowser: true,
@@ -210,6 +218,7 @@ export function ChatComposioConnectButton(props: {
       }
       // Await the mutation itself: per-call mutate callbacks disappear when
       // their observer unmounts, which could otherwise strand a blank window.
+      props.onStart?.()
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         ...(replyTarget ? { replyTarget } : {}),
@@ -223,6 +232,7 @@ export function ChatComposioConnectButton(props: {
         finish()
         return
       }
+      connectionId = connectedAccountId
       bindDesktopComposioConnection(popup, connectedAccountId)
       popup.location.href = redirectUrl
       activePopup = popup

@@ -40,7 +40,7 @@ function OptionalLazyFallback(props: {
   name: string
   error: Error
   reset: () => void
-  fallback?: JSX.Element
+  fallback?: JSX.Element | ((retry: () => void) => JSX.Element)
 }) {
   const error = untrack(() => props.error)
   const name = untrack(() => props.name)
@@ -76,7 +76,10 @@ function OptionalLazyFallback(props: {
     return () => window.removeEventListener("online", retryOnOnline)
   })
 
-  return props.fallback ?? null
+  const fallback = untrack(() => props.fallback)
+  return typeof fallback === "function"
+    ? fallback(() => props.reset())
+    : (fallback ?? null)
 }
 
 /**
@@ -86,7 +89,8 @@ function OptionalLazyFallback(props: {
  */
 export function OptionalLazyBoundary(props: {
   name: string
-  fallback?: JSX.Element
+  /** What stands in for the failed widget; a function also gets a retry. */
+  fallback?: JSX.Element | ((retry: () => void) => JSX.Element)
   children: JSX.Element
 }) {
   return (

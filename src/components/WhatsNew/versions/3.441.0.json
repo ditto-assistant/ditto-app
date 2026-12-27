@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to where you started after closing a modal",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus on the opener",
+          "description": "After a modal’s first load, closing it now returns keyboard focus to the control that opened it, making it easier to continue where you left off."
+        }
+      ]
+    }
+  ]
+}

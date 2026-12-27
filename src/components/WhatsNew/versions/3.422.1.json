@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See connector status update after sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check official MCP connections without reloading",
+          "description": "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload."
+        }
+      ]
+    }
+  ]
+}

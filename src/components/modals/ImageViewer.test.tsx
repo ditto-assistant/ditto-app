@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, onSettled } from "solid-js"
 import {
   cleanup,
@@ -16,6 +17,14 @@ const contentFetch = vi.hoisted(() => vi.fn())
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   fetchAgentArtifactContent: contentFetch,
+}))
+const submitPairFeedback = vi.hoisted(() => vi.fn())
+vi.mock("@/api/pairFeedback", () => ({
+  submitPairFeedback,
+  deletePairFeedback: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
 }))
 const closeViewer = vi.hoisted(() => vi.fn())
 const retryGallery = vi.fn()
@@ -79,6 +88,34 @@ function Controls() {
         Open CSV
       </button>
       <button
+        onClick={() =>
+          viewer.setMediaUrl("https://api.example.test/download/3", {
+            contentType: "application/json",
+            filename: "ledger.json",
+          })
+        }
+      >
+        Open JSON
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl(
+            "https://storage.example/RECORDS.JSON?signature=test"
+          )
+        }
+      >
+        Open old JSON
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://api.example.test/download/4", {
+            contentType: "text/vtt",
+          })
+        }
+      >
+        Open subtitles
+      </button>
+      <button
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
@@ -92,6 +129,23 @@ function Controls() {
         }
       >
         Open artifact image
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/bird.png", {
+            contentType: "image/png",
+            artifact: {
+              id: "image-3",
+              agentId: "main",
+              kg: "",
+              path: "generated-images/bird.png",
+              artifactType: "image_generation",
+              sourcePairID: "pair-3",
+            },
+          })
+        }
+      >
+        Open generated image
       </button>
       <button
         onClick={() =>
@@ -190,6 +244,38 @@ describe("declaresNonImageType", () => {
     ["application/pdf", true],
   ])("treats Blob.type %j as a non-image declaration: %s", (type, expected) => {
     expect(declaresNonImageType(type)).toBe(expected)
+  })
+})
+
+describe("Reporting a generated image (DITTO-4430)", () => {
+  it("offers Report on a generated image and stores it on its chat turn", async () => {
+    submitPairFeedback.mockResolvedValue({ ok: { success: true } })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageViewerProvider>
+          <Controls />
+        </ImageViewerProvider>
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByText("Open artifact image"))
+    expect(
+      screen.queryByRole("button", { name: "Report image" })
+    ).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByText("Open generated image"))
+    await fireEvent.click(screen.getByRole("button", { name: "Report image" }))
+    await screen.findByRole("dialog", { name: "Report image" })
+    await fireEvent.click(screen.getByRole("button", { name: "Submit report" }))
+    await waitFor(() =>
+      expect(submitPairFeedback).toHaveBeenCalledExactlyOnceWith({
+        pairId: "pair-3",
+        kgId: "",
+        feedbackType: "dislike",
+        comment:
+          "[FLAG] Reason: inappropriate\nDetails: Generated image: generated-images/bird.png (artifact image-3, agent main)",
+      })
+    )
+    expect(closeViewer).not.toHaveBeenCalled()
   })
 })
 
@@ -524,6 +610,37 @@ describe("URL-only document preview", () => {
     ).toBeInTheDocument()
   })
 
+  it("displays native JSON as literal text with its original name", async () => {
+    const data = '{"label":"<b>not markup</b>","n":9007199254740993}'
+    authenticatedFetch.mockResolvedValue(new Response(data))
+    setup()
+    fireEvent.click(screen.getByText("Open JSON"))
+    flush()
+    expect((await screen.findByText(data)).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "ledger.json" })
+    ).toBeInTheDocument()
+  })
+
+  it("opens a signed JSON URL without attachment metadata", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[1,2]")))
+    setup()
+    fireEvent.click(screen.getByText("Open old JSON"))
+    flush()
+    expect((await screen.findByText("[1,2]")).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "RECORDS.JSON" })
+    ).toBeInTheDocument()
+  })
+
+  it("shows WebVTT markup as literal text on an extensionless URL", async () => {
+    authenticatedFetch.mockResolvedValue(new Response("<v Ava>Hello</v>"))
+    setup()
+    fireEvent.click(screen.getByText("Open subtitles"))
+    flush()
+    await screen.findByText("<v Ava>Hello</v>")
+  })
+
   it("uses authenticated downloads for API files and renders CSV cells", async () => {
     authenticatedFetch.mockResolvedValue(
       new Response('name,note\nAda,"one, two"')
@@ -606,7 +723,13 @@ describe("image and media viewing", () => {
         thumbnailURL: "https://storage.test/first-thumbnail.png",
         contentType: "image/png",
         sizeBytes: 1234,
-        artifact: { id: "first", agentId: "main", kg: "" },
+        artifact: {
+          id: "first",
+          agentId: "agent-1",
+          agentName: "Trip planner",
+          createdAt: "2026-11-29T12:00:00Z",
+          kg: "",
+        },
       },
       {
         url: "https://storage.test/shared.png?signature=secret",
@@ -663,6 +786,8 @@ describe("image and media viewing", () => {
     expect(panel).toHaveTextContent("1,600 × 900 px")
     expect(panel).toHaveTextContent("1,234 bytes")
     expect(panel).not.toHaveTextContent("signature")
+    expect(panel).toHaveTextContent("AgentTrip planner")
+    expect(panel).toHaveTextContent(/CreatedNov 29, 2026/)
     fireEvent.keyDown(panel, { key: "Escape" })
     flush()
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
@@ -678,6 +803,9 @@ describe("image and media viewing", () => {
     fireEvent.click(information)
     flush()
     expect(screen.queryByText("Size")).not.toBeInTheDocument()
+    // Nothing is known about where the second image came from.
+    expect(screen.queryByText("Agent")).not.toBeInTheDocument()
+    expect(screen.queryByText("Created")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close information" }))
     flush()
     expect(

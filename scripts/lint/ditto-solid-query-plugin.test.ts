@@ -730,6 +730,264 @@ tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
   ],
 })
 
+tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
+  valid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+        onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))`,
+    },
+    {
+      filename: "src/lib/restoreFocusIfDropped.ts",
+      code: `export function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+    },
+    {
+      filename: "src/components/QuickSearch.tsx",
+      code: `const active = document.activeElement
+        if (active instanceof HTMLElement && active !== document.body) keep(active)`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function rowReady(active, row) {
+        if (active !== document.body && row.isConnected) return true
+        return false
+      }`,
+    },
+    {
+      filename: "packages/video-engine/src/record-lib.ts",
+      code: `const el = document.activeElement
+        if (!el || el === document.body) return null`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler(active, row) {
+          if (active !== document.body && row.isConnected) return true
+          return false
+        }`,
+    },
+    {
+      filename: "src/components/ui/popover.tsx",
+      code: `if (event.target.closest(".menu") || document.activeElement === document.body) {
+          trigger.focus()
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function stillConnected(row) {
+          return document.activeElement !== document.body && row.isConnected
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          button.addEventListener("click", () => other.focus())
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler({ active }) {
+          return !active || active === document.body
+        }`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `onSettled(() => {
+        const frame = requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
+        })
+        return () => cancelAnimationFrame(frame)
+      })`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function focusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/SubjectSurface.tsx",
+      code: `function subjectFocusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body || active === document.documentElement) {
+          rootRef.focus({ preventScroll: true })
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          requestAnimationFrame(() => rootRef.focus({ preventScroll: true }))
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          ;(() => rootRef.focus({ preventScroll: true }))()
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `function focusStillLive() {
+          const active = document.activeElement
+          return active !== document.body && active.isConnected
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+  ],
+})
+
+tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
+  valid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" aria-disabled={isMemoryLoading() ? "true" : undefined} aria-busy={isMemoryLoading() ? "true" : undefined}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<Button disabled={isMemoryLoading()}>Open</Button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!title.trim()}>Save</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!document.saved()}>Open</button>`,
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={!canSubmit()}>Save</button>`,
+    },
+    {
+      filename: "src/desktop/chat-sync.tsx",
+      code: `<button type="button" disabled={isLoading()}>Sync</button>`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/chat-message/MemoryResultCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/PastSubjectSurface.tsx",
+      code: `<button type="button" disabled={isMemoryLoading(memory().pairId)}>View</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={busy()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSaving()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isSubmitting()}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={isMemoryLoading()}>Open</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+    {
+      filename: "src/components/NewCard.tsx",
+      code: `<button type="button" disabled={status === "PENDING"}>Save</button>`,
+      errors: [{ messageId: "loadingDisabledButton" }],
+    },
+  ],
+})
+
+tester.run("no-raw-error-message", rule("no-raw-error-message"), {
+  valid: [
+    {
+      filename: "src/hooks/useMCPServers.ts",
+      code: `notifyError(error, t, { operation: t(msg("Failed to create MCP server")) })`,
+    },
+    {
+      filename: "src/hooks/useRecipes.ts",
+      code: `toast.error(t(msg("Server name is required")))`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/hooks/PastMCPServers.ts",
+      code: `toast.error(error.message || t(msg("Failed to create MCP server")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastAppStore.ts",
+      code: `toast.error(e.message || t(msg("Failed to create Space")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastChatAgents.ts",
+      code: `toast.error(err instanceof Error ? err.message : t(msg("Accept failed")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastKnowledgeGraphs.ts",
+      code: `toast.error(getErrorMessage(error))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastMemoryDeletion.ts",
+      code: `toast.error(result.message, { id: toastId })`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastComputedMessage.ts",
+      code: `toast.error(caught["message"])`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer to-do activity",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what changed in a to-do",
+          "description": "To-do activity now says when someone edited its title, description, or both, making updates easier to understand at a glance."
+        }
+      ]
+    }
+  ]
+}

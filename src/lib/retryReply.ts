@@ -38,7 +38,11 @@ export function onRetryReplyRequest(
       .then(() => handler(detail))
       .then(detail.complete)
       .catch(() => {
-        detail.complete({ status: "failed", reason: "Could not reach Ditto." })
+        // Not "failed": the composer reports those itself, and a throw is silent.
+        detail.complete({
+          status: "unavailable",
+          reason: "Could not reach Ditto.",
+        })
       })
   }
   window.addEventListener(RETRY_REPLY_EVENT, listener)

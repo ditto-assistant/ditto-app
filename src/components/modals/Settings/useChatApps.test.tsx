@@ -214,7 +214,61 @@ describe("useChatApps error handling", () => {
     expect(mocks.connectProvider).toHaveBeenCalledOnce()
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
+  const denied = () =>
+    resourcesFixture({
+      billingModel: "flexible_credits",
+      features: { ...resourcesFixture().features, paidChatConnections: false },
+    })
+  const mountChatApps = () => {
+    let chatApps!: ReturnType<typeof useChatApps>
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    return chatApps
+  }
+  it("rechecks a cached refusal and connects when the server now allows it", async () => {
+    mocks.billing = denied()
+    mocks.refetchBilling.mockResolvedValue({ data: resourcesFixture() })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "test" } },
+    })
+    await mountChatApps().handleConnect("telegram", {})
+    expect(mocks.refetchBilling).toHaveBeenCalledOnce()
+    expect(mocks.connectProvider).toHaveBeenCalledOnce()
+  })
+  it("does not take retained data from a failed recheck as an answer", async () => {
+    mocks.billing = denied()
+    mocks.refetchBilling.mockResolvedValue({
+      data: resourcesFixture(),
+      isError: true,
+    })
+    await mountChatApps().handleConnect("telegram", {})
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+  it.each([
+    ["a cached refusal", denied],
+    ["no answer yet", () => undefined],
+  ])(
+    "never connects a different account after a switch mid-check, from %s",
+    async (_, cached) => {
+      mocks.billing = cached()
+      let answer!: (value: { data: BillingResources }) => void
+      mocks.refetchBilling.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+      const pending = mountChatApps().handleConnect("telegram", {})
+      mocks.uid = "someone-else"
+      answer({ data: resourcesFixture() })
+      expect(await pending).toEqual({ kind: "error" })
+      expect(mocks.connectProvider).not.toHaveBeenCalled()
+    }
+  )
   it("respects denied access without sending the user to checkout", async () => {
+    mocks.refetchBilling.mockResolvedValue({ data: denied() })
     mocks.billing = resourcesFixture({
       billingModel: "flexible_credits",
       features: {

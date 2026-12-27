@@ -6,6 +6,7 @@ import {
   localSelection,
   resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import {
   extractLocalMessageId,
   localError,
@@ -72,6 +73,7 @@ import {
   parseDiscordSessionDisplay,
 } from "@/lib/discordMedia"
 import "./DiscordDirectory.css"
+import type { ConnectorSendOrigin } from "@/api/connectorSendOrigins"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -120,6 +122,7 @@ import type {
 } from "@/lib/composerDrafts"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import ComposerFrame from "@/components/shell/ComposerFrame"
+import ConnectorSentBy from "@/components/shell/ConnectorSentBy"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -196,6 +199,7 @@ import {
   groupMeMessageParts,
 } from "@/lib/groupMeMessageParts"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { useConnectorSendOrigins } from "@/hooks/useConnectorSendOrigins"
 import {
   CONNECTOR_LONG_PRESS_MS,
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -487,8 +491,9 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
 /**
  * Provider media with a direct public URL can render normally. Media behind a
  * relative Ditto URL is fetched with Firebase auth and converted to a
- * short-lived local blob URL. Images/video/audio load near the viewport; files
- * wait for a click so opening a long thread never downloads every file.
+ * short-lived local blob URL. Images load near the viewport. Video, audio and
+ * files wait for a click, because the whole file has to arrive before any of it
+ * can be used, and scrolling past one must not download it.
  *
  * A URL that resolves but does not decode is handled too. A chat app can hand
  * out a link only a browser carrying that app's own session can open, and the
@@ -631,6 +636,9 @@ export const ConnectorAttachmentView: Component<{
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
   const isLocalGoogleMedia = () => isLocalGoogleMediaURL(props.attachment.url)
   const requiresAsyncFetch = () => isAuthenticated() || isLocalGoogleMedia()
+  const loadsOnPlay = () =>
+    (props.attachment.type === "video" || props.attachment.type === "audio") &&
+    requiresAsyncFetch()
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
   // function's dependencies notify unless the tracked signal is memoized. A
   // memo deduplicates identical (type, url) pairs so transcript reconciliation
@@ -846,6 +854,20 @@ export const ConnectorAttachmentView: Component<{
     return pending
   }
 
+  const play = async (): Promise<void> => {
+    const href = await load()
+    if (!href) return
+    flush()
+    // The player replaces the play button. Keep keyboard focus on it, unless
+    // focus moved elsewhere during the download.
+    if (document.activeElement && document.activeElement !== document.body) {
+      return
+    }
+    root()
+      ?.querySelector<HTMLMediaElement>("video, audio")
+      ?.focus({ preventScroll: true })
+  }
+
   const openFile = async () => {
     if (!isPDF()) return download()
     if (canFetchViaLocalDiscord(props.attachment.url)) {
@@ -907,10 +929,9 @@ export const ConnectorAttachmentView: Component<{
     const type = key.slice(0, separator)
     const url = key.slice(separator + 1)
     if (type === "file") return
-    if (
-      (!url.startsWith("/api/") && !isLocalGoogleMediaURL(url)) ||
-      typeof IntersectionObserver === "undefined"
-    ) {
+    const needsFetch = url.startsWith("/api/") || isLocalGoogleMediaURL(url)
+    if (needsFetch && type !== "image") return
+    if (!needsFetch || typeof IntersectionObserver === "undefined") {
       untrack(() => {
         void load(true)
       })
@@ -918,7 +939,7 @@ export const ConnectorAttachmentView: Component<{
   })
 
   const observeTarget = createMemo(() =>
-    props.attachment.type !== "file" &&
+    props.attachment.type === "image" &&
     requiresAsyncFetch() &&
     state() === "idle" &&
     typeof IntersectionObserver !== "undefined"
@@ -1009,6 +1030,7 @@ export const ConnectorAttachmentView: Component<{
             src={localURL()}
             controls
             playsinline
+            autoplay={loadsOnPlay()}
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Video attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -1019,6 +1041,7 @@ export const ConnectorAttachmentView: Component<{
             class="connector-attachment-audio"
             src={localURL()}
             controls
+            autoplay={loadsOnPlay()}
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Audio attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -1080,6 +1103,33 @@ export const ConnectorAttachmentView: Component<{
           >
             <AttachmentIcon type={props.attachment.type} />
             <span>{t(msg("Attachment unavailable · Try again"))}</span>
+          </button>
+        </Match>
+        <Match when={loadsOnPlay()}>
+          <button
+            type="button"
+            class="connector-attachment-state is-play"
+            aria-busy={state() === "loading" ? "true" : "false"}
+            aria-label={
+              props.attachment.type === "video"
+                ? t(msg("Play video: {{name}}"), { name: label() })
+                : t(msg("Play audio: {{name}}"), { name: label() })
+            }
+            onClick={() => void play()}
+          >
+            <Show
+              when={state() === "loading"}
+              fallback={<Play size={14} aria-hidden="true" />}
+            >
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+            </Show>
+            <span>
+              {state() === "loading"
+                ? t(msg("Loading attachment…"))
+                : fileSizeLabel()
+                  ? `${label()} · ${fileSizeLabel()}`
+                  : label()}
+            </span>
           </button>
         </Match>
         <Match when={true}>
@@ -2317,6 +2367,8 @@ const PlatformMessageRow: Component<{
   scopeKey: string
   localDiscord?: LocalDiscordAttachmentContext
   refreshDiscordUrl?: (url: string) => Promise<string | null>
+  /** What sent this message, when an agent or workflow did. */
+  sentBy?: ConnectorSendOrigin
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -3209,6 +3261,9 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        <Show when={props.sentBy}>
+          {(origin) => <ConnectorSentBy origin={origin()} />}
+        </Show>
         {/* Inside the bubble column so the bar opens directly below the
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
@@ -3986,6 +4041,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       onSendError: restoreThreadDraftAfterSendError,
       onSendSuccess: onThreadSendSuccess,
     }
+  )
+  const sentBy = useConnectorSendOrigins(
+    () => props.session,
+    () => thread.messages()
   )
   // A receipt may arrive over realtime/refetch after the HTTP deadline. It
   // still confirms the captured operation; do not leave a delivered draft
@@ -6724,6 +6783,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         item={item()}
                         platform={platform()}
                         compact={compactConversation()}
+                        sentBy={sentBy(item().message)}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId
@@ -6814,11 +6874,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             data-testid="connector-typing"
             data-progress-kind={replyProgress()?.kind}
           >
-            <span class="connector-typing-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            {/* Only Ditto is a Pixel: people and other bots keep the dots. */}
+            <Show
+              when={replyProgress()?.kind === "ditto"}
+              fallback={<TypingDots />}
+            >
+              <PixelTyping activity="writing">
+                <TypingDots />
+              </PixelTyping>
+            </Show>
             {label()}
           </p>
         )}
@@ -7277,7 +7341,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   <DropdownMenuItem
                     class="composer-menu-item"
                     disabled={attachDisabledReason() !== ""}
-                    onClick={() => setRecording(true)}
+                    onSelect={() => setRecording(true)}
                     title={attachDisabledReason() || undefined}
                     data-testid="composer-record"
                   >
@@ -7423,3 +7487,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 }
 
 export default ConnectorChatSurface
+
+function TypingDots() {
+  return (
+    <span class="connector-typing-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}

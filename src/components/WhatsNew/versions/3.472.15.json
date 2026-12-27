@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the folder you were browsing",
+          "description": "Keyboard focus now stays in the Library when you open a folder and when you leave it, making it easier to continue browsing with the keyboard."
+        }
+      ]
+    }
+  ]
+}

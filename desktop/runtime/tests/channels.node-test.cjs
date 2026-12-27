@@ -233,6 +233,27 @@ test("Discord only attempts connection.restore once per sidecar process after a 
   assert.deepEqual(calls, ["status", "connection.restore", "status", "status"]);
 });
 
+test("Discord separates blocked restores from ordinary 403s without sharing raw details", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "discord-health-"));
+  const events = [];
+  const channels = new LocalChannels(root, root, (event) => events.push(event));
+  t.after(() => {
+    channels.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const client = channels.clients.discord;
+  for (const message of ['HTTP 403 {"code": 40333, "message":"PRIVATE"}', "HTTP 403 Forbidden"])
+    client.onEvent({ event: "login.failed", data: { code: "permission_denied", message } });
+  const entries = fs.readFileSync(path.join(root, "channel-health.jsonl"), "utf8")
+    .trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(entries.map((entry) => entry.code), ["discord_blocked_40333", "permission_denied"]);
+  assert.ok(!JSON.stringify(entries).includes("PRIVATE"));
+  events.length = 0;
+  for (const result of [{ connected: true }, { connected: false }, { detailCode: "discord_blocked_40333" }])
+    client.onDiagnostic({ method: "connection.restore", outcome: "ok", ...result });
+  assert.deepEqual(events.map((e) => e.data.reason), ["success", "disconnected", "discord_blocked_40333"]);
+});
+
 test("channel-health.jsonl logs classified error codes for sidecar push events and status details without raw secrets", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-health-"));
   const binary = path.join(root, "ditto-discord-sidecar");

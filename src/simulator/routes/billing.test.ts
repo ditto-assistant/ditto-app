@@ -14,6 +14,8 @@ import { PaygSchema } from "@/api/payg"
 import { getErrorStatus } from "@/types/errors"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI, simulatorUser } from "../mockFetchDittoAPI"
+import { resetSimulatorScenarioCache } from "../simulatorScenario"
+import { resetSimulatorCardAskBilling } from "./billing"
 import {
   companyCredits,
   resetWorkspaceSimulatorState,
@@ -307,5 +309,66 @@ describe("resource billing simulator", () => {
     expect(response.status).toBe(503)
     expect(await response.json()).not.toHaveProperty("url")
     expect(simulatorUser.balance).toBe(before)
+  })
+})
+
+describe("card ask (?scenario=new-user&cardAsk)", () => {
+  const path = "/api/v5/users/demo-user/billing/autotopup"
+  const enable = JSON.stringify({
+    enabled: true,
+    amountCents: 2500,
+    thresholdCents: 500,
+    monthlyBudgetCents: 5000,
+  })
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/?scenario=new-user&cardAsk")
+    resetSimulatorScenarioCache()
+    resetSimulatorCardAskBilling()
+  })
+  afterEach(() => {
+    window.history.replaceState({}, "", "/")
+    window.sessionStorage.clear()
+    resetSimulatorScenarioCache()
+    resetSimulatorCardAskBilling()
+  })
+
+  it("keeps its answers readable after an invalid amount", async () => {
+    const response = await fetchWithDittoHeaders(path, {
+      method: "PATCH",
+      body: JSON.stringify({ amountCents: -1, thresholdCents: 1.5 }),
+    })
+    expect(AutoTopUpSchema.parse(await response.json())).toMatchObject({
+      amountCents: 2500,
+      thresholdCents: 500,
+    })
+  })
+
+  it("saves a card without enabling charges, then enables on request", async () => {
+    const early = await fetchWithDittoHeaders(path, {
+      method: "PATCH",
+      body: enable,
+    })
+    expect(early.status).toBe(400)
+
+    const setup = await fetchWithDittoHeaders(`${path}/setup`, {
+      method: "POST",
+      body: JSON.stringify({ returnUrl: "https://app.heyditto.ai/chat" }),
+    })
+    expect(setup.status).toBe(200)
+    expect((await fetchDittoAPI(path, AutoTopUpSchema)).ok).toMatchObject({
+      paymentMethodReady: true,
+      enabled: false,
+      status: "disabled",
+    })
+
+    const enabled = await fetchWithDittoHeaders(path, {
+      method: "PATCH",
+      body: enable,
+    })
+    expect(AutoTopUpSchema.parse(await enabled.json())).toMatchObject({
+      enabled: true,
+      status: "ready",
+      monthlySpentCents: 0,
+    })
   })
 })

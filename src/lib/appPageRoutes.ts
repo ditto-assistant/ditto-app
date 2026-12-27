@@ -94,6 +94,7 @@ const INTERNAL_TO_CANONICAL_APP_SLUG: Readonly<Record<string, string>> = {
   __google_workspace: "google-workspace",
   __google: "google",
   __plaid_local: "plaid-local",
+  __bittensor_discord: "bittensor-discord",
 }
 
 const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
@@ -102,12 +103,16 @@ const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
   "google-workspace": "__google_workspace",
   google_workspace: "__google_workspace",
   __google_workspace: "__google_workspace",
+  "youtube-analytics": "youtube-analytics",
   google: "__google",
   __google: "__google",
   obsidian: "obsidian",
   "plaid-local": "__plaid_local",
   plaid_local: "__plaid_local",
   __plaid_local: "__plaid_local",
+  "bittensor-discord": "__bittensor_discord",
+  bittensor_discord: "__bittensor_discord",
+  __bittensor_discord: "__bittensor_discord",
 }
 
 /** Convert an internal AppsTabContent id into a clean, stable URL slug. */

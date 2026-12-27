@@ -236,6 +236,11 @@ requireIncludes(
   "DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS",
   "OAuth provider session cleanup should use the centralized provider origin list"
 )
+requireIncludes(
+  "main",
+  "...DESKTOP_CONNECTOR_SESSION_ORIGINS",
+  "desktop sign-out should clear Slack and Discord connection sessions"
+)
 
 requireIncludes(
   "logging",

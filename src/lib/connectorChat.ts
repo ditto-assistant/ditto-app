@@ -188,6 +188,7 @@ export function connectorDayLabel(date: Date, now: Date = new Date()): string {
 }
 
 export function connectorTimeLabel(date: Date): string {
+  if (date.getTime() === 0) return ""
   return date.toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
@@ -232,7 +233,7 @@ export function buildConnectorChatItems(
   let prevDay: Date | null = null
   for (const message of messages) {
     const sentAt = parseSentAt(message.sentAt)
-    const newDay = !prevDay || !sameDay(prevDay, sentAt)
+    const newDay = !sentAt.getTime() || !prevDay || !sameDay(prevDay, sentAt)
     const previous = items[items.length - 1]
     const continuation =
       !!previous &&
@@ -244,7 +245,8 @@ export function buildConnectorChatItems(
       message,
       sentAt,
       continuation,
-      daySeparator: newDay ? connectorDayLabel(sentAt, now) : null,
+      daySeparator:
+        newDay && sentAt.getTime() ? connectorDayLabel(sentAt, now) : null,
       endOfRun: true,
     })
     if (previous && continuation) previous.endOfRun = false

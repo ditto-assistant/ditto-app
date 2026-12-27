@@ -3,6 +3,7 @@ import { Paragraph } from "@tiptap/extension-paragraph"
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands"
 import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
 import { NodeSelection, TextSelection } from "@tiptap/pm/state"
+import { pictureRepeatsText } from "@/lib/clipboardFiles"
 import { isDesktopApp } from "@/lib/platform"
 import StarterKit from "@tiptap/starter-kit"
 import {
@@ -63,7 +64,6 @@ import {
 import type { ComposerContextMention } from "@/lib/contextMentions"
 import { findMemoryLinks } from "@/lib/memoryLinks"
 import { cn } from "@/lib/utils"
-import "./composerRichEditor.css"
 
 const SURROUND_CLOSE: Record<string, string> = {
   "(": ")",
@@ -441,6 +441,18 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     return true
   }
 
+  const splitLine = (instance: Editor, inList: boolean) => {
+    if (inList && splitOrLiftListItem(instance, collapseShownMarkdownSource)) {
+      return true
+    }
+    return instance
+      .chain()
+      .command(collapseShownMarkdownSource)
+      .command(({ state, dispatch }) => splitBlockKeepMarks(state, dispatch))
+      .scrollIntoView()
+      .run()
+  }
+
   onSettled(() => {
     if (!hostEl || disposed) return
 
@@ -584,20 +596,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             if (wantsNewline) {
               event.preventDefault()
               event.stopPropagation()
-              if (
-                inList &&
-                splitOrLiftListItem(instance, collapseShownMarkdownSource)
-              ) {
-                return true
-              }
-              return instance
-                .chain()
-                .command(collapseShownMarkdownSource)
-                .command(({ state, dispatch }) =>
-                  splitBlockKeepMarks(state, dispatch)
-                )
-                .scrollIntoView()
-                .run()
+              return splitLine(instance, inList)
             }
 
             // Plain Enter in send mode: collapse revealed markers before SendMessage reads `.value` & submits.
@@ -682,10 +681,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
             return true
           }
           if (
-            (clipboard.files && clipboard.files.length > 0) ||
-            Array.from(clipboard.items ?? []).some(
-              (item) => item.kind === "file"
-            )
+            ((clipboard.files && clipboard.files.length > 0) ||
+              Array.from(clipboard.items ?? []).some(
+                (item) => item.kind === "file"
+              )) &&
+            !pictureRepeatsText(clipboard)
           ) {
             return delegate()
           }
@@ -789,6 +789,23 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       selectionEnd: {
         configurable: true,
         get: () => readSelectionOffsets().end,
+      },
+      insertLineBreak: {
+        configurable: true,
+        value: () => {
+          const { view } = instance
+          if (!view.editable || view.composing) return
+          if (selectionInOneCodeBlock(view.state)) {
+            newlineInCode(view.state, (tr) =>
+              view.dispatch(tr.scrollIntoView())
+            )
+            return
+          }
+          splitLine(
+            instance,
+            listItemTypeAt(view.state.selection.$from) !== null
+          )
+        },
       },
       setSelectionRange: {
         configurable: true,

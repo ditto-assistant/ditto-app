@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get help when a workflow run needs credits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add credits when your balance can’t cover a run",
+          "description": "When your balance is empty and a workflow run can’t start, the run details and chat card now offer a direct way to add credits."
+        }
+      ]
+    }
+  ]
+}

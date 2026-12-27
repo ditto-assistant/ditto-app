@@ -14,6 +14,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
 } from "solid-js"
 import type { Automation } from "@/api/automations"
@@ -26,6 +27,7 @@ import {
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
 import { EventTriggersPanel } from "./EventTriggersPanel"
@@ -88,6 +90,18 @@ export const AutomationDetail: Component<{
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
   const [editing, setEditing] = createSignal(false)
+  // Closing the editor removes the button that was pressed. Focus goes back to
+  // Edit, which mounts again with this page, instead of falling to <body>.
+  let editButton: HTMLButtonElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+  const stopEdit = () => {
+    setEditing(false)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => editButton, {
+      preventScroll: true,
+    })
+  }
 
   createEffect(
     () => props.writable,
@@ -165,14 +179,14 @@ export const AutomationDetail: Component<{
       [t(msg("Max turns")), String(x.maxTurns)],
       [
         t(msg("Per-run cost cap")),
-        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : t(msg("none")),
+        x.maxCostMillicents ? fmtCost(x.maxCostMillicents, t) : t(msg("none")),
       ],
       [
         t(msg("Lifetime budget")),
         x.budgetMillicents
-          ? `${fmtCost(x.spentMillicents)} / ${fmtCost(x.budgetMillicents)}`
+          ? `${fmtCost(x.spentMillicents, t)} / ${fmtCost(x.budgetMillicents, t)}`
           : t(msg("{{spent}} spent (no cap)"), {
-              spent: fmtCost(x.spentMillicents),
+              spent: fmtCost(x.spentMillicents, t),
             }),
       ],
       [
@@ -184,7 +198,7 @@ export const AutomationDetail: Component<{
       [
         t(msg("Avg cost / run")),
         x.runCount > 0 && x.spentMillicents > 0
-          ? fmtCost(x.spentMillicents / x.runCount)
+          ? fmtCost(x.spentMillicents / x.runCount, t)
           : undefined,
       ],
       [
@@ -222,9 +236,7 @@ export const AutomationDetail: Component<{
   return (
     <Show
       when={!editing()}
-      fallback={
-        <AutomationForm automation={a()} onDone={() => setEditing(false)} />
-      }
+      fallback={<AutomationForm automation={a()} onDone={stopEdit} />}
     >
       <div class="flex flex-col gap-4">
         <button
@@ -278,6 +290,9 @@ export const AutomationDetail: Component<{
                 <Run size={15} /> <T>Run now</T>
               </Button>
               <Button
+                ref={(el: HTMLButtonElement) => {
+                  editButton = el
+                }}
                 size="sm"
                 variant="ghost"
                 title={t(msg("Edit"))}
@@ -510,7 +525,7 @@ export const AutomationDetail: Component<{
                     </div>
                     <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span class="tabular-nums">
-                        {fmtCost(r.costMillicents)}
+                        {fmtCost(r.costMillicents, t)}
                       </span>
                       <ChevronRight size={14} />
                     </div>

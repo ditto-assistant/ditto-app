@@ -1,8 +1,9 @@
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import SettingsDrawer from "@/components/shell/SettingsDrawer"
 import {
-  SettingsGroup,
+  SettingsActionRow,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
@@ -18,11 +19,12 @@ const LIVE_POLL_INTERVAL_MS = 2500
 export interface DesktopComputerPermissionsProps {
   /**
    * Presentation style:
-   * - `"section"` (default): wraps in `SettingsGroup` for Settings pages.
+   * - `"row"` (default): one Settings row with the overall state, which opens
+   *   the details in a drawer.
    * - `"compact"`: borderless card body for embedding inside the Settings
    *   desktop cockpit or devices drawer without nested chrome.
    */
-  variant?: "section" | "compact"
+  variant?: "row" | "compact"
   /**
    * Skip the internal `local_computers` feature-flag gate when a parent
    * container already gates visibility (default: `false`).
@@ -54,6 +56,7 @@ export default function DesktopComputerPermissions(
   const [status, setStatus] = createSignal<DesktopComputerPermissionsStatus>()
   const [busy, setBusy] = createSignal<string | null>(null)
   const [actionProblem, setActionProblem] = createSignal<string>()
+  const [open, setOpen] = createSignal(false)
 
   let disposed = false
   onCleanup(() => {
@@ -263,6 +266,23 @@ export default function DesktopComputerPermissions(
     return Boolean(
       current?.checked && current.accessibility && current.screenRecording
     )
+  }
+
+  const summary = (): string => {
+    const current = status()
+    if (current?.supported === false)
+      return t(msg("Not needed on this computer"))
+    if (!current?.checked)
+      return busy() === "check"
+        ? t(msg("Checking…"))
+        : t(msg("Couldn't check. Open to try again."))
+    if (allGranted())
+      return t(msg("Accessibility and Screen Recording allowed"))
+    if (!current.accessibility && !current.screenRecording)
+      return t(msg("Accessibility and Screen Recording are not allowed yet"))
+    return current.accessibility
+      ? t(msg("Screen Recording is not allowed yet"))
+      : t(msg("Accessibility is not allowed yet"))
   }
 
   const body = (): JSX.Element => (
@@ -489,16 +509,29 @@ export default function DesktopComputerPermissions(
       <Show
         when={props.variant === "compact"}
         fallback={
-          <SettingsGroup
-            title={t(msg("macOS Computer Use permissions"))}
-            description={t(
-              msg(
-                "Grant Screen Recording and Accessibility on this Mac so Ditto Computer Use is ready when local computers are enabled."
-              )
-            )}
-          >
-            {body()}
-          </SettingsGroup>
+          <>
+            <SettingsActionRow
+              title={t(msg("macOS permissions"))}
+              description={actionProblem() || summary()}
+              ariaLabel={t(msg("macOS permissions"))}
+              ariaHaspopup="dialog"
+              openTestId="desktop-computer-permissions-open"
+              trailing="chevron"
+              onActivate={() => setOpen(true)}
+            />
+            <SettingsDrawer
+              open={open()}
+              onOpenChange={setOpen}
+              title={t(msg("macOS permissions"))}
+              description={t(
+                msg(
+                  "Ditto needs Screen Recording and Accessibility on this Mac to see and use your apps when you ask it to."
+                )
+              )}
+            >
+              {body()}
+            </SettingsDrawer>
+          </>
         }
       >
         {body()}

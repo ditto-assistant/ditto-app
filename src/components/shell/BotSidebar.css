@@ -36,10 +36,12 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* Its larger Pixel shares a centre line with the agents' below, and its
+     name starts where theirs do. */
+  gap: 10px;
   width: 100%;
   min-height: 60px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 8px;
   border: 1px solid transparent;
   border-radius: 14px;
   background: transparent;
@@ -79,9 +81,12 @@
 }
 
 .bot-primary__name {
+  overflow: hidden;
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bot-row__threads,
@@ -112,6 +117,12 @@
   font-weight: 500;
 }
 
+/* Only the label is the heading, so its name leaves out the row's actions. */
+.bot-heading__label {
+  display: flex;
+  align-items: center;
+}
+
 .bot-section-remove {
   opacity: 0;
 }
@@ -135,7 +146,8 @@
     min-height: 44px;
   }
 
-  .bot-heading > button {
+  .bot-heading > button,
+  .bot-heading__label > button {
     min-height: 44px;
   }
 }
@@ -843,7 +855,7 @@
   border-radius: 999px;
   background: var(--app-attention);
   color: var(--app-attention-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -1321,8 +1333,55 @@
 .studio-sidebar.is-mobile .bot-row__toggle {
   min-height: 44px;
 }
+/* Ditto's menu, the Chat apps filter and the "New agent" plus share one centre
+   line. The menu is 10px wider than the other two, so it reaches 5px past them. */
+.studio-sidebar:not(.is-mobile) .bot-primary__line > .agent-row-menu {
+  margin-inline: 5px -5px;
+}
+/* An agent row ends 13px past that line, so its menu narrows to stay inside. */
+.studio-sidebar:not(.is-mobile) .bot-row__line .bot-row__menu {
+  margin-inline: 8px 0;
+}
+.studio-sidebar:not(.is-mobile) .bot-row__menu > .agent-row-menu {
+  width: 24px;
+  flex-basis: 24px;
+}
+/* A hover fill this close to the row's edge would look cut off. */
+.studio-sidebar:not(.is-mobile) .bot-row__line .bot-row__menu,
+.studio-sidebar:not(.is-mobile)
+  .bot-row__menu
+  > .agent-row-menu:not(:focus-visible) {
+  background: transparent;
+}
+.studio-sidebar:not(.is-mobile) .bot-apps-head {
+  padding-right: 0;
+}
 .studio-sidebar.is-mobile .agent-row-menu {
   width: 44px;
   height: 44px;
   flex-basis: 44px;
+}
+
+/* Stays put while the agents slide up under it for the account menu
+   (holdAboveAgents). The heading's backdrop hides them from there on up. */
+.bot-sidebar > [data-held] {
+  position: sticky;
+  top: var(--held-top);
+  z-index: 2;
+}
+
+.bot-sidebar > .bot-primary__sticky[data-held] {
+  z-index: 3;
+}
+
+.bot-sidebar > .bot-heading[data-held] {
+  z-index: 1;
+}
+
+.bot-sidebar > .bot-heading[data-held]::before {
+  position: absolute;
+  z-index: -1;
+  inset: -100vh -8px -4px -16px;
+  background: var(--app-studio-sidebar, var(--app-raised));
+  content: "";
 }

@@ -97,6 +97,10 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * @heydittoai/novelty-search and asks her Ditto about episode 100
  * (see scenarios/noveltySearch.ts).
  *
+ * `?demo&scenario=chatgpt-import` is Maya's account for the ChatGPT export
+ * launch film: she imports four home chats and asks what color the hallway is
+ * (see scenarios/chatgptImport.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -127,6 +131,7 @@ export type SimulatorScenario =
   | "publish-a-link"
   | "personality-read"
   | "novelty-search"
+  | "chatgpt-import"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -154,6 +159,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "publish-a-link",
   "personality-read",
   "novelty-search",
+  "chatgpt-import",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
@@ -232,6 +238,21 @@ export function isNewUserScenario(): boolean {
   return scenario === "new-user" || scenario === "empty"
 }
 
+let cardAskCached: boolean | null = null
+
+/**
+ * `?scenario=new-user&cardAsk`: a fresh account that has just finished chat
+ * setup, pays for nothing and has $0.98 of its free credits left, with
+ * `onboarding_card_ask` on. Send one message and the card ask appears above
+ * the composer after Ditto's reply (OnboardingBillingCard, DITTO-2144). Kept
+ * for the page load, because the router can drop the query.
+ */
+export function isCardAskScenario(): boolean {
+  if (typeof window === "undefined") return false
+  cardAskCached ??= new URLSearchParams(window.location.search).has("cardAsk")
+  return cardAskCached && isNewUserScenario()
+}
+
 /** Nothing accepted, connected or stored at all. */
 export function isEmptyAccountScenario(): boolean {
   return simulatorScenario() === "empty"
@@ -254,6 +275,7 @@ export function isWorkflowsDocsScenario(): boolean {
 
 /** Test-only: re-read the scenario after mutating location/sessionStorage. */
 export function resetSimulatorScenarioCache(): void {
+  cardAskCached = null
   cached = null
   demoCached = null
 }

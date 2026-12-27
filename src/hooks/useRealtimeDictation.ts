@@ -44,7 +44,8 @@ import {
   classifyMicrophoneError,
   type MicrophoneErrorInfo,
 } from "@/lib/microphoneErrors"
-import { isNativePlatform } from "@/lib/platform"
+import { useT } from "@/i18n"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { getErrorMessage } from "@/types/errors"
 
 export type RealtimeDictationStatus =
@@ -144,6 +145,7 @@ const FALLBACK_TRUNCATION_WARNING =
 export function useRealtimeDictation(
   options: UseRealtimeDictationOptions = {}
 ): UseRealtimeDictationReturn {
+  const t = useT()
   const maxFallbackSamples = options.maxFallbackSamples ?? MAX_FALLBACK_SAMPLES
   const maxPreSessionChunks =
     options.maxPreSessionChunks ?? DEFAULT_MAX_PRE_SESSION_CHUNKS
@@ -426,6 +428,8 @@ export function useRealtimeDictation(
       console.error("Failed to start dictation microphone:", err)
       const microphoneError = classifyMicrophoneError(err, {
         isNative: isNativePlatform(),
+        isDesktop: isDesktopApp(),
+        t,
       })
       setError(microphoneError.message)
       setPermissionError(

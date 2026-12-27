@@ -3,6 +3,7 @@
  * accessible Send button) and the chat half of #3909 (several feedback cards
  * in one conversation, each needing its own card and a clear sent state).
  */
+import { preloadFeedCards } from "./feedCards"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -13,7 +14,15 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { For } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -160,6 +169,7 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
+  isDesktopApp: () => false,
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
@@ -297,6 +307,11 @@ const codeModeTurn = (callId: string, ns: number[]): ContentV2[] => [
 
 const sendButtons = () =>
   screen.queryAllByRole("button", { name: /send to team/i })
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe.each([true, false])(
   "feedback draft cards (compactAssistant=%s)",

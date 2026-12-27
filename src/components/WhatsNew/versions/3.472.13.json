@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Dismiss the right notification",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Match dismiss buttons to notification previews",
+          "description": "Dismiss buttons now stay associated with the notification preview they appear beside, so you can dismiss the intended notification when the panel shows multiple items."
+        }
+      ]
+    }
+  ]
+}

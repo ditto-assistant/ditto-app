@@ -8,6 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
@@ -20,9 +21,12 @@ import {
   it,
   vi,
 } from "vitest"
+import { useLocation } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
 import { rememberFilePreviewReturnFocusOrigin } from "./filePreviewFocusReturn"
 import type { FilePreviewTarget } from "./FilesDirectory"
@@ -44,6 +48,7 @@ const artifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  submitPairFeedback: vi.fn(),
   pdfMounts: 0,
   lastPdfProps: null as Record<string, unknown> | null,
   rename: vi.fn(),
@@ -91,6 +96,10 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isError: false as boolean | undefined,
   },
+  watchApp:
+    vi.fn<
+      (serviceUrl: string, onUrl: (url: string | null) => void) => () => void
+    >(),
   readAccessor: vi.fn<
     () => {
       data: unknown
@@ -106,12 +115,24 @@ vi.mock("../workbook/WorkbookEditor", async () => {
     mocks.releaseWorkbook = resolve
   })
   return {
-    default: (props: { sourceId?: string; artifactId?: string }) => (
+    default: (props: {
+      sourceId?: string
+      artifactId?: string
+      initialFilename?: string
+      fileTitle?: () => JSX.Element
+      fileActions?: () => JSX.Element
+      fileMenu?: () => JSX.Element
+    }) => (
       <div
         data-testid="workbook-ready"
         data-source-id={props.sourceId}
         data-artifact-id={props.artifactId}
-      />
+        data-filename={props.initialFilename}
+      >
+        {props.fileTitle?.()}
+        {props.fileActions?.()}
+        {props.fileMenu?.()}
+      </div>
     ),
   }
 })
@@ -129,6 +150,10 @@ vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   mintAgentArtifactStreamToken: mocks.mintStreamToken,
 }))
 
+vi.mock("@/api/pairFeedback", () => ({
+  submitPairFeedback: mocks.submitPairFeedback,
+  deletePairFeedback: vi.fn(),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [] }),
 }))
@@ -137,8 +162,33 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
+const assistantSheets = vi.hoisted(() => ({
+  instances: [] as Array<{ onInstructionChange: (value: string) => void }>,
+}))
+// Renders the real sheet and records each mounted instance's props, so a test
+// can replay a callback the way a closed sheet's unfinished send does.
+vi.mock(
+  "@/components/artifacts/DocumentAssistantSheet",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/components/artifacts/DocumentAssistantSheet")
+      >()
+    return {
+      ...actual,
+      default: (props: Parameters<typeof actual.default>[0]) => {
+        assistantSheets.instances.push(props)
+        return actual.default(props)
+      },
+    }
+  }
+)
+
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: mocks.userAccessor }),
+  useAuth: () => ({
+    user: mocks.userAccessor,
+    accountScopedStateVersion: () => 0,
+  }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -226,7 +276,15 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
 
+vi.mock("@/api/deployedApps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/deployedApps")>()),
+  getDeployedAppAccess: () => new Promise(() => {}),
+}))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deployedAppUrl")>()),
+  watchDeployedAppUrl: mocks.watchApp,
+}))
 
 // Details fields render normally; subject extraction is unrelated network work.
 vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
@@ -310,9 +368,18 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mutate: mocks.update,
   }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
-  useDeleteAgentArtifact: () => ({
+  useDeleteAgentArtifact: (options?: {
+    onFailure?: (message: string) => void
+  }) => ({
     isPending: false,
-    mutate: mocks.remove,
+    mutate: async (input: unknown) => {
+      try {
+        return await mocks.remove(input)
+      } catch (error) {
+        options?.onFailure?.("Failed to delete file")
+        throw error
+      }
+    },
   }),
   usePublishAgentArtifactShare: () => ({
     isPending: false,
@@ -443,6 +510,8 @@ describe("FilePreview", () => {
     })
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.watchApp.mockReset()
+    mocks.watchApp.mockReturnValue(() => {})
     mocks.canAdministerAccessor.mockReset()
     mocks.canAdministerAccessor.mockReturnValue(true)
     mocks.activeGraphAccessor.mockReset()
@@ -834,6 +903,208 @@ describe("FilePreview", () => {
     )
     expect(editor).not.toHaveAttribute("data-artifact-id")
   })
+  describe("an open spreadsheet", () => {
+    const sheet = {
+      ...artifact,
+      title: "Untitled.xlsx",
+      path: "workbooks/1b2f.md",
+      metadata: { workbookFormat: "xlsx", workbookFilename: "Untitled.xlsx" },
+    }
+    const excelFile = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    const openSheet = async (file: AgentArtifact, onBack = vi.fn()) => {
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={onBack}
+        />
+      ))
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      mocks.releaseWorkbook?.()
+      const editor = within(await screen.findByTestId("workbook-ready"))
+      // The viewer's own header is covered, so nothing may stay behind in it.
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: `Rename ${file.title}` })
+        ).toHaveLength(1)
+      )
+      return { editor, onBack }
+    }
+
+    it.each([
+      ["Budget.xlsx", "Budget.xlsx"],
+      ["Budget", "Budget.xlsx"],
+      ["Budget v1.final", "Budget v1.final.xlsx"],
+    ])("renames to %s from the workbook's header", async (typed, title) => {
+      const { editor } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+      )
+      const input = editor.getByRole("textbox", {
+        name: "File name",
+      }) as HTMLInputElement
+      expect(document.activeElement).toBe(input)
+      expect(input).toHaveValue("Untitled.xlsx")
+      expect(input.selectionEnd).toBe("Untitled".length)
+      await fireEvent.input(input, { target: { value: typed } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title,
+          path: `workbooks/${title}.md`,
+          baseRevision: 3,
+        })
+      )
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+        )
+      )
+    })
+
+    it.each(["Untitled", "  ", ".xlsx"])(
+      "leaves the name alone when %j is entered",
+      async (typed) => {
+        const { editor } = await openSheet(sheet)
+        await fireEvent.click(
+          editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+        )
+        const input = editor.getByRole("textbox", { name: "File name" })
+        await fireEvent.input(input, { target: { value: typed } })
+        await fireEvent.keyDown(input, { key: "Enter" })
+        expect(mocks.rename).not.toHaveBeenCalled()
+      }
+    )
+
+    it("leaves an older name without .xlsx alone when nothing is typed", async () => {
+      const { editor } = await openSheet({ ...sheet, title: "Budget" })
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Budget" })
+      )
+      await fireEvent.keyDown(
+        editor.getByRole("textbox", { name: "File name" }),
+        { key: "Enter" }
+      )
+      expect(editor.queryByRole("textbox", { name: "File name" })).toBeNull()
+      expect(mocks.rename).not.toHaveBeenCalled()
+    })
+
+    it("cancels only the rename on Escape", async () => {
+      const { editor, onBack } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", { name: "Rename Untitled.xlsx" })
+      )
+      await fireEvent.keyDown(
+        editor.getByRole("textbox", { name: "File name" }),
+        { key: "Escape" }
+      )
+      expect(editor.queryByRole("textbox", { name: "File name" })).toBeNull()
+      expect(mocks.rename).not.toHaveBeenCalled()
+      expect(onBack).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["a Library workbook", sheet],
+      ["an Excel file", excelFile],
+    ])("deletes %s from its actions menu", async (_, file) => {
+      const { editor, onBack } = await openSheet(file)
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: `More file actions for ${file.title}`,
+        })
+      )
+      const menu = await editor.findByRole("menu", { name: "File actions" })
+      // Actions on the text stored behind the cells have no place here.
+      expect(
+        within(menu)
+          .getAllByRole("menuitem")
+          .map((item) => item.textContent)
+      ).toEqual(["Details", "Rename", "Copy path", "Delete"])
+      await fireEvent.click(
+        within(menu).getByRole("menuitem", { name: "Delete" })
+      )
+      await fireEvent.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "Delete",
+        })
+      )
+      expect(mocks.remove).toHaveBeenCalledWith(
+        expect.objectContaining({ artifactId: file.id })
+      )
+      await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    })
+
+    it("calls the file a spreadsheet in Details", async () => {
+      const { editor } = await openSheet(sheet)
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: "More file actions for Untitled.xlsx",
+        })
+      )
+      await fireEvent.click(
+        await editor.findByRole("menuitem", { name: "Details" })
+      )
+      const details = await screen.findByRole("dialog")
+      expect(within(details).getByText("Spreadsheet")).toBeInTheDocument()
+      expect(within(details).queryByText("Markdown")).toBeNull()
+    })
+
+    it("opens under its Library title after a rename", async () => {
+      const { editor } = await openSheet({ ...sheet, title: "Budget.xlsx" })
+      expect(
+        editor.getByRole("button", { name: "Rename Budget.xlsx" })
+      ).toBeInTheDocument()
+      expect(screen.getByTestId("workbook-ready")).toHaveAttribute(
+        "data-filename",
+        "Budget.xlsx"
+      )
+    })
+
+    it("offers neither rename nor delete on a read-only spreadsheet", async () => {
+      mocks.read.data = {
+        artifact: { ...sheet, editable: false },
+        content: "",
+        revision: 3,
+      }
+      const readOnly = { ...sheet, editable: false }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: readOnly.id,
+            agentId: readOnly.agentId,
+            artifact: readOnly,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      mocks.releaseWorkbook?.()
+      const editor = within(await screen.findByTestId("workbook-ready"))
+      expect(
+        editor.getByRole("button", { name: "File: Untitled.xlsx" })
+      ).toBeDisabled()
+      await fireEvent.click(
+        editor.getByRole("button", {
+          name: "More file actions for Untitled.xlsx",
+        })
+      )
+      await editor.findByRole("menu", { name: "File actions" })
+      expect(editor.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+      expect(editor.queryByRole("menuitem", { name: "Delete" })).toBeNull()
+    })
+  })
+
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".preview-bar")).toHaveLength(1)
@@ -1389,6 +1660,57 @@ describe("FilePreview", () => {
     expect(editor).toHaveTextContent("Revised brief")
   })
 
+  it.each([false, true])(
+    "opens Find from the document toolbar with editable=%s",
+    async (editable) => {
+      mocks.read.data = {
+        artifact: { ...artifact, editable },
+        content: "# Brief",
+        revision: 3,
+      }
+      renderPreview()
+      const control = editable
+        ? screen.getByRole("button", { name: "Find in document" })
+        : screen.getByRole("combobox", { name: "Document zoom" })
+      control.focus()
+
+      await fireEvent.keyDown(control, {
+        key: "f",
+        ...(editable ? { ctrlKey: true } : { metaKey: true }),
+      })
+
+      const search = await screen.findByRole("textbox", {
+        name: "Find in document",
+      })
+      await waitFor(() => expect(search).toHaveFocus())
+    }
+  )
+
+  it("leaves other document toolbar key combinations to their existing handlers", async () => {
+    mocks.read.data = {
+      artifact: { ...artifact, editable: false },
+      content: "# Brief",
+      revision: 3,
+    }
+    renderPreview()
+    const control = screen.getByRole("combobox", { name: "Document zoom" })
+
+    for (const modifiers of [
+      { metaKey: true, ctrlKey: true },
+      { metaKey: true, altKey: true },
+      { ctrlKey: true, shiftKey: true },
+      { ctrlKey: true, isComposing: true },
+      {},
+    ]) {
+      expect(await fireEvent.keyDown(control, { key: "f", ...modifiers })).toBe(
+        true
+      )
+    }
+    expect(
+      screen.queryByRole("textbox", { name: "Find in document" })
+    ).toBeNull()
+  })
+
   it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", {
@@ -1570,9 +1892,11 @@ describe("FilePreview", () => {
   it("carries file identity into the image viewer", async () => {
     const image = {
       ...artifact,
+      title: "Renamed photo.png",
+      originalFilename: "photo.png",
       fileType: "png",
       contentType: "image/png",
-      path: "images/photo.png",
+      path: "images/Renamed photo.png",
       content: "",
     }
     mocks.read.data = {
@@ -1591,7 +1915,7 @@ describe("FilePreview", () => {
     expect(mocks.openImage).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        filename: "photo.png",
+        filename: "Renamed photo.png",
         contentType: "image/png",
         artifact: expect.objectContaining({ id: artifact.id, kg: "" }),
       })
@@ -1607,6 +1931,46 @@ describe("FilePreview", () => {
 
     expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("textbox", { name: /Edit/ })).toBeInTheDocument()
+  })
+
+  it("keeps the lines of an imported JSON file and edits it as text", async () => {
+    const json = '{\n  "qa_run": "u2222",\n  "status": "ok"\n}'
+    const file = {
+      ...artifact,
+      title: "qa.json",
+      path: "qa.json.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      content: json,
+    } as AgentArtifact
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: file, content: json, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+    renderPreview()
+
+    expect(
+      screen.queryByRole("textbox", { name: "Document content" })
+    ).toBeNull()
+    expect(document.querySelector(".plain-text-preview")?.textContent).toBe(
+      json
+    )
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    const source = screen.getByRole("textbox", { name: "Edit qa.json" })
+    expect(source).toHaveValue(json)
+    const edited = json.replace("ok", "done")
+    await fireEvent.input(source, { target: { value: edited } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ content: edited })
+      )
+    )
   })
 
   it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
@@ -1664,6 +2028,92 @@ describe("FilePreview", () => {
         screen.getByRole("dialog", { name: "Edit with Ditto" })
       ).toBeVisible()
     )
+  })
+
+  const openDocumentAssistant = async () => {
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    return screen.findByRole("textbox", {
+      name: "Document editing instructions",
+    })
+  }
+
+  it("keeps an unsent edit instruction after leaving and reopening the file", async () => {
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+    // Settings replaces the Files surface, which unmounts the preview.
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
+  })
+
+  it("forgets an edit instruction the person cleared", async () => {
+    renderPreview()
+    const instruction = await openDocumentAssistant()
+    await fireEvent.input(instruction, {
+      target: { value: "Tighten the intro" },
+    })
+    await fireEvent.input(instruction, { target: { value: "" } })
+    cleanup()
+
+    renderPreview()
+
+    expect(await openDocumentAssistant()).toHaveValue("")
+  })
+
+  it("keeps an edit instruction to the Space it was typed in", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+
+    setGraph("app_other_owner")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("")
+
+    setGraph("")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
+  })
+
+  it("puts a send that fails after a Space switch back under the Space it was typed in", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    assistantSheets.instances.length = 0
+    renderPreview()
+    await fireEvent.input(await openDocumentAssistant(), {
+      target: { value: "Tighten the intro" },
+    })
+    const firstSheet = assistantSheets.instances.at(-1)!
+    // Sending empties the field before Ditto answers.
+    firstSheet.onInstructionChange("")
+
+    setGraph("app_other_owner")
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
+    // The aborted send hands its text back through the closed sheet.
+    firstSheet.onInstructionChange("Tighten the intro")
+
+    expect(await openDocumentAssistant()).toHaveValue("")
+    setGraph("")
+    flush()
+    expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
   })
 
   it("closes the document assistant when the active graph changes", async () => {
@@ -2003,6 +2453,141 @@ describe("FilePreview", () => {
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
 
+  describe("live app", () => {
+    const liveApp = {
+      ...artifact,
+      title: "Dashboard",
+      path: "apps/dashboard/index.html",
+      artifactType: "code",
+      fileType: "html",
+      contentType: "text/html",
+      content: "",
+      metadata: { serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app" },
+    } as AgentArtifact
+
+    const showLiveApp = () => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: liveApp, content: "", revision: 3 },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: liveApp,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+    }
+
+    it("waits for the resolved address instead of loading the stored URL", async () => {
+      showLiveApp()
+      expect(await screen.findByText("Opening the live app…")).toBeVisible()
+      expect(mocks.watchApp).toHaveBeenCalledWith(
+        "https://ditto-app-0123456789ab-uc.a.run.app/",
+        expect.any(Function)
+      )
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("does not resolve the address when stored HTML renders instead", async () => {
+      const html = "<!doctype html><title>Dashboard</title><p>stored</p>"
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, content: html },
+          content: html,
+          revision: 3,
+        },
+      }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: { ...liveApp, content: html },
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await waitFor(() =>
+        expect(document.querySelector("iframe.html-preview")).not.toBeNull()
+      )
+      // Resolving can open a space session; nothing here would load it.
+      expect(mocks.watchApp).not.toHaveBeenCalled()
+    })
+
+    it("shows the live app bar above a deployed project's files only", async () => {
+      const metadata = { ...liveApp.metadata, projectDir: "apps/dashboard" }
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, metadata },
+          content: "",
+          revision: 3,
+        },
+      }
+      const target = {
+        artifactId: liveApp.id,
+        agentId: liveApp.agentId,
+        artifact: liveApp,
+      }
+      const first = render(() => (
+        <FilePreview target={target} onBack={vi.fn()} />
+      ))
+      expect(
+        await screen.findByRole("group", { name: "Live app" })
+      ).toBeVisible()
+      first.unmount()
+      // Metadata is editable: another site's address gets no bar.
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: {
+            ...liveApp,
+            metadata: {
+              ...metadata,
+              serviceUrl: "https://example.com/ditto-app-0123456789ab",
+            },
+          },
+          content: "",
+          revision: 3,
+        },
+      }
+      render(() => <FilePreview target={target} onBack={vi.fn()} />)
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).not.toBeNull()
+      )
+      expect(screen.queryByRole("group", { name: "Live app" })).toBeNull()
+    })
+
+    it("explains a Space app the caller may not open", async () => {
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(null)
+        return () => {}
+      })
+      showLiveApp()
+      expect(
+        await screen.findByText("This app is private to its Space.")
+      ).toBeVisible()
+      expect(document.querySelector("iframe")).toBeNull()
+    })
+
+    it("loads the resolved session address", async () => {
+      const session = "https://apps.heyditto.ai/s/session-1/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      showLiveApp()
+      await waitFor(() =>
+        expect(document.querySelector("iframe")).toHaveAttribute("src", session)
+      )
+    })
+  })
+
   it("hydrates ditto artifact image embeds through the active graph", async () => {
     const imageId = "22222222-2222-4222-8222-222222222222"
     mocks.read = {
@@ -2212,8 +2797,8 @@ describe("FilePreview", () => {
       screen.getByRole("button", { name: "Rename Project brief" })
     )
 
-    const input = screen.getByRole("textbox", { name: "File path" })
-    expect(input).toHaveValue("docs/Project brief.md")
+    const input = screen.getByRole("textbox", { name: "File name" })
+    expect(input).toHaveValue("Project brief")
     await fireEvent.input(input, { target: { value: "docs/Renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
@@ -2222,12 +2807,155 @@ describe("FilePreview", () => {
     )
   })
 
+  describe("renaming by title", () => {
+    const openRename = async (file: typeof artifact) => {
+      mocks.read.data = { artifact: file, content: "", revision: 1 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Rename ${file.title}` })
+      )
+      return screen.getByRole("textbox", {
+        name: "File name",
+      }) as HTMLInputElement
+    }
+    const newDocument = {
+      ...artifact,
+      title: "Untitled document",
+      path: "Untitled document f4f59536-1ed8-4469-a876-ab40eb1e2522.md",
+    }
+
+    it("shows a new document's title without its generated ID", async () => {
+      const input = await openRename(newDocument)
+      expect(input).toHaveValue("Untitled document")
+      expect(input.selectionStart).toBe(0)
+      expect(input.selectionEnd).toBe("Untitled document".length)
+
+      await fireEvent.input(input, { target: { value: "Trip plan" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "Trip plan.md", title: "Trip plan" })
+      )
+    })
+
+    it.each(["Enter", "blur"])(
+      "leaves an unchanged new document alone on %s",
+      async (how) => {
+        const input = await openRename(newDocument)
+        if (how === "Enter") await fireEvent.keyDown(input, { key: "Enter" })
+        else await fireEvent.blur(input)
+        expect(mocks.rename).not.toHaveBeenCalled()
+      }
+    )
+
+    it("changes the title when the name matches the stored path", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "Old title",
+        path: "docs/Plan.md",
+      })
+      await fireEvent.input(input, { target: { value: "Plan" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "docs/Plan.md", title: "Plan" })
+      )
+    })
+
+    it("keeps the stored type of an uploaded text file", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "notes.txt",
+        path: "docs/notes.txt.md",
+      })
+      expect(input.selectionEnd).toBe("notes".length)
+      await fireEvent.input(input, { target: { value: "ideas.txt" } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: "docs/ideas.txt.md",
+          title: "ideas.txt",
+        })
+      )
+    })
+
+    it("edits the path when the title has a slash", async () => {
+      const input = await openRename({
+        ...artifact,
+        title: "Q1/Q2 plan",
+        path: "docs/plan.md",
+      })
+      expect(input).toHaveValue("docs/plan.md")
+    })
+  })
+
+  describe("a file that was just created", () => {
+    const open = (startTyping?: boolean) =>
+      render(() => (
+        <FilePreview
+          focusDocument
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+            startTyping,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+
+    it("opens with the cursor in the page", async () => {
+      open(true)
+      await waitFor(() =>
+        expect(
+          document.activeElement === screen.getByLabelText("Document content")
+        ).toBe(true)
+      )
+    })
+
+    it("leaves an existing file's focus on the preview", async () => {
+      open()
+      const page = await screen.findByLabelText("Document content")
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(document.activeElement === page).toBe(false)
+      expect(document.activeElement?.classList.contains("file-preview")).toBe(
+        true
+      )
+    })
+  })
+
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])("keeps a rename open for IME $key ($keyCode)", async (keys) => {
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Project brief" })
+    )
+    const input = screen.getByRole("textbox", { name: "File name" })
+    await fireEvent.input(input, { target: { value: "資料" } })
+    await fireEvent.keyDown(input, keys)
+    expect(mocks.rename).not.toHaveBeenCalled()
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue("資料")
+  })
+
   it("abandons a rename on Escape", async () => {
     renderPreview()
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Project brief" })
     )
-    const input = screen.getByRole("textbox", { name: "File path" })
+    const input = screen.getByRole("textbox", { name: "File name" })
     await fireEvent.input(input, { target: { value: "docs/Other.md" } })
     await fireEvent.keyDown(input, { key: "Escape" })
     // Browsers can blur the field as Escape removes it; that blur must not
@@ -2402,6 +3130,63 @@ describe("FilePreview", () => {
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
+  it.each([
+    { fallback: false, editable: false, shouldNavigate: true },
+    { fallback: true, editable: false, shouldNavigate: true },
+    { fallback: false, editable: true, shouldNavigate: false },
+  ])(
+    "follows Ditto links inside the desktop document reader (%j)",
+    async ({ fallback, editable, shouldNavigate }) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      try {
+        const file = { ...artifact, editable }
+        const href = "/chat?graph=team#answer"
+        const content =
+          (fallback ? "<p><mark>Preserve this highlight</mark></p>\n\n" : "") +
+          `[Read related chat](${href})`
+        mocks.read.data = { artifact: file, content, revision: 3 }
+
+        function Reader() {
+          const location = useLocation()
+          return (
+            <>
+              <FilePreview
+                target={{
+                  artifactId: file.id,
+                  agentId: file.agentId,
+                  artifact: file,
+                }}
+                onBack={vi.fn()}
+                focusDocument
+              />
+              <output data-testid="reader-location">
+                {location.pathname + location.search + location.hash}
+              </output>
+            </>
+          )
+        }
+        render(() => (
+          <TestRouter
+            url="/files"
+            routes={[{ path: "*", component: Reader }]}
+          />
+        ))
+        const link = await screen.findByRole("link", {
+          name: "Read related chat",
+        })
+        expect(link.closest(".tiptap") === null).toBe(fallback)
+        await fireEvent.click(link)
+        await waitFor(() =>
+          expect(screen.getByTestId("reader-location").textContent).toBe(
+            shouldNavigate ? href : "/files"
+          )
+        )
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
   describe("HTML frame origin (DITTO-400)", () => {
     const htmlFile = (
       previewURL: string,
@@ -2443,6 +3228,15 @@ describe("FilePreview", () => {
     }
     const sandboxTokens = (frame: Element) =>
       (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
+
+    // A service URL loads whatever watchDeployedAppUrl resolves (DITTO-818):
+    // the URL itself for a public app or one that is not a Ditto deployment.
+    beforeEach(() => {
+      mocks.watchApp.mockImplementation((url, onUrl) => {
+        onUrl(url)
+        return () => {}
+      })
+    })
 
     it("renders stored HTML without the app's origin", async () => {
       const frame = await showHtmlFile(
@@ -2516,6 +3310,26 @@ describe("FilePreview", () => {
         expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
       }
     )
+
+    it("keeps a Space-only app's session URL off the API's origin", async () => {
+      const session =
+        new URL(getAPIBaseURL()).origin +
+        "/api/v2/apps/ditto-app-0123456789ab/~s." +
+        "a".repeat(64) +
+        "/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", {
+          serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app/",
+        })
+      )
+      expect(frame).toHaveAttribute("src", session)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
 
     it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
       const live = "https://ditto-app-0123456789ab-uc.a.run.app/"
@@ -2790,6 +3604,64 @@ describe("FilePreview", () => {
         await fireEvent.click(item!)
         expect(mocks.viewMemory).toHaveBeenCalledWith("pair-origin")
       }
+    }
+  )
+  it.each([
+    ["image_generation", true],
+    ["attachment", false],
+  ])(
+    "offers Report image only for a generated image: %s",
+    async (artifactType, offered) => {
+      mocks.submitPairFeedback.mockResolvedValue({ ok: { success: true } })
+      const image = {
+        ...artifact,
+        artifactType,
+        fileType: "png",
+        contentType: "image/png",
+        path: "generated-images/bird.png",
+        previewURL: "https://storage.example/bird.png",
+        sourcePairID: "pair-image",
+        editable: false,
+      }
+      mocks.read.data = { artifact: image, content: "", revision: 3 }
+      const onBack = renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: /^More file actions for/,
+      })
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(trigger)
+      await screen.findByRole("menuitem", { name: "Details" })
+      const item = screen.queryByRole("menuitem", { name: "Report image" })
+      if (!offered) {
+        expect(item).not.toBeInTheDocument()
+        return
+      }
+      await fireEvent.click(item!)
+      const dialog = await screen.findByRole("dialog", { name: "Report image" })
+
+      // Back (Escape) leaves the report, never the preview under it.
+      await fireEvent.keyDown(document, { key: "Escape" })
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(onBack).not.toHaveBeenCalled()
+
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Report image" })
+      )
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Harmful" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Submit report" })
+      )
+      await waitFor(() =>
+        expect(mocks.submitPairFeedback).toHaveBeenCalledExactlyOnceWith({
+          pairId: "pair-image",
+          kgId: "",
+          feedbackType: "dislike",
+          comment: `[FLAG] Reason: harmful\nDetails: Generated image: generated-images/bird.png (artifact ${image.id}, agent ${image.agentId})`,
+        })
+      )
     }
   )
   it("does not apply an old save after leaving and returning to the same scope", async () => {
@@ -3739,6 +4611,45 @@ describe("FilePreview", () => {
     await waitFor(() => expect(document.activeElement).toBe(more))
   })
 
+  it("shows a failed delete inside the open confirmation and clears it on reopen", async () => {
+    mocks.remove.mockRejectedValueOnce(new Error("offline"))
+    const onBack = vi.fn()
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const openDelete = async () => {
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^More file actions/ })
+      )
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      return screen.findByRole("dialog", { name: "Delete this file?" })
+    }
+
+    const dialog = await openDelete()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete" })
+    )
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "Failed to delete file"
+    )
+    expect(onBack).not.toHaveBeenCalled()
+
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Cancel" })
+    )
+    const reopened = await openDelete()
+    expect(within(reopened).queryByRole("alert")).toBeNull()
+  })
+
   it("moves focus into Share popover and consumes Escape even when focus leaves the popover", async () => {
     const outerEscape = vi.fn()
     const onDocumentKeyDown = (event: KeyboardEvent) => {
@@ -3810,7 +4721,7 @@ describe("FilePreview", () => {
       screen.getByRole("button", { name: /^More file actions/ })
     )
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
-    const input = await screen.findByRole("textbox", { name: "File path" })
+    const input = await screen.findByRole("textbox", { name: "File name" })
     await fireEvent.input(input, { target: { value: "docs/renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
@@ -3839,11 +4750,11 @@ describe("FilePreview", () => {
     )
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
     const input = (await screen.findByRole("textbox", {
-      name: "File path",
+      name: "File name",
     })) as HTMLInputElement
-    expect(input.value).toBe("docs/Project brief.md")
-    expect(input.selectionStart).toBe("docs/".length)
-    expect(input.selectionEnd).toBe("docs/Project brief".length)
+    expect(input.value).toBe("Project brief")
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe("Project brief".length)
 
     await fireEvent.input(input, { target: { value: "Memo QA title" } })
     await fireEvent.keyDown(input, { key: "Enter" })
@@ -3875,7 +4786,7 @@ describe("FilePreview", () => {
       )
       await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
       const input = (await screen.findByRole("textbox", {
-        name: "File path",
+        name: "File name",
       })) as HTMLInputElement
       await fireEvent.input(input, { target: { value } })
       await fireEvent.keyDown(input, { key: "Enter" })

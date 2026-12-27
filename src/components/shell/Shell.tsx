@@ -1,5 +1,7 @@
 import { activePersonalPRThreadId } from "@/lib/codeThreads"
-import { ChevronLeft, MessageCircle, Minus } from "lucide-solid"
+import { ChevronLeft, Info, MessageCircle, Minus } from "lucide-solid"
+import { PanelDivider } from "@/components/shell/PanelDivider"
+import { setNotificationsDock } from "@/lib/notificationsDock"
 import {
   FLAG_ANDROID_RENDERING_STABILITY,
   FLAG_FOLD_THREADS,
@@ -7,8 +9,9 @@ import {
 } from "@/api/features"
 import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { useFloatingChatDrag } from "./useFloatingChatDrag"
+import { computerDock } from "@/lib/computerDock"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
-import { createDeferredOpen } from "@/lib/deferredOpen"
+import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -16,6 +19,7 @@ import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
+import { agentActionTarget } from "@/components/agents/agentActionModalState"
 import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
 import { moveAgentTarget } from "@/components/agents/moveAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
@@ -31,8 +35,9 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { markStudioShell } from "@/lib/studioShellMark"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
-import QuickSearch from "@/components/QuickSearch"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
 import {
   notificationsPopoverOpen,
@@ -50,6 +55,7 @@ import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
 import StudioHeaderCard from "./StudioHeaderCard"
+import { pageHasHeading } from "./PageHeading"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
 import {
   ShellNavigationContext,
@@ -61,7 +67,7 @@ import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useCourseHomeLanding } from "@/hooks/useCourseHomeLanding"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
@@ -79,6 +85,7 @@ import { settingsHeadingForTab } from "@/components/modals/Settings/settingsNav"
 import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -104,6 +111,7 @@ import {
   isMobileSidebarHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
+  mobileHomeListed,
   pushMobileDrillHistoryEntry,
   pushMobileStageHistoryEntry,
   setMobileHomeOpen,
@@ -112,6 +120,7 @@ import {
 import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import { isFilePreviewReturnFocusAvailable } from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
   rightSidebarDirectPreview,
@@ -121,6 +130,7 @@ import {
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  takeDirectPreviewOpener,
 } from "@/hooks/useArtifactViewer"
 import { floatingChatYielded } from "./floatingChatYield"
 import { msg, T, useT } from "@/i18n"
@@ -156,6 +166,8 @@ import "./StudioShell.css"
 import type { JSX } from "@solidjs/web"
 
 const MOBILE_SIDEBAR_TRANSITION_MS = 240
+/** Longest a cold launch keeps the chat unbuilt behind the phone home. */
+const HIDDEN_CHAT_MOUNT_MS = 1500
 const MOBILE_SIDEBAR_EDGE_WIDTH = 24
 const MOBILE_SIDEBAR_PWA_EDGE_WIDTH = 56
 const MOBILE_SIDEBAR_GESTURE_SLOP = 8
@@ -180,6 +192,12 @@ const sidebarOpenGestureIntent = (
   return deltaX > 0 && deltaX > Math.abs(deltaY) * 1.2 ? "horizontal" : "cancel"
 }
 
+// Always mounted below, so this loads as soon as the shell has rendered. Its
+// field is then there to take focus inside the tap that opens search.
+const QuickSearch = lazy(() => import("@/components/QuickSearch"))
+const AgentActionModalHost = lazy(
+  () => import("@/components/agents/AgentActionModalHost")
+)
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
 )
@@ -206,6 +224,7 @@ interface ShellProps {
 }
 
 export default function Shell(props: ShellProps) {
+  onCleanup(markStudioShell())
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
@@ -259,6 +278,7 @@ export default function Shell(props: ShellProps) {
     typeof window !== "undefined" &&
     isMobileHomePath(window.location.pathname)
   const [sidebarOpen, setSidebarOpen] = createSignal(initialMobileHomeOpen)
+  const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [returningToAgents, setReturningToAgents] = createSignal(false)
   const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
     initialMobileHomeOpen
@@ -266,6 +286,25 @@ export default function Shell(props: ShellProps) {
   if (initialMobileHomeOpen) {
     markMobileHomeHistoryEntry()
   }
+  // The phone home covers the whole stage, so building the chat under it only
+  // delays the first screen. Mount the chat once home has painted its agents,
+  // or at once if anything uncovers the stage sooner. It then stays mounted.
+  const [chatMounted, setChatMounted] = createSignal(!initialMobileHomeOpen)
+  const chatShown = () => chatMounted() || !sidebarOpen() || sidebarDragging()
+  const mountChat = () => void setChatMounted(true)
+  createEffect(chatShown, (shown) => {
+    if (shown) {
+      mountChat()
+      return
+    }
+    // Home may be waiting on the network, or be showing something else.
+    const timer = setTimeout(mountChat, HIDDEN_CHAT_MOUNT_MS)
+    return () => clearTimeout(timer)
+  })
+  createEffect(
+    () => !chatShown() && mobileHomeListed(),
+    (listed) => (listed ? afterNextPaint(mountChat) : undefined)
+  )
   createEffect(
     () => !isDesktop() && sidebarOpen(),
     (open) => {
@@ -291,7 +330,6 @@ export default function Shell(props: ShellProps) {
     threadId: string
   } | null>(null)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
-  const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
   useChatAppsPrefsSync()
@@ -526,6 +564,36 @@ export default function Shell(props: ShellProps) {
     enabled: () => floating() && !nativeChat() && !chatYielded(),
   })
   const docked = () => stageWidth() >= 720 && !floating()
+  // Room given up on the right: the local browser, then the live computer.
+  const stageRightInset = () => {
+    const dock = computerDock()
+    return (
+      (showDockedLocalBrowser() && !fullBrowser() ? dockedBrowserWidth() : 0) +
+      (dock?.side === "right" ? dock.size : 0)
+    )
+  }
+  // Notifications share the docked column on desktop, at the same width.
+  createEffect(
+    () =>
+      isDesktop() && docked()
+        ? {
+            available: stageWidth(),
+            width: panelWidth(),
+            resize: (width: number | undefined) => {
+              setPanelWidth(width)
+            },
+            besidePage: conversationSurface(),
+          }
+        : undefined,
+    (dock) => {
+      setNotificationsDock(dock)
+    }
+  )
+  onCleanup(() => setNotificationsDock(undefined))
+  const panelBesidePage = () =>
+    docked() &&
+    (rightSidebarOpen() ||
+      (isDesktop() && conversationSurface() && notificationsPopoverOpen()))
   createEffect(showDockedLocalBrowser, (open) => {
     if (!open) setBrowserFull(false)
   })
@@ -1138,17 +1206,24 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const openNewChat = (entry: "keyboard_shortcut" | "desktop_menu") => {
+    // One chat per agent under fold_threads (DITTO-2110).
+    if (threadsFolded()) return
+    // A new chat leaves Ditto's onboarding chat: navigation, held with it.
+    if (!chrome.shows("navigation")) return
+    track("threads", { action: "new_chat", entry })
+    shellSurfaces.openNewChat()
+  }
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
-    () => {
-      // One chat per agent under fold_threads (DITTO-2110).
-      if (threadsFolded()) return
-      // A new chat leaves Ditto's onboarding chat: navigation, held with it.
-      if (!chrome.shows("navigation")) return
-      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
-      shellSurfaces.openNewChat()
-    },
+    () => openNewChat("keyboard_shortcut"),
     { ignoreInputs: false }
+  )
+  onSettled(() =>
+    installDesktopCommandHandler({
+      openNewChat: () => openNewChat("desktop_menu"),
+      openSettings: shellSurfaces.openSettings,
+    })
   )
   const androidRenderingStability = useFeature(FLAG_ANDROID_RENDERING_STABILITY)
   createEffect(androidRenderingStability, (enabled) => {
@@ -1233,7 +1308,6 @@ export default function Shell(props: ShellProps) {
           },
         ]}
         style={{
-          "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           ...(desktopSidebarTrackWidth() === null
             ? {}
             : {
@@ -1395,6 +1469,7 @@ export default function Shell(props: ShellProps) {
             onLeaveCodeList={() => setReturningToAgents(true)}
             open={sidebarOpen()}
             instant={sidebarInstantOpen()}
+            dragOffset={sidebarDragOffset()}
             onClose={() => closeSidebar()}
           />
         </Show>
@@ -1405,17 +1480,22 @@ export default function Shell(props: ShellProps) {
           }}
           class="shell-stage"
           data-resized={panelWidth() ? "true" : undefined}
-          data-docked={docked() && rightSidebarOpen() ? "true" : undefined}
+          data-docked={panelBesidePage() ? "true" : undefined}
           data-floating={
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
           data-chat-yielded={chatYielded() ? "true" : undefined}
+          data-computer-dock={computerDock()?.side}
           style={{
-            "padding-right":
-              showDockedLocalBrowser() && !fullBrowser()
-                ? `${dockedBrowserWidth()}px`
+            "padding-right": stageRightInset()
+              ? `${stageRightInset()}px`
+              : undefined,
+            "--computer-dock-height":
+              computerDock()?.side === "top"
+                ? `${computerDock()?.size}px`
                 : undefined,
             "--details-size": panelWidth() ? `${panelWidth()}px` : undefined,
+            "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
@@ -1425,6 +1505,7 @@ export default function Shell(props: ShellProps) {
             available={stageWidth()}
             resizePanel={setPanelWidth}
             isDesktop={isDesktop()}
+            stageInert={sidebarMounted()}
             showSidebarTrigger={!isDesktop() && sidebarShown()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
@@ -1479,7 +1560,9 @@ export default function Shell(props: ShellProps) {
                 The per-surface boundaries inside ChatFeed still handle their
                 own regions first; this only catches what escapes them. */}
             <div class="shell-main-layer" inert={floating() && minimized()}>
-              <Loading fallback={<SurfaceSkeleton />}>{props.chatFeed}</Loading>
+              <Loading fallback={<SurfaceSkeleton />}>
+                <Show when={chatShown()}>{props.chatFeed}</Show>
+              </Loading>
             </div>
           </main>
           <Show when={showDockedLocalBrowser()}>
@@ -1516,6 +1599,11 @@ export default function Shell(props: ShellProps) {
       </Show>
       <Show when={moveAgentTarget()}>
         <MoveAgentModalHost />
+      </Show>
+      <Show when={agentActionTarget()}>
+        <Loading fallback={null}>
+          <AgentActionModalHost />
+        </Loading>
       </Show>
     </ShellNavigationContext>
   )
@@ -1564,6 +1652,7 @@ function ShellHeader(props: {
   available: number
   resizePanel: (width: number | undefined) => void
   isDesktop: boolean
+  stageInert: boolean
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
   quickSearchOpen: boolean
@@ -1579,7 +1668,17 @@ function ShellHeader(props: {
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const directory = useFilesDirectory()
   const shellNavigation = useShellNavigation()
-  const activeKgID = useActiveGraphKgID()
+  const graph = useActiveGraphState()
+  const activeKgID = createMemo(() =>
+    graph().ready ? graph().kgID : undefined
+  )
+  const chatSpace = createMemo(() => {
+    if (mainSurface() !== "chat" && mainSurface() !== "new-chat") return ""
+    const space = graph()
+    return space.status === "resolved"
+      ? t(msg("Space: {{name}}"), { name: space.label })
+      : ""
+  })
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   let agentMenuTrigger: HTMLButtonElement | undefined
@@ -1592,6 +1691,7 @@ function ShellHeader(props: {
   let contextTrigger: HTMLButtonElement | undefined
   let contextCloseTimer: ReturnType<typeof setTimeout> | undefined
   let contextReturnFocus: HTMLElement | null = null
+  let contextWasOpen = false
   const clearContextCloseTimer = () => {
     if (contextCloseTimer !== undefined) clearTimeout(contextCloseTimer)
     contextCloseTimer = undefined
@@ -1605,6 +1705,8 @@ function ShellHeader(props: {
   }
   createEffect(contextDrawerOpen, (open) => {
     clearContextCloseTimer()
+    const wasOpen = contextWasOpen
+    contextWasOpen = open
     if (open) {
       contextReturnFocus =
         document.activeElement instanceof HTMLElement
@@ -1624,11 +1726,15 @@ function ShellHeader(props: {
     } else {
       setRightSidebarFullscreen(false)
       setRightSidebarDirectPreview(false)
+      const previewOpener = takeDirectPreviewOpener()
+      // Only a drawer that was open has focus to give back. This also runs once
+      // at startup, where it would put a focus ring on the title.
       const hadFocus =
-        contextPanel?.contains(document.activeElement) ||
-        !document.activeElement ||
-        document.activeElement === document.body ||
-        document.activeElement === document.documentElement
+        wasOpen &&
+        (contextPanel?.contains(document.activeElement) ||
+          !document.activeElement ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement)
       queueMicrotask(() => {
         if (
           !hadFocus ||
@@ -1643,13 +1749,16 @@ function ShellHeader(props: {
         )
           return
         const target =
-          contextReturnFocus === contextTrigger && contextTrigger?.isConnected
-            ? contextTrigger
-            : compactAgentHeader() && agentMenuTrigger?.isConnected
-              ? agentMenuTrigger
-              : contextTrigger?.isConnected
-                ? contextTrigger
-                : contextReturnFocus
+          previewOpener && isFilePreviewReturnFocusAvailable(previewOpener)
+            ? previewOpener
+            : contextReturnFocus === contextTrigger &&
+                contextTrigger?.isConnected
+              ? contextTrigger
+              : compactAgentHeader() && agentMenuTrigger?.isConnected
+                ? agentMenuTrigger
+                : contextTrigger?.isConnected
+                  ? contextTrigger
+                  : contextReturnFocus
         if (target?.isConnected) target.focus({ preventScroll: true })
       })
       if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
@@ -1797,7 +1906,10 @@ function ShellHeader(props: {
         headerRef?.contains(target)
       )
         return
-      if (target.closest(OWNED_OVERLAY_SELECTOR)) return
+      if (
+        target.closest(`[data-clipboard-fallback], ${OWNED_OVERLAY_SELECTOR}`)
+      )
+        return
       closeContextDrawer()
     }
     document.addEventListener("pointerdown", outside)
@@ -2001,7 +2113,7 @@ function ShellHeader(props: {
     () => registerableKeyboardShortcut("search-this-chat"),
     () => openChatSearch(),
     () => ({
-      enabled: isThread() && chrome.shows("chat-tools"),
+      enabled: !props.stageInert && isThread() && chrome.shows("chat-tools"),
       ignoreInputs: false,
     })
   )
@@ -2039,9 +2151,9 @@ function ShellHeader(props: {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
-    // The memory list and graph live under /files but are what the Launcher
-    // calls Memory (DITTO-1789).
-    if (surface === "files" && filesMemoryView() !== "closed") return "Memory"
+    // The memory list and graph live under /files, but the Launcher and the
+    // page itself call them Memories (DITTO-1789, DITTO-4209).
+    if (surface === "files" && filesMemoryView() !== "closed") return "Memories"
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
@@ -2052,6 +2164,7 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
+        todos: "To-dos",
         // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
         archived: "Archive",
@@ -2127,7 +2240,9 @@ function ShellHeader(props: {
     headerSearchOpen()
       ? "search"
       : notificationsPopoverOpen()
-        ? "notifications"
+        ? props.docked && props.isDesktop
+          ? "notifications-docked"
+          : "notifications"
         : contextDrawerOpen()
           ? "context"
           : "idle"
@@ -2136,7 +2251,7 @@ function ShellHeader(props: {
     if (searchOpen) toggleNotificationsPopover(false)
   })
   // The agent name in the middle of the bar is the details button (Grok
-  // Bot's pattern): one control instead of a title plus an info icon.
+  // Bot's pattern). The info icon inside it says that it opens something.
   const detailsFromTitle = () => isThread() && chrome.shows("chat-tools")
   const toggleDetails = (
     event: MouseEvent & { currentTarget: HTMLElement }
@@ -2181,6 +2296,16 @@ function ShellHeader(props: {
     }
   })
 
+  const titleText = () => (
+    <span class="studio-header-title">
+      {headerTitle()}
+      <Show when={chatSpace()}>
+        <span class="chat-space-label" title={chatSpace()}>
+          {chatSpace()}
+        </span>
+      </Show>
+    </span>
+  )
   const titleLogo = () => (
     <Show when={isThread() || localHeaderSession()}>
       <span class="studio-chat-logo" aria-hidden="true">
@@ -2367,7 +2492,13 @@ function ShellHeader(props: {
           </button>
         </Show>
         <div class="studio-breadcrumbs">
-          <h1 data-header-page-title>
+          {/* The role changes in place: swapping the element would remount the
+              details button and drop its focus. */}
+          <div
+            data-header-page-title
+            role={pageHasHeading() ? undefined : "heading"}
+            aria-level={pageHasHeading() ? undefined : 1}
+          >
             <Show
               when={detailsFromTitle()}
               fallback={
@@ -2377,7 +2508,7 @@ function ShellHeader(props: {
                     when={props.isDesktop && configurationSpace()}
                     fallback={
                       <>
-                        <span class="studio-header-title">{headerTitle()}</span>
+                        {titleText()}
                         <Show
                           when={
                             localHeaderSession() &&
@@ -2407,7 +2538,9 @@ function ShellHeader(props: {
                 aria-label={
                   headerTitle()
                     ? t(msg("{{title}}, chat details"), {
-                        title: headerTitle(),
+                        title: [headerTitle(), chatSpace()]
+                          .filter(Boolean)
+                          .join(", "),
                       })
                     : t(msg("Chat details"))
                 }
@@ -2417,7 +2550,7 @@ function ShellHeader(props: {
                 onClick={toggleDetails}
               >
                 {titleLogo()}
-                <span class="studio-header-title">{headerTitle()}</span>
+                {titleText()}
                 <Show
                   when={
                     localHeaderSession() &&
@@ -2428,9 +2561,10 @@ function ShellHeader(props: {
                 >
                   <span class="ditto-local-badge">Local</span>
                 </Show>
+                <Info class="header-title-info" size={15} aria-hidden="true" />
               </button>
             </Show>
-          </h1>
+          </div>
         </div>
       </div>
       <Show when={props.isDesktop} fallback={trailingControls()}>
@@ -2448,10 +2582,18 @@ function ShellHeader(props: {
           data-presentation={
             props.docked || props.isDesktop ? "side" : "drawer"
           }
+          // Outlives the stage's own data-docked, so the panel leaves from
+          // the place it was docked in.
+          data-docked={props.docked ? "true" : undefined}
           data-file-preview={directory.previewTarget() ? "true" : undefined}
           data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"
-          aria-label="Chat details"
+          aria-label={
+            rightSidebarDirectPreview() &&
+            directory.previewTarget()?.inChatDetails
+              ? t(msg("File preview"))
+              : t(msg("Chat details"))
+          }
           tabindex="-1"
           data-active={contextDrawerOpen() ? "true" : "false"}
           inert={!contextDrawerOpen()}
@@ -2466,6 +2608,7 @@ function ShellHeader(props: {
           >
             <Show when={props.docked}>
               <PanelDivider
+                label={t(msg("Resize chat details"))}
                 available={props.available}
                 resize={props.resizePanel}
               />
@@ -2474,44 +2617,48 @@ function ShellHeader(props: {
           </Loading>
         </section>
       </Show>
-      <Loading
-        fallback={
-          <Show when={headerSearchOpen()}>
-            <div class="quick-search is-header" aria-busy="true">
-              <div class="quick-search-panel">
-                <div class="quick-search-header">
-                  <label class="search-field quick-search-field">
-                    <BrandIcon name="search" />
-                    <input
-                      disabled
-                      aria-label="Loading search"
-                      placeholder="Search Ditto…"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    class="icon-action quick-search-close"
-                    aria-label="Close search"
-                    onClick={props.onDismissQuickSearch}
-                  >
-                    <BrandIcon name="close" />
-                  </button>
+      <OptionalLazyBoundary name="QuickSearch">
+        <Loading
+          fallback={
+            <Show when={headerSearchOpen()}>
+              <div class="quick-search is-header" aria-busy="true">
+                <div class="quick-search-panel">
+                  <div class="quick-search-header">
+                    <label class="search-field quick-search-field">
+                      <BrandIcon name="search" />
+                      <input
+                        disabled
+                        aria-label="Loading search"
+                        placeholder="Search Ditto…"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="icon-action quick-search-close"
+                      aria-label="Close search"
+                      onClick={props.onDismissQuickSearch}
+                    >
+                      <BrandIcon name="close" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </Show>
-        }
-      >
-        <QuickSearch
-          presentation="header"
-          isOpen={headerSearchOpen()}
-          sections={props.quickSearchChatsOnly ? ["agents"] : undefined}
-          showAgentsWhenEmpty={props.quickSearchChatsOnly}
-          placeholder={props.quickSearchChatsOnly ? "Search chats…" : undefined}
-          onClose={props.onCloseQuickSearch}
-          onDismiss={props.onDismissQuickSearch}
-        />
-      </Loading>
+            </Show>
+          }
+        >
+          <QuickSearch
+            presentation="header"
+            isOpen={headerSearchOpen()}
+            sections={props.quickSearchChatsOnly ? ["agents"] : undefined}
+            showAgentsWhenEmpty={props.quickSearchChatsOnly}
+            placeholder={
+              props.quickSearchChatsOnly ? "Search chats…" : undefined
+            }
+            onClose={props.onCloseQuickSearch}
+            onDismiss={props.onDismissQuickSearch}
+          />
+        </Loading>
+      </OptionalLazyBoundary>
     </header>
   )
 }
@@ -2521,6 +2668,7 @@ function MobileSidebar(props: {
   onClose: () => void
   open: boolean
   instant?: boolean
+  dragOffset: number
 }) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined
@@ -2553,10 +2701,13 @@ function MobileSidebar(props: {
         role="dialog"
         aria-modal="true"
         data-modal-root="true"
-        data-modal-z-index="120"
+        // The lowest layer: dialogs number themselves from 1, and any dialog
+        // opened from here takes Escape and Tab first.
+        data-modal-z-index="0"
         data-sidebar-state="app-menu"
         aria-label={t(msg("App menu"))}
         tabindex="-1"
+        style={{ "--app-mobile-sidebar-drag-offset": `${props.dragOffset}px` }}
       >
         <MobileAppMenu
           returningToAgents={props.returningToAgents}
@@ -2565,59 +2716,5 @@ function MobileSidebar(props: {
         />
       </div>
     </div>
-  )
-}
-
-function PanelDivider(props: {
-  available: number
-  resize: (width: number | undefined) => void
-}) {
-  const t = useT()
-  const max = () => props.available - 380
-  const resize = (width: number) =>
-    props.resize(Math.round(Math.max(320, Math.min(max(), width))))
-  let start = 0
-  const [size, setSize] = createSignal(320)
-  let handle: HTMLDivElement | undefined
-  onSettled(() => {
-    if (!handle?.parentElement || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver((entries) => {
-      if (entries[0]) setSize(Math.round(entries[0].contentRect.width))
-    })
-    observer.observe(handle.parentElement)
-    return () => observer.disconnect()
-  })
-  return (
-    <div
-      ref={(el) => {
-        handle = el
-      }}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t(msg("Resize chat details"))}
-      aria-valuemin={320}
-      aria-valuemax={max()}
-      aria-valuenow={size()}
-      tabindex={0}
-      class="details-divider"
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        start = event.clientX + size()
-      }}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          resize(start - event.clientX)
-      }}
-      onDblClick={() => props.resize(undefined)}
-      onKeyDown={(event) => {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault()
-          resize(size() + (event.key === "ArrowLeft" ? 24 : -24))
-        }
-        if (event.key === "Home") resize(320)
-        if (event.key === "End") resize(max())
-      }}
-    />
   )
 }

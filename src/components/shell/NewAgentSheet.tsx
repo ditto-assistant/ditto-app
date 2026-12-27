@@ -23,9 +23,11 @@ import { useCreateChatAgent } from "@/hooks/useChatAgents"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
+import { isRequestTimeout } from "@/lib/requestDeadline"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -86,6 +88,10 @@ export default function NewAgentSheet(props: {
   let panelRef: HTMLDivElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let nameRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let searchRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let noteRef: HTMLInputElement | undefined
 
   const seedItems = createMemo<ThoughtTrainSeedItem[]>(() => [
     ...subjects(),
@@ -114,17 +120,39 @@ export default function NewAgentSheet(props: {
     return () => clearTimeout(id)
   })
 
-  const addSubject = (id: string, label: string): void => {
-    if (subjects().some((item) => item.referenceId === id)) return
-    setSubjects((prev) => [
-      ...prev,
-      { type: "subject", referenceId: id, label },
-    ])
+  // A chip's Remove button leaves with its chip, so hand focus to the matching
+  // suggestion, or to the search field when it isn't listed.
+  const moveFocusFromRemovedChip = (
+    event: MouseEvent,
+    referenceId: string
+  ): void => {
+    const suggestions = panelRef?.querySelectorAll<HTMLElement>(
+      "[data-suggestion-id]"
+    )
+    moveFocusFromPressed(event, {
+      control: Array.from(suggestions ?? []).find(
+        (el) => el.dataset.suggestionId === referenceId
+      ),
+      field: searchRef,
+    })
   }
 
-  const addMemory = (id: string, label: string): void => {
-    if (memories().some((item) => item.referenceId === id)) return
-    setMemories((prev) => [...prev, { type: "memory", referenceId: id, label }])
+  // Suggestions are toggles: pressing one again takes it back out, and the
+  // pressed button stays enabled so it keeps keyboard focus.
+  const toggleSubject = (id: string, label: string): void => {
+    setSubjects((prev) =>
+      prev.some((item) => item.referenceId === id)
+        ? prev.filter((item) => item.referenceId !== id)
+        : [...prev, { type: "subject", referenceId: id, label }]
+    )
+  }
+
+  const toggleMemory = (id: string, label: string): void => {
+    setMemories((prev) =>
+      prev.some((item) => item.referenceId === id)
+        ? prev.filter((item) => item.referenceId !== id)
+        : [...prev, { type: "memory", referenceId: id, label }]
+    )
   }
 
   const addNote = (): void => {
@@ -161,8 +189,8 @@ export default function NewAgentSheet(props: {
     }
     const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
+    const name = title().trim() || t(msg("New Ditto"))
     try {
-      const name = title().trim() || t(msg("New Ditto"))
       const pickedAvatar =
         avatarColor() || avatarShape()
           ? { color: effectiveColor(), shape: effectiveShape() }
@@ -206,7 +234,20 @@ export default function NewAgentSheet(props: {
       surfaces.openThread(session.id)
       props.onClose()
       props.onCreated?.()
-    } catch {
+    } catch (error) {
+      if (isRequestTimeout(error)) {
+        // It may exist already; creating it again could make two.
+        toast.error(
+          t(
+            msg(
+              "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
+            ),
+            { name }
+          ),
+          { duration: 12_000 }
+        )
+        return
+      }
       toast.error(t(msg("Failed to create Ditto")))
     } finally {
       setIsSaving(false)
@@ -325,11 +366,12 @@ export default function NewAgentSheet(props: {
                         <span>{item.label}</span>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(event) => {
+                            moveFocusFromRemovedChip(event, item.referenceId)
                             setSubjects((prev) =>
                               prev.filter((_, i) => i !== index())
                             )
-                          }
+                          }}
                           aria-label={`Remove subject ${item.label}`}
                         >
                           <BrandIcon name="close" />
@@ -344,11 +386,12 @@ export default function NewAgentSheet(props: {
                         <span>{item.label}</span>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(event) => {
+                            moveFocusFromRemovedChip(event, item.referenceId)
                             setMemories((prev) =>
                               prev.filter((_, i) => i !== index())
                             )
-                          }
+                          }}
                           aria-label={`Remove memory ${item.label}`}
                         >
                           <BrandIcon name="close" />
@@ -363,11 +406,12 @@ export default function NewAgentSheet(props: {
                         <span>{item.label}</span>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(event) => {
+                            moveFocusFromPressed(event, { field: noteRef })
                             setNotes((prev) =>
                               prev.filter((_, i) => i !== index())
                             )
-                          }
+                          }}
                           aria-label={`Remove note ${item.label}`}
                         >
                           <BrandIcon name="close" />
@@ -381,6 +425,7 @@ export default function NewAgentSheet(props: {
               <div class="agent-search">
                 <BrandIcon name="search" />
                 <input
+                  ref={searchRef}
                   type="search"
                   value={searchTerm()}
                   placeholder={t(msg("Search subjects or memories"))}
@@ -406,11 +451,16 @@ export default function NewAgentSheet(props: {
                         <button
                           type="button"
                           class="agent-option"
-                          disabled={subjects().some(
-                            (item) => item.referenceId === subject.id
-                          )}
+                          aria-pressed={
+                            subjects().some(
+                              (item) => item.referenceId === subject.id
+                            )
+                              ? "true"
+                              : "false"
+                          }
+                          data-suggestion-id={subject.id}
                           onClick={() =>
-                            addSubject(subject.id, subject.subjectText)
+                            toggleSubject(subject.id, subject.subjectText)
                           }
                         >
                           <BrandIcon name="subject" />
@@ -445,11 +495,16 @@ export default function NewAgentSheet(props: {
                             <button
                               type="button"
                               class="agent-option"
-                              disabled={subjects().some(
-                                (item) => item.referenceId === subject.id
-                              )}
+                              aria-pressed={
+                                subjects().some(
+                                  (item) => item.referenceId === subject.id
+                                )
+                                  ? "true"
+                                  : "false"
+                              }
+                              data-suggestion-id={subject.id}
                               onClick={() =>
-                                addSubject(subject.id, subject.subjectText)
+                                toggleSubject(subject.id, subject.subjectText)
                               }
                             >
                               <BrandIcon name="subject" />
@@ -467,11 +522,16 @@ export default function NewAgentSheet(props: {
                             <button
                               type="button"
                               class="agent-option"
-                              disabled={memories().some(
-                                (item) => item.referenceId === memory.id
-                              )}
+                              aria-pressed={
+                                memories().some(
+                                  (item) => item.referenceId === memory.id
+                                )
+                                  ? "true"
+                                  : "false"
+                              }
+                              data-suggestion-id={memory.id}
                               onClick={() =>
-                                addMemory(memory.id, memoryLabel(memory.id))
+                                toggleMemory(memory.id, memoryLabel(memory.id))
                               }
                             >
                               <BrandIcon name="graph" />
@@ -487,6 +547,7 @@ export default function NewAgentSheet(props: {
 
               <div class="agent-note">
                 <input
+                  ref={noteRef}
                   type="text"
                   value={noteText()}
                   placeholder={t(msg("Add a note…"))}
@@ -500,7 +561,11 @@ export default function NewAgentSheet(props: {
                 />
                 <button
                   type="button"
-                  onClick={addNote}
+                  onClick={(event) => {
+                    // Adding clears the note, which disables this button.
+                    moveFocusFromPressed(event, { field: noteRef })
+                    addNote()
+                  }}
                   disabled={!noteText().trim()}
                 >
                   Add

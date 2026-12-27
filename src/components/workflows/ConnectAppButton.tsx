@@ -11,7 +11,10 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { queryData } from "@/lib/queryData"
-import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import {
+  markComposioAuthorizationReturned,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -119,11 +122,18 @@ export const ConnectAppButton: Component<{
   )
 
   const connectComposio = (slug: string) => {
+    const uid = user()?.uid
     let mintedConnectionId = ""
     // Open the popup inside the click so the browser allows it, then point it
     // at the provider once the backend returns the authorization URL.
     const popup = openComposioConnectPopup(slug, {
       closeButtonText: t(msg("Cancel")),
+      // The packaged desktop and native windows catch Ditto's callback without
+      // loading it here, so no storage event says this attempt came back.
+      onReturn: (reason) => {
+        if (reason === "callback" && uid)
+          markComposioAuthorizationReturned(uid, mintedConnectionId)
+      },
       ...(desktopSystemBrowserOAuth()
         ? {
             useDesktopSystemBrowser: true,

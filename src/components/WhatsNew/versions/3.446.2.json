@@ -1,0 +1,84 @@
+{
+  "sections": [
+    {
+      "title": "Make keyboard shortcuts your own",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use your recorded shortcuts",
+          "description": "Keyboard shortcuts you record now work in the web and desktop apps. A shortcut you assign to Settings also replaces the default desktop menu shortcut."
+        }
+      ]
+    },
+    {
+      "title": "Work with files more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Download images from chat on desktop",
+          "description": "You can now download images shown inline in chat."
+        },
+        {
+          "type": "improved",
+          "title": "Save workbooks and find text with the keyboard",
+          "description": "Save workbook changes more reliably, and use keyboard commands to save a workbook or find text in a document."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep escaped text intact in PDF exports",
+          "description": "PDF exports now preserve text such as “&lt;b&gt;” instead of removing it as markup, and avoid decoding escaped text more than once."
+        }
+      ]
+    },
+    {
+      "title": "Keep chats and agents on track",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your message when you’re offline",
+          "description": "If you try to send a message without a connection, it stays in the composer instead of appearing as if a reply is underway."
+        },
+        {
+          "type": "improved",
+          "title": "Name an agent before creating it",
+          "description": "Ditto asks for a name before creating an agent, so an unnamed draft won’t appear in your sidebar."
+        },
+        {
+          "type": "fixed",
+          "title": "Refresh the Archive when agents change",
+          "description": "Deleted or restored agents now disappear from the Archive list right away."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your voice preview while searching settings",
+          "description": "A voice preview now continues if a settings refresh briefly returns no voices while you’re searching."
+        }
+      ]
+    },
+    {
+      "title": "Get clearer help with device features",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find microphone settings on desktop",
+          "description": "If Ditto can’t access your microphone, its recovery guidance now points you to your system settings, including during live dictation."
+        },
+        {
+          "type": "fixed",
+          "title": "Open chat image previews with the keyboard",
+          "description": "When Ditto’s updated image viewer is available on Android, images follow the same keyboard tab order as the rest of the chat."
+        }
+      ]
+    },
+    {
+      "title": "Protect sensitive information",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clear passphrases and recovery codes after use",
+          "description": "Ditto now forgets passphrases and recovery codes when the request that needed them is finished."
+        }
+      ]
+    }
+  ]
+}

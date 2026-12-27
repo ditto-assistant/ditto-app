@@ -85,10 +85,25 @@ for (const requiredEntry of [
   "/desktop/runtime/updater.cjs",
   "/desktop/runtime/update-config.yml",
   "/public/icons/desktop/icon.ico",
+  "/node_modules/@heyditto/cli/package.json",
+  "/node_modules/@lydell/node-pty/index.js",
 ]) {
   assert.ok(
     asarEntries.has(requiredEntry),
     `Expected ${requiredEntry} in app.asar`
+  )
+}
+
+for (const unpackedRel of [
+  "node_modules/@heyditto/cli/dist/cli.js",
+  "node_modules/@heyditto/cli/dist/remote/hook.js",
+  "node_modules/@lydell/node-pty/index.js",
+  `node_modules/@lydell/node-pty-win32-${arch}/package.json`,
+]) {
+  const unpackedPath = join(resourcesDir, "app.asar.unpacked", unpackedRel)
+  assert.ok(
+    existsSync(unpackedPath),
+    `Expected unpacked runtime file: ${unpackedPath}`
   )
 }
 

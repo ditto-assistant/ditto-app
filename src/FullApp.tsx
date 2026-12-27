@@ -24,7 +24,6 @@ import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
@@ -59,15 +58,12 @@ import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
@@ -98,6 +94,9 @@ const XLocalChatAccountsController = lazy(
 )
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
+)
+const DesktopMacComputeController = lazy(
+  () => import("@/desktop/DesktopMacComputeController")
 )
 const MobileEgressController = lazy(
   () => import("@/mobile/MobileEgressController")
@@ -155,7 +154,6 @@ const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const AccountExportDownload = lazy(
   () => import("@/screens/AccountExportDownload")
 )
-const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -224,6 +222,27 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
+/** Holds the frame of the editors and the subject viewer while they load. */
+const EditorSkeletonModal = (props: {
+  id: (typeof ModalId)["newThread" | "newAgent" | "subjectViewer"]
+  size?: { width: number; height: number }
+}) => {
+  const t = useT()
+  return (
+    <Modal
+      id={props.id}
+      title={t(msg("Loading…"))}
+      initialSize={props.size ?? { width: 660, height: 720 }}
+    >
+      <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="h-24 w-full animate-skeleton-pulse rounded bg-muted/45" />
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -241,7 +260,20 @@ const modalRegistry: ModalRegistry = {
     component: () => <MemoryNodeModal />,
   },
   [ModalId.subjectViewer]: {
-    component: () => <SubjectModal />,
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/SubjectModal")}
+        fallback={
+          <EditorSkeletonModal
+            id={ModalId.subjectViewer}
+            size={{ width: 540, height: 620 }}
+          />
+        }
+        cacheKey="subject-modal"
+      >
+        {(SubjectModal) => <SubjectModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.personalityAssessments]: {
     component: () => (
@@ -267,13 +299,37 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/threads/NewThreadModal").then((module) => ({
+            default: module.NewThreadModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newThread} />}
+        cacheKey="new-thread-modal"
+      >
+        {(NewThreadModal) => <NewThreadModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
   [ModalId.newAgent]: {
-    component: () => <NewAgentModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/agent-tasks/NewAgentModal").then((module) => ({
+            default: module.NewAgentModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newAgent} />}
+        cacheKey="new-agent-modal"
+      >
+        {(NewAgentModal) => <NewAgentModal />}
+      </LazyShow>
+    ),
   },
 }
 
@@ -335,7 +391,7 @@ const FullAppRouter = createRouter({
                                     toggling modes never remounts the card. */
 
         {
-          path: ["/login", "/signup"],
+          path: ["/login", "/signup", "/auth/openai/callback"],
           component: () => (
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
@@ -669,25 +725,6 @@ const FullAppRouter = createRouter({
         },
 
         {
-          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here. A standalone page outside the app shell's onboarding
-          // gate, so it asks for the Terms itself before anything can be
-          // added (DITTO-2776).
-          path: "/todos",
-          component: () => (
-            <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <ConsentGate>
-                  <Layout class="device-auth-layout">
-                    <Todos />
-                  </Layout>
-                </ConsentGate>
-              </AuthenticatedRoute>
-            </Loading>
-          ),
-        },
-
-        {
           path: "/kg/claim/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -828,123 +865,127 @@ const FullApp = () => {
                     <ComposeProvider>
                       <ReadAloudProvider>
                         <MemoryNodeViewerProvider>
-                          <ModalProvider registry={modalRegistry}>
-                            <BookmarkProvider>
-                              <SimulatorSnapshotController />
-                              <DesktopCommandController />
-                              <WakeWordController />
-                              <PlayInstallReferrerConsent />
-                              <Show
-                                when={
-                                  window.dittoDesktop?.capabilities
-                                    ?.omnisynthRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopMusicController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.capabilities
-                                    ?.obsidianRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopObsidianController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.computerLive}>
-                                <Loading fallback={null}>
-                                  <DesktopComputerController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.xLocalAuth}>
-                                <Loading fallback={null}>
-                                  <XLocalChatAccountsController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={window.dittoDesktop?.egressTunnel?.link}
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopEgressController />
-                                </Loading>
-                              </Show>
+                          <ModalProvider
+                            registry={modalRegistry}
+                            contentProvider={BookmarkProvider}
+                          >
+                            <SimulatorSnapshotController />
+                            <WakeWordController />
+                            <PlayInstallReferrerConsent />
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities
+                                  ?.omnisynthRelayLink
+                              }
+                            >
                               <Loading fallback={null}>
-                                <MobileEgressController />
+                                <DesktopMusicController />
                               </Loading>
-                              <Show
-                                when={window.dittoDesktop?.computerRelay?.link}
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopComputerRelayController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.channels
-                                    ?.channelRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopChannelRelayController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.securityKeyBridge?.link
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopSecurityKeyController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.instagramWrite
-                                    ?.setFeatureEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopInstagramSchedulerController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.identity
-                                    ?.setSessionPersistenceEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopSessionPersistenceController />
-                                </Loading>
-                              </Show>
-                              <Show
-                                when={
-                                  window.dittoDesktop?.channels
-                                    ?.connectorGrantsSetEnabled
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopMachineConnectorsController />
-                                </Loading>
-                              </Show>
-                              <NativeNotificationsController />
-                              <AutoUpdateResumeGuard />
-                              <AwayDigestController />
-                              <WebPushNotificationsController />
-                              <TimezoneSync />
-                              <ProfileNameSync />
-                              <BrowserEnvironmentSync />
-                              <TermsSendHoldSync />
-                              <ReferralClaimSync />
-                              <MemoryLinkHandler />
-                              <ComposeModal />
-                              <FullAppRouter />
-                              <FeedbackCommentModalHost />
-                              <MCPOAuthPasteHost />
-                            </BookmarkProvider>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities
+                                  ?.obsidianRelayLink
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopObsidianController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.computerLive}>
+                              <Loading fallback={null}>
+                                <DesktopComputerController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.xLocalAuth}>
+                              <Loading fallback={null}>
+                                <XLocalChatAccountsController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={window.dittoDesktop?.egressTunnel?.link}
+                            >
+                              <Loading fallback={null}>
+                                <DesktopEgressController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.macRunner}>
+                              <Loading fallback={null}>
+                                <DesktopMacComputeController />
+                              </Loading>
+                            </Show>
+                            <Loading fallback={null}>
+                              <MobileEgressController />
+                            </Loading>
+                            <Show
+                              when={window.dittoDesktop?.computerRelay?.link}
+                            >
+                              <Loading fallback={null}>
+                                <DesktopComputerRelayController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.channels?.channelRelayLink
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopChannelRelayController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.securityKeyBridge?.link
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopSecurityKeyController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.instagramWrite
+                                  ?.setFeatureEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopInstagramSchedulerController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.identity
+                                  ?.setSessionPersistenceEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopSessionPersistenceController />
+                              </Loading>
+                            </Show>
+                            <Show
+                              when={
+                                window.dittoDesktop?.channels
+                                  ?.connectorGrantsSetEnabled
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopMachineConnectorsController />
+                              </Loading>
+                            </Show>
+                            <NativeNotificationsController />
+                            <AutoUpdateResumeGuard />
+                            <AwayDigestController />
+                            <WebPushNotificationsController />
+                            <TimezoneSync />
+                            <ProfileNameSync />
+                            <BrowserEnvironmentSync />
+                            <TermsSendHoldSync />
+                            <ReferralClaimSync />
+                            <MemoryLinkHandler />
+                            <ComposeModal />
+                            <FullAppRouter />
+                            <FeedbackCommentModalHost />
+                            <MCPOAuthPasteHost />
                           </ModalProvider>
                         </MemoryNodeViewerProvider>
                       </ReadAloudProvider>
@@ -1006,11 +1047,5 @@ function SimulatorSnapshotController() {
 
   onSettled(() => installSimulatorHooks(threads, queryClient, owner))
 
-  return null
-}
-
-function DesktopCommandController() {
-  const { setActiveThreadId } = useThreads()
-  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

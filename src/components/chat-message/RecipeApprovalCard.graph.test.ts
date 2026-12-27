@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { parseRecipeApprovalProposal } from "./RecipeApprovalCard"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 /**
  * The in-chat proposal card used to declare its own reduced spec schema

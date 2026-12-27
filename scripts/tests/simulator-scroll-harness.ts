@@ -427,7 +427,7 @@ async function verifyHeaderSearchPreservesReading(
     for (const closeWith of ["Escape", "Close search"] as const) {
       await openSearch()
       const search = header.locator(".quick-search.is-header")
-      const input = search.getByRole("textbox", {
+      const input = search.getByRole("combobox", {
         name: "Search Ditto",
         exact: true,
       })
@@ -936,7 +936,12 @@ async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
     const pairRect = pair.getBoundingClientRect()
     const rowRect = row.getBoundingClientRect()
     return {
-      promptTop: rowRect.top - viewRect.top,
+      // From the top of the readable area: a clear header covers the strip
+      // the feed declares as its scroll padding.
+      promptTop:
+        rowRect.top -
+        viewRect.top -
+        (parseFloat(getComputedStyle(scrollView).scrollPaddingTop) || 0),
       turnTop: pairRect.top - viewRect.top,
       turnHeight: pairRect.height,
       turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
@@ -3492,9 +3497,6 @@ async function main() {
               const stage = header.closest(".shell-stage")!
               const stageBox = stage.getBoundingClientRect()
               const edge = getComputedStyle(stage, "::before")
-              const shell = stage.closest(".product-shell")!
-              const shellStyle = getComputedStyle(shell)
-              const outerCorner = getComputedStyle(shell, "::after")
               const composerLayer = field.closest(
                 ".primary-compose-shell, .chat-compose-boundary"
               )
@@ -3558,20 +3560,9 @@ async function main() {
                 opaqueCover:
                   headerStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
-                outerCorner: {
-                  radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--app-shell-corner-radius")
-                  ),
-                  sidebarRadius: Number.parseFloat(
-                    getComputedStyle(sidebar).borderBottomRightRadius
-                  ),
-                  width: Number.parseFloat(outerCorner.width),
-                  height: Number.parseFloat(outerCorner.height),
-                  gridColumnStart: outerCorner.gridColumnStart,
-                  gridColumnEnd: outerCorner.gridColumnEnd,
-                  right: Number.parseFloat(outerCorner.right),
-                  bottom: Number.parseFloat(outerCorner.bottom),
-                },
+                sidebarCornerRadius: Number.parseFloat(
+                  getComputedStyle(sidebar).borderBottomRightRadius
+                ),
                 edge: {
                   position: edge.position,
                   left: Number.parseFloat(edge.left),
@@ -3703,24 +3694,14 @@ async function main() {
                 original.toggle.y + original.toggle.height / 2
               )
             const edge = original.edge
-            const corner = original.outerCorner
-            const cornerExtent = corner.radius + 1
             if (
-              !Number.isFinite(corner.radius) ||
-              corner.radius <= 0 ||
-              corner.sidebarRadius !== corner.radius ||
-              corner.width !== cornerExtent ||
-              corner.height !== cornerExtent ||
-              corner.gridColumnStart !== "1" ||
-              corner.gridColumnEnd !== "2" ||
-              corner.right !== -1 ||
-              corner.bottom !== 0 ||
+              original.sidebarCornerRadius !== 0 ||
               edge.position !== "absolute" ||
               edge.left !== 0 ||
               edge.top !== 0 ||
-              edge.bottom !== cornerExtent ||
+              edge.bottom !== 0 ||
               edge.width !== 1 ||
-              Math.abs(edge.height + cornerExtent - edge.stageHeight) > 1 ||
+              Math.abs(edge.height - edge.stageHeight) > 1 ||
               edge.color === "rgba(0, 0, 0, 0)" ||
               !edge.matchesHeaderStroke ||
               edge.composerZIndex === null ||
@@ -3730,7 +3711,7 @@ async function main() {
               edge.pointerEvents !== "none"
             )
               throw new Error(
-                `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
+                `desktop stage edge does not run straight to the bottom: ${JSON.stringify({ edge, corner: original.sidebarCornerRadius })}`
               )
             await toggleAtSamePosition()
             await expand.waitFor({ state: "visible" })
@@ -4180,7 +4161,7 @@ async function main() {
       },
       {
         // The organize menu is gone (DITTO-1753). The panel header's
-        // launcher is the chat pane's one menu: it opens over an open chat
+        // launcher opens its tools inside the pane, beside an open chat
         // without replacing it, Escape returns focus to it, and an item
         // navigates (Archive here) while the chat shell stays mounted.
         id: "v2-desktop-chats-sidebar-menu",
@@ -4200,21 +4181,22 @@ async function main() {
             .getByRole("button", { name: /^Tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
+          const tools = sidebar.getByRole("group", { name: "Tools" })
           const items = ["Library", "Archive"]
           for (const name of items)
-            await page
-              .getByRole("menuitem", { name, exact: true })
+            await tools
+              .getByRole("button", { name, exact: true })
               .waitFor({ state: "visible" })
           // Customize is a part of Settings, not a launcher place (DITTO-2472).
           if (
-            await page
-              .getByRole("menuitem", { name: "Customize", exact: true })
+            await tools
+              .getByRole("button", { name: "Customize", exact: true })
               .count()
           )
             throw new Error("The launcher still offers Customize")
           await page.keyboard.press("Escape")
-          await page
-            .getByRole("menuitem", { name: "Library", exact: true })
+          await tools
+            .getByRole("button", { name: "Library", exact: true })
             .waitFor({ state: "detached" })
           if (
             !(await trigger.evaluate((node) => node === document.activeElement))
@@ -4227,8 +4209,8 @@ async function main() {
           )
             throw new Error("Opening the launcher changed the open chat")
           await trigger.click()
-          await page
-            .getByRole("menuitem", { name: "Archive", exact: true })
+          await tools
+            .getByRole("button", { name: "Archive", exact: true })
             .click()
           await page
             .locator('[data-main-surface="archived"]')
@@ -8836,7 +8818,7 @@ async function main() {
               .click()
             await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
             const search = header.locator(".quick-search.is-header")
-            const input = search.getByRole("textbox", {
+            const input = search.getByRole("combobox", {
               name: "Search Ditto",
               exact: true,
             })
@@ -8901,78 +8883,35 @@ async function main() {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const beforeHeaderDrawer = await readScroll(page)
 
-          // Notifications is the drawer that still hangs from the bar: the bar
-          // turns back into the sheet while it is open.
+          // Notifications open as the same full-height column as Chat details,
+          // and the chat makes room beside it.
           await page.locator(".shell-header .card-indicator-toggle").click()
           await page
-            .locator('.shell-header[data-header-drawer-layout="notifications"]')
+            .locator(
+              '.shell-header[data-header-drawer-layout="notifications-docked"]'
+            )
             .waitFor({ state: "attached", timeout: 15_000 })
-          // Notifications render in the top-drawer layer, not inside the bar.
           await page
             .locator('.header-notifications-drawer[data-active="true"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
+            const main = document.querySelector("#main-content")
+            const panel = document.querySelector(".header-notifications-drawer")
+            if (!main || !panel) return false
+            const mainBox = main.getBoundingClientRect()
+            const panelBox = panel.getBoundingClientRect()
+            return (
+              Math.abs(mainBox.right - panelBox.left) <= 1 &&
+              Math.abs(panelBox.right - innerWidth) <= 1 &&
+              panelBox.top === 0 &&
+              Math.abs(panelBox.bottom - innerHeight) <= 1
             )
-            if (!header || !drawer) return false
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
           })
-
-          const headerMetrics = await page.evaluate(() => {
-            const header = document.querySelector(".shell-header")
-            const drawer = document.querySelector(
-              ".header-notifications-drawer"
-            )
-            if (!header || !drawer) {
-              throw new Error("header notifications drawer is incomplete")
-            }
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = drawer.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const drawerStyle = getComputedStyle(drawer)
-            return {
-              headerWidth: headerBox.width,
-              drawerWidth: drawerBox.width,
-              seamOverlap: headerBox.bottom - drawerBox.top,
-              drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
-              sameBackground:
-                headerStyle.backgroundColor === drawerStyle.backgroundColor,
-              headerDrawerLayout: header.getAttribute(
-                "data-header-drawer-layout"
-              ),
-            }
-          })
-
-          if (
-            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 2
-          ) {
-            throw new Error(
-              `notifications drawer does not match the header width: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (
-            Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
-            headerMetrics.drawerTopBorder !== 0
-          ) {
-            throw new Error(
-              `notifications drawer is not attached to the header edge: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (!headerMetrics.sameBackground) {
-            throw new Error(
-              `notifications escaped the header sheet: ${JSON.stringify(headerMetrics)}`
-            )
-          }
-          if (headerMetrics.headerDrawerLayout !== "notifications") {
-            throw new Error("Notifications did not own the header")
-          }
 
           const duringHeaderDrawer = await readScroll(page)
-          assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
+          // Messages wrap again in the narrower chat, so the reader's place is
+          // the message they were on, not the scroll offset.
+          assertAnchorPreserved(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
             .locator('.shell-header[data-header-drawer-layout="idle"]')
@@ -9094,8 +9033,6 @@ async function main() {
           await textarea.fill("")
 
           return {
-            header: `${headerMetrics.headerWidth}×drawer ${headerMetrics.drawerWidth}`,
-            headerSeam: headerMetrics.seamOverlap,
             composer: `${composerMetrics.formWidth}×drawer ${composerMetrics.deckHeight}`,
             composerSeam: composerMetrics.seamOverlap,
             headerScrollDelta: Math.abs(
@@ -10194,6 +10131,52 @@ async function main() {
         },
       },
       {
+        // The newest turn arrives before the older ones. It must open where
+        // it will stay, not at the top of a feed that is about to fill.
+        id: "long-chat-opens-in-place",
+        run: async () => {
+          // History has to take a round trip for the turns to arrive apart.
+          const url = new URL(
+            process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+          )
+          url.search = "?simWire=1&simLatency=70"
+          await page.goto(url.href)
+          await page.waitForFunction(() => !!window.__dittoSimulator)
+          await page.waitForTimeout(1500)
+          const bottoms = await page.evaluate(
+            () =>
+              new Promise<number[]>((resolve) => {
+                const seen: number[] = []
+                const started = performance.now()
+                const sample = () => {
+                  const newest = [
+                    ...document.querySelectorAll(".message-pair"),
+                  ].findLast((turn) =>
+                    turn.textContent?.includes("Follow-up 40")
+                  )
+                  if (newest) {
+                    seen.push(Math.round(newest.getBoundingClientRect().bottom))
+                  }
+                  if (performance.now() - started < 3000) {
+                    requestAnimationFrame(sample)
+                  } else resolve(seen)
+                }
+                window.__dittoSimulator!.openThread("sim-history-long")
+                sample()
+              })
+          )
+          const settled = bottoms.at(-1)
+          if (settled === undefined) throw new Error("newest turn never drawn")
+          const furthest = Math.max(
+            ...bottoms.map((bottom) => Math.abs(bottom - settled))
+          )
+          if (furthest > 8) {
+            throw new Error(`newest turn moved ${furthest}px while opening`)
+          }
+          return { frames: bottoms.length, furthest }
+        },
+      },
+      {
         id: "automation-proposal-card-visible",
         run: async () => {
           await page.evaluate(() => {
@@ -10619,11 +10602,6 @@ async function main() {
               probe.mainContentAtError = document.getElementById("main-content")
             }
 
-            // Heal the endpoint so the retry succeeds.
-            window.__dittoSimulator!.clearEndpointOverrides()
-            localStorage.removeItem("ditto-simulator-endpoint-overrides")
-            sessionStorage.setItem("ditto-cold-load-healed", "1")
-
             return {
               hasProbe: !!probe,
               hasMainContent: !!probe?.mainContentAtError,
@@ -10651,10 +10629,29 @@ async function main() {
             )
           }
 
-          await page
+          const retry = page
             .locator("#main-content")
             .getByRole("button", { name: "Try Again" })
-            .click()
+          const originalRetry = await retry.elementHandle()
+          await retry.press("Enter")
+          await originalRetry.waitForElementState("hidden", { timeout: 45_000 })
+          await retry.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(600)
+          if (
+            !(await retry.evaluate(
+              (button) => button === document.activeElement
+            ))
+          ) {
+            throw new Error("Keyboard retry lost focus after another failure")
+          }
+
+          await page.evaluate(() => {
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+          })
+          await retry.press("Enter")
 
           await page.locator('[data-message-id="sim-main-1"]').waitFor({
             state: "attached",
@@ -10664,6 +10661,9 @@ async function main() {
           await page.waitForTimeout(600)
 
           const after = await page.evaluate(() => ({
+            mainFocused:
+              document.activeElement ===
+              document.getElementById("main-content"),
             sameMainContentElement:
               window.__dittoColdLoadProbe!.mainContentAtError ===
               document.getElementById("main-content"),
@@ -10676,6 +10676,9 @@ async function main() {
             throw new Error(
               `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
             )
+          }
+          if (!after.mainFocused) {
+            throw new Error("Keyboard retry lost focus after loading messages")
           }
           if (after.renderedMessages === 0) {
             throw new Error("no messages rendered after retry succeeded")

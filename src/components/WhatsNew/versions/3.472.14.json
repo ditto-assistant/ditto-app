@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move agents from the editor",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the Space picker in view",
+          "description": "When you move an agent from its editor, the Space picker now opens above the editor so you can see and choose a destination."
+        }
+      ]
+    }
+  ]
+}

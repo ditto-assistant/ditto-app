@@ -209,6 +209,8 @@ export interface LocalStatus {
   downloading?: boolean
   loginPending?: boolean
   reconnectRequired?: boolean
+  /** Google Messages is still paired, but its page can't be read right now. */
+  unreadable?: boolean
   /** Machine mode: the computer holds a session this account is not granted. */
   grantRequired?: boolean
   reconnectReason?: string
@@ -323,6 +325,26 @@ export const localSessionID = (
     ? `desktop-local:${service}:acct:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`
     : `desktop-local:${service}:${encodeURIComponent(id)}`
 export const isLocalSessionID = (id: string) => id.startsWith("desktop-local:")
+/** The parts `localSessionID` joined, or null for any other id. */
+export function parseLocalSessionID(
+  id: string
+): { service: string; conversationID: string; accountId?: string } | null {
+  if (!isLocalSessionID(id)) return null
+  const parts = id.split(":").slice(1)
+  try {
+    if (parts.length === 2)
+      return { service: parts[0], conversationID: decodeURIComponent(parts[1]) }
+    if (parts.length === 4 && parts[1] === "acct")
+      return {
+        service: parts[0],
+        accountId: decodeURIComponent(parts[2]),
+        conversationID: decodeURIComponent(parts[3]),
+      }
+  } catch {
+    // Not an id this app wrote.
+  }
+  return null
+}
 export const localMessagePrefix = (
   service: LocalService,
   conversationID: string,
@@ -845,23 +867,38 @@ export function inferLocalAttachmentType(
   return "file"
 }
 
+// An embed's original media sits on a server its sender can choose, which would
+// learn the reader's IP address and when they read the message. Load only the
+// copies on Discord's own hosts. Discord proxies outside media through
+// images-ext-N.discordapp.net.
+function isDiscordMediaHost(hostname: string): boolean {
+  return (
+    hostname === "cdn.discordapp.com" || hostname.endsWith(".discordapp.net")
+  )
+}
+
+function discordMediaURL(url?: string): string {
+  const parsed = URL.parse(safeRemoteURL(url))
+  return parsed && isDiscordMediaHost(parsed.hostname) ? url! : ""
+}
+
 function isPlayableEmbedVideoURL(url: string, embedType?: string): boolean {
   if (!url) return false
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== "https:") return false
-    const pathLower = parsed.pathname.toLowerCase()
-    if (/\.(?:mp4|webm|mov|m4v|ogv)$/.test(pathLower)) return true
+    // GIF libraries serve everyone's GIFs, so a sender cannot read their logs.
     if (
-      embedType === "gifv" &&
-      (parsed.hostname === "media.discordapp.net" ||
-        parsed.hostname === "cdn.discordapp.com" ||
-        parsed.hostname.endsWith(".tenor.com") ||
-        parsed.hostname.endsWith(".giphy.com"))
+      !isDiscordMediaHost(parsed.hostname) &&
+      !parsed.hostname.endsWith(".tenor.com") &&
+      !parsed.hostname.endsWith(".giphy.com")
     ) {
-      return true
+      return false
     }
-    return false
+    return (
+      embedType === "gifv" ||
+      /\.(?:mp4|webm|mov|m4v|ogv)$/.test(parsed.pathname.toLowerCase())
+    )
   } catch {
     return false
   }
@@ -973,10 +1010,10 @@ export function localConnectorMessage(
         continue
       }
       const image =
-        safeRemoteURL(embed.imageUrl) ||
-        safeRemoteURL(embed.imageProxyUrl) ||
-        safeRemoteURL(embed.thumbnailUrl) ||
-        safeRemoteURL(embed.thumbnailProxyUrl)
+        discordMediaURL(embed.imageUrl) ||
+        discordMediaURL(embed.imageProxyUrl) ||
+        discordMediaURL(embed.thumbnailUrl) ||
+        discordMediaURL(embed.thumbnailProxyUrl)
       if (image && !existingUrls.has(image)) {
         existingUrls.add(image)
         attachments.push({

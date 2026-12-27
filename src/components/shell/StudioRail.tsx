@@ -4,19 +4,26 @@ import {
   createSignal,
   For,
   Loading,
+  onCleanup,
   Show,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
-import { FLAG_FOLD_THREADS } from "@/api/features"
+import {
+  FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH,
+  FLAG_FOLD_THREADS,
+} from "@/api/features"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { useFeature } from "@/hooks/useFeatures"
 import { notifyError } from "@/lib/errors"
+import { activeGroupChatId } from "@/lib/groupChatState"
 import {
+  beginStudentThreadSelection,
   cachedStudentPrivateThreadId,
   ensureStudentPrivateThread,
   findStudentPrivateSessionForAgent,
@@ -25,6 +32,7 @@ import {
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -51,14 +59,20 @@ import {
   messagingAppKey,
   sortChatApps,
 } from "./chatAppsPrefs"
-import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
+import {
+  type SidebarContextMenuTrigger,
+  useSidebarContextMenus,
+} from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
+  agentAvatarMood,
   APP_LABELS,
+  followAppHistory,
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
+  retryAgentDirectory,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppLogoKey,
@@ -176,12 +190,17 @@ function RailAgents(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const threads = useThreads()
+  const compose = useOptionalComposeContext()
+  const focusComposerOnAgentSwitch = useFeature(
+    FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH
+  )
   const queryClient = tryUseQueryClient()
   const isStudent = () => !!props.student
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  const kgID = useActiveGraphKgID()
   // The pane's rule, so the rail marks the same app as selected.
   const activeApp = useActiveAppProvider()
   const activeAIAppId = useActiveAIAppId()
@@ -209,11 +228,21 @@ function RailAgents(props: {
     )
   })
 
+  // A private thread can finish loading after a newer selection or unmount.
+  let openGeneration = 0
+  let finishSelection: (() => void) | undefined
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    finishSelection?.()
+    openGeneration++
+  })
   const studentScopeKg = (agent: ChatAgent): string | undefined =>
     props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
+    if (activeGroupChatId()) return false
     if (
       agent.kind === "main" &&
       mainSurface() === "new-chat" &&
@@ -241,9 +270,19 @@ function RailAgents(props: {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    finishSelection?.()
+    const generation = ++openGeneration
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
+    const switchingAgent = !isActive(agent)
+    const focusAfterSwitch = () => {
+      if (switchingAgent && focusComposerOnAgentSwitch())
+        compose?.focusMainInput()
+    }
     if (isStudent()) {
       const kg = studentScopeKg(agent)
+      const thread = threads.activeThreadId()
+      const selection = kg ? beginStudentThreadSelection(kg, thread) : undefined
+      finishSelection = selection?.finish
       const existing = findStudentPrivateSessionForAgent(
         agent.id,
         threads.sessions(),
@@ -252,21 +291,35 @@ function RailAgents(props: {
       if (existing) {
         threads.registerThreadMetadata(existing, [agent])
         surfaces.openThread(existing.id)
+        selection?.finish()
+        focusAfterSwitch()
         return
       }
-      if (kg) {
-        void ensureStudentPrivateThread(kg, agent.id).then((res) => {
-          if (!res.ok) {
-            notifyError(res.err, t, {
-              operation: t(msg("Couldn't open this chat")),
-              where: "Sidebar",
-            })
-            return
-          }
-          threads.registerThreadMetadata(res.ok, [agent])
-          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
-          surfaces.openThread(res.ok.id)
-        })
+      if (kg && selection) {
+        const surface = mainSurface()
+        void ensureStudentPrivateThread(kg, agent.id)
+          .then((res) => {
+            if (disposed || !isStudent() || studentScopeKg(agent) !== kg) return
+            if (!res.ok) {
+              notifyError(res.err, t, {
+                operation: t(msg("Couldn't open this chat")),
+                where: "Sidebar",
+              })
+              return
+            }
+            if (
+              generation !== openGeneration ||
+              !selection.isCurrent() ||
+              mainSurface() !== surface ||
+              threads.activeThreadId() !== thread
+            )
+              return
+            threads.registerThreadMetadata(res.ok, [agent])
+            invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+            surfaces.openThread(res.ok.id)
+            focusAfterSwitch()
+          })
+          .finally(selection.finish)
         return
       }
     }
@@ -275,6 +328,7 @@ function RailAgents(props: {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
+    focusAfterSwitch()
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main"
@@ -382,8 +436,10 @@ function RailAgents(props: {
   )
   let requests = 0
   let lastLoaded = 0
+  let lastKgID: string | undefined
   createEffect(
     () => ({
+      kgID: props.studentKgID,
       near: near(),
       shown: shown().length,
       total: pane.others().length,
@@ -394,7 +450,8 @@ function RailAgents(props: {
     }),
     (state) => {
       // A new directory gets its own page-read bound.
-      if (state.loaded < lastLoaded) requests = 0
+      if (state.kgID !== lastKgID || state.loaded < lastLoaded) requests = 0
+      lastKgID = state.kgID
       lastLoaded = state.loaded
       if (!state.near) return
       if (state.shown < state.total) {
@@ -434,9 +491,9 @@ function RailAgents(props: {
     navigation.openSidebar()
   }
 
-  const openAgentHistory = (agent: ChatAgent): void => {
+  const openAgentHistory = (agent: ChatAgent, appOrigin?: "tile"): void => {
     ensureChatsPrimarySurface()
-    setSidebarDrill({ kind: "agent", agent })
+    setSidebarDrill({ kind: "agent", agent, appOrigin })
     navigation.openSidebar()
   }
 
@@ -475,18 +532,20 @@ function RailAgents(props: {
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
-            onContextMenu={(event) =>
+            suppressMenu={isStudent()}
+            onContextMenu={(event) => {
               contextMenus.openAgentContextMenu(event, main(), {
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={main()}
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
+              mood={agentAvatarMood(main(), kgID())}
             />
           </RailItem>
         )}
@@ -512,10 +571,13 @@ function RailAgents(props: {
                     label={aiAppName(agent())}
                     current={isAIAppActive(agent())}
                     badge={unreadBadge(agent().unreadMessages ?? 0)}
-                    onClick={() => openAgentHistory(agent())}
+                    onClick={(event) => {
+                      followAppHistory(event, agent())
+                      openAgentHistory(agent(), "tile")
+                    }}
                     onContextMenu={(event) =>
                       contextMenus.openAgentContextMenu(event, agent(), {
-                        onShowHistory: () => openAgentHistory(agent()),
+                        onShowHistory: () => openAgentHistory(agent(), "tile"),
                         onHide: () => hideChatApp(aiAppKey(agent().id)),
                         onNavigate: navigateToChats,
                       })
@@ -551,7 +613,11 @@ function RailAgents(props: {
                     label={APP_LABELS[app().provider] ?? app().provider}
                     current={activeApp() === app().provider}
                     badge={unreadBadge(app().unread ?? 0)}
-                    onClick={() => openApp(app().provider)}
+                    onClick={(event) => {
+                      const provider = app().provider
+                      followAppHistory(event, provider)
+                      openApp(provider)
+                    }}
                     onContextMenu={(event) =>
                       contextMenus.openAppContextMenu(event, app(), {
                         onOpen: () => openApp(app().provider),
@@ -581,35 +647,59 @@ function RailAgents(props: {
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
-            onContextMenu={(event) => {
-              if (isOptimisticAgentId(agent().id)) return
-              contextMenus.openAgentContextMenu(event, agent(), {
-                onShowHistory: () => openAgentHistory(agent()),
-                onNavigate: navigateToChats,
-              })
-            }}
+            suppressMenu={isStudent()}
+            onContextMenu={
+              isOptimisticAgentId(agent().id)
+                ? undefined
+                : (event) => {
+                    contextMenus.openAgentContextMenu(event, agent(), {
+                      onShowHistory: () => openAgentHistory(agent()),
+                      onNavigate: navigateToChats,
+                    })
+                  }
+            }
           >
             <AgentAvatar
               agent={agent()}
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
+              mood={agentAvatarMood(agent(), kgID())}
             />
           </RailItem>
         )}
       </For>
+      <Show when={directory.isError()}>
+        <RailItem
+          directoryRetry
+          label={`${t(msg("Couldn’t load your agents."))} ${t(msg("Try again"))}`}
+          onClick={(event) =>
+            void retryAgentDirectory(event, directory.retry, () =>
+              JSON.stringify([
+                props.studentKgID,
+                mainSurface(),
+                threads.activeThreadId(),
+              ])
+            )
+          }
+        >
+          <BrandIcon name="reset" />
+        </RailItem>
+      </Show>
       <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
-      <RailItem
-        class="studio-rail__new-agent"
-        label={t(msg("New agent"))}
-        onClick={() => {
-          // The pane's New agent: the same sheet.
-          threads.setEditingSession(null)
-          modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-        }}
-      >
-        <BrandIcon name="plus" />
-      </RailItem>
+      <Show when={!isStudent()}>
+        <RailItem
+          class="studio-rail__new-agent"
+          label={t(msg("New agent"))}
+          onClick={() => {
+            // The pane's New agent: the same sheet.
+            threads.setEditingSession(null)
+            modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+          }}
+        >
+          <BrandIcon name="plus" />
+        </RailItem>
+      </Show>
     </>
   )
 }
@@ -627,13 +717,15 @@ type RailBadge = {
  */
 function RailItem(props: {
   label: string
+  directoryRetry?: boolean
   /** The accessible name, when it differs from the tooltip's text. */
   ariaLabel?: string
   current?: boolean
   badge?: RailBadge
   class?: string
-  onClick: () => void
-  onContextMenu?: (event: MouseEvent) => void
+  onClick: (event: MouseEvent) => void
+  suppressMenu?: boolean
+  onContextMenu?: (event: SidebarContextMenuTrigger) => void
   children: JSX.Element
 }) {
   const name = () =>
@@ -645,10 +737,38 @@ function RailItem(props: {
       <TooltipTrigger
         type="button"
         class={`studio-rail__item ${props.class ?? ""}`}
+        data-agent-directory-retry={props.directoryRetry ? "" : undefined}
         aria-label={name()}
         aria-current={props.current ? "page" : undefined}
         onClick={props.onClick}
-        onContextMenu={props.onContextMenu}
+        aria-keyshortcuts={
+          props.onContextMenu && !props.suppressMenu ? "Shift+F10" : undefined
+        }
+        onContextMenu={(event: MouseEvent) => {
+          if (props.suppressMenu) event.preventDefault()
+          else props.onContextMenu?.(event)
+        }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (
+            !props.onContextMenu ||
+            props.suppressMenu ||
+            event.key !== "F10" ||
+            !event.shiftKey ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            event.defaultPrevented
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.repeat) return
+          const anchor = event.currentTarget
+          if (!(anchor instanceof HTMLElement)) return
+          props.onContextMenu({ anchor, returnFocusTo: anchor })
+        }}
       >
         {props.children}
         <Show when={props.badge}>

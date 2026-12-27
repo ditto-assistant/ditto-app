@@ -421,4 +421,113 @@ describe("APIKeysTabContent", () => {
     expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
+
+  it("offers the optional QwenCloud Singapore preset, prefills the base URL, and leaves existing providers unchanged", async () => {
+    mocks.providers.push({
+      id: "qwencloud",
+      displayName: "QwenCloud",
+      category: "llm",
+      docsUrl: "https://home.qwencloud.com/api-keys",
+      params: [],
+      acceptsBaseUrl: true,
+      keyPrefixHints: ["sk-ws-", "sk-"],
+    })
+    mocks.upsertMutateAsync.mockResolvedValue({
+      keys: [
+        {
+          id: "qc-1",
+          label: "",
+          modelAllow: [],
+          modelDeny: [],
+          provider: "qwencloud",
+          configured: true,
+          enabled: true,
+          baseUrlOverride:
+            "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1",
+        },
+      ],
+    })
+
+    render(() => <APIKeysTabContent />)
+
+    // Existing default provider (OpenAI) remains selected first with no preset UI.
+    expect(
+      await screen.findByRole("heading", { name: "OpenAI" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("provider-region-presets")
+    ).not.toBeInTheDocument()
+
+    // Select QwenCloud from the provider list.
+    const providerList = screen.getByRole("region", {
+      name: "Available providers",
+    })
+    await fireEvent.click(
+      within(providerList).getByRole("button", { name: /QwenCloud/ })
+    )
+
+    expect(
+      await screen.findByRole("heading", { name: "QwenCloud" })
+    ).toBeInTheDocument()
+    const presetPanel = screen.getByTestId("provider-region-presets")
+    expect(
+      within(presetPanel).getByText(/Singapore-issued QwenCloud API key/i)
+    ).toBeInTheDocument()
+    expect(within(presetPanel).getByText("qwen4-max")).toBeInTheDocument()
+    expect(within(presetPanel).getByText("qwen3.7-plus")).toBeInTheDocument()
+    expect(within(presetPanel).getByText("qwen3.8-flash")).toBeInTheDocument()
+    expect(
+      within(presetPanel).getByRole("link", { name: "Get API key" })
+    ).toHaveAttribute("href", "https://home.qwencloud.com/api-keys")
+    expect(
+      within(presetPanel).getByRole("link", { name: "Docs" })
+    ).toHaveAttribute(
+      "href",
+      "https://docs.qwencloud.com/developer-guides/getting-started/introduction"
+    )
+    expect(
+      within(presetPanel).getByRole("link", { name: "Model catalog" })
+    ).toHaveAttribute("href", "https://www.qwencloud.com/models")
+    expect(
+      within(presetPanel).getByRole("link", { name: "International" })
+    ).toHaveAttribute("href", "https://www.qwencloud.com/")
+    expect(
+      within(presetPanel).getByRole("link", { name: "China" })
+    ).toHaveAttribute("href", "https://www.qianwenai.com/")
+
+    const baseURL = screen.getByLabelText("Base URL")
+    expect(baseURL).toHaveValue("")
+
+    const presetButton = within(presetPanel).getByRole("button", {
+      name: "Use Singapore preset",
+    })
+    expect(presetButton).toHaveAttribute("aria-pressed", "false")
+
+    await fireEvent.click(presetButton)
+    expect(baseURL).toHaveValue(
+      "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1"
+    )
+    expect(
+      within(presetPanel).getByRole("button", {
+        name: "Singapore preset applied",
+      })
+    ).toHaveAttribute("aria-pressed", "true")
+
+    await fireEvent.input(screen.getByPlaceholderText("Paste API key"), {
+      target: { value: "sk-ws-singapore-test" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() =>
+      expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
+        {
+          provider: "qwencloud",
+          key: "sk-ws-singapore-test",
+          enabled: true,
+          baseUrlOverride:
+            "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1",
+        },
+      ])
+    )
+  })
 })

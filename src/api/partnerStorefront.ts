@@ -1,3 +1,4 @@
+import { AccessibleKnowledgeGraphsResponseSchema } from "./accessibleKnowledgeGraphs"
 import { type PaygAutoTopupTerms, PaygQuoteSchema } from "./payg"
 import { z } from "zod"
 import { CompanyInviteShowcaseSchema } from "@/api/companies"
@@ -92,4 +93,12 @@ export function startSetup(
       returnUrl: `${window.location.origin}/build/${encodeURIComponent(id)}`,
     },
   })
+}
+
+export function installedGraphs(expectedUserID: string) {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/knowledge-graphs",
+    AccessibleKnowledgeGraphsResponseSchema,
+    { method: "GET", expectedUserID }
+  )
 }

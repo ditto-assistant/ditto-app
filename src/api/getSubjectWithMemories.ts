@@ -38,14 +38,22 @@ export const SubjectWithMemoriesSchema = z.object({
   // and gives no hint where the subject actually came from.
   // Defaulted so an older backend (no `files` key) still parses.
   files: z.array(SubjectFilePreviewSchema).default([]),
+  // Memories come a page at a time. An older backend sends neither field: its
+  // one page is all there is.
+  memoryCount: z.number().optional(),
+  nextOffset: z.number().optional(),
 })
 export type SubjectWithMemories = z.infer<typeof SubjectWithMemoriesSchema>
 
 export function fetchSubjectWithMemories(
   subjectID: string,
-  graphKgID?: string
+  graphKgID?: string,
+  offset = 0
 ) {
-  const query = graphKgID ? `?graph=${encodeURIComponent(graphKgID)}` : ""
+  const params = new URLSearchParams()
+  if (graphKgID) params.set("graph", graphKgID)
+  if (offset > 0) params.set("offset", String(offset))
+  const query = params.size > 0 ? `?${params}` : ""
   return fetchDittoAPIOrThrow(
     (userID) =>
       `/api/v5/users/${userID}/kg/subjects/${encodeURIComponent(subjectID)}${query}`,

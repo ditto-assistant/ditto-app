@@ -7,6 +7,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   avif: "image/avif",
   bmp: "image/bmp",
   csv: "text/csv",
+  json: "application/json",
+  srt: "application/x-subrip",
+  vtt: "text/vtt",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -75,6 +78,9 @@ export function inferMimeTypeFromFilename(name: string): string | null {
 
 export function getEffectiveFileType(file: File): string {
   const normalizedType = normalizeMimeType(file.type)
+  if (normalizedType === "text/plain" && /\.(srt|vtt)$/i.test(file.name)) {
+    return inferMimeTypeFromFilename(file.name) ?? normalizedType
+  }
   if (!isGenericMimeType(normalizedType)) {
     return normalizedType
   }

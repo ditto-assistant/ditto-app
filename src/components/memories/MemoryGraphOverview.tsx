@@ -5,6 +5,7 @@ import {
   createSignal,
   For,
   lazy,
+  onCleanup,
   refresh,
   Show,
 } from "solid-js"
@@ -12,6 +13,7 @@ import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, Plural, T, useT } from "@/i18n"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
 import { useMemoryViewMode } from "./useMemoryViewMode"
@@ -165,14 +167,23 @@ const MemoryGraphOverview: Component<{
       }
     }
   )
+  // The first topic opened waits for the map's lazy chunk, so the back button
+  // can mount well after the click. The window allows for a slow download.
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
     setStaleGraph(null)
     setSelected({ kg, cluster })
-    queueMicrotask(() => backButton?.focus())
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => backButton, {
+      preventScroll: true,
+      windowMs: 15_000,
+    })
   }
   const closeCluster = () => {
+    releaseFocus?.()
     const id = selected()?.cluster.id
     setSelected(null)
     queueMicrotask(() => {

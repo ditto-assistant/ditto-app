@@ -3,6 +3,7 @@ import { Component, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { T, useT } from "@/i18n"
+import { AddCreditsAction, SpendingLimitsAction } from "./AddCreditsAction"
 import { attentionFor } from "./workflowAttention"
 
 const toneText = {
@@ -73,6 +74,12 @@ export const WorkflowAttentionBanner: Component<{
             <Button size="sm" variant="outline" onClick={props.onResume}>
               <T>Resume</T>
             </Button>
+          </Show>
+          <Show when={a().restore === "credits"}>
+            <AddCreditsAction />
+          </Show>
+          <Show when={a().restore === "spend_limit"}>
+            <SpendingLimitsAction />
           </Show>
         </div>
       )}

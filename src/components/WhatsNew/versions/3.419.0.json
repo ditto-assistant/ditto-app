@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Bring your own AI subscription",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start chats with your coding assistant subscription",
+          "description": "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly."
+        }
+      ]
+    },
+    {
+      "title": "Connect ChatGPT subscription models",
+      "features": [
+        {
+          "type": "new",
+          "title": "Sign in with your ChatGPT account",
+          "description": "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires."
+        }
+      ]
+    }
+  ]
+}

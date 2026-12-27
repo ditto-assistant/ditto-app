@@ -29,6 +29,7 @@ let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
 let pendingFocusRestoreExplicit = false
+const activeTrapRoots = new WeakSet<HTMLElement>()
 const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 
 // Scroll positions of nested scrollable elements inside background roots.
@@ -36,6 +37,8 @@ const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 // inert; we capture before isolating and restore after releasing.
 
 interface ActivateModalFocusTrapOptions {
+  /** Honor `initialFocusTarget` while an entrance animation holds it offscreen. */
+  allowOffscreenInitialFocus?: boolean
   initialFocusTarget?: HTMLElement | null
   modalElement: HTMLElement
   onClose: () => void
@@ -54,6 +57,25 @@ function getActiveElementForFocusRestore() {
   }
 
   return activeElement
+}
+
+/** The control that is opening a dialog; for a menu item, its menu's trigger. */
+export function captureDialogOpener(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const active = document.activeElement
+  const menuTriggerId = active
+    ?.closest("[role=menu]")
+    ?.getAttribute("aria-labelledby")
+  const opener =
+    (menuTriggerId && document.getElementById(menuTriggerId)) || active
+  if (
+    opener instanceof HTMLElement &&
+    opener !== document.body &&
+    opener !== document.documentElement
+  ) {
+    return opener
+  }
+  return null
 }
 
 function isModalPortalContainer(element: Element) {
@@ -385,11 +407,13 @@ function isTopmostModalElement(element: HTMLElement) {
 }
 
 export function activateModalFocusTrap({
+  allowOffscreenInitialFocus = false,
   initialFocusTarget,
   modalElement,
   onClose,
   returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
+  activeTrapRoots.add(modalElement)
   const previouslyFocusedElement = getActiveElementForFocusRestore()
   let released = false
   let releaseBackgroundLock: (() => void) | null = null
@@ -410,7 +434,7 @@ export function activateModalFocusTrap({
       // Honor an explicit container target instead of selecting its first action.
       isElementVisibleForFocus(
         initialFocusTarget,
-        initialFocusTarget === modalElement
+        allowOffscreenInitialFocus || initialFocusTarget === modalElement
       )
         ? initialFocusTarget
         : null
@@ -429,6 +453,8 @@ export function activateModalFocusTrap({
     if (!isTopmostModalElement(modalElement)) return
 
     if (event.key === "Escape") {
+      // Let the input method dismiss its candidate list first.
+      if (event.isComposing || event.keyCode === 229) return
       event.preventDefault()
       onClose()
       return
@@ -465,6 +491,7 @@ export function activateModalFocusTrap({
 
   return () => {
     released = true
+    activeTrapRoots.delete(modalElement)
     window.removeEventListener("keydown", handleKeyDown)
     cancelBackgroundLock()
     releaseBackgroundLock?.()
@@ -475,6 +502,9 @@ export function activateModalFocusTrap({
     // immediately after lifting inert on #root.
     scheduleModalFocusRestore(
       () => {
+        // A suspended drawer can resume before its old cleanup runs.
+        // Its new trap owns focus until that trap closes.
+        if (activeTrapRoots.has(modalElement)) return null
         if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
           return returnFocusTo
         }

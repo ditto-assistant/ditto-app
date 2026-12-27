@@ -88,6 +88,8 @@ const MemoryMatchKindSchema = z
     "fuzzy_match",
     "entity_timeline",
     "temporal_anchor",
+    "taxonomic_match",
+    "canonical_gloss",
   ])
   .optional()
   .catch(undefined)

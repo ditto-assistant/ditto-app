@@ -20,6 +20,8 @@ export interface WorkflowAttention {
   detail: string
   /** True when turning the workflow back on is the way forward. */
   resumable: boolean
+  /** Where the money is restored, when that is what it waits for. */
+  restore?: "credits" | "spend_limit"
 }
 
 export function attentionFor(a: Automation): WorkflowAttention | null {
@@ -44,15 +46,38 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         detail: "",
         resumable: true,
       }
-    case "insufficient_balance":
+    case "paused_funds":
       return {
-        tone: "warning",
-        chip: msg("can't run · balance empty"),
+        tone: "critical",
+        chip: msg("paused · out of credits"),
         summary: msg(
-          "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up."
+          "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added."
         ),
         detail: "",
         resumable: false,
+        restore: "credits",
+      }
+    case "paused_spend_limit":
+      return {
+        tone: "critical",
+        chip: msg("paused · spending limit"),
+        summary: msg(
+          "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets."
+        ),
+        detail: "",
+        resumable: false,
+        restore: "spend_limit",
+      }
+    case "insufficient_balance":
+      return {
+        tone: "warning",
+        chip: msg("can't run · low credits"),
+        summary: msg(
+          "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits."
+        ),
+        detail: "",
+        resumable: false,
+        restore: "credits",
       }
   }
   // Still on schedule, but the last runs failed: say so before it pauses.

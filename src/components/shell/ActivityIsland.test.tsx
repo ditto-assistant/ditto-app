@@ -21,13 +21,17 @@ import {
 
 const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
+  countEnabled: undefined as (() => boolean) | undefined,
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
   presentationMode: "software" as "software" | "physical" | "resolving",
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
-  useRunningJobCount: () => ({ count: mocks.count }),
+  useRunningJobCount: (enabled?: () => boolean) => {
+    mocks.countEnabled = enabled
+    return { count: mocks.count }
+  },
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -68,6 +72,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe("ActivityIsland", () => {
+  it.each([
+    ["software", false],
+    ["resolving", false],
+    ["physical", true],
+  ] as const)(
+    "asks for the task count on a %s island: %s",
+    (mode, expected) => {
+      mocks.presentationMode = mode
+      render(() => <ActivityIsland />)
+      expect(mocks.countEnabled?.()).toBe(expected)
+    }
+  )
+
   it("keeps notifications in the shared header drawer and closes on Escape or outside press", async () => {
     render(() => (
       <header>

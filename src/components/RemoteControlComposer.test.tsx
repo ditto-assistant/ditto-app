@@ -1603,6 +1603,32 @@ it("does not restore an ordinary Ditto-chat draft into terminal input", () => {
   expect(input().value).toBe("")
 })
 
+it("tells same-named files apart and keeps focus after removing them", async () => {
+  renderComposer(localOnline)
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    value: [new File(["one"], "image.png"), new File(["two!"], "image.png")],
+  })
+  fireEvent.change(picker)
+  flush()
+  const press = (name: string) => {
+    const button = screen.getByRole("button", { name })
+    button.focus()
+    fireEvent.click(button)
+    flush()
+  }
+  press("Remove image.png (1 of 2)")
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Remove image.png"
+    )
+  )
+  press("Remove image.png")
+  await waitFor(() => expect(document.activeElement === input()).toBe(true))
+})
+
 it("rechecks owner attachment permission after a held upload", async () => {
   const [owner, setOwner] = createSignal(true)
   let finish!: (value: EagerUpload) => void

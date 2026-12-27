@@ -8,7 +8,7 @@ import {
   vi,
 } from "vitest"
 import { ToolApprovalSchema } from "@/api/chatToolApprovals"
-import { parseToolApprovalProposal } from "@/components/chat-message/ToolApprovalCard"
+import { parseToolApprovalProposal } from "@/components/chat-message/toolApprovalCardProtocol"
 import { pageLinkPreview } from "@/components/chat-message/PageLinkApproval"
 import type { PromptOptions } from "../streams/simulatePrompt"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"

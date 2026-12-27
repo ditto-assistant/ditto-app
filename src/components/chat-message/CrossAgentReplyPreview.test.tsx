@@ -39,6 +39,10 @@ describe("CrossAgentReplyPreview", () => {
     expect(document.body.textContent).not.toContain(FULL_REPLY)
     expect(toggle.textContent).not.toContain("\u2014")
     expect(toggle.getAttribute("aria-label") ?? "").not.toContain("\u2014")
+    // DITTO-4220: the preview's own ellipsis ends it; no period is added.
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Main Agent, mentioned by Travel. I checked your calendar and airline confirmation emails… Expand message from Main Agent"
+    )
   })
 
   it("expands inline with matching aria-controls to show the full text and collapses back on toggle", () => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand why a chat turn stopped",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer guidance when a limit blocks a turn",
+          "description": "If an organization license blocks a turn, members can retry it after an owner or admin resolves the issue. Provider-key credit or spending limits now point you to that provider or another model instead of your Ditto balance, and workflow limit refusals have their own explanation."
+        }
+      ]
+    }
+  ]
+}

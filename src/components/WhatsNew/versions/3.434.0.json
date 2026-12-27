@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Bittensor Discord to a Space",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose a Space for each subnet connection",
+          "description": "Configure a Bittensor subnet's Discord connection with a writable Space and an agent from that Space. Ditto prevents saving the setup if the selected agent isn't available in that Space."
+        }
+      ]
+    }
+  ]
+}

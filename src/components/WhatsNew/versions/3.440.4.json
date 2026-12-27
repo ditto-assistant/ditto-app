@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep task and catalog information current",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Refresh catalogs when you return",
+          "description": "Idle catalogs now refresh when you bring Ditto back into focus, rather than polling in the background. Agent task status refreshes while the Tasks view is visible, keeping updates relevant to what you’re viewing."
+        }
+      ]
+    }
+  ]
+}

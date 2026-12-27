@@ -303,6 +303,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 }
 
 export const APPEARANCE_STORAGE_KEY = "ditto-appearance"
+export const APPEARANCE_PAINTED_STORAGE_KEY = "ditto-appearance-painted"
 export const APPEARANCE_META_STORAGE_KEY = "ditto-appearance-meta"
 
 export interface AppearanceStorageMeta {
@@ -428,12 +429,155 @@ export function sanitizePalette(
   return Object.keys(out).length > 0 ? out : null
 }
 
+type PaletteKey = (typeof CUSTOM_PALETTE_KEYS)[number]
+
+/**
+ * What a custom palette paints for a colour the person hasn't picked: the
+ * Carbon roles the custom theme falls back to, as hex so a picker can show them.
+ */
+export const PALETTE_DEFAULTS: Record<
+  "light" | "dark",
+  Record<PaletteKey, string>
+> = {
+  light: {
+    "--background": "#f7f7f8",
+    "--foreground": "#2a2a2c",
+    "--card": "#efeff0",
+    "--primary": "#2a2a2c",
+    "--primary-foreground": "#f7f7f8",
+    "--secondary": "#e5e5e7",
+    "--muted": "#dedee0",
+    "--accent": "#d3d3d6",
+    "--border": "#b8b8bc",
+  },
+  dark: {
+    "--background": "#08090c",
+    "--foreground": "#f1f2f4",
+    "--card": "#121417",
+    "--primary": "#cfd1d5",
+    "--primary-foreground": "#0c0d10",
+    "--secondary": "#1e1f23",
+    "--muted": "#1e1f23",
+    "--accent": "#2c2e32",
+    "--border": "#2f3034",
+  },
+}
+
+/** Below 3:1 (WCAG's floor for large text) the app's text can't be made out. */
+const READABLE_CONTRAST = 3
+
+/** WCAG relative luminance, or null when the colour can't be measured here. */
+function luminance(color: string): number | null {
+  let rgb: number[] | undefined
+  if (color.startsWith("#")) {
+    rgb = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16))
+  } else if (typeof document !== "undefined") {
+    // Older saved palettes hold colour functions; let the engine convert them.
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext("2d")
+    if (context) {
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      rgb = [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+    }
+  }
+  if (!rgb) return null
+  const [r, g, b] = rgb.map((channel) => {
+    const c = channel / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** WCAG contrast. A colour that can't be measured is taken as readable. */
+export function paletteContrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)]
+  if (x === null || y === null) return 21
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+const isReadable = (text: string, surface: string) =>
+  paletteContrast(text, surface) >= READABLE_CONTRAST
+
+/** Whether light or dark text reads better on a surface. */
+const baseForSurface = (surface: string): "light" | "dark" =>
+  paletteContrast(PALETTE_DEFAULTS.dark["--foreground"], surface) >
+  paletteContrast(PALETTE_DEFAULTS.light["--foreground"], surface)
+    ? "dark"
+    : "light"
+
+export interface ReadablePalette {
+  /** Whether the palette is a light or a dark one, judged by its own colours. */
+  base: "light" | "dark"
+  /** The colours to paint. The person's saved picks are never changed. */
+  colors: Partial<Record<PaletteKey, string>>
+  /** Picks that are not painted, because text would be unreadable with them. */
+  swapped: PaletteKey[]
+}
+
+/**
+ * What a custom palette paints. Any nine colours can be picked, one at a time,
+ * so text can land on a surface of its own shade and the whole app, including
+ * the pickers that would undo it, disappears (DITTO-33). The background and
+ * text decide whether the palette is light or dark; a pick that would leave
+ * text unreadable is swapped for one that doesn't.
+ */
+export function readablePalette(
+  palette: Record<string, unknown> | null | undefined
+): ReadablePalette {
+  const picks: Partial<Record<PaletteKey, string>> =
+    (palette && sanitizePalette(palette)) || {}
+  const colors = { ...picks }
+  const swapped: PaletteKey[] = []
+  const paint = (key: PaletteKey, value: string) => {
+    if (picks[key]) swapped.push(key)
+    colors[key] = value
+  }
+
+  const background = picks["--background"]
+  const text = picks["--foreground"]
+  let base: "light" | "dark" = "light"
+  if (background && text && isReadable(text, background)) {
+    base =
+      (luminance(text) ?? 0) > (luminance(background) ?? 1) ? "dark" : "light"
+  } else if (background) {
+    base = baseForSurface(background)
+  } else if (text) {
+    // Light text alone asks for a dark palette, and the other way round.
+    base = baseForSurface(text) === "light" ? "dark" : "light"
+  }
+  const defaults = PALETTE_DEFAULTS[base]
+
+  const canvas = background ?? defaults["--background"]
+  if (text && !isReadable(text, canvas)) {
+    paint("--foreground", defaults["--foreground"])
+  }
+  const ink = colors["--foreground"] ?? defaults["--foreground"]
+  for (const key of ["--card", "--secondary", "--muted", "--accent"] as const) {
+    if (!isReadable(ink, picks[key] ?? defaults[key])) paint(key, canvas)
+  }
+
+  const primary = picks["--primary"] ?? defaults["--primary"]
+  const primaryText =
+    picks["--primary-foreground"] ?? defaults["--primary-foreground"]
+  if (!isReadable(primaryText, primary)) {
+    paint(
+      "--primary-foreground",
+      PALETTE_DEFAULTS[baseForSurface(primary)]["--foreground"]
+    )
+  }
+  return { base, colors, swapped }
+}
+
 /** Resolve the concrete light/dark scheme a theme renders against. */
 export function resolveBase(
   theme: Theme,
-  prefersDark: boolean
+  prefersDark: boolean,
+  customPalette?: Appearance["customPalette"]
 ): "light" | "dark" {
   if (theme === "system") return prefersDark ? "dark" : "light"
+  if (theme === "custom") return readablePalette(customPalette).base
   return THEMES[theme].base
 }
 
@@ -441,14 +585,18 @@ export function appearanceMetaColor(
   appearance: Appearance,
   prefersDark: boolean
 ): string {
-  const base = resolveBase(appearance.theme, prefersDark)
+  const base = resolveBase(
+    appearance.theme,
+    prefersDark,
+    appearance.customPalette
+  )
   if (appearance.theme === "system") {
     return THEMES[base].metaColor
   }
   if (appearance.theme === "custom") {
     return (
       normalizePaletteColor(appearance.customPalette?.["--background"]) ??
-      THEMES.custom.metaColor
+      (base === "dark" ? THEMES.dark.metaColor : THEMES.custom.metaColor)
     )
   }
   return THEMES[appearance.theme].metaColor
@@ -470,7 +618,11 @@ export function applyAppearance(
   appearance: Appearance,
   prefersDark: boolean
 ): void {
-  const base = resolveBase(appearance.theme, prefersDark)
+  const base = resolveBase(
+    appearance.theme,
+    prefersDark,
+    appearance.customPalette
+  )
 
   // Light/dark class (drives the `.dark` token block + dark: variant)
   root.classList.remove("light", "dark")
@@ -535,14 +687,12 @@ export function applyAppearance(
     root.style.removeProperty(key)
     root.style.removeProperty(`--appearance-custom-${key.slice(2)}`)
   }
-  // Re-sanitized here so a caller that skipped normalizeAppearance still cannot
-  // write a non-colour (or a non-allowlisted key) onto the root.
-  const customPalette =
-    appearance.theme === "custom" && appearance.customPalette
-      ? sanitizePalette(appearance.customPalette)
-      : null
-  if (customPalette) {
-    for (const [key, value] of Object.entries(customPalette)) {
+  // readablePalette sanitizes again, so a caller that skipped
+  // normalizeAppearance still cannot write a non-colour (or a non-allowlisted
+  // key) onto the root.
+  if (appearance.theme === "custom") {
+    const { colors } = readablePalette(appearance.customPalette)
+    for (const [key, value] of Object.entries(colors)) {
       root.style.setProperty(key, value)
       root.style.setProperty(`--appearance-custom-${key.slice(2)}`, value)
     }
@@ -574,7 +724,18 @@ export function applyAppearance(
 export function readStoredAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY)
-    if (raw) return normalizeAppearance(JSON.parse(raw))
+    if (raw) {
+      const stored = normalizeAppearance(JSON.parse(raw))
+      // A palette saved before the painted copy existed gets one now, so the
+      // next page load is readable from its first frame.
+      if (
+        stored.theme === "custom" &&
+        stored.customPalette &&
+        !localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)
+      )
+        writeStoredAppearance(stored)
+      return stored
+    }
   } catch {
     // fall through to legacy migration / defaults
   }
@@ -598,6 +759,19 @@ export function readStoredAppearance(): Appearance {
 export function writeStoredAppearance(appearance: Appearance): void {
   try {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+    // The pre-paint script in index.html can't run readablePalette, so it is
+    // handed the outcome, and the palette it belongs to.
+    if (appearance.theme === "custom" && appearance.customPalette) {
+      const { base, colors } = readablePalette(appearance.customPalette)
+      localStorage.setItem(
+        APPEARANCE_PAINTED_STORAGE_KEY,
+        JSON.stringify({
+          palette: JSON.stringify(appearance.customPalette),
+          base,
+          colors,
+        })
+      )
+    } else localStorage.removeItem(APPEARANCE_PAINTED_STORAGE_KEY)
   } catch {
     // ignore quota / privacy-mode errors
   }

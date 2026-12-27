@@ -115,28 +115,27 @@ const KeyboardShortcutsTabContent: Component = () => {
   )
 
   const recorder = createHotkeyRecorder({
+    validate: (binding, { event }) => {
+      const action = editingAction()
+      if (!action) return false
+
+      if (!isCompleteKeyboardShortcut(binding)) {
+        return t(msg("Add Command, Ctrl, Alt, or Shift to the shortcut."))
+      }
+
+      const conflict = findKeyboardShortcutConflict(action, event)
+      return conflict
+        ? t(msg("Already used by {{label}}. Try another."), {
+            label: t(shortcutCopy[conflict.id][0]),
+          })
+        : true
+    },
+    onReject: ({ reason, message }) => {
+      if (reason === "validation") setRecordingError(message)
+    },
     onRecord: (binding) => {
       const action = editingAction()
       if (!action) return
-
-      if (!binding || !isCompleteKeyboardShortcut(binding)) {
-        setRecordingError(
-          t(msg("Add Command, Ctrl, Alt, or Shift to the shortcut."))
-        )
-        queueMicrotask(() => recorder.startRecording())
-        return
-      }
-
-      const conflict = findKeyboardShortcutConflict(action, binding)
-      if (conflict) {
-        setRecordingError(
-          t(msg("Already used by {{label}}. Try another."), {
-            label: t(shortcutCopy[conflict.id][0]),
-          })
-        )
-        queueMicrotask(() => recorder.startRecording())
-        return
-      }
 
       setKeyboardShortcut(action, binding)
       const shortcut = KEYBOARD_SHORTCUT_DEFINITIONS.find(
@@ -165,9 +164,21 @@ const KeyboardShortcutsTabContent: Component = () => {
     recorder.startRecording()
   }
 
-  const resetShortcut = (action: KeyboardShortcutAction) => {
+  const resetShortcut = (
+    action: KeyboardShortcutAction,
+    returnFocusTo?: HTMLButtonElement
+  ) => {
     if (editingAction() === action) recorder.cancelRecording()
-    resetKeyboardShortcut(action)
+    const conflict = resetKeyboardShortcut(action)
+    if (conflict) {
+      toast.error(
+        t(msg("Already used by {{label}}. Try another."), {
+          label: t(shortcutCopy[conflict.id][0]),
+        })
+      )
+      return
+    }
+    returnFocusTo?.focus()
     toast.success(t(msg("Shortcut restored to its default")))
   }
 
@@ -212,6 +223,7 @@ const KeyboardShortcutsTabContent: Component = () => {
                 )}
               >
                 {(shortcut) => {
+                  let changeButton: HTMLButtonElement | undefined
                   const isEditing = () => editingAction() === shortcut.id
                   return (
                     <div class="settings-shortcut-item">
@@ -243,6 +255,9 @@ const KeyboardShortcutsTabContent: Component = () => {
                                 ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30"
                                 : "border-border bg-muted/30 hover:bg-muted"
                             )}
+                            ref={(element) => {
+                              changeButton = element
+                            }}
                             onClick={() => startEditing(shortcut.id)}
                             aria-label={t(
                               msg(
@@ -283,7 +298,12 @@ const KeyboardShortcutsTabContent: Component = () => {
                               variant="ghost"
                               size="icon"
                               class="h-11 w-11 text-muted-foreground hover:text-foreground"
-                              onClick={() => resetShortcut(shortcut.id)}
+                              onClick={(event) =>
+                                resetShortcut(
+                                  shortcut.id,
+                                  event.detail === 0 ? changeButton : undefined
+                                )
+                              }
                               aria-label={t(msg("Reset {{label}} shortcut"), {
                                 label: t(shortcutCopy[shortcut.id][0]),
                               })}

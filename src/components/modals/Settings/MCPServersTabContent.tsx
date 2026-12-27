@@ -24,6 +24,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
@@ -770,7 +771,10 @@ const MCPServersTabContent: Component = () => {
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const queryClient = useQueryClient()
-  const serversQuery = useMCPServersList()
+  const serversQuery = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   // Silent: a partner's server is announced as its app, not as a server.
   const createServerMutation = useCreateMCPServer({ silent: true })
   const updateServerMutation = useUpdateMCPServer()
@@ -802,13 +806,9 @@ const MCPServersTabContent: Component = () => {
     setEditingServer(null)
     const trigger = formTrigger
     formTrigger = null
-    requestAnimationFrame(() => {
-      // Only rescue focus the closing form dropped; never steal it.
-      const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      const target = trigger?.isConnected ? trigger : addServerButton
-      target?.focus()
-    })
+    scheduleRestoreFocusIfDropped(() =>
+      trigger?.isConnected ? trigger : addServerButton
+    )
   }
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null
@@ -940,7 +940,8 @@ const MCPServersTabContent: Component = () => {
   }
 
   const refetchServers = () => {
-    queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+    return queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
   }
 
   // The OAuth callback page posts a completion hint from the popup.
@@ -1027,12 +1028,21 @@ const MCPServersTabContent: Component = () => {
             },
           })
         : existingPopup
+    // Closing the window before the sign-in page loads is a cancel. Only a
+    // browser that opened no window at all signs in using this tab.
+    const cancelled = () =>
+      Boolean(popup?.closed && !isDesktopExternalSignInPopup(popup))
+    if (cancelled()) return
     // A handed-in window may have been opened without this.
     severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
+      if (cancelled()) {
+        if (popup) oauthPopups.delete(popup)
+        return
+      }
       const authorizationURL = requireSafeAuthorizationURL(
         result.authorization_url
       )
@@ -1074,10 +1084,19 @@ const MCPServersTabContent: Component = () => {
     }),
     ({ request, resolved, oauthServerId, branded, error }) => {
       if (!request) return
-      if (error) {
+      const uid = auth.user()?.uid
+      if (
+        error &&
+        (hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403) ||
+          !uid ||
+          queryClient.getQueryData(["mcpServers", uid]) === undefined)
+      ) {
         clearMCPReconnect()
         return
       }
+      // A failed refresh keeps the list already here, which is enough to
+      // start signing in.
       if (!resolved) return
       if (branded) {
         // Its manager on Connectors signs in, in the window already open.

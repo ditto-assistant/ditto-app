@@ -3,11 +3,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
+const { elementQuery, pageScript } = require("./browser-page-tools.cjs");
 const { SiteSkillRegistry } = require("./browser-site-skills.cjs");
 
 const MAX_TEXT_CHARS = 20_000;
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_ELEMENTS = 150;
+const FIRST_PAINT_WAIT_MS = 10_000;
 const MAX_AX_NODES = 200;
 const MAX_PROBED_CHILD_FRAMES = 16;
 const DEFAULT_SCROLL_PX = 600;
@@ -175,53 +177,37 @@ function collectChildFrames(frameTree, limit = MAX_PROBED_CHILD_FRAMES) {
   return out;
 }
 
+/**
+ * Describes the element a call is about and says whether the page asks for
+ * secrets. `find` is JavaScript that evaluates to that element or null.
+ */
+function buildProbeExpression(find) {
+  return pageScript(`
+    const node = ${find};
+    const isFrame = /^iframe$/i.test(node?.tagName || "");
+    const rect = isFrame ? node.getBoundingClientRect?.() : null;
+    return {
+      title: String(document.title || ""),
+      elementLabel: node ? page.nameOf(node).slice(0, 120) : "",
+      elementRole: node ? node.getAttribute("role") || node.tagName.toLowerCase() : "",
+      isSecureField: page.isSecure(node),
+      sensitivePageKind: page.sensitiveKind(),
+      targetedIframe: isFrame
+        ? {
+            src: String(node.src || node.getAttribute("src") || ""),
+            name: String(node.getAttribute("name") || ""),
+            title: String(node.getAttribute("title") || ""),
+            left: rect ? rect.left : null,
+            top: rect ? rect.top : null,
+          }
+        : null,
+    };`);
+}
+
 function buildIframeProbeExpression({ localX = null, localY = null } = {}) {
   const hasPoint = Number.isFinite(localX) && Number.isFinite(localY);
-  const px = hasPoint ? Math.round(localX) : "null";
-  const py = hasPoint ? Math.round(localY) : "null";
-  return `(() => {
-    const isSecureInput = (el) => {
-      if (!el || !el.tagName) return false;
-      const tag = el.tagName.toLowerCase();
-      if (tag !== "input" && tag !== "textarea") return false;
-      const type = (el.getAttribute("type") || "").toLowerCase();
-      const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-      const name = ((el.getAttribute("name") || "") + " " + (el.getAttribute("id") || "")).toLowerCase();
-      if (type === "password") return true;
-      if (/(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)/.test(ac)) return true;
-      if (/(password|passwd|passcode|otp|2fa|cvv|cvc|card.?number|ssn)/.test(name)) return true;
-      return false;
-    };
-    let node = null;
-    if (${hasPoint ? "true" : "false"} && typeof document.elementFromPoint === "function") {
-      try { node = document.elementFromPoint(${px}, ${py}); } catch {}
-    }
-    if (!node && document.activeElement && document.activeElement !== document.body) {
-      node = document.activeElement;
-    }
-    let elementLabel = "";
-    let elementRole = "";
-    let isSecureField = false;
-    if (node && node.tagName) {
-      elementRole = node.getAttribute("role") || node.tagName.toLowerCase();
-      elementLabel = (
-        node.getAttribute("aria-label") ||
-        node.innerText ||
-        node.getAttribute("placeholder") ||
-        node.getAttribute("title") ||
-        ""
-      ).trim().slice(0, 120);
-      isSecureField = isSecureInput(node);
-    }
-    let sensitivePageKind = "";
-    const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
-    const hasOtpField = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="2fa" i], input[name*="totp" i]'));
-    const hasPaymentField = Boolean(document.querySelector('input[autocomplete^="cc-"], input[name*="cardnumber" i], input[name*="cvv" i], input[name*="cvc" i]'));
-    if (hasPaymentField) sensitivePageKind = "payment";
-    else if (hasOtpField) sensitivePageKind = "2fa";
-    else if (hasPasswordField) sensitivePageKind = "login";
-    return { elementLabel, elementRole, isSecureField, sensitivePageKind };
-  })()`;
+  const atPoint = hasPoint ? `page.atPoint(${Math.round(localX)}, ${Math.round(localY)}) || ` : "";
+  return buildProbeExpression(`${atPoint}page.active()`);
 }
 
 function validateWebNavigationUrl(raw) {
@@ -380,6 +366,31 @@ const SPECIAL_KEY_MAP = {
   end: { key: "End", code: "End", windowsVirtualKeyCode: 35 },
 };
 
+const ALT_CTRL_META = 7;
+/** macOS runs these from its menus, so the page needs the command spelled out. */
+const MAC_EDIT_COMMANDS = { a: "selectAll", z: "undo" };
+
+/** Describes a letter, digit or symbol key the way a keyboard would send it. */
+function characterKey(key, modifiers = 0, platform = process.platform) {
+  if (key.length !== 1) return { key, code: key };
+  const upper = key.toUpperCase();
+  const isLetter = upper >= "A" && upper <= "Z";
+  const isDigit = key >= "0" && key <= "9";
+  const code = isLetter ? `Key${upper}` : isDigit ? `Digit${key}` : "";
+  // With Ctrl, Cmd or Alt held, a key is a shortcut and types nothing.
+  if ((modifiers & ALT_CTRL_META) === 0) return { key, code, text: key };
+  // Copy, cut and paste would reach the person's own clipboard.
+  if (/[cvx]/i.test(key)) return { key, code };
+  const command =
+    platform === "darwin" && modifiers === 4 ? MAC_EDIT_COMMANDS[key.toLowerCase()] : undefined;
+  return {
+    key,
+    code,
+    ...(isLetter || isDigit ? { windowsVirtualKeyCode: upper.charCodeAt(0) } : {}),
+    ...(command ? { commands: [command] } : {}),
+  };
+}
+
 /**
  * LocalBrowserDriver executes `computer_browser` and granular browser tools
  * against a `BrowserRuntime` over CDP pipe while enforcing:
@@ -481,6 +492,9 @@ class LocalBrowserDriver {
     this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
+    this.dialogUnsubs = new Map(); // targetId -> unsubscribe
+    this.openDialogs = new Map(); // sessionId -> dialog that is blocking the page
+    this.answeredDialogs = []; // dialogs answered during the current call
     this.isolatedWorlds = new Map(); // "${sessionId}:${frameId}" -> executionContextId
     this.tabOwnership = new Map(); // targetId -> "agent_ephemeral" | "user" | "deliverable" | "kept_for_next_turn"
     this.lastAxLinesByTarget = new Map(); // targetId -> string[]
@@ -674,9 +688,112 @@ class LocalBrowserDriver {
       throw new Error("Failed to attach CDP session to browser target.");
     }
     this.sessions.set(targetId, sessionId);
+    this._watchDialogs(targetId, sessionId);
     await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
     await this.runtime.sendCdp("Runtime.enable", {}, { sessionId }).catch(() => {});
     return sessionId;
+  }
+
+  /**
+   * A page's alert(), confirm() or prompt() blocks its scripts until someone
+   * answers. While the agent drives, answer at once. When a person has control,
+   * leave the dialog on screen for them.
+   */
+  _watchDialogs(targetId, sessionId) {
+    this._unwatchDialogs(targetId);
+    if (typeof this.runtime.onCdpEvent !== "function") return;
+    const offOpen = this.runtime.onCdpEvent(
+      "Page.javascriptDialogOpening",
+      (params, eventSessionId) => {
+        if (eventSessionId !== sessionId) return;
+        this.openDialogs.set(sessionId, { ...params });
+        if (this._activeDriveCount > 0 && !this.humanControlActive) {
+          void this._answerDialog(sessionId);
+        }
+      },
+    );
+    const offClosed = this.runtime.onCdpEvent(
+      "Page.javascriptDialogClosed",
+      (_params, eventSessionId) => {
+        if (eventSessionId === sessionId) this.openDialogs.delete(sessionId);
+      },
+    );
+    // The person can close a tab too, so the driver's own close is not enough.
+    const forget = () => {
+      if (this.sessions.get(targetId) === sessionId) this.sessions.delete(targetId);
+      this._unwatchDialogs(targetId);
+    };
+    const offDestroyed = this.runtime.onCdpEvent("Target.targetDestroyed", (params) => {
+      if (params?.targetId === targetId) forget();
+    });
+    const offDetached = this.runtime.onCdpEvent("Target.detachedFromTarget", (params) => {
+      if (params?.sessionId === sessionId) forget();
+    });
+    this.dialogUnsubs.set(targetId, () => {
+      offOpen();
+      offClosed();
+      offDestroyed();
+      offDetached();
+      this.openDialogs.delete(sessionId);
+    });
+  }
+
+  _unwatchDialogs(targetId) {
+    const unwatch = this.dialogUnsubs.get(targetId);
+    this.dialogUnsubs.delete(targetId);
+    unwatch?.();
+  }
+
+  /**
+   * Answers with the choice that commits to nothing: OK on an alert, Cancel on
+   * a confirm or prompt. "Leave page?" is accepted only when the agent's own
+   * navigation raised it.
+   */
+  async _answerDialog(sessionId) {
+    const dialog = this.openDialogs.get(sessionId);
+    if (!dialog || dialog.answering) return;
+    dialog.answering = true;
+    const type = typeof dialog.type === "string" ? dialog.type : "alert";
+    const accept = type === "alert" || (type === "beforeunload" && this._activeDriveCount > 0);
+    try {
+      await this.runtime.sendCdp("Page.handleJavaScriptDialog", { accept }, { sessionId });
+    } catch (err) {
+      this.logError("Failed to answer a page dialog", err);
+      // Still open as far as we know, so the next call tries again.
+      dialog.answering = false;
+      return;
+    }
+    if (this.openDialogs.get(sessionId) === dialog) this.openDialogs.delete(sessionId);
+    this.answeredDialogs.push({
+      type,
+      message: String(dialog.message || "").slice(0, 300),
+      answer: accept ? "ok" : "cancel",
+      origin: normalizeWebOrigin(dialog.url || ""),
+    });
+  }
+
+  /** Adds the dialogs answered during this call to its result, so the agent knows. */
+  _withAnsweredDialogs(result, authorizedOrigin) {
+    const answered = this.answeredDialogs;
+    this.answeredDialogs = [];
+    if (answered.length === 0 || !result?.structuredContent) return result;
+    const dialogs = answered.map(({ type, message, answer, origin }) => ({
+      type,
+      answer,
+      // Text from a site this call was not approved for stays out of the result.
+      ...(origin && origin === authorizedOrigin ? { message } : {}),
+    }));
+    result.structuredContent.dialogs = dialogs;
+    for (const { type, answer, message } of dialogs) {
+      const said = message ? ` saying "${message}"` : "";
+      const next =
+        answer === "cancel" ? " To choose OK, ask the person to take over the browser." : "";
+      result.content.push({
+        type: "text",
+        text: `The page showed a ${type} dialog${said}. Ditto answered ${answer === "ok" ? "OK" : "Cancel"}.${next}`,
+      });
+    }
+    return result;
   }
 
   async _evalInTarget(sessionId, expression, { returnByValue = true, awaitPromise = false } = {}) {
@@ -812,7 +929,8 @@ class LocalBrowserDriver {
     try {
       const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
       frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
-    } catch {
+    } catch (err) {
+      if (err?.code === "page_crashed") throw err;
       frameId = "";
     }
 
@@ -1066,6 +1184,9 @@ class LocalBrowserDriver {
         ? pages[tabIndex]
         : pages.find((p) => p.targetId === this.activeTargetId) || pages[0];
     const sessionId = await this._ensureSession(target.targetId);
+    // A dialog that opened between calls would block every probe below. During a
+    // call the listener answers, and a probe must never be what leaves a page.
+    if (!this.humanControlActive && this._activeDriveCount === 0) await this._answerDialog(sessionId);
 
     // Read real target URL & origin strictly from CDP (never from page JS or model args).
     const cdpInfo = await this._readCdpTargetInfo(target);
@@ -1089,17 +1210,6 @@ class LocalBrowserDriver {
       let targetedIframe = null;
       let effectiveProbeArgs = args;
       try {
-        const refArg = typeof args.ref === "string" ? args.ref.trim() : "";
-        const selectorArg = typeof args.selector === "string" ? args.selector.trim() : "";
-        const targetTextArg = typeof args.target === "string" ? args.target.trim() : "";
-        const roleArg = typeof args.role === "string" ? args.role.trim().toLowerCase() : "";
-        const nameArg =
-          typeof args.name === "string"
-            ? args.name.trim()
-            : typeof args.label === "string"
-              ? args.label.trim()
-              : "";
-        const exactMatch = args.exact === true;
         const rawX = Number(args.x);
         const rawY = Number(args.y);
         const hasPointArg =
@@ -1121,142 +1231,12 @@ class LocalBrowserDriver {
           scaledY = Math.round((clampedY / 1000) * vp.height);
           effectiveProbeArgs = { ...args, x: scaledX, y: scaledY };
         }
-        const pointX = hasPointArg ? scaledX : "null";
-        const pointY = hasPointArg ? scaledY : "null";
+        const atPoint = hasPointArg ? `page.atPoint(${scaledX}, ${scaledY}) || ` : "";
         const probed = await this._evalInIsolatedWorld(
           sessionId,
-          `(() => {
-            const title = String(document.title || "");
-            const findNode = () => {
-              const ref = ${JSON.stringify(refArg)};
-              if (ref) {
-                const byRef = document.querySelector('[data-ditto-ref="' + CSS.escape(ref) + '"]');
-                if (byRef) return byRef;
-              }
-              const sel = ${JSON.stringify(selectorArg)};
-              if (sel) {
-                try { const n = document.querySelector(sel); if (n) return n; } catch {}
-              }
-              const wantedRole = ${JSON.stringify(roleArg)};
-              const wantedName = ${JSON.stringify(nameArg)};
-              const exact = ${exactMatch ? "true" : "false"};
-              if (wantedRole || wantedName) {
-                const getAccRole = (el) => {
-                  const explicit = (el.getAttribute("role") || "").trim().toLowerCase();
-                  if (explicit) return explicit;
-                  const tag = el.tagName.toLowerCase();
-                  if (tag === "a" && el.hasAttribute("href")) return "link";
-                  if (tag === "button") return "button";
-                  if (tag === "textarea") return "textbox";
-                  if (tag === "select") return "combobox";
-                  if (tag === "input") {
-                    const t = (el.getAttribute("type") || "text").toLowerCase();
-                    if (t === "button" || t === "submit" || t === "reset") return "button";
-                    if (t === "checkbox") return "checkbox";
-                    if (t === "radio") return "radio";
-                    return "textbox";
-                  }
-                  if (el.isContentEditable) return "textbox";
-                  return tag;
-                };
-                const getAccName = (el) => {
-                  const aria = (el.getAttribute("aria-label") || "").trim();
-                  if (aria) return aria;
-                  if (el.id) {
-                    const lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-                    if (lbl && lbl.innerText) return lbl.innerText.trim();
-                  }
-                  const parentLbl = el.closest("label");
-                  if (parentLbl && parentLbl.innerText) return parentLbl.innerText.trim();
-                  return (
-                    el.innerText ||
-                    el.getAttribute("placeholder") ||
-                    el.getAttribute("title") ||
-                    el.getAttribute("name") ||
-                    ""
-                  ).trim();
-                };
-                const matchesName = (actual, expected) => {
-                  if (!expected) return true;
-                  const a = actual.toLowerCase();
-                  const e = expected.toLowerCase();
-                  return exact ? a === e : a === e || a.includes(e);
-                };
-                const candidates = [...document.querySelectorAll('a,button,input,textarea,select,[role],[aria-label],[contenteditable="true"]')].filter((n) => {
-                  const r = n.getBoundingClientRect();
-                  const s = getComputedStyle(n);
-                  return s.visibility !== "hidden" && s.display !== "none" && (r.width > 0 || r.height > 0);
-                });
-                const byRoleName = candidates.find((n) => {
-                  if (wantedRole && getAccRole(n) !== wantedRole) return false;
-                  return matchesName(getAccName(n), wantedName);
-                });
-                if (byRoleName) return byRoleName;
-              }
-              const t = ${JSON.stringify(targetTextArg)};
-              if (t && /^(?:g\\d+)?e\\d+$/.test(t)) {
-                const byRef = document.querySelector('[data-ditto-ref="' + CSS.escape(t) + '"]');
-                if (byRef) return byRef;
-              }
-              if (${hasPointArg ? "true" : "false"} && typeof document.elementFromPoint === "function") {
-                try {
-                  const atPoint = document.elementFromPoint(${pointX}, ${pointY});
-                  if (atPoint && atPoint !== document.body && atPoint !== document.documentElement) {
-                    return atPoint;
-                  }
-                } catch {}
-              }
-              return document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-            };
-            const isSecureInput = (el) => {
-              if (!el || !el.tagName) return false;
-              const tag = el.tagName.toLowerCase();
-              if (tag !== "input" && tag !== "textarea") return false;
-              const type = (el.getAttribute("type") || "").toLowerCase();
-              const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-              const name = ((el.getAttribute("name") || "") + " " + (el.getAttribute("id") || "")).toLowerCase();
-              if (type === "password") return true;
-              if (/(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)/.test(ac)) return true;
-              if (/(password|passwd|passcode|otp|2fa|cvv|cvc|card.?number|ssn)/.test(name)) return true;
-              return false;
-            };
-            const node = findNode();
-            let elementLabel = "";
-            let elementRole = "";
-            let nodeSecure = false;
-            let targetedIframe = null;
-            if (node && node.tagName) {
-              const tagLower = node.tagName.toLowerCase();
-              elementRole = node.getAttribute("role") || tagLower;
-              elementLabel = (
-                node.getAttribute("aria-label") ||
-                node.innerText ||
-                node.getAttribute("placeholder") ||
-                node.getAttribute("title") ||
-                ""
-              ).trim().slice(0, 120);
-              nodeSecure = isSecureInput(node);
-              if (tagLower === "iframe") {
-                const r = typeof node.getBoundingClientRect === "function" ? node.getBoundingClientRect() : null;
-                targetedIframe = {
-                  src: String(node.src || node.getAttribute("src") || ""),
-                  name: String(node.getAttribute("name") || ""),
-                  title: String(node.getAttribute("title") || ""),
-                  left: r ? r.left : null,
-                  top: r ? r.top : null,
-                };
-              }
-            }
-            // Detect sensitive page kinds directly from real DOM in isolated world (DITTO-2569 handoff).
-            let sensitivePageKind = "";
-            const hasPasswordField = Boolean(document.querySelector('input[type="password"]'));
-            const hasOtpField = Boolean(document.querySelector('input[autocomplete="one-time-code"], input[name*="otp" i], input[name*="2fa" i], input[name*="totp" i]'));
-            const hasPaymentField = Boolean(document.querySelector('input[autocomplete^="cc-"], input[name*="cardnumber" i], input[name*="cvv" i], input[name*="cvc" i]'));
-            if (hasPaymentField) sensitivePageKind = "payment";
-            else if (hasOtpField) sensitivePageKind = "2fa";
-            else if (hasPasswordField) sensitivePageKind = "login";
-            return { title, elementLabel, elementRole, isSecureField: nodeSecure, sensitivePageKind, targetedIframe };
-          })()`,
+          buildProbeExpression(
+            `page.find(${JSON.stringify(elementQuery(args))}) || ${atPoint}page.active()`,
+          ),
           { frameTree: frameTreeRes },
         );
         if (probed && typeof probed === "object") {
@@ -1740,7 +1720,7 @@ class LocalBrowserDriver {
         isSecureField: redactTyped,
         args,
       });
-      return result;
+      return this._withAnsweredDialogs(result, normalizeWebOrigin(destUrl) || realOrigin);
     } catch (err) {
       if (err && typeof err === "object" && err.code === "human_control_active") {
         const reason = err.message;
@@ -1766,7 +1746,10 @@ class LocalBrowserDriver {
         isSecureField: Boolean(currentTarget.isSecureField || action === "type"),
         args,
       });
-      return makeMcpResult({ ok: false, error: msg }, msg, { isError: true });
+      return this._withAnsweredDialogs(
+        makeMcpResult({ ok: false, error: msg }, msg, { isError: true }),
+        normalizeWebOrigin(destUrl) || realOrigin,
+      );
     } finally {
       if (reportedDriving) {
         this._activeDriveCount = Math.max(0, this._activeDriveCount - 1);
@@ -1872,6 +1855,7 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Target.closeTarget", { targetId: victim.targetId });
       this.sessions.delete(victim.targetId);
+      this._unwatchDialogs(victim.targetId);
       this.tabOwnership.delete(victim.targetId);
       this.lastAxLinesByTarget.delete(victim.targetId);
       if (this.activeTargetId === victim.targetId) {
@@ -1965,6 +1949,12 @@ class LocalBrowserDriver {
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
     const navRes = await this.runtime.sendCdp("Page.navigate", { url }, { sessionId });
+    if (navRes?.isDownload) {
+      return makeMcpResult(
+        { ok: true, download: true, url: redactTabUrl(url), origin: destOrigin },
+        "That link is a file download, so the tab stayed on its current page.",
+      );
+    }
     if (navRes?.errorText) {
       throw new Error(`Navigation failed: ${navRes.errorText}`);
     }
@@ -2001,44 +1991,23 @@ class LocalBrowserDriver {
     const refPrefix = `g${++this.snapshotGen}e`;
     const domData = await this._evalInTarget(
       sessionId,
-      `(() => {
-        const rawText = String(document.body?.innerText || "");
+      pageScript(`
+        const rawText = page.visibleText();
         const total = rawText.length;
         const start = Math.min(${offset}, total);
         const text = rawText.slice(start, start + ${maxChars});
         const truncated = start + ${maxChars} < total;
-        for (const old of document.querySelectorAll('[data-ditto-ref]')) {
-          old.removeAttribute("data-ditto-ref");
-        }
-        const nodes = [...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[contenteditable="true"]')]
-          .filter((el) => {
-            const r = el.getBoundingClientRect();
-            const style = getComputedStyle(el);
-            return style.visibility !== "hidden" && style.display !== "none" && (r.width > 0 || r.height > 0);
-          })
-          .slice(0, ${MAX_ELEMENTS});
-        const elements = nodes.map((el, idx) => {
+        for (const old of page.queryAll("[data-ditto-ref]")) old.removeAttribute("data-ditto-ref");
+        const { listed, total: elementsTotal } = page.controls(${MAX_ELEMENTS});
+        const elements = listed.map((el, idx) => {
           const ref = ${JSON.stringify(refPrefix)} + (idx + 1);
           el.setAttribute("data-ditto-ref", ref);
           const tag = el.tagName.toLowerCase();
-          const type = (el.getAttribute("type") || "").toLowerCase();
-          const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
           const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "button" ? "button" : tag);
-          const label = (
-            el.getAttribute("aria-label") ||
-            el.innerText ||
-            el.getAttribute("placeholder") ||
-            el.getAttribute("title") ||
-            el.getAttribute("name") ||
-            ""
-          ).trim().slice(0, 120);
-          const isSecureField = tag === "input" && (
-            type === "password" ||
-            /(current-password|new-password|one-time-code|cc-number|cc-csc)/.test(ac)
-          );
+          const label = page.nameOf(el).slice(0, 120);
           const out = { ref, tag, role, label };
           if (tag === "a" && el.href) out.href = el.href;
-          if (isSecureField) out.isSecureField = true;
+          if (page.isSecure(el)) out.isSecureField = true;
           return out;
         });
         return {
@@ -2053,8 +2022,8 @@ class LocalBrowserDriver {
           text_truncated: truncated,
           next_offset: truncated ? start + ${maxChars} : undefined,
           elements,
-        };
-      })()`,
+          elements_total: elementsTotal,
+        };`),
     );
 
     // Fetch compact accessibility tree summary via CDP Accessibility domain.
@@ -2098,6 +2067,7 @@ class LocalBrowserDriver {
       text_truncated: Boolean(domData?.text_truncated),
       ...(domData?.next_offset !== undefined ? { next_offset: domData.next_offset } : {}),
       elements: Array.isArray(domData?.elements) ? domData.elements : [],
+      ...(domData?.elements_total > MAX_ELEMENTS ? { elements_total: domData.elements_total } : {}),
       ax_nodes: axNodes,
       ax_tree: axLines.join("\n"),
       ax_diff: axDiff.diff,
@@ -2124,7 +2094,11 @@ class LocalBrowserDriver {
     }
     return makeMcpResult(
       structured,
-      `Page: ${structured.title || "(untitled)"} (${structured.url}) — ${structured.elements.length} interactive elements`,
+      `Page: ${structured.title || "(untitled)"} (${structured.url}) — ${structured.elements.length} interactive elements${
+        structured.elements_total
+          ? ` of ${structured.elements_total}, nearest the visible part of the page. Scroll and take another snapshot for the rest, or name one with target.`
+          : ""
+      }`,
       { image },
     );
   }
@@ -2214,108 +2188,25 @@ class LocalBrowserDriver {
       }
       return { x: Math.round(args.x), y: Math.round(args.y), tag: "", isSecureField: false };
     }
-    const ref = typeof args.ref === "string" ? args.ref.trim() : "";
-    const selector = typeof args.selector === "string" ? args.selector.trim() : "";
-    const targetText = typeof args.target === "string" ? args.target.trim() : "";
-    const roleArg = typeof args.role === "string" ? args.role.trim().toLowerCase() : "";
-    const nameArg =
-      typeof args.name === "string"
-        ? args.name.trim()
-        : typeof args.label === "string"
-          ? args.label.trim()
-          : "";
-    const exactMatch = args.exact === true;
-    if (!ref && !selector && !targetText && !roleArg && !nameArg) {
+    const query = elementQuery(args);
+    if (!query.ref && !query.selector && !query.text && !query.role && !query.name) {
       throw new Error("Provide ref, role/name, label, selector, target, or x/y coordinates.");
     }
     const rect = await this._evalInTarget(
       sessionId,
-      `(() => {
-        const ref = ${JSON.stringify(ref)};
-        const sel = ${JSON.stringify(selector)};
-        const txt = ${JSON.stringify(targetText)};
-        const wantedRole = ${JSON.stringify(roleArg)};
-        const wantedName = ${JSON.stringify(nameArg)};
-        const exact = ${exactMatch ? "true" : "false"};
-        const getAccRole = (el) => {
-          const explicit = (el.getAttribute("role") || "").trim().toLowerCase();
-          if (explicit) return explicit;
-          const tag = el.tagName.toLowerCase();
-          if (tag === "a" && el.hasAttribute("href")) return "link";
-          if (tag === "button") return "button";
-          if (tag === "textarea") return "textbox";
-          if (tag === "select") return "combobox";
-          if (tag === "input") {
-            const t = (el.getAttribute("type") || "text").toLowerCase();
-            if (t === "button" || t === "submit" || t === "reset") return "button";
-            if (t === "checkbox") return "checkbox";
-            if (t === "radio") return "radio";
-            return "textbox";
-          }
-          if (el.isContentEditable) return "textbox";
-          return tag;
-        };
-        const getAccName = (el) => {
-          const aria = (el.getAttribute("aria-label") || "").trim();
-          if (aria) return aria;
-          if (el.id) {
-            const lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-            if (lbl && lbl.innerText) return lbl.innerText.trim();
-          }
-          const parentLbl = el.closest("label");
-          if (parentLbl && parentLbl.innerText) return parentLbl.innerText.trim();
-          return (
-            el.innerText ||
-            el.getAttribute("placeholder") ||
-            el.getAttribute("title") ||
-            el.getAttribute("name") ||
-            ""
-          ).trim();
-        };
-        const matchesName = (actual, expected) => {
-          if (!expected) return true;
-          const a = actual.toLowerCase();
-          const e = expected.toLowerCase();
-          return exact ? a === e : a === e || a.includes(e);
-        };
-        let el = null;
-        if (ref) el = document.querySelector('[data-ditto-ref="' + CSS.escape(ref) + '"]');
-        if (!el && sel) { try { el = document.querySelector(sel); } catch {} }
-        if (!el && (wantedRole || wantedName)) {
-          const candidates = [...document.querySelectorAll('a,button,input,textarea,select,[role],[aria-label],[contenteditable="true"]')].filter((n) => {
-            const r = n.getBoundingClientRect();
-            const s = getComputedStyle(n);
-            return s.visibility !== "hidden" && s.display !== "none" && (r.width > 0 || r.height > 0);
-          });
-          el = candidates.find((n) => {
-            if (wantedRole && getAccRole(n) !== wantedRole) return false;
-            return matchesName(getAccName(n), wantedName);
-          }) || null;
-        }
-        if (!el && txt && /^(?:g\\d+)?e\\d+$/.test(txt)) {
-          el = document.querySelector('[data-ditto-ref="' + CSS.escape(txt) + '"]');
-        }
-        if (!el && txt) {
-          const lower = txt.toLowerCase();
-          const all = [...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"]')];
-          el = all.find((n) => {
-            const label = (n.getAttribute("aria-label") || n.innerText || n.getAttribute("placeholder") || "").trim().toLowerCase();
-            return label === lower || label.includes(lower);
-          }) || null;
-        }
+      pageScript(`
+        const el = page.find(${JSON.stringify(query)});
         if (!el) return null;
-        el.scrollIntoView({ block: "center", inline: "center" });
-        const r = el.getBoundingClientRect();
+        // "instant": a page's smooth scrolling would still be moving when the click lands.
+        el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        const r = page.box(el);
         if (r.width <= 0 || r.height <= 0) return null;
-        const tag = el.tagName.toLowerCase();
-        const type = (el.getAttribute("type") || "").toLowerCase();
         return {
           x: Math.round(r.left + r.width / 2),
           y: Math.round(r.top + r.height / 2),
-          tag,
-          isSecureField: tag === "input" && type === "password",
-        };
-      })()`,
+          tag: el.tagName.toLowerCase(),
+          isSecureField: page.isSecure(el),
+        };`),
     );
     if (!rect || !Number.isFinite(rect.x) || !Number.isFinite(rect.y)) {
       const err = new Error("Target element was not found or is not visible. Call snapshot again.");
@@ -2325,12 +2216,30 @@ class LocalBrowserDriver {
     return rect;
   }
 
+  /**
+   * Chromium throws away clicks on a page that has loaded but not yet been
+   * drawn. The first page after a cold start can take several seconds. An empty
+   * page is never drawn, so it isn't waited for.
+   */
+  async _waitForFirstPaint(sessionId) {
+    const giveUpAt = Date.now() + FIRST_PAINT_WAIT_MS;
+    while (Date.now() < giveUpAt) {
+      const waiting = await this._evalInTarget(
+        sessionId,
+        `!document.hidden && Boolean(document.body?.childNodes.length) && performance.getEntriesByType("paint").length === 0`,
+      ).catch(() => false);
+      if (waiting !== true) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
   async _dispatchMouseClick(
     sessionId,
     x,
     y,
     { button = "left", clickCount = 1, allowDuringHumanControl = false } = {},
   ) {
+    if (!allowDuringHumanControl) await this._waitForFirstPaint(sessionId);
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, { sessionId });
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
@@ -2425,19 +2334,17 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       await this._evalInTarget(
         sessionId,
-        `(() => {
-          const el = document.activeElement;
+        pageScript(`
+          const el = page.active();
           if (!el) return;
-          if ("value" in el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) {
-            const proto = el.tagName === "INPUT" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-            const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-            if (setter) setter.call(el, "");
-            else el.value = "";
+          if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+            const win = el.ownerDocument.defaultView;
+            const proto = (el.tagName === "INPUT" ? win.HTMLInputElement : win.HTMLTextAreaElement).prototype;
+            Object.getOwnPropertyDescriptor(proto, "value").set.call(el, "");
             el.dispatchEvent(new Event("input", { bubbles: true }));
           } else if (el.isContentEditable) {
             el.textContent = "";
-          }
-        })()`,
+          }`),
       ).catch(() => {});
     }
     if (text) {
@@ -2479,11 +2386,7 @@ class LocalBrowserDriver {
     if ((modifiers & 4) !== 0 && BLOCKED_SHORTCUT_KEYS.has(lower)) {
       throw new Error(`Refused privileged browser shortcut (${clean}).`);
     }
-    const spec = SPECIAL_KEY_MAP[lower] || {
-      key: clean.length === 1 ? clean : clean,
-      code: clean.length === 1 ? `Key${clean.toUpperCase()}` : clean,
-      text: clean.length === 1 ? clean : undefined,
-    };
+    const spec = SPECIAL_KEY_MAP[lower] || characterKey(clean, modifiers);
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp(
       "Input.dispatchKeyEvent",
@@ -2494,6 +2397,7 @@ class LocalBrowserDriver {
         modifiers,
         ...(spec.windowsVirtualKeyCode ? { windowsVirtualKeyCode: spec.windowsVirtualKeyCode } : {}),
         ...(spec.text ? { text: spec.text } : {}),
+        ...(spec.commands ? { commands: spec.commands } : {}),
       },
       { sessionId },
     );
@@ -2859,8 +2763,8 @@ class LocalBrowserDriver {
     this._throwIfHumanControlActive();
     const selected = await this._evalInTarget(
       sessionId,
-      `(() => {
-        const el = document.activeElement;
+      pageScript(`
+        const el = page.active();
         if (!el || el.tagName !== "SELECT") return { ok: false, reason: "Focused element is not a <select>." };
         const wantedVal = ${JSON.stringify(valueArg)};
         const wantedLabel = ${JSON.stringify(optionLabelArg.toLowerCase())};
@@ -2875,8 +2779,7 @@ class LocalBrowserDriver {
         el.value = opt.value;
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
-        return { ok: true, value: opt.value, label: opt.label || opt.text };
-      })()`,
+        return { ok: true, value: opt.value, label: opt.label || opt.text };`),
     );
     if (!selected?.ok) {
       throw new Error(selected?.reason || "Failed to select option.");
@@ -3149,6 +3052,7 @@ class LocalBrowserDriver {
   async stopAutomation(reason = "stopped", opts = {}) {
     await this.stopScreencast().catch(() => {});
     this.sessions.clear();
+    for (const targetId of Array.from(this.dialogUnsubs.keys())) this._unwatchDialogs(targetId);
     this.activeTargetId = "";
     this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
     await this.runtime.stopAutomation(reason, opts);

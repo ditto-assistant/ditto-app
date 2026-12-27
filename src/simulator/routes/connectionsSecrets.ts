@@ -912,6 +912,8 @@ export const secretsRoutes: SimulatorRoute[] = [
     if (!value) return failure(400, "value is required")
     const scope = str(body.scope).trim()
     const existing = findEntry(name, scope)
+    if (existing && body.createOnly === true)
+      return failure(409, "A secret already uses that name")
     if (existing && existing.kind !== "api_key") {
       return failure(409, "a secret of a different kind already uses that name")
     }
@@ -927,9 +929,11 @@ export const secretsRoutes: SimulatorRoute[] = [
         409
       )
     }
-    if (provider === "discord") {
+    if (provider === "discord" || provider === "telegram_bot") {
       // Mirrors the backend's Discord check without a network call: a token
       // containing "rejected" is the one Discord refuses.
+      if (provider === "telegram_bot" && value.includes("rejected"))
+        return failure(422, "Telegram rejected this bot token")
       if (value.includes("rejected")) {
         return reply(
           {
@@ -951,13 +955,19 @@ export const secretsRoutes: SimulatorRoute[] = [
         tier: "standard",
         kind: "api_key",
         accessMode: "always",
-        allowedHosts: ["discord.com"],
+        allowedHosts: [
+          provider === "discord" ? "discord.com" : "api.telegram.org",
+        ],
         allowedSurfaces: ["chat_platform"],
-        provider: "discord",
-        providerAccount: existing?.providerAccount ?? {
-          id: "1314587260913746021",
-          label: "Northstar Helper",
-        },
+        provider,
+        providerAccount:
+          existing?.providerAccount ??
+          (provider === "telegram_bot"
+            ? { id: crypto.randomUUID(), label: name }
+            : {
+                id: "1314587260913746021",
+                label: "Northstar Helper",
+              }),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
         lastUsedAt: existing?.lastUsedAt ?? null,

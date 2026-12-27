@@ -21,10 +21,8 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { CONNECTOR_OAUTH_POPUP_DONE_KEY } from "@/lib/connectorOAuth"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 // DITTO-2778: during conversational onboarding a chat app connects inside the
 // setup chat's card: no dialog over the chat, no link to Settings, and an
@@ -39,6 +37,12 @@ const composio = vi.hoisted(() => ({ mutate: vi.fn() }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => composio,
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),
@@ -408,7 +412,7 @@ describe("connecting a chat app during setup", () => {
     )
   })
 
-  it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
+  it("hands its footer what is connected, and connects Gmail with its reply in personal Main", async () => {
     // The setup chat (DITTO-2778) ships behind its flag.
     setTestFlags({ inbox_first_setup: true })
     const gmail: ChatAppDiscoveryApp = {
@@ -454,12 +458,14 @@ describe("connecting a chat app during setup", () => {
     await waitFor(() =>
       expect(screen.getByTestId("footer")).toHaveTextContent("Telegram")
     )
-    // Setup answers in its own card; Ditto's reply would land in another
-    // chat, a way out of the setup chat. With no reply to place, a graph
-    // still resolving does not hold the connection back.
+    // Setup completes in personal Main even when its card lives in a draft,
+    // so a graph still resolving does not hold the connection back.
     graphState.ready = false
     try {
-      expect(await connect()).not.toHaveProperty("replyTarget")
+      expect((await connect()).replyTarget).toEqual({
+        threadId: "main",
+        kgID: "",
+      })
     } finally {
       graphState.ready = true
     }

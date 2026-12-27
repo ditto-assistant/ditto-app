@@ -45,7 +45,7 @@ const SHOT = process.env.LIST_SHOT
 
 const TRIGGER = process.env.LIST_TRIGGER ?? '[aria-controls="mobile-sidebar"]'
 const pane = ".studio-sidebar.is-mobile .studio-sidebar-scroll"
-const row = `${pane} .bot-row__line, ${pane} .bot-primary__card`
+const row = `${pane} .bot-row__line, ${pane} .home-pin`
 
 const INIT = `
   window.__listProbe = { longTasks: [] };

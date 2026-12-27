@@ -9,7 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import type { StandingApprovalGrant } from "@/api/standingApprovals"
-import { ToolApprovalCard, type ToolApprovalProposal } from "./ToolApprovalCard"
+import { ToolApprovalCard } from "./ToolApprovalCard"
+import { type ToolApprovalProposal } from "./toolApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -151,6 +152,12 @@ describe("ToolApprovalCard post-approval Always approve", () => {
 
     // Approve once first.
     fireEvent.click(sendBtn)
+    // The collapsed card still offers Always approve; an outbound action opens
+    // the card with the full warning first.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /always approve/i })
+    )
+    expect(api.grantStanding).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(
         screen.getByText(

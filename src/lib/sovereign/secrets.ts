@@ -1,3 +1,4 @@
+import { ProfileConflict } from "./profiles"
 import { z } from "zod"
 import {
   requestLegacyImport,
@@ -188,7 +189,13 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
         if (!row) throw new Error("Unknown vault item")
         return (await open(id, row.value)).value
       }),
-    save: (name: string, value: string, id?: string, source?: string) =>
+    save: (
+      name: string,
+      value: string,
+      id?: string,
+      source?: string,
+      expected?: string
+    ) =>
       run(async (rows, write) => {
         // Keep the legacy identity inside the encrypted item. A retry after
         // a lost acknowledgement must never overwrite a replacement.
@@ -197,10 +204,10 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           const previous = rows.find((r) => r.id === id)
           if (!previous || source !== undefined)
             throw new Error("Unknown vault item")
-          origin = (await open(id, previous.value)).source?.replace(
-            /^pending:/,
-            ""
-          )
+          const prior = await open(id, previous.value)
+          if (expected !== undefined && prior.value !== expected)
+            throw new ProfileConflict("Item changed")
+          origin = prior.source?.replace(/^pending:/, "")
         } else if (source !== undefined) {
           for (const row of rows) {
             const prior = await open(row.id, row.value)

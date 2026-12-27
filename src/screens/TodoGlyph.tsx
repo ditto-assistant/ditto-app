@@ -60,10 +60,12 @@ export function TodoAction(props: {
   onClick: () => void
   expanded?: boolean
   disabled?: boolean
+  ref?: (el: HTMLElement) => void
 }) {
   return (
     <Tooltip>
       <TooltipTrigger
+        ref={props.ref}
         type="button"
         aria-label={props.label}
         aria-expanded={

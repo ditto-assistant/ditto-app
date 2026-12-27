@@ -9,10 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioActionProposalResponse } from "@/api/composio"
 import type { StandingApprovalGrant } from "@/api/standingApprovals"
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -155,6 +153,13 @@ describe("ComposioActionApprovalCard post-approval Always approve", () => {
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
 
     fireEvent.click(approveBtn)
+
+    // The collapsed card still offers Always approve; an outbound action opens
+    // the card with the full warning first.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /always approve/i })
+    )
+    expect(api.grantStanding).not.toHaveBeenCalled()
 
     await waitFor(() =>
       expect(

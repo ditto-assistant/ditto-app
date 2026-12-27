@@ -6,6 +6,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -178,6 +179,11 @@ describe("useComposioApps", () => {
       )
       expect(mocks.connectComposioApp).not.toHaveBeenCalled()
       expect(mocks.trackCompletion).not.toHaveBeenCalled()
+      // Even a failed request may have moved the account to INITIATED, so the
+      // account must already be known as saved (DITTO-4062).
+      expect(
+        JSON.parse(localStorage.getItem("apps:saved-composio:user-1") ?? "[]")
+      ).toEqual(["ca-existing"])
     }
   )
 
@@ -392,6 +398,10 @@ describe("useComposioApps", () => {
         },
       ])
     )
+    localStorage.setItem(
+      "apps:saved-composio:user-1",
+      JSON.stringify(["ca_123", "ca_keep"])
+    )
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
     const disconnect = renderWithClient(() => useDisconnectComposioApp())
 
@@ -408,13 +418,96 @@ describe("useComposioApps", () => {
       localStorage.getItem("apps:pending-composio:user-1") ?? "[]"
     ) as Array<{ id: string }>
     expect(remaining.map((row) => row.id)).toEqual(["ca_keep"])
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: [COMPOSIO_APPS_QUERY_KEY],
-    })
+    expect(
+      JSON.parse(localStorage.getItem("apps:saved-composio:user-1") ?? "[]")
+    ).toEqual(["ca_keep"])
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: [COMPOSIO_APPS_QUERY_KEY],
+      })
+    )
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["automation-tools"],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
+  })
+
+  // DITTO-3487: the row and the "Needs attention" count kept the disconnected
+  // account until a reload, because the refetch held the disconnect open.
+  it("shows a disconnect at once while the refreshed catalog is still loading", async () => {
+    const account = (id: string) => ({ id, alias: id })
+    const page = (total: number) => ({
+      ok: {
+        apps: [
+          {
+            slug: "zoom",
+            connectionStatus: "needs_attention",
+            connections: [account("ca_zoom")],
+          },
+          {
+            slug: "gmail",
+            connectionStatus: "needs_attention",
+            connections: [account("ca_1"), account("ca_2")],
+          },
+        ],
+        total,
+        categories: [],
+      },
+    })
+    mocks.disconnectComposioApp.mockResolvedValue({ ok: { success: true } })
+    let refreshing = false
+    mocks.listComposioApps.mockImplementation(
+      (_uid: string, params: { status?: string }) =>
+        refreshing
+          ? new Promise(() => {})
+          : Promise.resolve(page(params.status ? 13 : 1432))
+    )
+    let disconnect!: ReturnType<typeof useDisconnectComposioApp>
+    const Harness = () => {
+      const all = useComposioApps()
+      const attention = useComposioApps(() => ({ status: "needs_attention" }))
+      disconnect = useDisconnectComposioApp()
+      const rows = (query: typeof all) =>
+        queryData(query)
+          ?.pages[0]?.apps.map(
+            (a) => `${a.slug} ${a.connectionStatus} ${a.connections.length}`
+          )
+          .join(", ")
+      return (
+        <>
+          <span data-testid="busy">{String(disconnect.isPending)}</span>
+          <span data-testid="all">
+            {queryData(all)?.pages[0]?.total}: {rows(all)}
+          </span>
+          <span data-testid="attention">
+            {queryData(attention)?.pages[0]?.total}: {rows(attention)}
+          </span>
+        </>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    const text = (id: string) => view.getByTestId(id).textContent
+    await waitFor(() => expect(text("attention")).toContain("13: zoom"))
+    await waitFor(() => expect(text("all")).toContain("1432: zoom"))
+    refreshing = true
+
+    await disconnect.mutate({ slug: "zoom", connectionId: "ca_zoom" })
+
+    await waitFor(() =>
+      expect(text("attention")).toBe("12: gmail needs_attention 2")
+    )
+    expect(text("all")).toBe("1432: zoom available 0, gmail needs_attention 2")
+    expect(text("busy")).toBe("false")
+
+    // Other accounts keep the app listed; the refetch decides its status.
+    await disconnect.mutate({ slug: "gmail", connectionId: "ca_1" })
+    await waitFor(() =>
+      expect(text("attention")).toBe("12: gmail needs_attention 1")
+    )
   })
 
   it("updates an account alias and invalidates app tool catalogs", async () => {
@@ -440,9 +533,11 @@ describe("useComposioApps", () => {
       "ca_123",
       "Work"
     )
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: [COMPOSIO_APPS_QUERY_KEY],
-    })
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: [COMPOSIO_APPS_QUERY_KEY],
+      })
+    )
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
   })
 

@@ -368,12 +368,14 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     expect(screen.queryByTestId("sovereign-roster-error")).toBeNull()
   })
 
-  it("says cloud answers can't use sealed memories and offers no unenforced mode switch", async () => {
+  it("explains selective disclosure and offers no unenforced mode switch", async () => {
     await enrollThisBrowser()
     mount(() => <SovereignMemoryPanel />)
     expect(
       await screen.findByTestId("sovereign-flow-inference")
-    ).toHaveTextContent("can't read your Sovereign memories")
+    ).toHaveTextContent(
+      "zero data retention model see your message, recent turns and relevant excerpts"
+    )
     expect(screen.queryByTestId("sovereign-inference-mode")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()
   })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate pages with clearer headings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear each page title once",
+          "description": "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names."
+        }
+      ]
+    }
+  ]
+}

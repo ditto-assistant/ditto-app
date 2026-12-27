@@ -134,7 +134,39 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// The backend moves startedAt forward every minute a run works.
+it("measures a run from when it was created, not its last sign of life", () => {
+  mocks.run = run({
+    startedAt: "2026-09-30T00:04:00Z",
+    finishedAt: "2026-09-30T00:04:20Z",
+  })
+  render(() => <RecipeRunDetail runId="run-1" />)
+  expect(screen.getByText(/Completed in/).textContent).toContain("4m 20s")
+})
+
 describe("RecipeRunDetail", () => {
+  it.each(["scheduled", "repeat"])(
+    "distinguishes %s results from verified current observations",
+    (trigger) => {
+      mocks.run = run({
+        trigger,
+        stepRuns: [step({ output: "Garden count 23 as of September 29" })],
+      })
+      const view = render(() => (
+        <RecipeRunDetail runId="run-1" onBack={vi.fn()} />
+      ))
+      expect(screen.getByText(/Source freshness unverified/)).toBeVisible()
+      expect(screen.getAllByText(/Garden count 23/).length).toBeGreaterThan(0)
+      view.unmount()
+
+      // A manual trigger can dispatch a recipe recorded as scheduled.
+      render(() => (
+        <RecipeRunDetail runId="run-1" trigger="manual" onBack={vi.fn()} />
+      ))
+      expect(screen.queryByText(/Source freshness unverified/)).toBeNull()
+    }
+  )
+
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
     mocks.run = run({
@@ -432,6 +464,44 @@ describe("RecipeRunDetail", () => {
       expect(onBack).toHaveBeenCalledTimes(1)
     })
 
+    it("offers Add credits, and no raw error, when the balance is empty", async () => {
+      const onOpenRun = vi.fn()
+      const reason =
+        "You're out of credits. Add credits, then run the workflow again."
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "insufficient_balance: insufficient balance: account balance is empty; add credits to keep going",
+        failureCode: "insufficient_balance",
+        failureReason: reason,
+        stepRuns: [],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={vi.fn()} onOpenRun={onOpenRun} />
+      ))
+      expect(screen.getByText("This run didn't finish.")).toBeVisible()
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(reason)
+      const add = screen.getByRole("link", { name: "Add credits" })
+      expect(add).toHaveAttribute("href", "/settings/usage")
+      expect(add).toHaveClass("bg-primary")
+      // The workflow's steps are not the problem, and there is no more to say.
+      expect(screen.queryByRole("button", { name: "Open workflow" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Show error details" })
+      ).toBeNull()
+      expect(text()).not.toMatch(/insufficient|Check that step's/)
+
+      const again = screen.getByRole("button", { name: "Run again" })
+      expect(again).not.toHaveClass("bg-primary")
+      fireEvent.click(again)
+      flush()
+      await Promise.resolve()
+      expect(onOpenRun).toHaveBeenCalledWith("run-2")
+    })
+
     it("keeps the technical error under Show error details, without step 0", () => {
       mocks.run = run({
         status: "failed",
@@ -697,5 +767,26 @@ describe("a run whose decision step decided what happened", () => {
       document.querySelector('[data-run-decision="unusable"]')
     ).not.toBeNull()
     expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+  })
+
+  it("opens a finished run with what it comes down to and what changed", () => {
+    mocks.run = run({
+      brief: {
+        headline: "Two PRs are waiting on your review",
+        next: "Review the billing PR first.",
+        changes: ["The login PR merged"],
+        needsYou: true,
+      },
+      stepRuns: [step({ output: "The full digest" })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    const headline = screen.getByText("Two PRs are waiting on your review")
+    expect(screen.getByText("The login PR merged")).toBeVisible()
+    expect(screen.getByText("Review the billing PR first.")).toBeVisible()
+    expect(
+      headline.compareDocumentPosition(
+        screen.getByRole("heading", { name: "Result" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 })

@@ -21,6 +21,7 @@ import { msg, T, useT } from "@/i18n"
 import type {
   DesktopBrowserStatus,
   DesktopCapabilityResult,
+  DesktopCliProxyStatus,
   DesktopEngine,
   DesktopMemoryMatch,
   DesktopMemoryStatus,
@@ -691,6 +692,9 @@ export function DesktopCodingEnginesPanel() {
   const api = window.dittoDesktop?.capabilities
   const { uid, failed, setFailed, run } = useAccountScopedRunner()
   const [engines, setEngines] = createSignal<DesktopEngine[]>([])
+  const [cliproxy, setCliproxy] = createSignal<DesktopCliProxyStatus | null>(
+    null
+  )
   const [updating, setUpdating] = createSignal<string | null>(null)
 
   const refreshEngines = async () => {
@@ -700,12 +704,14 @@ export function DesktopCodingEnginesPanel() {
     )
     if (value) {
       setEngines(value.engines)
+      setCliproxy(value.cliproxy ?? null)
       setUpdating(value.updating)
     }
   }
 
   createEffect(uid, (account) => {
     setEngines([])
+    setCliproxy(null)
     setUpdating(null)
     setFailed("")
     if (!account || !api) return
@@ -722,6 +728,11 @@ export function DesktopCodingEnginesPanel() {
     })
   })
 
+  const providerSummary = () => {
+    const providers = cliproxy()?.providers ?? []
+    return providers.map((p) => p.label).join(", ")
+  }
+
   return (
     <Show when={api && uid()}>
       <Show when={failed()}>
@@ -733,16 +744,56 @@ export function DesktopCodingEnginesPanel() {
         title={t(msg("Coding engines"))}
         description={t(
           msg(
-            "Sign in or update the coding engines installed on this computer. Each engine signs in with its own account in Terminal; Ditto never sees that sign-in."
+            "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal."
           )
         )}
       >
+        <Show when={cliproxy()?.state === "ready"}>
+          <div class="mb-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <span class="font-medium text-foreground">
+              {t(msg("CLIProxy detected on localhost:{{port}}"), {
+                port: cliproxy()?.port ?? 8317,
+              })}
+            </span>
+            <span>
+              {" · "}
+              {t(msg("{{count}} models"), {
+                count: cliproxy()?.modelCount ?? 0,
+              })}
+            </span>
+            <Show when={providerSummary()}>
+              <span>
+                {" · "}
+                {t(msg("Providers: {{providers}}"), {
+                  providers: providerSummary(),
+                })}
+              </span>
+            </Show>
+          </div>
+        </Show>
+        <Show when={cliproxy()?.state === "auth_required"}>
+          <div class="mb-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            {t(
+              msg(
+                "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file."
+              ),
+              { port: cliproxy()?.port ?? 8317 }
+            )}
+          </div>
+        </Show>
         <ul class="space-y-2">
           <For each={engines()}>
             {(engine) => (
               <li class="flex flex-wrap items-center justify-between gap-2">
                 <span class="min-w-0 text-sm">
                   <span class="font-semibold">{engine.name}</span>
+                  <Show when={engine.installed && engine.cliProxy?.available}>
+                    <span class="ml-2 inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                      {t(msg("Ready via CLIProxy ({{count}} models)"), {
+                        count: engine.cliProxy?.modelCount ?? 0,
+                      })}
+                    </span>
+                  </Show>
                   <span class="block text-muted-foreground">
                     {engine.installed
                       ? (engine.version ?? engine.detail)

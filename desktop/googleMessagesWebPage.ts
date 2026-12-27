@@ -12,6 +12,8 @@ async function renderedMessages(request: MessagesRequest) {
   const route = /^\/web\/(?:u\/\d+\/)?conversations(?:\/([\w=-]{1,256}))?\/?$/
   const match = route.exec(location.pathname)
   if (location.origin !== "https://messages.google.com" || !match) return null
+  if (request.op === "status" && document.querySelector("mws-welcome"))
+    return { connected: false, signedOut: true }
   const prefix = location.pathname.split("/conversations")[0]
   const lists = document.querySelectorAll(
     "mws-conversations-list, mws-conversation-list"
@@ -95,11 +97,59 @@ async function renderedMessages(request: MessagesRequest) {
             ?.textContent?.trim()
           return title && title.length <= 512 ? [{ title }] : null
         }
+        // Only use accessibility metadata from the same part as the visible
+        // body. A quoted message or text containing a date is not metadata.
+        function metadata(label: string, body: string, self: boolean) {
+          const normalized = label.replace(/\s+/gu, " ").trim()
+          const split = normalized.indexOf(" said: ")
+          if (split <= 0 || split > 128) return {}
+          const name = normalized.slice(0, split)
+          const text = body.replace(/\s+/gu, " ").trim()
+          const rest = normalized.slice(split + 7)
+          if (
+            !text ||
+            !rest.startsWith(text) ||
+            /[\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+            self !== (name === "You")
+          )
+            return {}
+          const suffix = rest.slice(text.length)
+          const match =
+            /^\.? (Received|Sent) on (January|February|March|April|May|June|July|August|September|October|November|December) ([1-9]|[12]\d|3[01]), (20\d\d) at (1[0-2]|[1-9]):([0-5]\d) (AM|PM)(?:\.|$)/.exec(
+              suffix
+            )
+          if (!match || self !== (match[1] === "Sent")) return {}
+          const month =
+            "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(
+              match[2].slice(0, 3)
+            ) / 3
+          const hours = (Number(match[5]) % 12) + (match[7] === "PM" ? 12 : 0)
+          const date = new Date(
+            Number(match[4]),
+            month,
+            Number(match[3]),
+            hours,
+            Number(match[6])
+          )
+          return {
+            name,
+            timestamp:
+              date.getDate() === Number(match[3]) && date.getHours() === hours
+                ? date.toISOString()
+                : "",
+          }
+        }
         const messages = []
         const seen = new Set<string>()
         for (const row of Array.from(
           pane.querySelectorAll("mws-message-wrapper")
-        ).slice(-request.limit)) {
+        )
+          .filter(
+            (row) =>
+              row.querySelector("mws-text-message-part .text-msg-content")
+                ?.textContent
+          )
+          .slice(-request.limit)) {
           const id =
             row.getAttribute("msg-id") ?? row.getAttribute("data-message-id")
           const content = row.querySelector(
@@ -126,17 +176,25 @@ async function renderedMessages(request: MessagesRequest) {
                 isSelf !== row.classList.contains("outgoing"))
           )
             return null
+          const label = row
+            .querySelector("mws-text-message-part .text-msg-content")
+            ?.closest("mws-text-message-part")
+            ?.getAttribute("aria-label")
+          const fallback = metadata(label ?? "", content, isSelf)
           seen.add(id)
           messages.push({
             id,
             channelId: request.id,
             content,
-            timestamp: date ? new Date(date).toISOString() : "",
+            timestamp: date
+              ? new Date(date).toISOString()
+              : (fallback.timestamp ?? ""),
             author: {
               displayName: isSelf
                 ? "You"
                 : row.querySelector(".sender-name")?.textContent?.trim() ||
-                  "Sender",
+                  fallback.name ||
+                  "Unknown sender",
               isSelf,
             },
             attachments: [],

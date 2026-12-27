@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep edits and shortcuts reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep task edits when you collapse a task",
+          "description": "If you collapse a task while editing it, your unsaved changes now stay in place when you expand it again."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid duplicate keyboard shortcuts",
+          "description": "Resetting a keyboard shortcut binding no longer creates duplicate shortcuts, so your chosen bindings continue to work as expected."
+        }
+      ]
+    }
+  ]
+}

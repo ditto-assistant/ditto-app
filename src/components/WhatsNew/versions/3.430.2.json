@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand your included usage",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See resource usage as a percentage",
+          "description": "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used."
+        }
+      ]
+    }
+  ]
+}

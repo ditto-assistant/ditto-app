@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify workflow actions by name",
+          "description": "Edit and delete buttons in the Workflows list now include the workflow's name, making it easier to tell which workflow each action affects, especially when using a screen reader."
+        }
+      ]
+    }
+  ]
+}

@@ -1,41 +1,23 @@
-import { type Component, Show } from "solid-js"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { FileSuggestionsReview } from "@/components/files/FileSuggestionsReview"
-import {
-  clearFileSuggestionReviewRequest,
-  fileSuggestionReviewRequest,
-} from "@/hooks/useHomeScreen"
+import { lazy, Loading, Show } from "solid-js"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import { fileSuggestionReviewRequest } from "@/hooks/useHomeScreen"
 
-const ReviewDialog: Component<{
-  request: NonNullable<ReturnType<typeof fileSuggestionReviewRequest>>
-}> = (props) => (
-  <Dialog
-    open
-    onOpenChange={(open) => {
-      if (!open) clearFileSuggestionReviewRequest()
-    }}
-  >
-    <DialogContent
-      hideCloseButton
-      class="file-suggestions-dialog"
-      aria-label="Review file organization"
-    >
-      <FileSuggestionsReview
-        kgID={props.request.kgID}
-        workspaceName={props.request.workspaceName}
-        canWrite={props.request.canWrite}
-        accessState={props.request.accessState}
-        onDone={clearFileSuggestionReviewRequest}
-      />
-    </DialogContent>
-  </Dialog>
+const FileSuggestionsReviewModal = lazy(
+  () => import("./FileSuggestionsReviewModal"),
+  { export: "FileSuggestionsReviewModal" }
 )
 
 /** Review owns the notification's graph without navigating the current workspace. */
 export default function FileSuggestionsReviewDialog() {
   return (
     <Show when={fileSuggestionReviewRequest()} keyed>
-      {(request) => <ReviewDialog request={request} />}
+      {(request) => (
+        <OptionalLazyBoundary name="FileSuggestionsReview">
+          <Loading fallback={null}>
+            <FileSuggestionsReviewModal request={request} />
+          </Loading>
+        </OptionalLazyBoundary>
+      )}
     </Show>
   )
 }

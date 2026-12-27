@@ -9,6 +9,7 @@ import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
 import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { macRunnerPreload } from "./preloadMacRunner"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { localBrowserPreload } from "./preloadLocalBrowser"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
@@ -320,6 +321,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerRelay: computerRelayPreload,
   localBrowser: localBrowserPreload,
   edgeNode: edgeNodePreload,
+  macRunner: macRunnerPreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
     supportsWebPairing: true,
@@ -435,6 +437,15 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
         "set-permission-mode",
         uid,
         mode
+      ),
+    addProject: (uid: string) =>
+      ipcRenderer.invoke("desktop:session-start", "add-project", uid),
+    removeProject: (uid: string, projectPath: string) =>
+      ipcRenderer.invoke(
+        "desktop:session-start",
+        "remove-project",
+        uid,
+        projectPath
       ),
     stop: (uid: string, requestId: string) =>
       ipcRenderer.invoke("desktop:session-start", "stop", uid, requestId),

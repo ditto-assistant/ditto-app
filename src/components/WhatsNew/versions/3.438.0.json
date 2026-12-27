@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Organize agents on mobile",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pin and rearrange agents on your home screen",
+          "description": "Keep your favorite agents close by pinning them and arranging them in the order that works for you. Unread counts are easier to scan, and dismissing Apps keeps you on your home screen."
+        }
+      ]
+    }
+  ]
+}

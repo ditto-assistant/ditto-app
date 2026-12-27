@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate AI app history by keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when opening or leaving history",
+          "description": "Keyboard focus now stays in the right place when you open AI app history or leave it, so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,15 @@
+import { preloadFeedCards } from "./feedCards"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import {
   isUnresolvedInteractiveResult,
   resetGitHubAccessResolutionForTests,
@@ -69,6 +78,11 @@ afterEach(() => {
   vi.clearAllMocks()
   resetGitHubAccessResolutionForTests()
 })
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("GitHubAccessPromptCard", () => {
   it("prompts to connect GitHub scoped to the chosen repositories and reacts to OAuth completion", async () => {

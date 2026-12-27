@@ -1,6 +1,6 @@
 import { catalogIconVariant } from "./catalogSelection"
 import { configurePassivePreview } from "./passivePreview"
-import { Errored, Loading } from "solid-js"
+import { Errored, Loading, onCleanup } from "solid-js"
 import { render } from "@solidjs/web"
 import { createRouter, memoryHistory } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -13,6 +13,7 @@ import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import { ModalProvider } from "@/hooks/useModal"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
+import { markStudioShell } from "@/lib/studioShellMark"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import AssetIcon from "./AssetIcon"
 import { fontAlphabet, fontSample } from "./fontSamples"
@@ -122,6 +123,7 @@ function Content() {
   return error()
 }
 function Frame() {
+  onCleanup(markStudioShell())
   return (
     <Errored fallback={error}>
       <Loading fallback={<div class="catalog-context">Loading</div>}>

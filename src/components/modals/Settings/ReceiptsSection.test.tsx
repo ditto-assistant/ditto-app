@@ -157,6 +157,26 @@ describe("ReceiptsSection charge precision", () => {
   })
 })
 
+describe("ReceiptsSection model names", () => {
+  it("names both spellings of a model the same and keeps the raw id", () => {
+    mocks.isSuccess = true
+    const models = ["claude-haiku-5-5", "anthropic/claude-haiku-5.5"]
+    mocks.data = ReceiptsResponseSchema.parse({
+      receipts: models.map((model, index) => ({
+        id: index + 1,
+        timestamp: "2026-12-24T13:18:00Z",
+        leg: "ditto",
+        model,
+      })),
+      summary: [{ leg: "ditto", calls: 2 }],
+    })
+    render(() => <ReceiptsSection />)
+    expect(
+      screen.getAllByText("Claude Haiku 5.5").map((el) => el.title)
+    ).toEqual(models)
+  })
+})
+
 describe("ReceiptsSection pagination", () => {
   const page = (count: number, calls = 58) =>
     ReceiptsResponseSchema.parse({

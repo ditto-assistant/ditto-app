@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See more context for recalled memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why a memory matched",
+          "description": "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies."
+        }
+      ]
+    }
+  ]
+}

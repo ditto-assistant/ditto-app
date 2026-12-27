@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate file sorting with a keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move through sort options without a pointer",
+          "description": "Use the arrow keys, Home, or End to move through file sort options and select a sort order."
+        }
+      ]
+    }
+  ]
+}

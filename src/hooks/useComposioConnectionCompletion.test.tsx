@@ -8,10 +8,12 @@ import {
   abandonedComposioReconnectSlugs,
   assertNoPendingComposioConnection,
   COMPOSIO_AUTHORIZATION_HOLD_MS,
+  COMPOSIO_CLOSED_CHECK_LIMIT_MS,
   isComposioAppAbandoned,
   isComposioAppConnectionPending,
   isComposioConnectionPending,
   markComposioAuthorizationReturned,
+  pendingComposioAppConnect,
   pendingComposioAppReconnect,
   releaseComposioAppAuthorizations,
   releaseComposioAuthorization,
@@ -812,9 +814,12 @@ it("stops POST /complete polling immediately on popup abandonment and across pag
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.complete).toHaveBeenCalledTimes(1)
 
-    // Closing the popup releases authorization and tears down the 3s loop immediately.
+    // Closing the popup asks how the sign-in ended (DITTO-4127), then the 3s
+    // loop stops for good once a later check still says "pending".
+    mocks.complete.mockClear()
     releaseComposioAuthorization("completion-user", "ca-abandoned")
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(3_500)
+    expect(mocks.complete).toHaveBeenCalledTimes(2)
     expect(clearSpy).toHaveBeenCalled()
     expect(isComposioAppAbandoned("completion-user", "googlecalendar")).toBe(
       true
@@ -861,6 +866,88 @@ it("stops POST /complete polling immediately on popup abandonment and across pag
       "googlecalendar",
       "ca-resumed"
     )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("confirms a sign-in that finished as its window closed, without calling it unfinished (DITTO-4127)", async () => {
+  vi.useFakeTimers()
+  try {
+    const answer = (status: string) => ({
+      ok: { status, connectedAccountId: "ca-roam", reused: false },
+    })
+    mocks.complete.mockResolvedValue(answer("pending"))
+    const catalogKey = ["composio-apps", "completion-user", "roam"]
+    client.setQueryData(catalogKey, {
+      pages: [
+        {
+          apps: [
+            {
+              slug: "roam",
+              name: "Roam",
+              connections: [{ id: "ca-roam", status: "INITIATED", alias: "" }],
+              connectionStatus: "connecting",
+            },
+          ],
+        },
+      ],
+      pageParams: [""],
+    })
+    const track = mount()
+    track("roam", "ca-roam")
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    releaseComposioAuthorization("completion-user", "ca-roam")
+    // The provider has not published the new account yet.
+    await vi.advanceTimersByTimeAsync(500)
+    expect(pendingComposioAppConnect("completion-user", "roam")).toMatchObject({
+      authorizing: false,
+      checking: true,
+      notFinished: false,
+    })
+    expect(isComposioAppAbandoned("completion-user", "roam")).toBe(false)
+
+    mocks.complete.mockResolvedValue(answer("active"))
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.success).toHaveBeenCalledWith(
+      "Roam connected.",
+      expect.anything()
+    )
+    expect(pendingComposioAppConnect("completion-user", "roam")).toBeUndefined()
+    // Shown at once, before any refetch.
+    expect(client.getQueryData(catalogKey)).toMatchObject({
+      pages: [
+        {
+          apps: [
+            {
+              connections: [{ id: "ca-roam", status: "ACTIVE" }],
+              connectionStatus: "connected",
+            },
+          ],
+        },
+      ],
+    })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("stops waiting on a closed window when no check can answer", async () => {
+  vi.useFakeTimers()
+  try {
+    mocks.complete.mockReturnValue(new Promise(() => {}))
+    const track = mount()
+    track("roam", "ca-roam", "Roam")
+    releaseComposioAuthorization("completion-user", "ca-roam")
+    await vi.advanceTimersByTimeAsync(COMPOSIO_CLOSED_CHECK_LIMIT_MS - 1_000)
+    expect(
+      pendingComposioAppConnect("completion-user", "roam")?.notFinished
+    ).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(
+      pendingComposioAppConnect("completion-user", "roam")?.notFinished
+    ).toBe(true)
   } finally {
     vi.useRealTimers()
   }
@@ -1004,9 +1091,12 @@ it("keeps verifying an unreleased attempt past the 3-minute hold until released 
     await vi.advanceTimersByTimeAsync(3_100)
     expect(mocks.complete).toHaveBeenCalledTimes(2)
 
-    // Explicitly releasing stops polling and marks the reconnect abandoned.
+    // Explicitly releasing marks the reconnect abandoned at once, and the
+    // connect too once its closing check still says "pending".
     releaseComposioAuthorization("completion-user", "ca-open-connect")
     releaseComposioAuthorization("completion-user", "ca-open-reconnect")
+    expect(isComposioAppAbandoned("completion-user", "googledocs")).toBe(false)
+    await vi.advanceTimersByTimeAsync(3_100)
     expect(isComposioAppAbandoned("completion-user", "googledocs")).toBe(true)
     expect(pendingComposioAppReconnect("completion-user", "gmail")).toEqual({
       id: "ca-open-reconnect",

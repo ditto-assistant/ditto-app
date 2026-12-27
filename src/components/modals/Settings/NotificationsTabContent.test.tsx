@@ -133,7 +133,7 @@ it("renders every active notification kind once, omits App updates, and writes o
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(19)
+  expect(NOTIFICATION_KINDS).toHaveLength(21)
   expect(
     NOTIFICATION_KINDS.some((entry) => (entry.kind as string) === "app_updates")
   ).toBe(false)
@@ -253,4 +253,21 @@ it("reads opt-in preferences as off until they are turned on", () => {
     (item) => "defaultEnabled" in item && item.defaultEnabled === false
   ).map((item) => item.kind)
   expect(optIns).toEqual(["workflow_needs_you_in_chat"])
+})
+
+it("offers separate in-app and email switches for paused workflows, both on by default", () => {
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  const inApp = screen.getByRole("switch", { name: "Workflows paused" })
+  const email = screen.getByRole("switch", {
+    name: "Workflows paused, by email",
+  })
+  expect(inApp).toBeChecked()
+  expect(email).toBeChecked()
+  fireEvent.click(email)
+  flush()
+  expect(mocks.update).toHaveBeenCalledWith({ workflow_paused_email: false })
 })

@@ -1,3 +1,4 @@
+import { discordPause } from "./discordPause"
 import { isGooglePairingHint } from "./googleMessagesPairing"
 
 /**
@@ -57,6 +58,13 @@ export function classifyChannelError(error: unknown): {
       message: "This attachment expired or is no longer available.",
     }
   }
+  if (/"code"\s*:\s*40333\b/.test(raw)) {
+    return {
+      code: "discord_blocked_40333",
+      message:
+        "Discord blocked this request (Cloudflare 40333). Wait before trying again.",
+    }
+  }
   const isSidecarHttpError =
     errorCode === "download_failed" || errorCode === "request_failed"
   if (
@@ -95,14 +103,13 @@ export function classifyChannelError(error: unknown): {
   if (
     errorCode === "rate_limited" ||
     (!isSidecarHttpError &&
-      /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+      /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network|Discord requests paused/i.test(
         raw
       ))
   ) {
     return {
       code: "rate_limited",
-      message:
-        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again.",
+      message: discordPause(raw),
     }
   }
   if (

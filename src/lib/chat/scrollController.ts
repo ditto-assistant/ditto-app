@@ -55,6 +55,13 @@ const LATEST_TURN_SELECTOR = ".message-pair[data-latest-turn]"
  */
 export const LIFT_TOP_INSET_PX = 12
 
+/**
+ * The strip at the top of the feed that a clear header floats over
+ * (`scroll-padding-top` in ChatFeed.css); 0 where the feed starts below it.
+ */
+export const chatTopInset = (element: HTMLElement): number =>
+  Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 0
+
 export type ChatScrollWriteReason =
   | "latest"
   | "send"
@@ -139,13 +146,16 @@ export const isColumnReverseShrinkClamp = (
   -liveScrollTop >= nextMaxScroll - 1
 
 export const readChatScroll = (el: HTMLElement): ChatScrollMetrics => {
-  const maxScroll = columnReverseMaxScroll(el.scrollHeight, el.clientHeight)
-  const fromLatest = Math.min(maxScroll, Math.max(0, -el.scrollTop))
+  const scrollHeight = el.scrollHeight
+  const clientHeight = el.clientHeight
+  const scrollTop = el.scrollTop
+  const maxScroll = columnReverseMaxScroll(scrollHeight, clientHeight)
+  const fromLatest = Math.min(maxScroll, Math.max(0, -scrollTop))
   const fromOldest = Math.max(0, maxScroll - fromLatest)
   return {
-    scrollTop: el.scrollTop,
-    clientHeight: el.clientHeight,
-    scrollHeight: el.scrollHeight,
+    scrollTop,
+    clientHeight,
+    scrollHeight,
     maxScroll,
     fromLatest,
     fromOldest,
@@ -356,6 +366,8 @@ interface ControllerOptions {
    * the main feed.
    */
   primary?: boolean
+  /** Notified after the controller's ResizeObserver handles a scroll/content resize. */
+  onResize?: () => void
 }
 
 export interface RevealOptions {
@@ -478,7 +490,8 @@ export function createChatScrollController(
     if (!row.matches(LATEST_TURN_SELECTOR)) return endLift()
     lifted.row = row
     const drift =
-      LIFT_TOP_INSET_PX -
+      LIFT_TOP_INSET_PX +
+      chatTopInset(element) -
       (row.getBoundingClientRect().top - element.getBoundingClientRect().top)
     // Hold the lifted prompt at its top inset as the reply grows, and also
     // when content inside the lifted turn shrinks (e.g. a tool card collapsing
@@ -663,11 +676,13 @@ export function createChatScrollController(
   element.addEventListener("scroll", onScroll, { passive: true })
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => {
+      const nextClientHeight = element.clientHeight
+      const nextScrollHeight = element.scrollHeight
       const viewportShrank =
         lastClientHeight > 0 &&
-        element.clientHeight > 0 &&
-        element.clientHeight < lastClientHeight
-      const contentShrank = element.scrollHeight < lastScrollHeight
+        nextClientHeight > 0 &&
+        nextClientHeight < lastClientHeight
+      const contentShrank = nextScrollHeight < lastScrollHeight
       if (!handleViewportResize()) {
         if (lifted) {
           // Shrinking the viewport (e.g. opening the mobile keyboard) must not
@@ -676,7 +691,7 @@ export function createChatScrollController(
         } else {
           const shrinkClamped = isColumnReverseShrinkClamp(
             lastMaxScroll,
-            columnReverseMaxScroll(element.scrollHeight, element.clientHeight),
+            columnReverseMaxScroll(nextScrollHeight, nextClientHeight),
             element.scrollTop
           )
           if (!hasNativeAnchoring || shrinkClamped) {
@@ -686,6 +701,7 @@ export function createChatScrollController(
         syncPinnedToLatest()
       }
       syncGeometry()
+      options.onResize?.()
     })
     resizeObserver.observe(content)
     resizeObserver.observe(element)
@@ -716,14 +732,15 @@ export function createChatScrollController(
       endLift()
       const box = element.getBoundingClientRect()
       const rect = target.getBoundingClientRect()
+      const boxTop = box.top + chatTopInset(element)
       // Positive moves the content up, in column-reverse as in normal flow.
       let delta = 0
-      if (block === "start") delta = rect.top - (box.top + insetPx)
+      if (block === "start") delta = rect.top - (boxTop + insetPx)
       else if (block === "center")
-        delta = rect.top + rect.height / 2 - (box.top + box.height / 2)
-      else if (rect.top < box.top) delta = rect.top - box.top
+        delta = rect.top + rect.height / 2 - (boxTop + box.bottom) / 2
+      else if (rect.top < boxTop) delta = rect.top - boxTop
       else if (rect.bottom > box.bottom)
-        delta = Math.min(rect.bottom - box.bottom, rect.top - box.top)
+        delta = Math.min(rect.bottom - box.bottom, rect.top - boxTop)
       if (Math.abs(delta) < 1) return
       const top = shiftTop(delta)
       if (top === element.scrollTop) return

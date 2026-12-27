@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { queryData } from "@/lib/queryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
@@ -60,6 +61,7 @@ import { planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
@@ -111,6 +113,10 @@ export default function AccountSurface(props: AccountSurfaceProps) {
     returnFocusTo = accountDetail()
     setAccountDetail(null)
   }
+  createEffect(accountDetail, (detail) => {
+    if (!detail) return
+    return registerSettingsEscapeStep(closeAccountDetail)
+  })
 
   return (
     <MobileSettingsSectionOwnerContext value={true}>
@@ -228,7 +234,7 @@ function SettingsDetail(props: {
             <BrandIcon name="back" />
             <span class="header-back-label">{t(msg("Account"))}</span>
           </button>
-          <h1 class="settings-depth-title">{title()}</h1>
+          <PageHeading class="settings-depth-title">{title()}</PageHeading>
           <Show when={isDesktop()}>
             <button
               type="button"
@@ -820,7 +826,7 @@ function AccountLanding(props: {
               </Show>
             </span>
             <div class="profile-heading-row">
-              <h1 id="v2-profile-name">{name()}</h1>
+              <h2 id="v2-profile-name">{name()}</h2>
               <Show when={activeAccount()}>
                 {(account) => (
                   <button
@@ -979,12 +985,14 @@ function AccountLanding(props: {
                     </span>
                   </button>
                 </div>
-
-                <Show when={accountError()}>
-                  <p class="account-switcher-error" role="alert">
-                    {accountError()}
-                  </p>
-                </Show>
+              </div>
+            </Show>
+            {/* The switch can fail after the chooser was dismissed. */}
+            <Show when={accountError()}>
+              <div class="account-switcher">
+                <p class="account-switcher-error" role="alert">
+                  {accountError()}
+                </p>
               </div>
             </Show>
           </div>

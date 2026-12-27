@@ -1,7 +1,16 @@
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
+import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 
 /** The flag of the suggested-agents roster, the last setup step (DITTO-2785). */
 export const SUGGEST_AGENTS_FLAG = "suggest_agents"
+
+/** What connecting Google services records, from the picker or without it. */
+export const GOOGLE_CONNECTED_STEPS: Record<string, OnboardingStepResolution> =
+  {
+    [SETUP_APPS_STEP]: "completed",
+    inbox: "completed",
+    "inbox-googlesuper": "completed",
+  }
 
 const resolved = (
   steps: Readonly<Record<string, OnboardingStepResolution>>,

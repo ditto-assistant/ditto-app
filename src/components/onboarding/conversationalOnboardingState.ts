@@ -6,6 +6,7 @@ import {
   untrack,
 } from "solid-js"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
+import { onboardingBrowserKey } from "@/lib/onboardingLocalState"
 import { useAuth } from "@/hooks/useAuth"
 import { setSettingsHeld } from "@/lib/settingsHold"
 import { hasConsentedAccountHint } from "@/lib/tosConsentSnapshot"
@@ -216,7 +217,8 @@ const REVEAL_MS = 700
 // the Terms and the setup record), the stage this browser last saw stands
 // in, so a reload mid-setup does not show every piece of chrome and then
 // take it away. A per-browser hint only: the gate's answer replaces it.
-const hintKey = (uid: string) => `ditto:onboarding-stage:${uid}`
+const hintKey = (uid: string) =>
+  onboardingBrowserKey(`ditto:onboarding-stage:${uid}`)
 function readHint(uid: string): Stage | null {
   try {
     const value = globalThis.localStorage?.getItem(hintKey(uid))

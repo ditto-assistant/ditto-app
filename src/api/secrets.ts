@@ -272,6 +272,7 @@ export function listSecrets(
 }
 
 export interface PutSecretInput {
+  createOnly?: boolean
   passphrase?: string
   walletProof?: WalletUnlockProof
   name: string

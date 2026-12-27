@@ -6,7 +6,9 @@ import {
   notificationsPopoverOpen,
   resetNotificationsForTest,
   toggleNotificationsPopover,
+  upsertNotification,
 } from "@/components/notifications/notificationList"
+import { setNotificationsDock } from "@/lib/notificationsDock"
 import {
   cardSurfaceView,
   showCards,
@@ -67,6 +69,43 @@ function Harness() {
 }
 
 describe("Notifications full view focus (DITTO-4020)", () => {
+  it.each(["drawer", "all", "needs", "elsewhere"])(
+    "keeps focus after Mark all read (%s)",
+    async (mode) => {
+      upsertNotification({
+        id: "local:ready",
+        kind: "system",
+        title: "Ready",
+        body: "",
+        timestamp: Date.now(),
+      })
+      render(() => <Harness />)
+      if (mode === "drawer" || mode === "elsewhere")
+        toggleNotificationsPopover(true)
+      else showCards()
+      flush()
+      const mark = await screen.findByRole("button", { name: "Mark all read" })
+      if (mode === "needs") {
+        fireEvent.click(screen.getByRole("tab", { name: /Needs you/ }))
+        flush()
+      }
+      const bell = screen.getByRole("button", { name: "Bell" })
+      if (mode === "elsewhere") bell.focus()
+      else mark.focus()
+      fireEvent.click(mark)
+      flush()
+      await new Promise(requestAnimationFrame)
+      if (mode === "drawer" || mode === "elsewhere") {
+        expect(mark).not.toBeInTheDocument()
+        const view = screen.getByRole("button", { name: "View all" })
+        expect(mode === "drawer" ? view : bell).toHaveFocus()
+      } else {
+        expect(mark).toBeDisabled()
+        expect(screen.getByRole("tab", { selected: true })).toHaveFocus()
+      }
+    }
+  )
+
   it("moves focus into the full view on View all and back to the bell on Done", async () => {
     render(() => <Harness />)
     toggleNotificationsPopover(true)
@@ -161,6 +200,31 @@ describe("Notifications drawer Escape (DITTO-4089)", () => {
     }
   })
 
+  it.each([
+    { isComposing: true, keyCode: 27 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves composing Escape to the editor ($keyCode)", async (keys) => {
+    render(() => (
+      <>
+        <Harness />
+        <input aria-label="Composer" />
+      </>
+    ))
+    toggleNotificationsPopover(true)
+    flush()
+    await Promise.resolve()
+    const editor = screen.getByLabelText("Composer")
+    editor.focus()
+    expect(fireEvent.keyDown(editor, { key: "Escape", ...keys })).toBe(true)
+    flush()
+    expect(notificationsPopoverOpen()).toBe(true)
+    expect(document.activeElement).toBe(editor)
+
+    fireEvent.keyDown(editor, { key: "Escape" })
+    flush()
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+
   it("closes from an editor that consumes Escape (chat composer)", () => {
     render(() => (
       <>
@@ -180,6 +244,50 @@ describe("Notifications drawer Escape (DITTO-4089)", () => {
     fireEvent.keyDown(screen.getByLabelText("Composer"), { key: "Escape" })
     flush()
 
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+})
+
+describe("Notifications docked at the side of the desktop shell", () => {
+  afterEach(() => {
+    setNotificationsDock(undefined)
+    toggleNotificationsPopover(false)
+    flush()
+  })
+  const dock = (besidePage: boolean) => {
+    const resize = vi.fn()
+    setNotificationsDock({ available: 1120, width: 500, resize, besidePage })
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+    return {
+      drawer: document.getElementById("header-notifications-drawer")!,
+      resize,
+    }
+  }
+
+  it("takes the width Chat details was dragged to, and resizes it", () => {
+    const { drawer, resize } = dock(true)
+    expect(drawer).toHaveAttribute("data-docked", "true")
+    expect(drawer.style.getPropertyValue("--details-size")).toBe("500px")
+    const divider = screen.getByRole("separator", {
+      name: "Resize notifications",
+    })
+    fireEvent.keyDown(divider, { key: "End" })
+    expect(resize).toHaveBeenLastCalledWith(740)
+  })
+
+  it("stays open while the chat beside it is used", () => {
+    dock(true)
+    fireEvent.pointerDown(document.body)
+    flush()
+    expect(notificationsPopoverOpen()).toBe(true)
+  })
+
+  it("closes on a press outside when it covers the page", () => {
+    dock(false)
+    fireEvent.pointerDown(document.body)
+    flush()
     expect(notificationsPopoverOpen()).toBe(false)
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep artifact editing history reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Undo and redo artifact edits as expected",
+          "description": "Artifact editing no longer duplicates the current change in its history, so undo and redo move through your edits correctly."
+        }
+      ]
+    }
+  ]
+}

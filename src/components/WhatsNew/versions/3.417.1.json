@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your text while editing Settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Escape no longer closes Settings while a text field has content",
+          "description": "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings."
+        }
+      ]
+    }
+  ]
+}

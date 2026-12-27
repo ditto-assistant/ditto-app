@@ -1,102 +1,25 @@
-import { useQuery } from "@tanstack/solid-query"
 import { Hash, Loader2, MessageSquare } from "lucide-solid"
-import { createMemo, For, Show } from "solid-js"
-import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { useAuth } from "@/hooks/useAuth"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useSubjectMemories } from "@/hooks/useSubjectMemories"
+import { SubjectMemoriesLoadMore } from "@/components/subjects/SubjectMemoriesLoadMore"
 import { msg, T, useT } from "@/i18n"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
-import { queryData } from "@/lib/queryData"
 import { displaySubjectDescription } from "@/lib/subjectDescription"
-
-const FIVE_MINUTES_MS = 5 * 60 * 1000
-const MEMORY_LIMIT = 25
-const HEADLINE_MAX_LEN = 100
-
-// Schema fallback for null titles — strip and derive a real headline instead.
-const TITLE_FALLBACK = "Memory Pair"
-
-interface SubjectMemoryItem {
-  pairId: string
-  headline: string
-  /** Description is only rendered when distinct from the headline. */
-  description: string
-  timestamp: string | null
-  timestampFormatted: string
-}
-
-function truncate(text: string, max = HEADLINE_MAX_LEN): string {
-  const trimmed = text.trim()
-  return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
-}
-
-function formatTimestamp(iso: string): string {
-  if (!iso) return ""
-  const d = new Date(iso)
-  return isNaN(d.getTime()) ? "" : d.toLocaleString()
-}
-
-// Build the headline from the carved v5 fields (title, else preview, else
-// description), mirroring the old getComprehensivePairDetails-based logic.
-function headlineFor(m: {
-  title: string
-  preview: string
-  description: string
-}): string {
-  const title = m.title.trim()
-  if (title && title !== TITLE_FALLBACK) return title
-  if (m.preview.trim()) return truncate(m.preview)
-  if (m.description.trim()) return truncate(m.description)
-  return "Untitled memory"
-}
 
 export default function SubjectModal() {
   const t = useT()
-  const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler(ModalId.subjectViewer)
-  const activeKgID = useActiveGraphKgID()
 
   const subjectId = createMemo(() => subjectViewerData()?.id)
 
-  // KG-aware single-subject read: one v5 call returns the subject's memories with
-  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
-  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
-  // Keyed by the concrete kg_id (useActiveGraphKgID), matching the ?graph the
-  // viewMemory open uses, so cache is isolated per graph.
-  const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: [
-      "subject-memories",
-      user()?.uid ?? "anon",
-      activeKgID(),
-      subjectId() ?? "",
-    ],
-    queryFn: async () => {
-      const id = subjectId()
-      if (!id) return []
-      const kg = activeKgID()
-      if (kg === undefined) return []
-      const res = await fetchSubjectWithMemories(id, kg)
-      return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
-        const headline = headlineFor(m)
-        const description = m.description.trim()
-        return {
-          pairId: m.pairId,
-          headline,
-          // Suppress the second line when it would just repeat the headline.
-          description: description === headline ? "" : description,
-          timestamp: m.timestamp || null,
-          timestampFormatted: formatTimestamp(m.timestamp),
-        }
-      })
-    },
-    enabled: !!user()?.uid && !!subjectId() && activeKgID() !== undefined,
-    staleTime: FIVE_MINUTES_MS,
-  }))
+  const subjectMemories = useSubjectMemories(subjectId)
+  const { query: memoriesQuery, memories } = subjectMemories
+  const [memoryList, setMemoryList] = createSignal<HTMLUListElement>()
 
   return (
     <Modal
@@ -153,7 +76,7 @@ export default function SubjectModal() {
                 }
               >
                 <Show
-                  when={(queryData(memoriesQuery)?.length ?? 0) > 0}
+                  when={memories().length > 0}
                   fallback={
                     <Show
                       when={!memoriesQuery.error}
@@ -169,8 +92,8 @@ export default function SubjectModal() {
                     </Show>
                   }
                 >
-                  <ul class="space-y-2">
-                    <For each={queryData(memoriesQuery)}>
+                  <ul ref={setMemoryList} class="space-y-2">
+                    <For each={memories()} keyed={(memory) => memory.pairId}>
                       {(memory) => (
                         <li>
                           <button
@@ -178,27 +101,27 @@ export default function SubjectModal() {
                             // aria-disabled keeps keyboard focus here while
                             // the memory loads, so the viewer can return it.
                             aria-disabled={
-                              isMemoryLoading(memory.pairId)
+                              isMemoryLoading(memory().pairId)
                                 ? "true"
                                 : undefined
                             }
                             aria-busy={
-                              isMemoryLoading(memory.pairId)
+                              isMemoryLoading(memory().pairId)
                                 ? "true"
                                 : undefined
                             }
                             onClick={() => {
-                              if (isMemoryLoading(memory.pairId)) return
-                              void viewMemory(memory.pairId)
+                              if (isMemoryLoading(memory().pairId)) return
+                              void viewMemory(memory().pairId)
                             }}
                             class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted aria-disabled:cursor-wait aria-disabled:opacity-60"
                             aria-label={t(msg("View memory: {{headline}}"), {
-                              headline: memory.headline,
+                              headline: memory().headline,
                             })}
                           >
                             <div class="flex items-start gap-2">
                               <Show
-                                when={isMemoryLoading(memory.pairId)}
+                                when={isMemoryLoading(memory().pairId)}
                                 fallback={
                                   <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
                                 }
@@ -206,17 +129,17 @@ export default function SubjectModal() {
                                 <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
                               </Show>
                               <span class="line-clamp-2 text-sm font-medium text-foreground">
-                                {memory.headline}
+                                {memory().headline}
                               </span>
                             </div>
-                            <Show when={memory.description}>
+                            <Show when={memory().description}>
                               <p class="line-clamp-2 pl-5 text-xs text-muted-foreground">
-                                {memory.description}
+                                {memory().description}
                               </p>
                             </Show>
-                            <Show when={memory.timestampFormatted}>
+                            <Show when={memory().timestampFormatted}>
                               <span class="pl-5 text-[10px] text-muted-foreground/80">
-                                {memory.timestampFormatted}
+                                {memory().timestampFormatted}
                               </span>
                             </Show>
                           </button>
@@ -224,6 +147,10 @@ export default function SubjectModal() {
                       )}
                     </For>
                   </ul>
+                  <SubjectMemoriesLoadMore
+                    subject={subjectMemories}
+                    list={memoryList}
+                  />
                 </Show>
               </Show>
             </section>

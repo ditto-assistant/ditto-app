@@ -295,6 +295,7 @@ export const SessionListSchema = z.object({
   items: z.array(SessionSchema),
   nextCursor: z.string().optional().default(""),
 })
+export type SessionList = z.infer<typeof SessionListSchema>
 
 export type ThoughtTrainSeedItem = {
   type: "subject" | "memory" | "note"

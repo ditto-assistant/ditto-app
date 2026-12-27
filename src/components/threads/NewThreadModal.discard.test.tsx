@@ -96,8 +96,13 @@ vi.mock("@/components/threads/AgentModelField", () => ({
 vi.mock("@/components/agents/AgentPublishSection", () => ({
   AgentPublishSection: () => null,
 }))
+const openPlans = vi.hoisted(() => vi.fn())
 vi.mock("@/components/agents/AgentEmailSection", () => ({
-  AgentEmailSection: () => null,
+  AgentEmailSection: (props: { onViewPlans?: (open: () => void) => void }) => (
+    <button type="button" onClick={() => props.onViewPlans?.(openPlans)}>
+      View plans
+    </button>
+  ),
 }))
 vi.mock("@/components/agents/AgentSharingSection", () => ({
   AgentSharingSection: () => null,
@@ -119,6 +124,15 @@ const editSession: Session = {
   metadata: { description: "Helpful assistant" },
   createdAt: "2026-09-16T12:00:00Z",
   updatedAt: "2026-09-16T12:00:00Z",
+}
+
+const editChatSession: Session = {
+  ...editSession,
+  id: "child-chat",
+  agentId: "research",
+  threadKind: "normal",
+  title: "Latency",
+  metadata: {},
 }
 
 describe("NewThreadModal discard confirmation with real Modal and focus management (DITTO-4030)", () => {
@@ -185,6 +199,21 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     flush()
     return opener
   }
+
+  it.each([
+    { form: "New agent", session: null, field: "Agent name" },
+    { form: "Edit agent", session: editSession, field: "Agent name" },
+    { form: "Edit chat", session: editChatSession, field: "Chat name" },
+  ])(
+    "starts $form in its name field (DITTO-4477)",
+    async ({ form, session, field }) => {
+      mockEditingSession = session
+      mountWithOpener()
+      await screen.findByRole("dialog", { name: form })
+      const name = screen.getByRole("textbox", { name: field })
+      await waitFor(() => expect(name).toHaveFocus())
+    }
+  )
 
   it("closes immediately on Escape when clean and returns focus to opener", async () => {
     const opener = mountWithOpener()
@@ -253,5 +282,40 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     expect(modalOpen()).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Edit agent" })).toBeNull()
     await waitFor(() => expect(opener).toHaveFocus())
+  })
+  it("opens the plans from a clean editor at once, and from an edited one only after the draft is given up", async () => {
+    openPlans.mockReset()
+    mountWithOpener()
+    fireEvent.click(await screen.findByRole("button", { name: "View plans" }))
+    flush()
+    expect(openPlans).toHaveBeenCalledOnce()
+    expect(modalOpen()).toBe(false)
+
+    setModalOpen(true)
+    flush()
+    const description = await screen.findByRole("textbox", {
+      name: "Description",
+    })
+    fireEvent.input(description, { target: { value: "unsaved" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    flush()
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }))
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard unsaved changes?" })
+      ).toBeNull()
+    )
+    expect(openPlans).toHaveBeenCalledOnce()
+    expect(description).toHaveValue("unsaved")
+
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard changes" })
+    )
+    await waitFor(() => expect(openPlans).toHaveBeenCalledTimes(2))
+    expect(modalOpen()).toBe(false)
   })
 })

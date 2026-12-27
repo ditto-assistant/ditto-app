@@ -283,6 +283,9 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
       })
     }
   )
+  /** Nothing to list before a search narrows it, so "no matching" is wrong. */
+  const emptySkillCatalog = () =>
+    Boolean(props.skillMode) && !props.query?.trim() && props.items.length === 0
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
@@ -330,14 +333,31 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
               </div>
             }
           >
-            <div class="px-3 py-5 text-center text-sm text-muted-foreground">
-              <Show
-                when={props.skillMode}
-                fallback={<T>No matching files or connected sources</T>}
-              >
-                <T>No matching skills or workflows</T>
-              </Show>
-            </div>
+            {/* Without a query, a failed load says nothing about what exists.
+                The error above already covers it. */}
+            <Show when={!emptySkillCatalog() || !props.filesError}>
+              <div class="px-3 py-5 text-center text-sm text-muted-foreground">
+                <Show
+                  when={props.skillMode}
+                  fallback={<T>No matching files or connected sources</T>}
+                >
+                  <Show
+                    when={emptySkillCatalog()}
+                    fallback={<T>No matching skills or workflows</T>}
+                  >
+                    <p class="font-medium text-foreground">
+                      <T>No skills or workflows ready to use</T>
+                    </p>
+                    <p class="mt-1 text-xs">
+                      <T>
+                        Add or turn them on in Settings › Skills or Settings ›
+                        Workflows.
+                      </T>
+                    </p>
+                  </Show>
+                </Show>
+              </div>
+            </Show>
           </Show>
         }
       >
@@ -636,7 +656,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     props.onQueryChange?.(event.currentTarget.value)
                   }
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter") return
+                    if (
+                      event.key !== "Enter" ||
+                      event.isComposing ||
+                      event.keyCode === 229
+                    )
+                      return
                     const selected =
                       props.items[props.selectedIndex] ?? props.items[0]
                     if (!selected) return

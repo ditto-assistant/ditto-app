@@ -1,0 +1,52 @@
+{
+  "slug": "launch-film",
+  "output": "HeyDitto-Say-It-Once.mp4",
+  "film": {
+    "bpm": 105.3,
+    "mounts": {
+      "/brand/": "../../../../../public/assets/brand-kit",
+      "/icons/": "../../../../../public/icons"
+    }
+  },
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.42,
+    "similarity": 0.8,
+    "style": 0.15,
+    "speed": 1.04
+  },
+  "vo": {
+    "ask": "Tell Ditto what you need. Once.",
+    "remember": "It knows which friend you mean.",
+    "catch": "It sees your class moved to ten thirty.",
+    "page": "It builds the whole page.",
+    "approve": "And it checks with you before anything sends.",
+    "phone": "Theo gets the plan.",
+    "end": "Hey Ditto. Make a free account at heyditto dot A I."
+  },
+  "captions": {
+    "catch": "It sees your class moved to 10:30.",
+    "end": "HeyDitto. Make a free account at heyditto.ai."
+  },
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -11,
+    "duckDb": -9,
+    "voiceEq": true,
+    "offset": 0.469,
+    "fadeIn": 0.02,
+    "fadeOut": 1.8
+  },
+  "sfx": { "palette": "soft", "gainDb": -5, "types": { "key": { "enabled": false } } },
+  "scenes": [
+    { "name": "ask", "vo": "ask", "voOffset": 0.5 },
+    { "name": "remember", "vo": "remember", "voOffset": 0.35 },
+    { "name": "catch", "vo": "catch", "voOffset": 0.35 },
+    { "name": "page", "vo": "page", "voOffset": 0.45 },
+    { "name": "approve", "vo": "approve", "voOffset": 0.4 },
+    { "name": "phone", "vo": "phone", "voOffset": 0.5 },
+    { "name": "end", "vo": "end", "voOffset": 0.4 }
+  ]
+}

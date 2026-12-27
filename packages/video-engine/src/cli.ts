@@ -113,6 +113,7 @@ const COMMANDS = {
     flags: [],
     values: ["--sim-url", "--scenes", "--sim-journal", "--scenario"],
   },
+  film: { flags: [], values: ["--stills"] },
   build: { flags: ["--audio-only", "--stems", "--phone"], values: [] },
   captions: { flags: [], values: ["--out"] },
   qa: { flags: [], values: ["--flag-registry"] },
@@ -176,6 +177,7 @@ commands:
   chrome          browser frames -> <work>/chrome
   record          run <project-dir>/record.ts        [--sim-url <url>] [--scenes a,b] [--sim-journal <file>] [--scenario S]
   build           cut -> <work>/out/<output>.mp4     [--audio-only] [--stems] [--phone]
+  film            film.html scenes -> <work>/build/video.mp4; then build --audio-only   [--stills 0.5,3.2]
   captions        generate SRT -> <work>/out/<output>.srt [--out <file.srt>]
   qa              check the cut -> <work>/build/qa.json   [--flag-registry <snapshot.json>]
   rebuild         <repo-dir>: record, tts, chrome, build and qa every committed .ditto/videos/<slug>/
@@ -307,6 +309,12 @@ export function parseArgs(argv: string[]): Args {
     !/^\d+(\.\d+)?$/.test(values["--at"])
   ) {
     throw new EngineError("usage", "--at must be a number of seconds", 2)
+  }
+  if (
+    values["--stills"] !== undefined &&
+    !/^\d+(\.\d+)?(,\d+(\.\d+)?)*$/.test(values["--stills"])
+  ) {
+    throw new EngineError("usage", "--stills must be seconds, like 0.5,3.2", 2)
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
@@ -1005,6 +1013,29 @@ async function execute(a: Args): Promise<unknown> {
       const durationSec =
         Math.round(scenes.reduce((s, x) => s + x.durationSec, 0) * 1000) / 1000
       return { scenes, durationSec, events, locatorFailures: [] }
+    }
+    case "film": {
+      need("ffmpeg")
+      await needChromium()
+      const stills = a.values["--stills"]
+      await step(a, [
+        process.execPath,
+        resolve(SRC_DIR, "film.ts"),
+        a.manifest,
+        a.work,
+        ...(stills ? ["--stills", stills] : []),
+      ])
+      if (stills) {
+        return {
+          stills: stills
+            .split(",")
+            .map((t) => resolve(a.work, "film", `still-${t}.jpg`)),
+        }
+      }
+      return {
+        picture: resolve(a.work, "build/video.mp4"),
+        timeline: readJSON(resolve(a.work, "build/timeline.json")),
+      }
     }
     case "build": {
       need("uv", "ffmpeg", "ffprobe")

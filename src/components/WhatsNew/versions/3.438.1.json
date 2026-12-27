@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand Discord connection issues",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clearer explanations when Discord blocks a connection",
+          "description": "Ditto now distinguishes Discord blocks from other connection problems, making it easier to understand why a Discord chat may not be available."
+        }
+      ]
+    }
+  ]
+}

@@ -893,14 +893,6 @@ function parseListPrefix(
   return null
 }
 
-/** Fast check for whether markdown text contains block structures that benefit from an expanded composer card. */
-export function hasBlockMarkdownSyntax(text: string): boolean {
-  if (!text) return false
-  return /(?:^|\n)[ \t]*(?:[-*+] |\d+[.)] |#{1,6} |> |```|~~~|---|___|\*\*\*)/.test(
-    text
-  )
-}
-
 function listNormalizationPlugin(isComposing: () => boolean) {
   let pending = new Set<number>()
   const key = new PluginKey("composerListNormalization")

@@ -1,3 +1,4 @@
+import { includedUsage } from "./includedUsage"
 import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -241,29 +242,14 @@ function nativePlanRank(plan: NativePurchasePlan): number {
   return plan.tierNumber
 }
 
-function v5PlanIncludedCredits(
-  catalogPlans: BillingPlan[] | undefined,
-  planKey: NativeV5PlanKey | undefined
-): number | null {
-  if (!planKey || !catalogPlans?.length) return null
-  const plan = catalogPlans.find((candidate) => candidate.planKey === planKey)
-  const inference = plan?.resources.find(
-    (allowance) => allowance.resource === "inference"
-  )
-  if (!inference || inference.included <= 0) return null
-  const credits = inference.included * inference.creditUnitsPerQuantity
-  if (!Number.isFinite(credits) || credits <= 0) return null
-  return credits
-}
-
 function formatNativePlanTokenGrant(
   plan: NativePurchasePlan,
   catalogPlans: BillingPlan[] | undefined,
   t: TranslateFn
 ): string | null {
   if (isV5NativePlan(plan)) {
-    const included = v5PlanIncludedCredits(catalogPlans, plan.planKey)
-    return included === null ? null : formatTokenBalance(included, t)
+    const offer = catalogPlans?.find((p) => p.planKey === plan.planKey)
+    return offer && catalogPlans ? includedUsage(offer, catalogPlans, t) : null
   }
   if (plan.tierNumber <= 0) return null
   return formatSubscriptionTokenGrant(plan.tierNumber, plan.billingPeriod, t)
@@ -507,7 +493,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const userQuery = useUser()
   const personalBilling = useResourceBilling()
   const resourcePlansQuery = useQuery(() => ({
-    queryKey: ["resourceBillingPlans"],
+    queryKey: ["resourceBillingPlans", authUser()?.uid],
     queryFn: getBillingPlans,
     enabled: !!authUser()?.uid,
     retry: false,
@@ -1823,12 +1809,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                   purchasePlanId() === plan.id
                                 const isCurrent = () => isCurrentPlan(plan)
                                 const statusLabel = () => planStatusLabel(plan)
-                                const tokenGrantLabel = () =>
-                                  formatNativePlanTokenGrant(
+                                const weeklyCredits = () =>
+                                  isV5NativePlan(plan)
+                                    ? resourceCatalogPlans()?.find(
+                                        (candidate) =>
+                                          candidate.planKey === plan.planKey
+                                      )?.weeklyCreditUnits
+                                    : undefined
+                                const tokenGrantLabel = () => {
+                                  return formatNativePlanTokenGrant(
                                     plan,
                                     resourceCatalogPlans(),
                                     t
                                   )
+                                }
                                 return (
                                   <button
                                     type="button"
@@ -1891,14 +1885,25 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                             <div class="mt-3">
                                               <div class="text-xs font-medium uppercase text-muted-foreground">
                                                 {t(
-                                                  tokenGrantHeading(
-                                                    plan.billingPeriod
-                                                  )
+                                                  isV5NativePlan(plan)
+                                                    ? msg("Included usage")
+                                                    : tokenGrantHeading(
+                                                        plan.billingPeriod
+                                                      )
                                                 )}
                                               </div>
                                               <div class="mt-0.5 text-sm font-semibold text-foreground">
                                                 {tokenGrant()}
                                               </div>
+                                              <Show when={weeklyCredits()}>
+                                                <div class="mt-1 text-xs text-muted-foreground">
+                                                  {t(
+                                                    msg(
+                                                      "Resets Monday at 00:00 UTC. Unused allowance expires. Purchased credits carry over."
+                                                    )
+                                                  )}
+                                                </div>
+                                              </Show>
                                             </div>
                                           )}
                                         </Show>

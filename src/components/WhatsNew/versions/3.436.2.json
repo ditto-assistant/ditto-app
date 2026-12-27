@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Desktop command-line tools working",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Bundle the command line and terminal support together",
+          "description": "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop."
+        }
+      ]
+    }
+  ]
+}

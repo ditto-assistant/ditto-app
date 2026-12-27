@@ -43,6 +43,8 @@ export interface ProvenanceBadgeInfo {
     | "fuzzy_match"
     | "entity_timeline"
     | "temporal_anchor"
+    | "taxonomic_match"
+    | "canonical_gloss"
   label: string
   tooltip: string
 }
@@ -252,13 +254,33 @@ export function getProvenanceBadge(
 
   if (kind === "temporal_anchor") {
     const rawAnchor = trimString(item.bridgeTerm)
+    const rawDate = trimString(item.linkedDate)
     if (rawAnchor && !options?.compact) {
       const displayAnchor = truncateBridgeTerm(rawAnchor)
       return {
         kind: "temporal_anchor",
         label: t(msg("Timeline anchor · {{term}}"), { term: displayAnchor }),
-        tooltip: t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
-          term: rawAnchor,
+        tooltip: rawDate
+          ? t(
+              msg(
+                "Surfaced via relative timeline anchor (“{{term}}”, {{date}})"
+              ),
+              {
+                term: rawAnchor,
+                date: rawDate,
+              }
+            )
+          : t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
+              term: rawAnchor,
+            }),
+      }
+    }
+    if (rawDate && !options?.compact) {
+      return {
+        kind: "temporal_anchor",
+        label: t(msg("Timeline anchor · {{date}}"), { date: rawDate }),
+        tooltip: t(msg("Anchored to same-session calendar date ({{date}})"), {
+          date: rawDate,
         }),
       }
     }
@@ -269,11 +291,59 @@ export function getProvenanceBadge(
         ? t(msg("Surfaced via relative timeline anchor (“{{term}}”)"), {
             term: rawAnchor,
           })
-        : t(
-            msg(
-              "Surfaced alongside a relative timeline anchor in chronological order"
-            )
-          ),
+        : rawDate
+          ? t(msg("Anchored to same-session calendar date ({{date}})"), {
+              date: rawDate,
+            })
+          : t(
+              msg(
+                "Surfaced alongside a relative timeline anchor in chronological order"
+              )
+            ),
+    }
+  }
+
+  if (kind === "taxonomic_match") {
+    const rawLabel = trimString(item.bridgeTerm)
+    if (rawLabel && !options?.compact) {
+      const displayLabel = truncateBridgeTerm(rawLabel)
+      return {
+        kind: "taxonomic_match",
+        label: t(msg("Category · {{term}}"), { term: displayLabel }),
+        tooltip: t(msg("Matched via category label (“{{term}}”)"), {
+          term: rawLabel,
+        }),
+      }
+    }
+    return {
+      kind: "taxonomic_match",
+      label: t(msg("Category match")),
+      tooltip: rawLabel
+        ? t(msg("Matched via category label (“{{term}}”)"), { term: rawLabel })
+        : t(msg("Matched via a broader category or region label")),
+    }
+  }
+
+  if (kind === "canonical_gloss") {
+    const rawTerm = trimString(item.bridgeTerm)
+    if (rawTerm && !options?.compact) {
+      const displayTerm = truncateBridgeTerm(rawTerm)
+      return {
+        kind: "canonical_gloss",
+        label: t(msg("Alternate form · {{term}}"), { term: displayTerm }),
+        tooltip: t(msg("Matched via standard alternate form (“{{term}}”)"), {
+          term: rawTerm,
+        }),
+      }
+    }
+    return {
+      kind: "canonical_gloss",
+      label: t(msg("Alternate form")),
+      tooltip: rawTerm
+        ? t(msg("Matched via standard alternate form (“{{term}}”)"), {
+            term: rawTerm,
+          })
+        : t(msg("Matched via a standard symbol or alternate form")),
     }
   }
 

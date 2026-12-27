@@ -16,6 +16,7 @@ import {
   canMoveChatAgent,
   moveDestinationGroups,
   moveTargetKg,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
 import {
   closeMoveAgentModal,
@@ -38,6 +39,8 @@ import { useMoveChatAgent } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { latestQueryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 
 /**
@@ -50,6 +53,7 @@ export const MoveAgentDialog: Component<{
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
+  drawerPriority?: boolean
   onOpenChange: (open: boolean) => void
   onMoved?: (destination: AccessibleKnowledgeGraph) => void
 }> = (props) => {
@@ -58,10 +62,23 @@ export const MoveAgentDialog: Component<{
   const move = useMoveChatAgent()
   const [targetKg, setTargetKg] = createSignal("")
 
+  // A successful move can refresh the Space before the mutation settles.
+  // Reset the selection without invalidating this dialog's completion.
   createEffect(
-    () => `${props.open}:${props.agent.id}:${props.currentKgID}`,
+    () => props.currentKgID,
     () => {
       setTargetKg("")
+    }
+  )
+  let generation = 0
+  createEffect(
+    () => `${props.open}:${props.agent.id}`,
+    () => {
+      setTargetKg("")
+      // A completed move must not navigate or close a later dialog.
+      return () => {
+        generation++
+      }
     }
   )
 
@@ -74,18 +91,42 @@ export const MoveAgentDialog: Component<{
       t(msg("Untitled agent"))
     )
 
-  const groups = createMemo<GraphSwitcherGroup[]>(() =>
-    graphs.isSuccess
-      ? moveDestinationGroups(
-          graphs.data?.knowledgeGraphs ?? [],
-          props.currentKgID
-        )
+  const groups = createMemo<GraphSwitcherGroup[]>(() => {
+    const data = latestQueryData(graphs)
+    return data
+      ? moveDestinationGroups(data.knowledgeGraphs ?? [], props.currentKgID)
       : []
-  )
+  })
   const destinations = createMemo(() => groups().flatMap((g) => g.items))
   const target = createMemo(() =>
     destinations().find((g) => moveTargetKg(g) === targetKg())
   )
+
+  // The group headings are visual. All destinations share one radio group.
+  const navigateDestinations = (
+    event: KeyboardEvent & { currentTarget: HTMLDivElement }
+  ) => {
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return
+    const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
+    if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return
+    const buttons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    )
+    const index = buttons.findIndex((button) => button === event.target)
+    if (index < 0) return
+    event.preventDefault()
+    const next =
+      buttons[(index + (forward ? 1 : -1) + buttons.length) % buttons.length]
+    next?.focus()
+    next?.click()
+  }
 
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
@@ -112,15 +153,17 @@ export const MoveAgentDialog: Component<{
   const confirm = () => {
     const destination = target()
     if (!destination || !movable() || move.isPending) return
+    const submitted = generation
     move
       .mutate({
         agentId: props.agent.id,
         input: { targetKg: moveTargetKg(destination) },
-        kg: props.currentKgID || undefined,
+        kg: normalizeKg(props.currentKgID) || undefined,
         destinationLabel: graphLabel(destination),
         onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
       .then(() => {
+        if (submitted !== generation) return
         try {
           props.onMoved?.(destination)
         } catch (error) {
@@ -133,7 +176,11 @@ export const MoveAgentDialog: Component<{
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog
+      drawerPriority={props.drawerPriority}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    >
       <DialogContent class="max-w-md" data-testid="move-agent-dialog">
         <DialogHeader>
           <DialogTitle>
@@ -160,6 +207,29 @@ export const MoveAgentDialog: Component<{
                 <T>Loading your Spaces…</T>
               </p>
             </Match>
+            <Match when={graphs.isError && !graphs.isRefetchError}>
+              <p role="alert" class="text-sm text-destructive">
+                <T>Could not load your Spaces.</T>
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async (event) => {
+                  const dialog = event.currentTarget.closest('[role="dialog"]')
+                  const focused = document.activeElement === event.currentTarget
+                  await graphs.refetch()
+                  if (focused)
+                    scheduleRestoreFocusIfDropped(() =>
+                      dialog?.querySelector<HTMLElement>(
+                        '[role="radio"][tabindex="0"], [data-retry-spaces], [data-cancel-move]'
+                      )
+                    )
+                }}
+                data-retry-spaces
+              >
+                <T>Retry</T>
+              </Button>
+            </Match>
             <Match when={destinations().length === 0}>
               <p class="text-xs text-muted-foreground">
                 <T>
@@ -171,6 +241,7 @@ export const MoveAgentDialog: Component<{
             <Match when={destinations().length > 0}>
               <div
                 role="radiogroup"
+                onKeyDown={navigateDestinations}
                 aria-labelledby={`move-agent-${props.agent.id}`}
                 class="max-h-64 space-y-2 overflow-y-auto rounded-md border border-border p-1.5"
               >
@@ -190,6 +261,11 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
+                              tabindex={
+                                (target() ?? destinations()[0]) === graph
+                                  ? 0
+                                  : -1
+                              }
                               aria-checked={selected() ? "true" : "false"}
                               data-testid={`move-agent-destination-${graph.alias}`}
                               onClick={() => setTargetKg(moveTargetKg(graph))}
@@ -225,7 +301,11 @@ export const MoveAgentDialog: Component<{
         </div>
 
         <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+          <Button
+            data-cancel-move
+            variant="outline"
+            onClick={() => props.onOpenChange(false)}
+          >
             <T>Cancel</T>
           </Button>
           <Button
@@ -255,7 +335,7 @@ export function MoveAgentModalHost() {
   const surfaces = useSurfaceCoordinator()
 
   return (
-    <Show when={moveAgentTarget()}>
+    <Show when={moveAgentTarget()} keyed>
       {(current) => {
         let lastActiveId = untrack(() => threads.activeThreadId())
         let lastActiveAgentId = lastActiveId
@@ -283,15 +363,14 @@ export function MoveAgentModalHost() {
         )
         return (
           <MoveAgentDialog
-            agent={current().agent}
-            currentKgID={current().currentKgID}
+            agent={current.agent}
+            currentKgID={current.currentKgID}
             open
             onOpenChange={(open) => {
               if (!open) closeMoveAgentModal()
             }}
             onMoved={(destination) => {
-              const entry = current()
-              const moved = entry.agent
+              const moved = current.agent
               const activeId = threads.activeThreadId()
               const activeSession = activeId
                 ? threads.sessions().find((s) => s.id === activeId)
@@ -307,7 +386,7 @@ export function MoveAgentModalHost() {
               ) {
                 surfaces.openMainAgent()
               }
-              entry.onMoved?.(destination)
+              current.onMoved?.(destination)
             }}
           />
         )

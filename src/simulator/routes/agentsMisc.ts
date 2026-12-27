@@ -9,6 +9,7 @@ import {
   simulatorArtifactsSnapshot,
   updateSimulatorArtifacts,
 } from "../mockFetchDittoAPI"
+import { simulatorTemplateProjects } from "./agentsAppTemplates"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -176,7 +177,13 @@ export const agentMiscRoutes: SimulatorRoute[] = [
       }) =>
         (artifact.agentId || "main") === params.agentId &&
         artifact.metadata?.projectDir === params.projectDir
-      const deleted = simulatorArtifactsSnapshot().filter(inProject).length
+      const template = simulatorTemplateProjects.get(params.projectDir)
+      const fromTemplate =
+        template?.agentId === params.agentId &&
+        simulatorTemplateProjects.delete(params.projectDir)
+      const deleted =
+        simulatorArtifactsSnapshot().filter(inProject).length +
+        (fromTemplate ? Number(template?.fileCount) : 0)
       if (deleted === 0) return failure(404, "This project no longer exists.")
       updateSimulatorArtifacts((artifacts) =>
         artifacts.filter((artifact) => !inProject(artifact))

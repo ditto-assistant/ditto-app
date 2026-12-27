@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createChatScrollController } from "@/lib/chat/scrollController"
 import type { Memory } from "@/types/memory"
@@ -9,6 +9,9 @@ import { requestChatSearch } from "./chatSearchRequest"
 const mocks = vi.hoisted(() => ({
   messages: [] as unknown[],
   hasNextPage: false,
+  error: (): string => "",
+  historyState: (): string => "",
+  refetch: vi.fn(),
   fetchNextPage: vi.fn(),
   viewArtifact: vi.fn(),
   artifactCalls: [] as Array<{ agentId: string; filters: unknown }>,
@@ -19,12 +22,23 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     messages: () => mocks.messages,
     hasNextPage: () => mocks.hasNextPage,
+    hasUnrevealedPages: () => false,
+    isFetchingNextPage: () => false,
+    isLoading: () => mocks.historyState() === "loading",
+    isFetching: () => mocks.historyState() === "refresh",
+    isError: () =>
+      mocks.error() === "Links" || mocks.historyState() === "failed",
+    refetch: mocks.refetch,
     fetchNextPage: mocks.fetchNextPage,
   }),
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
+}))
+
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
 }))
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -35,7 +49,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     mocks.artifactCalls.push({ agentId: agentId(), filters: filters() })
     return {
       isPending: false,
-      isError: false,
+      get isError() {
+        return mocks.error() === "Files"
+      },
+      refetch: mocks.refetch,
       isSuccess: true,
       hasNextPage: false,
       isFetchingNextPage: false,
@@ -82,6 +99,9 @@ describe("ChatSearchMedia", () => {
     mocks.artifacts = []
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
+    mocks.error = () => ""
+    mocks.historyState = () => ""
+    mocks.refetch.mockReset()
   })
   afterEach(() => {
     cleanup()
@@ -157,6 +177,109 @@ describe("ChatSearchMedia", () => {
     }
   })
 
+  it.each([
+    "Files",
+    "Links",
+    "moved",
+    "unmounted",
+    "pointer",
+    "switched",
+    "failed again",
+  ])(
+    "keeps keyboard focus in chat details after retry (%s)",
+    async (scenario) => {
+      const tab = scenario === "Links" ? "Links" : "Files"
+      const [error, setError] = createSignal<string>(tab)
+      mocks.error = error
+      const retry = Promise.withResolvers<void>()
+      mocks.refetch.mockReturnValueOnce(retry.promise)
+      const [thread, setThread] = createSignal("thread-1")
+      const panel = render(() => <ChatSearchMedia threadId={thread()} />)
+      const selected = screen.getByRole("button", { name: tab })
+      fireEvent.click(selected)
+      flush()
+      const button = screen.getByRole("button", { name: "Try again" })
+      button.focus()
+      fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      const field = screen.getByRole("searchbox")
+      if (scenario === "moved") field.focus()
+      if (scenario === "unmounted") panel.unmount()
+      setError("")
+      flush()
+      if (scenario === "switched") setThread("thread-2")
+      if (scenario === "failed again") setError(tab)
+      flush()
+      retry.resolve()
+      await retry.promise
+      await new Promise(requestAnimationFrame)
+      expect(button).not.toBeInTheDocument()
+      if (scenario === "moved") expect(field).toHaveFocus()
+      else if (scenario === "failed again")
+        expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+      else if (
+        scenario === "unmounted" ||
+        scenario === "pointer" ||
+        scenario === "switched"
+      )
+        expect(document.body).toHaveFocus()
+      else expect(selected).toHaveFocus()
+    }
+  )
+
+  it.each(["loading", "refresh", "failed", "cached", "moved", "pointer"])(
+    "keeps chat search usable when history is unavailable (%s)",
+    async (scenario) => {
+      const pending = scenario === "loading" || scenario === "refresh"
+      const [state, setState] = createSignal<string>(
+        pending ? scenario : "failed"
+      )
+      mocks.historyState = state
+      const request = Promise.withResolvers<void>()
+      mocks.refetch.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const field = screen.getByRole("searchbox")
+      const query = scenario === "cached" ? "invoice" : "tides"
+      fireEvent.input(field, { target: { value: query } })
+      flush()
+      expect(screen.queryByText("No messages match.")).toBeNull()
+      if (pending) {
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Loading chat details…"
+        )
+        return
+      }
+      if (scenario === "cached")
+        expect(screen.getByRole("status")).toHaveTextContent("1 match")
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Chat details could not load."
+      )
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.refetch).toHaveBeenCalledOnce()
+      setState("loading")
+      flush()
+      expect(screen.queryByText("No messages match.")).toBeNull()
+      const other = document.createElement("button")
+      document.body.append(other)
+      if (scenario === "moved") other.focus()
+      setState("")
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      expect(field).toHaveValue(query)
+      expect(screen.queryByRole("alert")).toBeNull()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario === "pointer") expect(field).not.toHaveFocus()
+      else expect(field).toHaveFocus()
+      expect(screen.getByRole("status")).toHaveTextContent(
+        scenario === "cached" ? "1 match" : "No messages match."
+      )
+    }
+  )
+
   it("says so when nothing matches, and offers older messages", () => {
     mocks.hasNextPage = true
     render(() => <ChatSearchMedia threadId="thread-1" />)
@@ -191,7 +314,7 @@ describe("ChatSearchMedia", () => {
     expect(document.activeElement).not.toBe(screen.getByRole("searchbox"))
   })
 
-  it("opens a requested tab once, then later panels open on Messages", () => {
+  it("opens a requested tab once, then later panels open on their own default", () => {
     requestChatSearch("media")
     const first = render(() => <ChatSearchMedia threadId="thread-1" />)
     flush()
@@ -202,10 +325,35 @@ describe("ChatSearchMedia", () => {
     first.unmount()
     render(() => <ChatSearchMedia threadId="thread-1" />)
     flush()
-    expect(screen.getByRole("button", { name: "Messages" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Files" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
+  })
+
+  it("opens on links when they are all the chat has", () => {
+    mocks.messages = [pair("p1", "See https://example.com/ref", "Done.")]
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    expect(screen.getByRole("button", { name: "Links" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.com/ref"
+    )
+  })
+
+  it("shows matches in place of the tabs only while something is typed", () => {
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    const field = screen.getByRole("searchbox")
+    fireEvent.input(field, { target: { value: "seal" } })
+    flush()
+    expect(screen.queryByRole("button", { name: "Files" })).toBeNull()
+    fireEvent.input(field, { target: { value: "" } })
+    flush()
+    expect(screen.getByRole("button", { name: "Files" })).toBeVisible()
+    expect(screen.queryByText("1 match")).toBeNull()
   })
 
   it("does not load a media thumbnail from an unsafe URL", () => {
@@ -241,9 +389,7 @@ describe("ChatSearchMedia", () => {
       "src",
       "https://cdn/img.png"
     )
-    expect(
-      screen.queryByRole("button", { name: "Open invoice.pdf" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /invoice.pdf/ })).toBeNull()
     fireEvent.click(image)
     expect(mocks.viewArtifact).toHaveBeenCalledWith("img", "thread-1")
 
@@ -253,9 +399,7 @@ describe("ChatSearchMedia", () => {
       agentId: "thread-1",
       filters: { surface: "documents" },
     })
-    expect(
-      screen.getByRole("button", { name: "Open invoice.pdf" })
-    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^invoice.pdf/ })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Open seal.png" })).toBeNull()
   })
 })

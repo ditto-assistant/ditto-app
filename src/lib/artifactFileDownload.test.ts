@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
   artifactFileDownloadName,
   downloadArtifactFile,
   filenameFromDisposition,
+  isImportedCodeFile,
+  saveRemoteFile,
 } from "./artifactFileDownload"
 
 const artifact = {
@@ -16,6 +18,21 @@ const artifact = {
 }
 
 const deps = () => ({ fetchContent: vi.fn(), save: vi.fn() })
+
+describe("isImportedCodeFile", () => {
+  it("covers files whose line breaks carry meaning", () => {
+    expect(isImportedCodeFile("Docs/data.json.md", '{\n  "a": 1\n}')).toBe(true)
+    expect(isImportedCodeFile("deploy.YML.md", "a: 1")).toBe(true)
+  })
+
+  it("leaves documents and fenced code to the document editor", () => {
+    expect(isImportedCodeFile("notes.md", "# Notes")).toBe(false)
+    expect(isImportedCodeFile("notes.txt.md", "Notes")).toBe(false)
+    expect(isImportedCodeFile("app/main.py.md", "```python\n1\n```")).toBe(
+      false
+    )
+  })
+})
 
 describe("artifactFileDownloadName", () => {
   it("prefers the uploaded filename, then the path, then the title", () => {
@@ -42,6 +59,30 @@ describe("artifactFileDownloadName", () => {
     expect(
       artifactFileDownloadName({ path: "sheet.csv.md", fileType: "markdown" })
     ).toBe("sheet.csv.md")
+  })
+
+  it("drops the suffix an imported text file is stored with", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    expect(named("Docs/zebra-move.txt.md")).toBe("zebra-move.txt")
+    expect(named("data.json.md")).toBe("data.json")
+    expect(named("README.en.md")).toBe("README.en.md")
+    expect(named("page.html.md")).toBe("page.html.md")
+  })
+
+  it("leaves out the random ID in a new document's path", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    const id = "5641c4ac-5533-4e19-97a8-2e87861236c9"
+    expect(named(`Untitled document ${id}.md`)).toBe("Untitled document.md")
+    expect(named(`Docs/Untitled document ${id}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`Untitled document ${id.replaceAll("-", "")}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`${id}.md`)).toBe(`${id}.md`)
+    expect(named("Plan 2026-12-26.md")).toBe("Plan 2026-12-26.md")
   })
 
   it("does not treat Hippius kind tokens as extensions", () => {
@@ -128,6 +169,34 @@ describe("downloadArtifactFile", () => {
     expect(io.fetchContent.mock.calls[0][0]).toBe("main")
   })
 
+  it("saves the .xlsx a Library spreadsheet stands for", async () => {
+    const io = deps()
+    const blob = new Blob(["xlsx"])
+    const readWorkbook = vi
+      .fn()
+      .mockResolvedValue({ blob, filename: "Budget.xlsx" })
+    const row = {
+      id: "wb",
+      agentId: "main",
+      title: "Budget.xlsx",
+      path: "workbooks/1f2e.md",
+      fileType: "markdown",
+    }
+    await expect(
+      downloadArtifactFile(row, { kg: "graph" }, { ...io, readWorkbook })
+    ).resolves.toBe("Budget.xlsx")
+    expect(readWorkbook).toHaveBeenCalledExactlyOnceWith(row, "graph")
+    expect(io.save).toHaveBeenCalledExactlyOnceWith(blob, "Budget.xlsx")
+    expect(io.fetchContent).not.toHaveBeenCalled()
+
+    // A document that only looks like one downloads as itself.
+    readWorkbook.mockResolvedValue(null)
+    io.fetchContent.mockResolvedValue(new Response("# Notes"))
+    await expect(
+      downloadArtifactFile(row, {}, { ...io, readWorkbook })
+    ).resolves.toBe("1f2e.md")
+  })
+
   it("rejects with the API error and saves nothing", async () => {
     const io = deps()
     const failure = new DittoHTTPError(
@@ -137,5 +206,34 @@ describe("downloadArtifactFile", () => {
     io.fetchContent.mockRejectedValue(failure)
     await expect(downloadArtifactFile(artifact, {}, io)).rejects.toBe(failure)
     expect(io.save).not.toHaveBeenCalled()
+  })
+})
+
+describe("saveRemoteFile", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("saves an inline image in Desktop without a data URL fetch", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const fetch = vi.fn().mockRejectedValue(new TypeError("Blocked by CSP"))
+    vi.stubGlobal("fetch", fetch)
+    const save = vi.fn()
+
+    await saveRemoteFile("data:image/png;base64,AP%2BA", "image.png", { save })
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), "image.png")
+    const [image] = save.mock.calls[0]
+    expect(image.type).toBe("image/png")
+    expect(image.size).toBe(3)
+  })
+
+  it("rejects malformed inline image data without saving it", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const save = vi.fn()
+
+    await expect(
+      saveRemoteFile("data:image/png;base64,!", "image.png", { save })
+    ).rejects.toThrow()
+    expect(save).not.toHaveBeenCalled()
   })
 })

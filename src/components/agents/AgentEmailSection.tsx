@@ -18,6 +18,7 @@ import {
   sendAgentEmail,
   updateAgentEmail,
 } from "@/api/agentEmails"
+import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
@@ -49,7 +50,11 @@ function parseAllowlistText(raw: string): string[] {
  * Per-agent email address settings inside the Edit Agent modal (DITTO-3137).
  * Hidden entirely when the backend's `agent_email` feature flag is off.
  */
-export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
+export const AgentEmailSection: Component<{
+  agentId: string
+  /** Closes the editor hosting this section, then opens Plans & usage. */
+  onViewPlans?: (open: () => void) => void
+}> = (props) => {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
@@ -131,6 +136,10 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
     return q.used >= q.limit
   })
 
+  // Pro already has the largest allowance: only removing an address helps.
+  const canUpgrade = () =>
+    quota()?.planKey !== "pro" && (quota()?.limit ?? 0) < 10
+
   const previewAddress = createMemo(() => {
     const v = view()
     if (!v || !v.handleSubdomain) return ""
@@ -181,6 +190,9 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
             )
           )
         )
+        // The refusal means the quota shown here is out of date. Refreshing it
+        // brings up the limit notice, which has the way to the plans.
+        void invalidate()
         return
       }
       notifyError(err, t, {
@@ -287,6 +299,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
 
   return (
     <Show when={view()?.available}>
+      {/* form="" keeps these independent fields out of Edit agent submission and validation. */}
       <section
         class="space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-4"
         aria-labelledby="agent-email-heading"
@@ -358,10 +371,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       when={(quota()?.limit ?? 0) === 0}
                       fallback={
                         <Show
-                          when={
-                            quota()?.planKey === "pro" ||
-                            (quota()?.limit ?? 0) >= 10
-                          }
+                          when={!canUpgrade()}
                           fallback={
                             <T>
                               You've reached your plan's agent email limit.
@@ -384,6 +394,11 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                         and Pro (10 addresses).
                       </T>
                     </Show>
+                    <Show when={canUpgrade()}>
+                      <div class="mt-2">
+                        <ViewPlansButton leave={props.onViewPlans} />
+                      </div>
+                    </Show>
                   </div>
                 </Show>
 
@@ -396,6 +411,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                   </label>
                   <div class="flex items-center gap-2">
                     <input
+                      form=""
                       id="agent-email-local-part"
                       type="text"
                       value={localPart()}
@@ -423,6 +439,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                     <T>Who can email this agent</T>
                   </label>
                   <select
+                    form=""
                     id="agent-email-policy-create"
                     value={policy()}
                     onChange={(e) =>
@@ -450,6 +467,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       <T>Approved addresses or @domains (one per line)</T>
                     </label>
                     <textarea
+                      form=""
                       id="agent-email-allowlist-create"
                       rows={3}
                       value={allowlistText()}
@@ -548,6 +566,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                   <T>Who can email this agent</T>
                 </label>
                 <select
+                  form=""
                   id="agent-email-policy"
                   value={policy()}
                   onChange={(e) =>
@@ -579,6 +598,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                     <T>Approved addresses or @domains (one per line)</T>
                   </label>
                   <textarea
+                    form=""
                     id="agent-email-allowlist"
                     rows={3}
                     value={allowlistText()}
@@ -682,6 +702,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       <T>Recipient</T>
                     </label>
                     <input
+                      form=""
                       id="agent-email-test-to"
                       type="email"
                       value={testTo()}
@@ -698,6 +719,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       <T>Subject</T>
                     </label>
                     <input
+                      form=""
                       id="agent-email-test-subject"
                       type="text"
                       value={testSubject()}
@@ -714,6 +736,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       <T>Message body</T>
                     </label>
                     <textarea
+                      form=""
                       id="agent-email-test-body"
                       rows={3}
                       value={testBody()}

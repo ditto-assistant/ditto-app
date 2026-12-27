@@ -3,10 +3,11 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const mockViewMemory = vi.hoisted(() => vi.fn())
+const mockIsLoading = vi.hoisted(() => vi.fn(() => false))
 
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
-    isLoading: () => false,
+    isLoading: () => mockIsLoading(),
     viewMemory: mockViewMemory,
   }),
 }))
@@ -16,6 +17,7 @@ import { MemoryResultCard } from "./MemoryResultCard"
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mockIsLoading.mockReturnValue(false)
 })
 
 describe("MemoryResultCard", () => {
@@ -102,5 +104,27 @@ describe("MemoryResultCard", () => {
 
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
     expect(screen.getByText("Tool result")).toBeInTheDocument()
+  })
+
+  it("keeps the memory card focusable while the memory loads", async () => {
+    mockIsLoading.mockReturnValue(true)
+    render(() => (
+      <MemoryResultCard
+        type="memory"
+        result={{ id: "memory-a96d63c0", title: "Launch checklist" }}
+      />
+    ))
+
+    const card = screen.getByRole("button", {
+      name: "Open memory: Launch checklist",
+    })
+    card.focus()
+    expect(card).not.toBeDisabled()
+    expect(card).toHaveAttribute("aria-disabled", "true")
+    expect(card).toHaveAttribute("aria-busy", "true")
+    expect(card).toHaveFocus()
+
+    await fireEvent.click(card)
+    expect(mockViewMemory).not.toHaveBeenCalled()
   })
 })

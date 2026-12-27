@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what a workflow draft may cost",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See a warning when a draft may exceed your balance",
+          "description": "Before drafting, Ditto warns when one draft could cost more credits than you have left. If you don’t have enough credits to draft, Ditto explains why and shows how to add credits."
+        }
+      ]
+    }
+  ]
+}

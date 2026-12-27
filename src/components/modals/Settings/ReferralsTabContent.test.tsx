@@ -187,9 +187,10 @@ describe("ReferralsTabContent", () => {
     expect(screen.getByTestId("referral-link")).toHaveTextContent(
       "https://heyditto.ai/r/abcd-2345"
     )
+    // The intro says this once; the Rewards steps explain what counts.
     expect(
-      screen.getAllByText("Your invite counts when they actually use it.")
-    ).not.toHaveLength(0)
+      screen.getAllByText(/Your invite counts when they actually use it\./)
+    ).toHaveLength(1)
 
     const table = screen.getByRole("table")
     const headers = within(table)

@@ -28,6 +28,11 @@ function searchableQuery(value: string): string {
   return (m ? m[1] : value).toLowerCase().trim()
 }
 
+// The dropdown scrolls, but the GitHub list holds every repository the account
+// can reach, which can be hundreds. Rows past this stay out of the DOM, and the
+// list says so.
+const MAX_VISIBLE_REPOS = 50
+
 /**
  * RepoPicker is the repository selector for the New Agent modal. When the user
  * is connected to GitHub it offers a searchable dropdown of their repos plus
@@ -59,18 +64,17 @@ export function RepoPicker(props: RepoPickerProps) {
     reposQuery.isPending ? [] : (queryData(reposQuery) ?? [])
   )
 
-  const filtered = createMemo(() => {
+  const matching = createMemo(() => {
     const q = searchableQuery(props.value)
     const list = repos()
-    if (!q) return list.slice(0, 8)
-    return list
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+    if (!q) return list
+    return list.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) || r.fullName.toLowerCase().includes(q)
+    )
   })
+  const filtered = createMemo(() => matching().slice(0, MAX_VISIBLE_REPOS))
+  const hiddenCount = () => matching().length - filtered().length
 
   const listVisible = () => open() && connected()
   const optionId = (repo: GitHubRepo) => `${listboxId}-option-${repo.id}`
@@ -95,12 +99,21 @@ export function RepoPicker(props: RepoPickerProps) {
     if (!connected() || options.length === 0) return
     const wasVisible = listVisible()
     setOpen(true)
-    setActiveIndex((current) => {
-      if (!wasVisible || current < 0 || current >= options.length) {
-        return direction === 1 ? 0 : options.length - 1
-      }
-      return (current + direction + options.length) % options.length
-    })
+    const current = activeIndex()
+    const next =
+      !wasVisible || current < 0 || current >= options.length
+        ? direction === 1
+          ? 0
+          : options.length - 1
+        : (current + direction + options.length) % options.length
+    setActiveIndex(next)
+    // The list is longer than its box, so keep the highlighted row in view.
+    // Queued: opening the list renders its rows after this handler.
+    queueMicrotask(() =>
+      document
+        .getElementById(optionId(options[next]))
+        ?.scrollIntoView?.({ block: "nearest" })
+    )
   }
 
   return (
@@ -274,6 +287,13 @@ export function RepoPicker(props: RepoPickerProps) {
                     </button>
                   )}
                 </For>
+                <Show when={hiddenCount() > 0}>
+                  <div class="px-2.5 py-1.5 text-xs text-muted-foreground">
+                    {t(msg("{{count}} more. Type to narrow the list."), {
+                      count: hiddenCount(),
+                    })}
+                  </div>
+                </Show>
               </Match>
             </Switch>
           </div>

@@ -49,6 +49,71 @@ describe("observeTopDrawerGeometry", () => {
     }
   })
 
+  it("marks the page while a peek or a visible dialog is open", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const open = () => "topDrawerOpen" in document.documentElement.dataset
+    const stop = observeTopDrawerGeometry()
+    try {
+      expect(open()).toBe(false)
+      const dialog = document.createElement("div")
+      dialog.className = "top-drawer-dialog"
+      getTopDrawerPortalRoot().append(dialog)
+      await Promise.resolve()
+      expect(open()).toBe(true)
+      dialog.className = ""
+      await Promise.resolve()
+      expect(open()).toBe(false)
+      dialog.className = "top-drawer-dialog"
+      await Promise.resolve()
+      expect(open()).toBe(true)
+      dialog.hidden = true
+      await Promise.resolve()
+      expect(open()).toBe(false)
+      dialog.className = "top-drawer-peek"
+      dialog.hidden = false
+      await Promise.resolve()
+      expect(open()).toBe(true)
+    } finally {
+      stop()
+    }
+    expect(open()).toBe(false)
+  })
+
+  it.each([
+    ["desktop", "0px", "window"],
+    ["mobile", "55px", "header"],
+  ])("starts %s drawers at %s", (device, top, edge) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const header = document.createElement("header")
+    header.className = "shell-header"
+    header.dataset.device = device
+    header.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, bottom: 56, width: 800, height: 56 }) as DOMRect
+    document.body.append(header)
+    const stop = observeTopDrawerGeometry()
+    try {
+      const root = getTopDrawerPortalRoot()
+      expect(root.style.getPropertyValue("--drawer-top")).toBe(top)
+      expect(root.dataset.edge).toBe(edge)
+    } finally {
+      stop()
+    }
+  })
+
   it("clamps --drawer-available-height above a bottom-docked composer", () => {
     vi.stubGlobal(
       "ResizeObserver",

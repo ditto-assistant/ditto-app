@@ -27,6 +27,7 @@ import {
 } from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -1204,6 +1205,7 @@ interface MarkdownRendererBodyProps extends MarkdownRendererProps {
 
 const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const t = useT()
+  const followDesktopLink = useDesktopAppLink()
   const cssClass = () => props.class || props.className || ""
 
   // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
@@ -1415,6 +1417,7 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       }
       return
     }
+    if (followDesktopLink(e)) return
 
     // Check for artifact link button
     const artifactButton = target.closest(

@@ -2,6 +2,8 @@ import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
+  clipboard,
+  components,
   dialog,
   ipcMain,
   Menu,
@@ -28,6 +30,7 @@ import {
   registerComputerKillSwitch,
 } from "./computerKillSwitch"
 import {
+  composeComputerUseCapabilities,
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
@@ -47,6 +50,7 @@ import {
   parseDittoBrowserLaunchUrl,
 } from "./browserLauncher"
 import { registerEdgeNode } from "./edgeNode"
+import { registerMacRunnerSidecar } from "./macRunnerSidecar"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
@@ -134,7 +138,9 @@ import {
   startOAuthLoopback,
   stopOAuthLoopback,
 } from "./oauthLoopback"
+import { installUnloadConfirmation } from "./unloadConfirmation"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
+import { isClosingForRestart } from "./updateRestart"
 import {
   normalizeThreadWindowId,
   THREAD_WINDOW_MIN_SIZE,
@@ -152,7 +158,10 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  DESKTOP_CONNECTOR_SESSION_ORIGINS,
+  type DesktopMediaKind,
   getDesktopContentSecurityPolicy,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   isDesktopClipboardReadConsentRequest,
   isXSignInPopupURL,
@@ -300,7 +309,10 @@ let messagesOwner: string | null = null
 const messagesWeb = new GoogleMessagesWeb(
   () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
   getLocalChannelsDir,
-  (contents) => googleMessagesSignInWebContents.add(contents)
+  (contents) => googleMessagesSignInWebContents.add(contents),
+  () =>
+    (sharedComputerService as { enabled?: boolean } | undefined)?.enabled ===
+      true && !getSharedComputerLocalPolicy().status().localStopped
 )
 
 function endMessagesSession() {
@@ -507,9 +519,22 @@ function getChannelRuntime() {
         }),
       },
       emit: (event: unknown) => {
-        for (const window of BrowserWindow.getAllWindows())
-          if (desktopAppWebContents.has(window.webContents))
-            window.webContents.send("desktop:channel-event", event)
+        // Login events are broadcast, but only one window should report
+        // each native outcome, even when a second window starts a login.
+        const channel = event as { service?: string; event?: string }
+        let report =
+          channel?.service === "discord" &&
+          (channel.event === "login.completed" ||
+            channel.event === "login.failed")
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!desktopAppWebContents.has(window.webContents)) continue
+          window.webContents.send(
+            "desktop:channel-event",
+            report ? { ...channel, reportHealth: true } : event
+          )
+          report = false
+          if (channel?.event === "connection.restore_result") break
+        }
       },
       connectorAccess: {
         enabled: () => machineChatConnectorsEnabled(),
@@ -790,6 +815,7 @@ registerDesktopCapabilities({
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
   getVideoAgent: getSharedVideoAgent,
+  getMacRunnerStatus: () => macRunnerSidecarHandle.status(),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -983,21 +1009,14 @@ let latestComputerUsePermissions: {
 let latestAutonomousSocialOrigins: string[] = []
 
 const publishComputerUseCapabilities = () => {
-  if (!latestComputerUsePermissions) {
-    updateIdentityComputerUseCapabilities?.(null)
-    return
-  }
-  const origins = [...latestAutonomousSocialOrigins]
-  const next: ComputerUseCapabilitiesSnapshot = {
-    accessibility: latestComputerUsePermissions.accessibility,
-    screenRecording: latestComputerUsePermissions.screenRecording,
-    checkedAt: latestComputerUsePermissions.checkedAt,
-  }
-  if (origins.length > 0) {
-    next.allowAutonomousLocalSocialWrites = true
-    next.autonomousSocialOrigins = origins
-  }
-  updateIdentityComputerUseCapabilities?.(next)
+  updateIdentityComputerUseCapabilities?.(
+    composeComputerUseCapabilities({
+      permissions: latestComputerUsePermissions,
+      browserControlEnabled:
+        getSharedComputerLocalPolicy().status().browserControlEnabled === true,
+      autonomousSocialOrigins: latestAutonomousSocialOrigins,
+    })
+  )
 }
 
 const onComputerUsePermissionsChange = (
@@ -1053,10 +1072,32 @@ let computerKillSwitchHandle:
     }
   | undefined
 
+let widevineReadyPromise: Promise<void> | null = null
+const ensureWidevineReady = (): Promise<void> => {
+  if (!widevineReadyPromise) {
+    if (typeof components?.whenReady === "function") {
+      const pending = Promise.resolve()
+        .then(() => components.whenReady())
+        .then(() => undefined)
+        .catch((error) => {
+          if (widevineReadyPromise === pending) {
+            widevineReadyPromise = null
+          }
+          logDesktopError("Widevine CDM component readiness failed", error)
+        })
+      widevineReadyPromise = pending
+    } else {
+      widevineReadyPromise = Promise.resolve()
+    }
+  }
+  return widevineReadyPromise
+}
+
 const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
   desktopMainDir,
   nativeRequire,
   getLocalPolicy: getSharedComputerLocalPolicy,
+  waitForWidevineReady: ensureWidevineReady,
   onControlAction: (action, params) =>
     computerRelayHandle
       ? computerRelayHandle.callControlAction(action, params)
@@ -1087,6 +1128,7 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
       activeBrowserLease = null
     }
   },
+  onBrowserControlChange: publishComputerUseCapabilities,
   onAutonomousSocialOriginsChange: (origins) => {
     latestAutonomousSocialOrigins = [...origins]
     publishComputerUseCapabilities()
@@ -1138,6 +1180,12 @@ computerKillSwitchHandle = computerKillSwitch
 registerEdgeNode({
   desktopMainDir,
   nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+const macRunnerSidecarHandle = registerMacRunnerSidecar({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -1739,7 +1787,10 @@ async function clearDesktopAuthProviderSessionData(): Promise<void> {
   await session.defaultSession.clearData({
     dataTypes: ["cookies", "localStorage", "indexedDB", "serviceWorkers"],
     originMatchingMode: "third-parties-included",
-    origins: [...DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS],
+    origins: [
+      ...DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+      ...DESKTOP_CONNECTOR_SESSION_ORIGINS,
+    ],
   })
 }
 
@@ -1799,6 +1850,25 @@ function handleWindowOpen(
   }
 
   return { action: "deny" as const }
+}
+
+/** The kind of media under the pointer, when its bytes loaded and may be saved. */
+function savableMediaKind(
+  params: Electron.ContextMenuParams
+): DesktopMediaKind | undefined {
+  const { mediaType, srcURL } = params
+  let kind: DesktopMediaKind | undefined
+  if (mediaType === "image" && params.hasImageContents) kind = mediaType
+  if (
+    (mediaType === "audio" || mediaType === "video") &&
+    params.mediaFlags.canSave &&
+    !params.mediaFlags.inError
+  )
+    kind = mediaType
+  return kind &&
+    isAllowedDesktopMediaDownloadURL(srcURL, desktopAppOrigin, kind)
+    ? kind
+    : undefined
 }
 
 function installNavigationGuards(contents: WebContents): void {
@@ -1910,6 +1980,12 @@ function installNavigationGuards(contents: WebContents): void {
   contents.on("context-menu", (event, params) => {
     event.preventDefault()
 
+    const canOpenLink =
+      classifyWindowOpenURL(params.linkURL, desktopAppOrigin) ===
+      "open-external"
+    const saveKind = desktopAppWebContents.has(contents)
+      ? savableMediaKind(params)
+      : undefined
     const template = buildDesktopContextMenuTemplate({
       canCopy: params.editFlags.canCopy,
       canCut: params.editFlags.canCut,
@@ -1920,6 +1996,31 @@ function installNavigationGuards(contents: WebContents): void {
       canUndo: params.editFlags.canUndo,
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
+      linkURL: params.linkURL,
+      onCopyLink: (url) => clipboard.writeText(url),
+      onOpenLink: canOpenLink
+        ? (url) =>
+            openExternalAllowlisted(url).catch((error) => {
+              logDesktopError("Failed to open context menu link", error)
+            })
+        : undefined,
+      onCopyImage:
+        params.mediaType === "image" && params.hasImageContents
+          ? () => {
+              if (!contents.isDestroyed())
+                contents.copyImageAt(params.x, params.y)
+            }
+          : undefined,
+      saveMedia: saveKind && {
+        kind: saveKind,
+        onSave: () => {
+          if (!contents.isDestroyed()) contents.downloadURL(params.srcURL)
+        },
+      },
+      spellingSuggestions: params.dictionarySuggestions,
+      onReplaceMisspelling: (suggestion) => {
+        if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion)
+      },
     })
     if (template.length === 0) return
 
@@ -2078,6 +2179,15 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isMac: process.platform === "darwin",
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
+    onTraverseHistory: (offset, windowId) => {
+      const window =
+        windowId === undefined
+          ? BrowserWindow.getFocusedWindow()
+          : BrowserWindow.fromId(windowId)
+      if (!window || !desktopAppWebContents.has(window.webContents)) return
+      const history = window.webContents.navigationHistory
+      if (history.canGoToOffset(offset)) history.goToOffset(offset)
+    },
     onCheckUpdates,
     onResumeLocalComputer: menuStopped
       ? () => {
@@ -2172,6 +2282,11 @@ function createMainWindow(
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
+
+  installUnloadConfirmation(mainWindow, {
+    confirm: (window, options) => dialog.showMessageBoxSync(window, options),
+    isHandledElsewhere: isClosingForRestart,
+  })
 
   // A pop-out's size is its own; the main window's saved bounds stay put.
   if (!threadWindow) installWindowStatePersistence(mainWindow)
@@ -2751,6 +2866,9 @@ if (hasSingleInstanceLock) {
     desktopUpdater = updater
     createAppMenu(updater?.check)
     createMainWindow()
+    // Warm Widevine CDM in the background after the main window is created so
+    // cold startup and offline launches are never blocked.
+    void ensureWidevineReady()
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

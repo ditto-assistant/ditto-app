@@ -205,25 +205,6 @@ export const settleCrossAgentCollapse = (
 }
 
 /**
- * Strip lightweight markdown syntax for a clean single-line preview without
- * altering the underlying message text or mangling snake_case identifiers.
- */
-const stripPreviewMarkdown = (raw: string): string =>
-  raw
-    .replace(/^```[^\n]*$/gm, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/~~([^~]+)~~/g, "$1")
-    .replace(/(^|[^\w])__([^_]+)__(?=[^\w]|$)/g, "$1$2")
-    .replace(/(^|[^\w])\*([^*]+)\*(?=[^\w]|$)/g, "$1$2")
-    .replace(/(^|[^\w])_([^_]+)_(?=[^\w]|$)/g, "$1$2")
-
-/**
  * Build a single-line clipped preview from a cross-agent reply's output parts.
  */
 export const crossAgentReplyPreviewText = (
@@ -235,5 +216,5 @@ export const crossAgentReplyPreviewText = (
     .map((part) => part.content)
     .join(" ")
   if (!text.trim()) return ""
-  return agentActivityPreview(stripPreviewMarkdown(text))
+  return agentActivityPreview(text)
 }

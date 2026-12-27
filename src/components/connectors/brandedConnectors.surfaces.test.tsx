@@ -8,7 +8,6 @@ import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
 import { flush } from "solid-js"
 import ConnectorLogo, { hasConnectorBrand } from "./ConnectorLogo"
-import { ContextMentionText } from "@/components/ContextMentionText"
 import {
   type BrandedConnector,
   brandedConnectorForKey,
@@ -277,11 +276,16 @@ describe("the branded connector index", () => {
       id: "9e1d0c55-0000-4000-8000-000000000002",
     }
     const token = mcpServerMentionOption(server, t).token
-    render(() => <ContextMentionText text={`ask ${token}`} />)
-    expect(screen.queryByLabelText(`App: ${withLogo.name}`)).toBeNull()
+    const slug = token.slice("@mcp:".length)
+    render(() => (
+      <span>
+        {resolveContextMentionDisplay("mcp_server", slug).accessibleLabel}
+      </span>
+    ))
+    expect(screen.queryByText(`App: ${withLogo.name}`)).toBeNull()
     rememberBrandedMcpServers([server])
     flush()
-    expect(screen.getByLabelText(`App: ${withLogo.name}`)).toBeInTheDocument()
+    expect(screen.getByText(`App: ${withLogo.name}`)).toBeInTheDocument()
   })
 
   it("names a connector's tool section from the catalog without a toolkit", () => {

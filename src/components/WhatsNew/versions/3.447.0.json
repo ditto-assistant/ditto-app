@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "A clearer desktop chat layout",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chat details and notifications beside your chat",
+          "description": "On desktop, chat details and notifications open in docked panels beside the conversation, which makes room for the chat and keeps other pages in place. The clear header lets the conversation use more of the window, while phones and tablets keep their familiar drawer layout."
+        }
+      ]
+    },
+    {
+      "title": "Navigate chat lists with your keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use chat row actions without a mouse",
+          "description": "The chat row menu now works with the keyboard, including actions to pin, unarchive, and make a workflow."
+        }
+      ]
+    }
+  ]
+}

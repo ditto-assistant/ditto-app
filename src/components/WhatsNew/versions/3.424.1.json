@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep To-dos in your workspace",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open To-dos without leaving the app shell",
+          "description": "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep track of won't-do to-dos",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Find won't-do to-dos on the board",
+          "description": "To-dos marked Won't do remain reachable from the board, so you can still review them after moving them out of active work."
+        }
+      ]
+    }
+  ]
+}

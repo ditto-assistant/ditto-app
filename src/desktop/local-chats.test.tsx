@@ -1476,6 +1476,54 @@ describe("Local Discord organized directory UI", () => {
       desktop.googleMessages = original
     }
   })
+  it("offers to open a paired window that can't be read and says when it connects", async () => {
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      supportsWebPairing: true,
+    }
+    const announced = Promise.withResolvers<unknown>()
+    const success = vi.spyOn(toast, "success").mockImplementation((text) => {
+      announced.resolve(text)
+      return ""
+    })
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        pairingMethod: "web",
+        unreadable: true,
+        detail: "Google Messages is still paired. Open it to continue.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      expect(await surface.findByText(/is still paired/)).toBeTruthy()
+      expect(
+        surface.queryByRole("button", { name: "Pair with Google" })
+      ).toBeNull()
+      channelLogin.mockResolvedValueOnce({ connected: false })
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        pairingMethod: "web",
+        user: { id: "gm-web-123", displayName: "Google Messages" },
+      })
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Open Google Messages" })
+      )
+      expect(await announced.promise).toContain("running in the background")
+    } finally {
+      success.mockRestore()
+      desktop.googleMessages = original
+    }
+  })
   it("can disconnect an expired Web profile before switching pairing methods", async () => {
     channelStatus.mockResolvedValue({
       connected: false,
@@ -1915,6 +1963,28 @@ describe("Local Discord organized directory UI", () => {
     expect(surface.queryByText(/Transient sibling listing error/i)).toBeNull()
   })
 
+  it("explains Discord 40333 without exposing the login response", async () => {
+    initializeLocalChannels()
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      detail:
+        'exchange remote-auth ticket: HTTP 403 Forbidden, {"message":"PRIVATE","code":40333}',
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Discord blocked this request.*40333/)
+      ).toBeTruthy()
+    })
+    expect(surface.queryByText(/PRIVATE/)).toBeNull()
+  })
+
   it("does not loop refreshChannel on connection.error during restore, formats 401 cleanly, and keeps Connect Discord account (QR code) clickable while loading", async () => {
     initializeLocalChannels()
     channelStatus.mockClear()
@@ -2032,7 +2102,7 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(
         surface.getByText(
-          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+          "Discord requests paused. Wait before trying again. Do not retry automatically."
         )
       ).toBeTruthy()
     })
@@ -2046,7 +2116,11 @@ describe("Local Discord organized directory UI", () => {
     })
     await refreshChannel("discord")
     await waitFor(() => {
-      expect(surface.getByText(richRateLimit)).toBeTruthy()
+      expect(surface.getByText(/retry after ~23h/)).toBeTruthy()
+      expect(surface.queryByText(/hotspot/)).toBeNull()
+      expect(
+        surface.getByText(/Discord prohibits personal account automation/)
+      ).toBeTruthy()
     })
 
     channelStatus.mockResolvedValueOnce({
@@ -2172,7 +2246,7 @@ describe("Local Discord organized directory UI", () => {
       })
     )
     const expectedFriendly =
-      "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+      "Discord requests paused. Wait before trying again. Do not retry automatically."
     await waitFor(() => {
       expect(surface.getByText(expectedFriendly)).toBeTruthy()
       expect(toastErrorSpy).toHaveBeenCalledWith(expectedFriendly)

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat performance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Smoother chat scrolling",
+          "description": "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive."
+        }
+      ]
+    }
+  ]
+}

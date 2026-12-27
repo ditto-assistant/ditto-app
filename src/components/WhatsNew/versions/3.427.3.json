@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to workflows with Escape",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place when leaving a new workflow",
+          "description": "Press Escape in the inline workflow editor to return to the Workflows page instead of leaving Settings. Your description stays available when you reopen New workflow, and another Escape takes you out of Settings."
+        }
+      ]
+    }
+  ]
+}

@@ -43,10 +43,8 @@ vi.mock("@/api/approvalContacts", () => ({
   searchApprovalContacts: mocks.contacts,
 }))
 
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
 const later = () => new Date(Date.now() + 10 * 60_000).toISOString()
@@ -704,6 +702,11 @@ describe("Gmail sent receipt (Composio)", () => {
     flush()
 
     await screen.findByText("Sent from founder@gmail.com")
+    // A sent card starts collapsed; its receipt is one tap away.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
+    flush()
     expect(screen.getByText("Gmail reply")).toBeInTheDocument()
     expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
     expect(

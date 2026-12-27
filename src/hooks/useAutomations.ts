@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { type z } from "zod"
 import { toast } from "@/lib/toast"
 import {
   applyAutomationAction,
   type Automation,
   type AutomationEventTrigger,
   AutomationEventTriggersResponseSchema,
+  type AutomationListResponseSchema,
   type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
+  AutomationSchema,
   AutomationToolsResponseSchema,
   type AutomationWriteSpec,
   createAutomation,
@@ -39,6 +42,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { isTerminalPollError } from "@/types/errors"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -62,8 +66,17 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * invalidate the ["automations"] prefix, covering every workspace variant.
  * `enabled` holds the request back for a caller that only needs the list some
  * of the time (⌘K search, while a term is typed); the cache entry is the same.
+ * `poll` says whether the list as last fetched can still change what the caller
+ * shows; a caller that says no revalidates on mount, focus and mutation only.
  */
-export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
+export function useAutomationsList(
+  opts: {
+    enabled?: () => boolean
+    poll?: (
+      list: z.infer<typeof AutomationListResponseSchema> | undefined
+    ) => boolean
+  } = {}
+) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -82,8 +95,11 @@ export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
       refetchInterval: (q) =>
-        isTerminalPollError(q.state.error) ? false : 30_000,
-      refetchOnWindowFocus: false,
+        isTerminalPollError(q.state.error) ||
+        opts.poll?.(q.state.data) === false
+          ? false
+          : 30_000,
+      refetchOnWindowFocus: !!opts.poll,
     }
   })
 }
@@ -132,6 +148,24 @@ export function useAutomationTools(enabled: () => boolean = () => true) {
   })
 }
 
+/**
+ * One automation by id, for a link to one the active list doesn't hold. Its key
+ * sits under ["automations"], so every mutation that refreshes the lists
+ * refreshes it too.
+ */
+export function useAutomation(automationId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["automations", "one", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${userId}/automations/${encodeURIComponent(automationId() ?? "")}`,
+    schema: AutomationSchema,
+    enabled: () => !!automationId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
 /** Run history for one automation, polling while a run is in flight. */
 export function useAutomationRuns(automationId: () => string | undefined) {
   return useDittoQuery({
@@ -160,6 +194,7 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
     schema: AutomationRunDetailSchema,
     enabled: () => !!runId(),
+    retry: retryUnlessGone,
     refetchInterval: (q) => {
       const status = q.state.data?.run.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false

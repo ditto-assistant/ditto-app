@@ -11,8 +11,8 @@
  *
  * Older backends do not have the v5 route. Rather than probing first (one
  * more round trip in front of every cold thread), the history fetch asks v5
- * and, on a 404 that carries no `conversation_*` code (the router's own "no
- * such route"), falls back to v2 for the rest of the session. The two share
+ * and, on a router 404 or an HTML app-shell response, falls back to v2 for
+ * the rest of the session. Contract errors are still surfaced. The two share
  * selectors and cursors, so a thread can continue across the switch.
  */
 import { z } from "zod"
@@ -25,7 +25,11 @@ import { MemorySchema } from "@/api/memories"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { type ChatCardState, ChatCardStateSchema } from "@/lib/chatCardState"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { DittoBackendError, DittoHTTPError } from "@/types/errors"
+import {
+  DittoBackendError,
+  DittoHTTPError,
+  NonJSONResponseError,
+} from "@/types/errors"
 import type { ContentV2, Memory } from "@/types/memory"
 
 import {
@@ -86,8 +90,8 @@ const V2ResponseSchema = z.object({
 })
 
 // Backends (API base URLs) that answered the v5 route with the router's own
-// 404. The backend is chosen per app, not per account, so one answer covers
-// every account on it; a switch to another backend asks v5 again.
+// 404 or an HTML app shell. The backend is chosen per app, not per account,
+// so one answer covers every account on it; another backend asks v5 again.
 const feedV5Missing = new Set<string>()
 const feedV5Unavailable = () => feedV5Missing.has(getAPIBaseURL())
 
@@ -166,8 +170,16 @@ export async function fetchConversationHistoryPage(options: {
         cardStates: page.cardStates,
       }
     } catch (error) {
-      if (!isMissingRoute(error)) throw error
-      feedV5Missing.add(getAPIBaseURL())
+      const htmlFallback =
+        error instanceof NonJSONResponseError &&
+        error.responseStatus === 200 &&
+        error.responseContentType.split(";")[0].trim().toLowerCase() ===
+          "text/html"
+      const missingRoute = isMissingRoute(error)
+      if (!missingRoute && !htmlFallback) throw error
+      // An HTML page can be a brief proxy or app shell response, so the next
+      // read tries v5 again. Only the router's 404 is remembered.
+      if (missingRoute) feedV5Missing.add(getAPIBaseURL())
     }
   }
   if (graphID) params.set("kg", graphID)

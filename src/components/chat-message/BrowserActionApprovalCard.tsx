@@ -1,44 +1,20 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { Check, Loader2, MousePointerClick, ShieldAlert, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
-import { z } from "zod"
 import { confirmBrowserAction } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import {
+  errorPrimaryAction,
+  toUserFacingError,
+  type UserFacingError,
+} from "@/lib/errors"
 import { useCardOutcome } from "./cardOutcome"
 import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
-
-const BrowserTargetSchema = z.object({
-  element_id: z.string().optional(),
-  selector: z.string().optional(),
-  role: z.string().optional(),
-  name: z.string().optional(),
-  text: z.string().optional(),
-})
-
-export const BrowserActionProposalSchema = z.object({
-  kind: z.literal("browser_action_proposal"),
-  status: z.literal("awaiting_confirmation"),
-  confirmationToken: z.string(),
-  action: z.string(),
-  classification: z.literal("externally_consequential"),
-  dry_run: z.object({
-    action: z.string(),
-    target: BrowserTargetSchema,
-    description: z.string(),
-  }),
-})
-
-export type BrowserActionProposal = z.infer<typeof BrowserActionProposalSchema>
-
-export function parseBrowserActionProposal(
-  value: unknown
-): BrowserActionProposal | null {
-  const result = BrowserActionProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
+import { type BrowserActionProposal } from "./browserActionApprovalCardProtocol"
 
 const actionLabel = (action: string) => action.replaceAll("_", " ")
 
@@ -46,9 +22,10 @@ export const BrowserActionApprovalCard: Component<{
   proposal: BrowserActionProposal
 }> = (props) => {
   const [state, setState] = createSignal<
-    "pending" | "running" | "completed" | "cancelled" | "error"
+    "pending" | "running" | "completed" | "cancelled" | "failed"
   >("pending")
-  const [error, setError] = createSignal("")
+  const [failure, setFailure] = createSignal<UserFacingError | null>(null)
+  const t = useT()
   // The agent may be waiting on this card; the decision resumes it (DITTO-2468).
   const reportOutcome = useCardOutcome()
 
@@ -59,19 +36,53 @@ export const BrowserActionApprovalCard: Component<{
   const outcomeTitle = () =>
     `${actionLabel(props.proposal.action)} ${targetLabel()}`
 
+  const showFailure = (cause: unknown) => {
+    const error = toUserFacingError(cause, t, {
+      operation: t(msg("Couldn't complete the browser action")),
+    })
+    // Sign-in and access are checked before the single-use confirmation is
+    // redeemed, so only those refusals leave something to confirm again.
+    if (error.status === 401 || error.status === 403) {
+      setFailure(error)
+      setState("pending")
+      return
+    }
+    const expired = error.status === 410
+    setFailure({
+      ...error,
+      message: expired
+        ? t(
+            msg(
+              "This approval expired or was already used. Ask Ditto to propose the action again."
+            )
+          )
+        : t(
+            msg(
+              "Ditto can't tell whether the action went through. Check the page before you ask for it again."
+            )
+          ),
+      action: undefined,
+      retryable: false,
+      reportable: !expired && error.status !== undefined,
+    })
+    setState("failed")
+    // No buttons are left, so this is the last chance to resume the agent.
+    reportOutcome("unknown", outcomeTitle())
+  }
+
   const confirm = async () => {
     setState("running")
-    setError("")
+    setFailure(null)
     try {
       await confirmBrowserAction(props.proposal.confirmationToken)
       setState("completed")
       reportOutcome("approved", outcomeTitle())
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Browser action failed")
-      setState("error")
+      showFailure(cause)
     }
   }
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () => state() === "completed" || state() === "cancelled"
   )
@@ -132,33 +143,40 @@ export const BrowserActionApprovalCard: Component<{
               </span>
               .
             </p>
-            <p class="mt-2 text-xs text-muted-foreground">
-              Nothing happens until you confirm. CAPTCHA, MFA, and site security
-              are never bypassed.
-            </p>
-            <Show when={error()}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                {error()}
+            <Show when={state() !== "failed"}>
+              <p class="mt-2 text-xs text-muted-foreground">
+                Nothing happens until you confirm. CAPTCHA, MFA, and site
+                security are never bypassed.
               </p>
             </Show>
+            <Show when={failure()}>
+              {(error) => {
+                const action = () =>
+                  errorPrimaryAction(error(), t, {
+                    where: t(msg("Browser action approval")),
+                  })
+                return (
+                  <div class="mt-2 text-xs" role="alert">
+                    <p class="font-medium text-destructive">{error().title}</p>
+                    <p class="mt-1 text-muted-foreground">{error().message}</p>
+                    <Show when={action()}>
+                      {(primary) => (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          class="mt-2"
+                          onClick={() => primary().onClick()}
+                        >
+                          {primary().label}
+                        </Button>
+                      )}
+                    </Show>
+                  </div>
+                )
+              }}
+            </Show>
             <div class="mt-3 flex items-center gap-2" aria-live="polite">
-              <Show
-                when={
-                  state() === "pending" ||
-                  state() === "running" ||
-                  state() === "error"
-                }
-                fallback={
-                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} />
-                    {state() === "completed" ? (
-                      <T>Action completed</T>
-                    ) : (
-                      <T>Cancelled — nothing changed</T>
-                    )}
-                  </span>
-                }
-              >
+              <Show when={state() === "pending" || state() === "running"}>
                 <Button
                   size="sm"
                   onClick={confirm}

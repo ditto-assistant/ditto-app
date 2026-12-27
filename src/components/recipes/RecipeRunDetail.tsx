@@ -1,3 +1,4 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
@@ -22,7 +23,6 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -79,6 +79,7 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -94,6 +95,7 @@ import {
 } from "./RecipeCanvas"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   elapsedMs,
   emptyRunTone,
   findNextSteps,
@@ -118,6 +120,7 @@ import {
   triggerLabel,
   upcomingSteps,
 } from "./runPresentation"
+import { useRunClock } from "./runClock"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -225,27 +228,20 @@ export const RecipeRunDetail: Component<{
     const s = status()
     return !!s && ACTIVE_RUN_STATUSES.has(s)
   }
-  // Polling refreshes the run every few seconds; this local 1s tick only keeps
-  // the elapsed clock honest between polls, and stops once the run settles.
-  const [now, setNow] = createSignal(Date.now())
-  createEffect(isActive, (active) => {
-    if (!active) return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  })
+  const now = useRunClock(() => props.runId, detail, isActive)
   const runElapsed = () => {
     const r = run()
     if (!r) return null
     // A settled run with no finish time has no honest duration.
     if (!isActive() && !r.finishedAt) return null
-    return elapsedMs(
-      r.startedAt ?? r.createdAt,
-      isActive() ? null : r.finishedAt,
-      now()
-    )
+    // Not startedAt: the backend moves it forward on every resume and every
+    // minute of work, as proof the run is alive.
+    if (!isActive()) return elapsedMs(r.createdAt, r.finishedAt)
+    const at = now()
+    return at == null ? null : elapsedMs(r.createdAt, null, at)
   }
 
+  const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
   const upcoming = createMemo(() =>
     isActive() ? upcomingSteps(steps(), recipeData()) : []
@@ -797,12 +793,55 @@ export const RecipeRunDetail: Component<{
               )}
             </Show>
 
+            {/* What it comes down to, before the whole result. */}
+            <Show when={r().status === "completed" ? r().brief : undefined}>
+              {(brief) => (
+                <section
+                  aria-label={t(msg("In short"))}
+                  data-run-brief
+                  class="space-y-3"
+                >
+                  <p class="text-lg font-medium leading-snug break-words">
+                    {brief().headline}
+                  </p>
+                  <Show when={brief().changes.length > 0}>
+                    <div>
+                      <h3 class={cn(sectionHeading, "mb-1.5")}>
+                        <T>Changed since the last run</T>
+                      </h3>
+                      <ul class="list-disc space-y-1 pl-5 text-sm">
+                        <For each={brief().changes}>
+                          {(change) => <li class="break-words">{change}</li>}
+                        </For>
+                      </ul>
+                    </div>
+                  </Show>
+                  <Show when={brief().next}>
+                    <p class="text-sm break-words">
+                      <span class="font-medium">
+                        <T>Next step:</T>
+                      </span>{" "}
+                      {brief().next}
+                    </p>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
             {/* The result, first. */}
             <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">
                 <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
+                <Show
+                  when={
+                    (trigger() === "scheduled" || trigger() === "repeat") &&
+                    finalStep()
+                  }
+                >
+                  <ScheduledSourceNotice />
+                </Show>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>
@@ -889,47 +928,67 @@ export const RecipeRunDetail: Component<{
                     </Show>
                   </p>
                   <Show
-                    when={runAgainFixes(f())}
+                    when={addCreditsFixes(f())}
                     fallback={
                       <Show
-                        when={reconnectTarget(f())}
+                        when={runAgainFixes(f())}
                         fallback={
-                          <Show when={props.onBack}>
-                            <ActionRow class="mt-3">
-                              <PrimaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </PrimaryAction>
-                            </ActionRow>
+                          <Show
+                            when={reconnectTarget(f())}
+                            fallback={
+                              <Show when={props.onBack}>
+                                <ActionRow class="mt-3">
+                                  <PrimaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </PrimaryAction>
+                                </ActionRow>
+                              </Show>
+                            }
+                          >
+                            {(target) => (
+                              // Nothing in the workflow needs fixing: the app's
+                              // connection does.
+                              <ActionRow class="mt-3">
+                                <ReconnectAppAction target={target()} primary />
+                                <Show when={props.onBack}>
+                                  <SecondaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </SecondaryAction>
+                                </Show>
+                              </ActionRow>
+                            )}
                           </Show>
                         }
                       >
-                        {(target) => (
-                          // Nothing in the workflow needs fixing: the app's
-                          // connection does.
-                          <ActionRow class="mt-3">
-                            <ReconnectAppAction target={target()} primary />
-                            <Show when={props.onBack}>
-                              <SecondaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </SecondaryAction>
-                            </Show>
-                          </ActionRow>
-                        )}
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
+                            onClick={runAgain}
+                            disabled={rerun.isPending}
+                          >
+                            <T>Run again</T>
+                          </PrimaryAction>
+                          <Show when={props.onBack}>
+                            <SecondaryAction onClick={() => props.onBack?.()}>
+                              <T>Open workflow</T>
+                            </SecondaryAction>
+                          </Show>
+                        </ActionRow>
                       </Show>
                     }
                   >
+                    {/* The workflow is fine: the account can't pay for it. */}
                     <ActionRow class="mt-3">
-                      <PrimaryAction
+                      <AddCreditsAction primary />
+                      <SecondaryAction
                         onClick={runAgain}
                         disabled={rerun.isPending}
                       >
                         <T>Run again</T>
-                      </PrimaryAction>
-                      <Show when={props.onBack}>
-                        <SecondaryAction onClick={() => props.onBack?.()}>
-                          <T>Open workflow</T>
-                        </SecondaryAction>
-                      </Show>
+                      </SecondaryAction>
                     </ActionRow>
                   </Show>
                   <Show when={f().detail}>
@@ -1000,7 +1059,7 @@ export const RecipeRunDetail: Component<{
                       <StepRow
                         step={sr}
                         events={eventsByStep().get(sr.id) ?? []}
-                        now={now()}
+                        now={now() ?? 0}
                         isResult={finalStep()?.id === sr.id}
                       />
                     )}
@@ -1048,7 +1107,7 @@ export const RecipeRunDetail: Component<{
                 <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <Metric
                     label={t(msg("Cost"))}
-                    value={fmtCost(r().costMillicents)}
+                    value={fmtCost(r().costMillicents, t)}
                   />
                   <Metric
                     label={t(msg("Input tokens"))}
@@ -1577,7 +1636,7 @@ const StepTechnical: Component<{
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
-        <span>{fmtCost(s().costMillicents)}</span>
+        <span>{fmtCost(s().costMillicents, t)}</span>
         <span>
           <T>
             <Var>{s().inputTokens.toLocaleString()}</Var> in

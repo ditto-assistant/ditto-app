@@ -72,8 +72,8 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
 import {
   __resetSupersededProposals,
   RecipeApprovalCard,
-  RecipeApprovalProposalSchema,
 } from "./RecipeApprovalCard"
+import { RecipeApprovalProposalSchema } from "./recipeApprovalCardProtocol"
 import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {

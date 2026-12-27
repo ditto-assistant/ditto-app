@@ -42,9 +42,19 @@ vi.mock("electron", () => ({
       getURL: () => fake.url,
       setWindowOpenHandler: vi.fn(),
     })
+    setTitle = vi.fn()
     focus = vi.fn()
-    show = vi.fn()
-    hide = vi.fn()
+    visible = false
+    show = vi.fn(() => {
+      this.visible = true
+    })
+    showInactive = vi.fn(() => {
+      this.visible = true
+    })
+    hide = vi.fn(() => {
+      this.visible = false
+    })
+    isVisible = () => this.visible
     isMinimized = () => false
     isDestroyed = () => this.destroyed
     destroyed = false
@@ -61,16 +71,19 @@ vi.mock("electron", () => ({
 
 let dir: string
 let owner: string | null
+let computerUse: boolean
 function host() {
   return new GoogleMessagesWeb(
     () => owner,
     () => dir,
-    vi.fn()
+    vi.fn(),
+    () => computerUse
   )
 }
 beforeEach(() => {
   vi.clearAllMocks()
   owner = "first"
+  computerUse = true
   dir = mkdtempSync(join(tmpdir(), "gm-test-"))
   fake.url = "https://messages.google.com/web/conversations"
   fake.windows.length = 0
@@ -78,6 +91,7 @@ beforeEach(() => {
   fake.probe.mockResolvedValue({ connected: true })
 })
 afterEach(() => {
+  vi.useRealTimers()
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -135,7 +149,7 @@ it("rotates the account after unpair and drops stale reads during a switch", asy
   const connector = host()
   await connector.startLogin()
   const previous = (await connector.status()).user!.id
-  fake.probe.mockResolvedValueOnce({ connected: false })
+  fake.probe.mockResolvedValueOnce({ connected: false, signedOut: true })
   await connector.status()
   await connector.startLogin()
   const current = (await connector.status()).user!.id
@@ -225,4 +239,173 @@ it("revokes and purges the pairing even if permission removal fails", async () =
   await connector.forget("first")
   expect(host().active()).toBe(false)
   expect(fake.clear).toHaveBeenCalled()
+})
+
+async function pairedHost() {
+  const connector = host()
+  await connector.startLogin()
+  const id = (await connector.status()).user!.id
+  return { connector, id }
+}
+const unreadable = { connected: false }
+
+it("stays connected through a brief popup, then says the page can't be read", async () => {
+  vi.useFakeTimers()
+  const { connector } = await pairedHost()
+  fake.probe.mockResolvedValue(unreadable)
+  expect((await connector.status()).connected).toBe(true)
+  vi.advanceTimersByTime(46_000)
+  expect(await connector.status()).toMatchObject({
+    connected: false,
+    loginPending: false,
+    unreadable: true,
+    detail: expect.stringContaining("still paired"),
+  })
+  fake.probe.mockResolvedValue({ connected: true })
+  const recovered = await connector.status()
+  expect(recovered.connected).toBe(true)
+  expect(recovered).not.toHaveProperty("unreadable")
+})
+
+it("opens the saved pairing instead of deleting it when the page can't be read", async () => {
+  vi.useFakeTimers()
+  const { connector, id } = await pairedHost()
+  connector.setSending(id, true)
+  fake.probe.mockResolvedValue(unreadable)
+  await connector.status()
+  vi.advanceTimersByTime(46_000)
+  await connector.status()
+  expect((await connector.startLogin()).loginPending).toBe(true)
+  expect(fake.windows).toHaveLength(1)
+  expect(fake.windows[0].show).toHaveBeenCalledTimes(2)
+  // Closing or cancelling a look at the window is not a sign-out.
+  await connector.cancelLogin()
+  await connector.startLogin()
+  fake.windows[0].destroy()
+  expect(connector.activeAccountId()).toBe(id)
+  expect(fake.clear).not.toHaveBeenCalled()
+  fake.probe.mockResolvedValue({ connected: true })
+  expect(await connector.status()).toMatchObject({
+    connected: true,
+    sendInDitto: true,
+    user: { id },
+  })
+})
+
+it("keeps a pairing it could not load after a restart", async () => {
+  vi.useFakeTimers()
+  const { connector, id } = await pairedHost()
+  connector.close()
+  const restored = host()
+  fake.probe.mockResolvedValue(unreadable)
+  await restored.status()
+  vi.advanceTimersByTime(21_000)
+  expect(await restored.status()).toMatchObject({ unreadable: true })
+  await restored.startLogin()
+  expect(restored.activeAccountId()).toBe(id)
+  expect(fake.clear).not.toHaveBeenCalled()
+})
+
+it.each([
+  "https://accounts.google.com/signin",
+  "https://messages.google.com/web/u/0/welcome",
+  "https://messages.google.com/web/authentication",
+])("starts a new pairing after a real sign-out at %s", async (url) => {
+  const { connector, id } = await pairedHost()
+  fake.url = url
+  fake.probe.mockResolvedValue(unreadable)
+  const status = await connector.status()
+  expect(status.connected).toBe(false)
+  expect(status).not.toHaveProperty("unreadable")
+  await connector.startLogin()
+  expect(connector.activeAccountId()).not.toBe(id)
+  expect(fake.clear).toHaveBeenCalled()
+})
+
+it.each(["close", "cancel"])(
+  "retires the pairing if sign-in started in the review window before %s",
+  async (end) => {
+    vi.useFakeTimers()
+    const { connector } = await pairedHost()
+    fake.probe.mockResolvedValue(unreadable)
+    await connector.status()
+    vi.advanceTimersByTime(46_000)
+    await connector.status()
+    await connector.startLogin()
+    fake.windows[0].webContents.emit(
+      "did-navigate",
+      {},
+      "https://accounts.google.com/signin"
+    )
+    if (end === "close") fake.windows[0].destroy()
+    else await connector.cancelLogin()
+    expect(connector.active()).toBe(false)
+  }
+)
+
+it.each(["sign-in page", "other account"])(
+  "retires the pairing if the review window changes account: %s",
+  async (change) => {
+    vi.useFakeTimers()
+    const { connector, id } = await pairedHost()
+    connector.setSending(id, true)
+    fake.probe.mockResolvedValue(unreadable)
+    await connector.status()
+    vi.advanceTimersByTime(46_000)
+    await connector.status()
+    await connector.startLogin()
+    if (change === "sign-in page")
+      fake.windows[0].webContents.emit(
+        "did-navigate",
+        {},
+        "https://accounts.google.com/signin"
+      )
+    else fake.url = "https://messages.google.com/web/u/1/conversations"
+    fake.probe.mockResolvedValue({ connected: true })
+    expect((await connector.status()).connected).toBe(false)
+    expect(connector.active()).toBe(false)
+    expect(fake.clear).toHaveBeenCalled()
+  }
+)
+
+it("shows agents an unreadable page once, without taking focus or the pairing", async () => {
+  vi.useFakeTimers()
+  const { connector, id } = await pairedHost()
+  const win = fake.windows[0]
+  win.focus.mockClear()
+  // Nothing to show while the page is readable, or for another pairing.
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(() => connector.showUnreadable("gm-web-other")).toThrow()
+
+  const breakPage = async () => {
+    fake.probe.mockResolvedValue(unreadable)
+    await connector.status()
+    vi.advanceTimersByTime(46_000)
+    expect(await connector.status()).toMatchObject({ pairedAccountId: id })
+  }
+  await breakPage()
+  computerUse = false
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(win.showInactive).not.toHaveBeenCalled()
+
+  computerUse = true
+  expect(connector.showUnreadable(id)).toBe(true)
+  expect(connector.showUnreadable(id)).toBe(true)
+  expect(win.showInactive).toHaveBeenCalledTimes(1)
+  expect(win.focus).not.toHaveBeenCalled()
+
+  // Once the popup is gone the window hides itself and reading resumes.
+  fake.probe.mockResolvedValue({ connected: true })
+  expect((await connector.status()).connected).toBe(true)
+  expect(win.visible).toBe(false)
+
+  // A person who closes it keeps it closed until the page has recovered.
+  await breakPage()
+  expect(connector.showUnreadable(id)).toBe(true)
+  win.destroy()
+  await connector.status()
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(fake.windows[1].showInactive).not.toHaveBeenCalled()
+  expect(connector.activeAccountId()).toBe(id)
+  expect(fake.clear).not.toHaveBeenCalled()
 })

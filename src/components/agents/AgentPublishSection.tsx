@@ -89,6 +89,11 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const feeInput = createMemo(() =>
     parseCreditsInput(draft()?.fee ?? "", maxFee())
   )
+  // Follows the typed amount too, so "10,000,000" selects $0.01.
+  const isCurrentFee = (credits: number) => {
+    const fee = feeInput()
+    return fee.ok && fee.credits === credits
+  }
   const dirty = createMemo(() => {
     const d = draft()
     const s = settings()
@@ -200,6 +205,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
 
   return (
     <Show when={view()?.available && settings() && draft()}>
+      {/* form="" keeps these independent fields out of Edit agent submission and validation. */}
       <section
         class="space-y-4"
         aria-labelledby="agent-publish-heading"
@@ -258,6 +264,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public name</T>
           </label>
           <input
+            form=""
             id="agent-publish-name"
             type="text"
             maxlength={PUBLISH_NAME_MAX}
@@ -282,6 +289,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public description</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-description"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -312,6 +320,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>What this agent may share</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-shared-note"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -352,6 +361,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Fee per message (credits)</T>
           </label>
           <input
+            form=""
             id="agent-publish-fee"
             type="text"
             inputmode="numeric"
@@ -378,6 +388,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
                   type="button"
                   variant="outline"
                   size="sm"
+                  aria-pressed={
+                    isCurrentFee(usd * CREDITS_PER_USD) ? "true" : "false"
+                  }
                   disabled={save.isPending}
                   onClick={() => update({ fee: String(usd * CREDITS_PER_USD) })}
                 >

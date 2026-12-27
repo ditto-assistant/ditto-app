@@ -56,7 +56,8 @@ interface SecretFormDialogProps {
    */
   secret?: SecretMetadata
   /** A trusted UI action can select a provider; it never supplies a value. */
-  initialProvider?: "discord"
+  initialProvider?: "discord" | "telegram_bot"
+  onSaved?: (secret: SecretMetadata) => void
   rotateValue?: boolean
   wallet?: KeyringWallet | null
   hasPassphrase?: boolean
@@ -193,7 +194,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setProvider(
         s?.provider === "discord" || s?.provider === "telegram_bot"
           ? s.provider
-          : ""
+          : props.initialProvider === "telegram_bot"
+            ? "telegram_bot"
+            : ""
       )
       setProblem(null)
     }
@@ -286,7 +289,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         ? t(msg("Couldn't update the secret"))
         : t(msg("Couldn't save the secret"))
     return {
-      saved: () => {
+      saved: (result: SecretMetadata) => {
+        if (started === session && result) props.onSaved?.(result)
         if (started === session) props.onClose()
       },
       failed: (error: unknown) => {
@@ -552,7 +556,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <T>Use an ordinary secret</T>
             </Button>
           </Show>
-          <Show when={!isEdit() && !rotating()}>
+          <Show
+            when={
+              !isEdit() &&
+              !rotating() &&
+              props.initialProvider !== "telegram_bot"
+            }
+          >
             <fieldset class="space-y-2">
               <legend class="text-sm font-medium">
                 <T>Type</T>

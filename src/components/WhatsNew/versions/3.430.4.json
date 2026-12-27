@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import memories from JSON",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer instructions for JSON imports",
+          "description": "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects."
+        }
+      ]
+    }
+  ]
+}

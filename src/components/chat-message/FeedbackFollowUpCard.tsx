@@ -1,6 +1,5 @@
 import { Check, Loader2, MessageSquareReply, Send, X } from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
-import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import {
   useDismissFeedbackFollowUp,
@@ -10,31 +9,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
 import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
-
-/**
- * send_feedback_followup is proposal-only on the backend: the model drafts
- * the follow-up, the user approves it here, and only then does it reach the
- * team (POST .../feedback-reports/{id}/messages).
- */
-export const FeedbackFollowUpProposalSchema = z.object({
-  kind: z.literal("feedback_followup_proposal"),
-  status: z.string(),
-  message: z.string().default(""),
-  reportId: z.string(),
-  ticketLabel: z.string().optional(),
-  title: z.string().default(""),
-  body: z.string(),
-})
-export type FeedbackFollowUpProposal = z.infer<
-  typeof FeedbackFollowUpProposalSchema
->
-
-export function parseFeedbackFollowUpProposal(
-  value: unknown
-): FeedbackFollowUpProposal | null {
-  const result = FeedbackFollowUpProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
+import { type FeedbackFollowUpProposal } from "./feedbackFollowUpCardProtocol"
 
 type FollowUpCardState = "pending" | "sending" | "sent" | "cancelled" | "error"
 

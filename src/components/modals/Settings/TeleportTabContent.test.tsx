@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   setActiveThreadId: vi.fn(),
   navigate: vi.fn(),
+  requestSettings: vi.fn(),
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -106,6 +107,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "chat",
+  requestSettings: mocks.requestSettings,
   returnFromSettings: vi.fn(),
   setMainSurface: vi.fn(),
 }))
@@ -199,7 +201,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
             {
               target: "ditto-primary",
               providerId: "hippius",
-              label: "Ditto storage",
+              label: "Ditto (hippius)",
+              required: true,
+              available: true,
+            },
+            {
+              target: "ditto-secondary",
+              providerId: "backblaze",
+              label: "Ditto (backblaze)",
               required: true,
               available: true,
             },
@@ -321,6 +330,7 @@ describe("TeleportTabContent", () => {
     mocks.showConfirmationDialog.mockReset()
     mocks.setActiveThreadId.mockReset()
     mocks.navigate.mockReset()
+    mocks.requestSettings.mockReset()
   })
 
   it("mounts only the first eight capsule cards until expanded", () => {
@@ -345,6 +355,37 @@ describe("TeleportTabContent", () => {
     expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
   })
 
+  it("shows only the upgrade notice when a locked plan has no capsules", () => {
+    mocks.capsuleLimit = 0
+    renderTab()
+    expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-empty")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Copy commands" })).toBeNull()
+  })
+
+  it("still lists capsules pushed before the plan was locked", () => {
+    mocks.capsules = [capsule]
+    mocks.capsuleLimit = 0
+    renderTab()
+    expect(screen.getByTestId("teleport-capsule-cap-1")).toBeInTheDocument()
+  })
+
+  it("waits for the plan's allowance before showing the CLI empty state", () => {
+    mocks.targetsPending = true
+    renderTab()
+    expect(screen.queryByTestId("teleport-empty")).toBeNull()
+    expect(screen.getByText("Loading capsules…")).toBeInTheDocument()
+  })
+
+  it("hides the CLI empty state when the API has no teleport routes", () => {
+    mocks.targetsError = true
+    renderTab()
+    expect(
+      screen.getByTestId("teleport-unavailable-notice")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-empty")).toBeNull()
+  })
+
   it("renders a capsule with its mirrors and their states", () => {
     mocks.capsules = [capsule]
     mocks.mirrors = mirrors
@@ -356,6 +397,8 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Your bucket b1: failed")).toBeInTheDocument()
     expect(screen.queryByText("Safe to offload")).toBeNull()
     expect(screen.getByText("Ditto storage · required")).toBeInTheDocument()
+    expect(screen.getByText("Ditto backup · required")).toBeInTheDocument()
+    expect(screen.queryByText(/hippius|backblaze/)).toBeNull()
     expect(screen.getByText("My R2 · unavailable")).toBeInTheDocument()
     expect(screen.getByText(/250/)).toBeInTheDocument()
   })
@@ -374,6 +417,8 @@ describe("TeleportTabContent", () => {
     renderTab()
     expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
   })
 
   it("disables actions with a plain notice when the API has no teleport routes", () => {
@@ -411,6 +456,7 @@ describe("TeleportTabContent", () => {
     mocks.capsuleLimit = 5
     renderTab()
     expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
     expect(
       screen.getByLabelText("Open heyditto-stack in Ditto Code")
     ).not.toBeDisabled()

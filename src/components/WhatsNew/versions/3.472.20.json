@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent tool selection focused",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Navigate tool options without losing your place",
+          "description": "Changing an agent’s tools now keeps keyboard focus in the tool picker. While you’re composing text, navigation keys won’t unexpectedly move through the options."
+        }
+      ]
+    }
+  ]
+}

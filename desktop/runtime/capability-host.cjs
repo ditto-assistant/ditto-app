@@ -12,6 +12,12 @@ const {
   resolveWorkspace,
 } = require("./src/workspace.cjs")
 const { binaryFor } = require("./src/code-providers.cjs")
+const {
+  detectCliProxy,
+  pickPreferredModel,
+  STATUS_TIMEOUT_MS,
+  LAUNCH_TIMEOUT_MS,
+} = require("./src/cliproxy.cjs")
 const { cancelLocalTask } = require("./src/local-task.cjs")
 const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
@@ -120,7 +126,57 @@ function piSignedIn(execPath, piScript, agentDir) {
   })
 }
 
-async function defaultPiModel({ execPath, piScript, agentDir, prepare }) {
+async function cliProxyModel(agentDir, prepare, detectProxy = detectCliProxy) {
+  try {
+    const detection = await detectProxy({
+      timeoutMs: prepare ? LAUNCH_TIMEOUT_MS : STATUS_TIMEOUT_MS,
+    })
+    if (!detection || detection.state !== "ready" || !detection.models?.length)
+      return null
+    const model = pickPreferredModel(detection.models, "pi")
+    if (!model) return null
+    if (!prepare) return model
+    await fsp.mkdir(agentDir, { recursive: true, mode: 0o700 })
+    await fsp.writeFile(
+      path.join(agentDir, "models.json"),
+      JSON.stringify(
+        {
+          providers: {
+            cliproxy: {
+              baseUrl: detection.baseUrl,
+              api: "openai-completions",
+              apiKey: detection.apiKey || "cliproxy",
+              models: detection.models.map((item) => ({ id: item.id })),
+            },
+          },
+        },
+        null,
+        2
+      ),
+      { mode: 0o600 }
+    )
+    return model
+  } catch {
+    return null
+  }
+}
+
+async function defaultPiModel({
+  execPath,
+  piScript,
+  agentDir,
+  prepare,
+  detectProxy = detectCliProxy,
+}) {
+  const proxyModel = await cliProxyModel(agentDir, prepare, detectProxy)
+  if (proxyModel)
+    return {
+      ready: true,
+      model: `CLIProxy ${proxyModel}`,
+      localModel: null,
+      cliProxyModel: proxyModel,
+      viaCliProxy: true,
+    }
   const localModel = await ollamaModel(agentDir, prepare)
   if (localModel)
     return { ready: true, model: `Local ${localModel}`, localModel }

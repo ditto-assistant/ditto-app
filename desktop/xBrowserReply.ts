@@ -37,7 +37,9 @@ export function replyStep(
     one('[data-testid="loginButton"]')
   )
     return "login"
-  const active = one('a[data-testid="AppTabBar_Profile_Link"]')
+  const active = one(
+    'a[data-testid="AppTabBar_Profile_Link"], nav a[aria-label="Profile"]'
+  )
     ?.getAttribute("href")
     ?.toLowerCase()
   if (!active) return "wait"
@@ -76,31 +78,101 @@ export function replyStep(
       ? "wait"
       : "wrong-post"
   const editor = one(
-    'main [data-testid="tweetTextarea_0"][role="textbox"][contenteditable="true"]'
+    'main [data-testid="tweetTextarea_0"][role="textbox"][contenteditable="true"], main article form textarea[aria-label="Post your reply"]'
   )
-  const button = one('main button[data-testid="tweetButtonInline"]')
-  if (!editor || !button) return "wait"
-  let scope = editor.parentElement
-  while (scope && !scope.contains(button)) scope = scope.parentElement
-  while (
-    scope &&
-    !scope.querySelector('[data-testid^="UserAvatar-Container-"]')
-  )
-    scope = scope.parentElement
-  if (!scope || scope.querySelector("article") || one('[role="dialog"]'))
-    return "blocked"
-  const avatar = one('[data-testid^="UserAvatar-Container-"]', scope)
+  if (!editor) return "wait"
   if (
-    avatar?.dataset.testid?.toLowerCase() !==
-    "useravatar-container-" + handle
+    Array.from(document.querySelectorAll('[role="dialog"],dialog[open]')).some(
+      (el) => el.getClientRects().length
+    )
   )
-    return "wrong-account"
-  const posts = Array.from(document.querySelectorAll("main article")).filter(
-    (el) =>
-      el.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING
-  )
-  const link = posts.at(-1)?.querySelector("a:has(time)")?.getAttribute("href")
-  if (link?.match(/^\/\w+\/status\/(\d+)$/)?.[1] !== parent) return "wrong-post"
+    return "blocked"
+  let button: HTMLElement | undefined
+  let scope: HTMLElement | null
+  let draft: string
+  if (editor instanceof HTMLTextAreaElement) {
+    // The native form lives inside the parent article. Quoted posts and
+    // other replies can also have permalinks and avatars on this page.
+    const form = editor.closest("form")
+    const article = form?.closest("article")
+    if (
+      !article ||
+      !form ||
+      editor.form !== form ||
+      editor.disabled ||
+      editor.readOnly
+    )
+      return "blocked"
+    scope = form
+    const links = Array.from(
+      article.querySelectorAll<HTMLAnchorElement>("a[href]")
+    ).filter(
+      (a) =>
+        a.closest("article") === article &&
+        a.getClientRects().length &&
+        /^\/\w+\/status\/\d+$/.test(a.getAttribute("href") ?? "") &&
+        a.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    if (
+      !links
+        .at(-1)
+        ?.getAttribute("href")
+        ?.endsWith("/status/" + parent)
+    )
+      return "wrong-post"
+    const avatar = one("a[href] img", form)
+    if (
+      avatar?.closest("a")?.getAttribute("href")?.toLowerCase() !==
+      "/" + handle
+    )
+      return "wrong-account"
+    if (
+      Array.from(form.querySelectorAll("img,video,audio,canvas")).some(
+        (media) => media !== avatar
+      ) ||
+      Array.from(
+        form.querySelectorAll<HTMLInputElement>("input[type=file]")
+      ).some((file) => file.files?.length)
+    )
+      return "blocked"
+    const choices = Array.from(form.querySelectorAll("button")).filter(
+      (b) =>
+        b.form === form &&
+        b.getClientRects().length &&
+        b.innerText.trim() === "Reply"
+    )
+    if (choices.length !== 1) return "blocked"
+    button = choices[0]
+    draft = editor.value
+  } else {
+    button = one('main button[data-testid="tweetButtonInline"]')
+    if (!button) return "wait"
+    scope = editor.parentElement
+    while (scope && !scope.contains(button)) scope = scope.parentElement
+    while (
+      scope &&
+      !scope.querySelector('[data-testid^="UserAvatar-Container-"]')
+    )
+      scope = scope.parentElement
+    if (!scope || scope.querySelector("article")) return "blocked"
+    const avatar = one('[data-testid^="UserAvatar-Container-"]', scope)
+    if (
+      avatar?.dataset.testid?.toLowerCase() !==
+      "useravatar-container-" + handle
+    )
+      return "wrong-account"
+    const posts = Array.from(document.querySelectorAll("main article")).filter(
+      (el) =>
+        el.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    const link = posts
+      .at(-1)
+      ?.querySelector("a:has(time)")
+      ?.getAttribute("href")
+    if (link?.match(/^\/\w+\/status\/(\d+)$/)?.[1] !== parent)
+      return "wrong-post"
+    draft = editor.innerText
+  }
   if (
     scope.querySelector(
       '[data-testid="attachments"], [data-testid="pollCreator"], [data-testid="mediaPreview"]'
@@ -108,12 +180,12 @@ export function replyStep(
   )
     return "blocked"
   if (step === "focus") {
-    if (editor.innerText.trim()) return "existing-draft"
+    if (draft.trim()) return "existing-draft"
     editor.focus()
     return document.activeElement === editor ? "ready" : "blocked"
   }
   if (
-    editor.innerText.replace(/\r\n/g, "\n") !== text ||
+    draft.replace(/\r\n/g, "\n") !== text ||
     button.hasAttribute("disabled") ||
     button.getAttribute("aria-disabled") === "true"
   )

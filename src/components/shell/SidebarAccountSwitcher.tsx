@@ -8,6 +8,7 @@ import {
   DropdownMenuItemIndicator,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import {
   identityDisplayName,
@@ -163,6 +164,8 @@ export function SidebarAccountSwitcher(props: {
   active: { name: string; detail: string; avatarURL: string | undefined }
   children?: JSX.Element
   onClose: () => void
+  /** Leaves out the list while it would only repeat the active account. */
+  hideOnlyAccount?: boolean
   onNavigate?: () => void
 }) {
   const t = useT()
@@ -281,59 +284,64 @@ export function SidebarAccountSwitcher(props: {
 
   return (
     <DropdownMenuGroup class="studio-account-switcher">
-      <DropdownMenuRadioGroup
-        value={activeAccountID()}
-        onChange={(accountID: unknown) => {
-          if (typeof accountID === "string") void changeAccount(accountID)
-        }}
-      >
-        <For each={rows()} keyed={(row) => row.id}>
-          {(row) => (
-            <DropdownMenuRadioItem
-              value={row().id}
-              indicator="none"
-              closeOnSelect={false}
-              disabled={pending()}
-              class="studio-account-row"
-              aria-label={
-                row().id === activeAccountID()
-                  ? t(msg("{{account}}, current account"), {
-                      account: row().name,
-                    })
-                  : t(msg("Switch to {{account}}"), {
-                      account: row().detail
-                        ? `${row().name}, ${row().detail}`
-                        : row().name,
-                    })
-              }
-              aria-busy={switchingAccountID() === row().id ? "true" : undefined}
-              data-account-id={row().id}
-            >
-              <AccountRowAvatar row={row()} />
-              <span class="studio-account-copy">
-                <strong>{row().name}</strong>
-                <Show when={row().detail}>
-                  <small>{row().detail}</small>
-                </Show>
-              </span>
-              <Show
-                when={switchingAccountID() === row().id}
-                fallback={
-                  <DropdownMenuItemIndicator class="studio-account-row-check">
-                    <Check size={16} aria-hidden="true" />
-                  </DropdownMenuItemIndicator>
+      <Show when={!props.hideOnlyAccount || rows().length > 1}>
+        <DropdownMenuRadioGroup
+          value={activeAccountID()}
+          onChange={(accountID: unknown) => {
+            if (typeof accountID === "string") void changeAccount(accountID)
+          }}
+        >
+          <For each={rows()} keyed={(row) => row.id}>
+            {(row) => (
+              <DropdownMenuRadioItem
+                value={row().id}
+                indicator="none"
+                closeOnSelect={false}
+                disabled={pending()}
+                class="studio-account-row"
+                aria-label={
+                  row().id === activeAccountID()
+                    ? t(msg("{{account}}, current account"), {
+                        account: row().name,
+                      })
+                    : t(msg("Switch to {{account}}"), {
+                        account: row().detail
+                          ? `${row().name}, ${row().detail}`
+                          : row().name,
+                      })
                 }
+                aria-busy={
+                  switchingAccountID() === row().id ? "true" : undefined
+                }
+                data-account-id={row().id}
               >
-                <Loader2
-                  size={16}
-                  class="studio-account-row-check animate-spin"
-                  aria-hidden="true"
-                />
-              </Show>
-            </DropdownMenuRadioItem>
-          )}
-        </For>
-      </DropdownMenuRadioGroup>
+                <AccountRowAvatar row={row()} />
+                <span class="studio-account-copy">
+                  <strong>{row().name}</strong>
+                  <Show when={row().detail}>
+                    <small>{row().detail}</small>
+                  </Show>
+                </span>
+                <Show
+                  when={switchingAccountID() === row().id}
+                  fallback={
+                    <DropdownMenuItemIndicator class="studio-account-row-check">
+                      <Check size={16} aria-hidden="true" />
+                    </DropdownMenuItemIndicator>
+                  }
+                >
+                  <Loader2
+                    size={16}
+                    class="studio-account-row-check animate-spin"
+                    aria-hidden="true"
+                  />
+                </Show>
+              </DropdownMenuRadioItem>
+            )}
+          </For>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+      </Show>
       {props.children}
       <DropdownMenuItem
         closeOnSelect={false}

@@ -1,3 +1,6 @@
+import MobileHomeSearch from "./MobileHomeSearch"
+import * as sidebarMenus from "./contextMenus/useSidebarContextMenus"
+import MobileAppsSheet from "./MobileAppsSheet"
 import {
   cleanup,
   fireEvent,
@@ -6,10 +9,11 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import type { Session } from "@/api/sessions"
 import {
   channels,
@@ -17,6 +21,8 @@ import {
   setChannels,
 } from "@/desktop/local-chat-state"
 import BotSidebar from "./BotSidebar"
+import StudioRail from "./StudioRail"
+import { ShellNavigationContext } from "./ShellNavigationContext"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import {
@@ -29,7 +35,8 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
-import { setSidebarDrill } from "./agentPane"
+import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { ensureStudentPrivateThread } from "@/lib/studentPrivateThread"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -59,10 +66,21 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
     ...extra,
   }) as Session
 
+vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
+  ensureStudentPrivateThread: vi.fn(),
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
+}))
 const mocks = vi.hoisted(() => ({
+  realThreadMenu: false,
+  notifyError: vi.fn(),
   agents: (() => []) as () => ChatAgent[],
-  pending: false,
-  error: false,
+  pending: false as boolean | (() => boolean),
+  error: (): boolean => false,
   hasMore: false,
   fetching: (() => false) as () => boolean,
   counts: null as null | {
@@ -72,6 +90,10 @@ const mocks = vi.hoisted(() => ({
   connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
+  lanePhase: (): string => "debounce",
+  laneSessions: undefined as (() => Session[]) | undefined,
+  laneError: (): boolean => false,
+  laneNext: vi.fn(),
   sessions: [] as Session[],
   streaming: [] as string[],
   activeThreadId: null as string | null,
@@ -87,7 +109,7 @@ const mocks = vi.hoisted(() => ({
   sharedLoading: false,
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
-  refetch: vi.fn(),
+  retry: vi.fn(),
   updateAgent: vi.fn(async () => ({})),
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
@@ -190,12 +212,13 @@ vi.mock("@/hooks/useChatSections", () => ({
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
     agents: () => mocks.agents(),
-    isPending: () => mocks.pending,
-    isError: () => mocks.error,
+    isPending: () =>
+      typeof mocks.pending === "function" ? mocks.pending() : mocks.pending,
+    isError: () => mocks.error(),
     isFetching: () => mocks.fetching(),
     hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
-    refetch: mocks.refetch,
+    retry: mocks.retry,
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
@@ -207,6 +230,7 @@ vi.mock("@/hooks/useThreads", () => ({
     registerThreadMetadata: mocks.register,
     unregisterThreadMetadata: mocks.unregister,
     setEditingSession: vi.fn(),
+    updateThread: vi.fn(async () => {}),
   }),
 }))
 vi.mock("@/hooks/useAgentShares", () => ({
@@ -255,17 +279,19 @@ vi.mock("@/hooks/useModal", () => ({
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: (options: {
     agentId?: () => string
+    search: () => string
     enabled?: () => boolean
   }) => {
     mocks.laneOptions.push(options)
     return {
-      sessions: () => mocks.laneRows,
-      isPending: () => false,
-      isFetching: () => false,
-      isError: () => false,
-      hasNextPage: () => false,
-      fetchNextPage: vi.fn(),
-      isSearchPending: () => false,
+      sessions: () => mocks.laneSessions?.() ?? mocks.laneRows,
+      isPending: () => mocks.lanePhase() === "pending",
+      isFetching: () => mocks.lanePhase() === "fetching",
+      isError: mocks.laneError,
+      hasNextPage: () => mocks.lanePhase() === "more",
+      fetchNextPage: mocks.laneNext,
+      isSearchPending: () =>
+        !!options.search().trim() && mocks.lanePhase() === "debounce",
       refetch: vi.fn(),
     }
   },
@@ -350,7 +376,14 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
-vi.mock("./ThreadRowMenu", () => ({ default: () => null }))
+vi.mock("./ThreadRowMenu", async (importOriginal) => {
+  const { default: Menu } =
+    await importOriginal<typeof import("./ThreadRowMenu")>()
+  return {
+    default: (props: Parameters<typeof Menu>[0]) =>
+      mocks.realThreadMenu ? <Menu {...props} /> : null,
+  }
+})
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => null,
   presentationalSvg: (svg: string) => svg,
@@ -358,6 +391,7 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 
 describe("BotSidebar", () => {
   beforeEach(() => {
+    resetChatEmotes()
     mocks.sections = []
     mocks.agentsAvailable = false
     mocks.agents = () => [
@@ -383,8 +417,9 @@ describe("BotSidebar", () => {
       }),
       agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
     ]
+    mocks.realThreadMenu = false
     mocks.pending = false
-    mocks.error = false
+    mocks.error = () => false
     mocks.hasMore = false
     mocks.fetching = () => false
     mocks.counts = null
@@ -392,7 +427,10 @@ describe("BotSidebar", () => {
     mocks.streaming = []
     mocks.activeThreadId = null
     mocks.laneOptions = []
+    mocks.laneSessions = undefined
     mocks.laneRows = []
+    mocks.lanePhase = () => "debounce"
+    mocks.laneError = () => false
     mocks.foldThreads = false
     mocks.focusComposerOnAgentSwitch = false
     mocks.focusMainInput.mockReset()
@@ -409,6 +447,58 @@ describe("BotSidebar", () => {
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
+  })
+
+  it.each([false, true])(
+    "keeps ordinary agent avatar moods scoped and live (mobile=%s)",
+    (mobile) => {
+      mocks.agents = () => [agent("ops", { kgId: "space-qa" })]
+      const { container } = render(() => <BotSidebar mobile={mobile} />)
+      const face = () =>
+        container
+          .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+          ?.getAttribute("data-pixel-face")
+      expect(face()).toBe("calm")
+
+      // Neither another Space nor a side thread may change this agent's face.
+      applyChatEmoteEvent("ops-main", "another-space", { mood: "celebrate" })
+      applyChatEmoteEvent("ops-side", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("calm")
+
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "celebrate" })
+      flush()
+      expect(face()).toBe("joy")
+      applyChatEmoteEvent("ops-main", "space-qa", { mood: "sleepy" })
+      flush()
+      expect(face()).toBe("sleepy")
+      resetChatEmotes()
+      flush()
+      expect(face()).toBe("calm")
+    }
+  )
+
+  it("uses the active Space for a directory agent missing its graph ID", () => {
+    mocks.graphState = {
+      alias: "work",
+      kgID: "work",
+      status: "resolved",
+      label: "Work",
+      canWrite: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("ops")]
+    const { container } = render(() => <BotSidebar />)
+    const face = () =>
+      container
+        .querySelector('[data-agent-thread="ops-main"] .pixel-avatar')
+        ?.getAttribute("data-pixel-face")
+    applyChatEmoteEvent("ops-main", "", { mood: "sleepy" })
+    flush()
+    expect.soft(face()).toBe("calm")
+    applyChatEmoteEvent("ops-main", "work", { mood: "celebrate" })
+    flush()
+    expect(face()).toBe("joy")
   })
 
   it("mounts a first screenful of agent rows at once and the rest a slice per frame", async () => {
@@ -801,6 +891,39 @@ describe("BotSidebar", () => {
     ).toContain("unfiled")
   })
 
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])(
+    "keeps the section name editable during IME $key ($keyCode)",
+    async (keys) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+      ]
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+      fireEvent.input(field, { target: { value: "仕事" } })
+      expect(fireEvent.keyDown(field, keys)).toBe(true)
+      flush()
+      expect(mocks.renameSection).not.toHaveBeenCalled()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("仕事")
+
+      fireEvent.keyDown(field, { key: keys.key })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      if (keys.key === "Enter")
+        expect(mocks.renameSection).toHaveBeenCalledWith("s1", "仕事")
+      else expect(mocks.renameSection).not.toHaveBeenCalled()
+    }
+  )
+
   it("restores rename focus on Escape and saves only changed names", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [
@@ -982,10 +1105,197 @@ describe("BotSidebar", () => {
     first.unmount()
     mocks.surface = "chat"
     render(() => <BotSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: /Telegram/ })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
+
+  it.each([
+    { student: true, coach: true, showMain: false },
+    { student: true, coach: false, showMain: true },
+    { student: false, coach: true, showMain: true },
+  ])(
+    "matches mobile search Main visibility (student=$student, coach=$coach)",
+    ({ student, coach, showMain }) => {
+      const kgID = "app_test-course_owner"
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID,
+        status: "resolved",
+        label: "Test Course",
+        canWrite: !student,
+        canChat: true,
+        role: student ? "student" : "owner",
+        isStudent: student,
+        ready: true,
+      }
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "", kgId: kgID }),
+        ...(coach
+          ? [agent("coach", { name: "Course Coach", kgId: kgID })]
+          : []),
+      ]
+      render(() => <MobileHomeSearch onClose={vi.fn()} />)
+      fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+      flush()
+      expect(!!screen.queryByRole("button", { name: "Ditto" })).toBe(showMain)
+      expect(!!screen.queryByRole("button", { name: "Course Coach" })).toBe(
+        coach
+      )
+    }
+  )
+
+  const searchScenarios = [
+    "failed",
+    "created",
+    "dismissed",
+    "newer",
+    "existing",
+    "failure after navigation",
+    "success after navigation",
+  ] as const
+  it.each(searchScenarios)(
+    "opens student search results only after resolving the private chat (%s)",
+    async (scenario) => {
+      const kgID = "app_test-course_owner"
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID,
+        status: "resolved",
+        label: "Test Course",
+        canWrite: false,
+        canChat: true,
+        role: "student",
+        ready: true,
+      }
+      mocks.agents = () => [
+        agent("First", { kgId: kgID }),
+        agent("Second", { kgId: kgID }),
+      ]
+      mocks.sessions = [
+        thread("private-b", { agentId: "Second", kgID, visibility: "private" }),
+      ]
+      const first = Promise.withResolvers<{ ok: Session } | { err: Error }>()
+      if (scenario !== "existing")
+        vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+      const close = vi.fn()
+      const view = render(() => <MobileHomeSearch onClose={close} />)
+      const choose = (name: string) =>
+        fireEvent.click(screen.getByRole("button", { name }))
+      if (scenario !== "existing") {
+        choose("First")
+        expect(mocks.openThread).not.toHaveBeenCalled()
+        expect(close).not.toHaveBeenCalled()
+      }
+      if (scenario === "dismissed") view.unmount()
+      if (scenario === "existing" || scenario === "newer") choose("Second")
+      const navigated =
+        scenario === "failure after navigation" ||
+        scenario === "success after navigation"
+      if (navigated) mocks.activeThreadId = "another-thread"
+      const failed =
+        scenario === "failed" || scenario === "failure after navigation"
+      const err = new Error("Chat unavailable")
+      first.resolve(failed ? { err } : { ok: { id: "private-a" } as Session })
+      await first.promise
+      await Promise.resolve()
+      if (failed || navigated || scenario === "dismissed") {
+        expect(mocks.openThread).not.toHaveBeenCalled()
+        expect(close).not.toHaveBeenCalled()
+        if (failed)
+          expect(mocks.notifyError).toHaveBeenCalledWith(
+            err,
+            expect.anything(),
+            expect.objectContaining({ where: "Sidebar" })
+          )
+      } else {
+        expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith(
+          scenario === "created" ? "private-a" : "private-b"
+        )
+        expect(close).toHaveBeenCalledOnce()
+      }
+    }
+  )
+
+  const testClient = agent("ai-test", {
+    name: "Claude",
+    metadata: {
+      mcpAutoCreated: true,
+      logoKey: "claude",
+      sidebarApp: {
+        placement: "apps",
+        category: "ai",
+        slug: "claude",
+        logoKey: "claude",
+      },
+    },
+  })
+
+  const messagingPaths = ["desktop", "search", "launcher", "pointer", "moved"]
+  const clientPaths = ["client desktop", "client search", "client launcher"]
+  it.each([...messagingPaths, ...clientPaths])(
+    "restores chat app history focus (%s)",
+    async (path) => {
+      const scenario = path.replace("client ", "")
+      const client = path.startsWith("client ")
+      if (client) mocks.agents = () => [testClient]
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const mobile = scenario === "search" || scenario === "launcher"
+      const [open, setOpen] = createSignal(mobile)
+      render(() => (
+        <div
+          class={mobile ? "studio-sidebar is-mobile-home" : "studio-sidebar"}
+        >
+          <button class="mobile-home__search">Dock</button>
+          <button class="launcher__trigger">Launcher</button>
+          <BotSidebar mobile={mobile} />
+          <Show when={open()}>
+            {scenario === "search" ? (
+              <MobileHomeSearch onClose={() => setOpen(false)} />
+            ) : (
+              <MobileAppsSheet
+                pane={useAgentPaneDirectory()}
+                close={() => setOpen(false)}
+                onNavigate={vi.fn()}
+              >
+                {null}
+              </MobileAppsSheet>
+            )}
+          </Show>
+        </div>
+      ))
+      if (scenario === "search") {
+        fireEvent.click(screen.getByRole("button", { name: "Apps" }))
+        fireEvent.input(screen.getByRole("searchbox"), {
+          target: { value: client ? "Claude" : "Telegram" },
+        })
+        flush()
+      }
+      const tile = () =>
+        screen.getByRole("button", { name: client ? /^Claude/ : /^Telegram/ })
+      const activate = (button: HTMLElement) => {
+        button.focus()
+        fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+        flush()
+        if (scenario === "moved") screen.getByText("Dock").focus()
+      }
+      activate(tile())
+      await new Promise(requestAnimationFrame)
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      const check = (target: HTMLElement) => {
+        if (scenario === "pointer") expect(target).not.toHaveFocus()
+        else if (scenario === "moved")
+          expect(screen.getByText("Dock")).toHaveFocus()
+        else expect.soft(target).toHaveFocus()
+      }
+      check(back)
+      activate(back)
+      await new Promise(requestAnimationFrame)
+      check(
+        mobile
+          ? screen.getByText(scenario === "search" ? "Dock" : "Launcher")
+          : tile()
+      )
+    }
+  )
 
   it("opens an app's chats at the top of the pane", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
@@ -1010,9 +1320,105 @@ describe("BotSidebar", () => {
     expect(scrolled).toEqual([0])
   })
 
+  async function openAppsEditor() {
+    const close = vi.fn()
+    const view = render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={close}
+        onNavigate={vi.fn()}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
+    const dialog = screen.getByRole("dialog", { name: "Apps and tools" })
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    const done = await screen.findByRole("button", { name: "Done" })
+    return { close, done, unmount: view.unmount }
+  }
+
+  it.each(["Hide Telegram", "Show Telegram", "Show all"])(
+    "restores keyboard focus after %s in the mobile apps editor",
+    async (name) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const { done } = await openAppsEditor()
+      if (name !== "Hide Telegram") {
+        fireEvent.click(screen.getByRole("button", { name: "Hide Telegram" }), {
+          detail: 1,
+        })
+        flush()
+      }
+      const action = screen.getByRole("button", { name })
+      action.focus()
+      fireEvent.click(action, { detail: 0 })
+      flush()
+      expect(action).not.toBeInTheDocument()
+      await new Promise(requestAnimationFrame)
+      expect(done).toHaveFocus()
+    }
+  )
+
+  it.each(["move", "close"])(
+    "leaves focus alone after hiding an app when users %s",
+    async (next) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      const { unmount } = await openAppsEditor()
+      const action = screen.getByRole("button", { name: "Hide Telegram" })
+      action.focus()
+      fireEvent.click(action, { detail: 0 })
+      flush()
+      if (next === "close") unmount()
+      const target =
+        next === "close"
+          ? document.body
+          : screen.getByRole("button", { name: "Close" })
+      target.focus()
+      await new Promise(requestAnimationFrame)
+      expect(target).toHaveFocus()
+    }
+  )
+
+  it("exits app editing before closing the mobile apps sheet with Escape", async () => {
+    const { close, done } = await openAppsEditor()
+    done.focus()
+    // A child overlay that has already consumed Escape retains ownership.
+    const handled = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    handled.preventDefault()
+    fireEvent(done, handled)
+    flush()
+    expect(done).toHaveFocus()
+    expect(close).not.toHaveBeenCalled()
+    await fireEvent.keyDown(done, { key: "Escape" })
+    flush()
+    expect(close).not.toHaveBeenCalled()
+    const edit = screen.getByRole("button", { name: "Edit apps" })
+    await waitFor(() => expect(edit).toHaveFocus())
+    await fireEvent.keyDown(edit, { key: "Escape" })
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
-    render(() => <BotSidebar mobile onNavigate={onNavigate} />)
+    render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={() => {}}
+        onNavigate={onNavigate}
+        onConnect={() => {
+          mocks.openSettings("apps")
+          onNavigate()
+        }}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
     await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     const connect = screen.getByRole("button", { name: "Connect apps" })
@@ -1210,6 +1616,20 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
+  it("describes Ditto under its name like the other agents", () => {
+    mocks.agents = () => [
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        metadata: { description: "Your everyday helper" },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /^Ditto Your everyday helper/ })
+    ).toBeVisible()
+  })
+
   it("shows Ditto while the directory is still loading or failed", () => {
     mocks.agents = () => []
     mocks.pending = true
@@ -1217,7 +1637,7 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
     unmount()
     mocks.pending = false
-    mocks.error = true
+    mocks.error = () => true
     render(() => <BotSidebar />)
     expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
     expect(screen.getByRole("status").textContent).toContain(
@@ -1415,6 +1835,137 @@ describe("BotSidebar", () => {
     expect(document.querySelector(".bot-primary__card")).toBeNull()
   })
 
+  it("announces a settled empty chat search without moving focus", () => {
+    const [phase, setPhase] = createSignal("debounce")
+    mocks.lanePhase = phase
+    mocks.laneError = () => phase() === "error"
+    mocks.laneSessions = () => (phase() === "match" ? [thread("found")] : [])
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    const field = screen.getByRole("searchbox")
+    const status = field
+      .closest(".bot-threads")!
+      .querySelector('[role="status"]')
+    expect(status).toBeInTheDocument()
+    expect(status).toHaveTextContent(/^$/)
+    field.focus()
+    fireEvent.input(field, { target: { value: "found" } })
+    for (const state of ["debounce", "pending", "fetching", "more", "error"]) {
+      setPhase(state)
+      flush()
+      expect(status).toHaveTextContent(/^$/)
+      expect(screen.queryByText("No chats match.")).toBeNull()
+    }
+    expect(
+      screen.getByRole("button", { name: "Retry loading chats" })
+    ).toBeVisible()
+    setPhase("settled")
+    flush()
+    expect(status).toHaveTextContent("No chats match.")
+    expect(status).toBeVisible()
+    expect(field).toHaveFocus()
+    setPhase("match")
+    flush()
+    expect(status).toHaveTextContent(/^$/)
+    expect(screen.getByRole("button", { name: /^found/ })).toBeVisible()
+  })
+
+  it("removes stale chats and retry while a history search is debouncing", () => {
+    mocks.laneRows = [thread("cached")]
+    mocks.laneError = () => true
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const search = screen.getByRole("searchbox")
+    const row = screen.getByRole("button", { name: /^cached/ })
+    const retry = screen.getByRole("button", { name: "Retry loading chats" })
+    search.focus()
+    fireEvent.input(search, { target: { value: "unrelated" } })
+    flush()
+    expect(row).not.toBeInTheDocument()
+    expect(retry).not.toBeInTheDocument()
+    expect(search).toHaveFocus()
+    expect(screen.queryByText("No chats match.")).toBeNull()
+    fireEvent.input(search, { target: { value: "" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^cached/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("cached")
+  })
+
+  it("keeps cached history visible and retries only on request", () => {
+    mocks.laneRows = [thread("cached")]
+    mocks.laneError = () => true
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(screen.getByRole("button", { name: /^cached/ })).toBeVisible()
+    expect(mocks.laneNext).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading chats" }))
+    expect(mocks.laneNext).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ...["cached", "empty", "switch", "moved", "inert", "hidden"].map(
+      (scenario) => ({ scenario, result: "success" })
+    ),
+    ...["empty", "switch", "moved", "inert", "hidden"].map((scenario) => ({
+      scenario,
+      result: "failure",
+    })),
+  ])(
+    "restores only dropped history focus after Retry ($result, $scenario)",
+    async ({ scenario, result }) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.laneError = failed
+      mocks.laneRows =
+        result === "failure" || scenario === "empty" ? [] : [thread("cached")]
+      const request = Promise.withResolvers<void>()
+      mocks.laneNext.mockReturnValueOnce(request.promise)
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      const retry = screen.getByRole("button", { name: "Retry loading chats" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      expect(mocks.laneNext).toHaveBeenCalledOnce()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (scenario === "moved") back.focus()
+      if (scenario === "inert" || scenario === "hidden")
+        retry.closest("section")!.setAttribute(scenario, "")
+      if (scenario === "switch") {
+        setSidebarDrill({
+          kind: "agent",
+          agent: agent("billing", { name: "Billing" }),
+        })
+        flush()
+      }
+      setFailed(false)
+      flush()
+      expect(retry).not.toBeInTheDocument()
+      if (result === "failure") {
+        setFailed(true)
+        flush()
+      }
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      if (scenario === "empty" && result === "failure")
+        expect(
+          screen.getByRole("button", { name: "Retry loading chats" })
+        ).toHaveFocus()
+      else if (scenario === "cached")
+        expect(screen.getByRole("button", { name: /^cached/ })).toHaveFocus()
+      else if (scenario === "empty" || scenario === "moved")
+        expect(back).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
+
   it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <BotSidebar />)
     expect(mocks.laneOptions).toHaveLength(0)
@@ -1426,6 +1977,31 @@ describe("BotSidebar", () => {
     expect(
       screen.getByRole("button", { name: "Agent actions for Ops agent" })
     ).toBeVisible()
+  })
+
+  it("clears a history search on agent switches and keeps it on same-agent refresh", () => {
+    const ops = agent("ops", { name: "Ops" })
+    setSidebarDrill({ kind: "agent", agent: ops })
+    flush()
+    render(() => <BotSidebar />)
+    const search = screen.getByRole("searchbox", { name: "Search Ops chats" })
+    fireEvent.input(search, { target: { value: "incident" } })
+    flush()
+    setSidebarDrill({ kind: "agent", agent: { ...ops, name: "Ops renamed" } })
+    flush()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Ops renamed chats" })
+    ).toBe(search)
+    expect((search as HTMLInputElement).value).toBe("incident")
+
+    setSidebarDrill({
+      kind: "agent",
+      agent: agent("billing", { name: "Billing" }),
+    })
+    flush()
+    const next = screen.getByRole("searchbox", { name: "Search Billing chats" })
+    expect((next as HTMLInputElement).value).toBe("")
+    expect(mocks.laneOptions.at(-1)?.agentId?.()).toBe("billing")
   })
 
   it("opens an agent's main chat, registering it first, and Ditto's", async () => {
@@ -1715,6 +2291,202 @@ describe("BotSidebar", () => {
       screen.queryByRole("button", { name: /^New thread with/ })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
+  })
+
+  const selectAllChats = (activation: "Enter" | " " | "pointer") => {
+    const menu = screen.getByRole("menu")
+    const all = screen.getByRole("menuitem", { name: "All chats" })
+    if (activation === "pointer") fireEvent.click(all, { detail: 1 })
+    else {
+      for (const _item of screen.getAllByRole("menuitem")) {
+        fireEvent.keyDown(menu, { key: "ArrowDown" })
+        flush()
+        if (menu.getAttribute("aria-activedescendant") === all.id) break
+      }
+      expect(menu).toHaveAttribute("aria-activedescendant", all.id)
+      fireEvent.keyDown(menu, { key: activation })
+    }
+    flush()
+  }
+
+  function renderCollapsedSidebar(inert = false) {
+    const [collapsed, setCollapsed] = createSignal(true)
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ContextMenuProvider>
+          <ShellNavigationContext
+            value={{
+              openSidebar: () => setCollapsed(false),
+              sidebarOpen: () => !collapsed(),
+              openQuickSearch: vi.fn(),
+            }}
+          >
+            <div class="studio-sidebar is-paned">
+              <section hidden={collapsed()} inert={collapsed() || inert}>
+                <BotSidebar />
+              </section>
+              <Show when={collapsed()}>
+                <StudioRail account={null} settingsNav={() => null} />
+              </Show>
+            </div>
+          </ShellNavigationContext>
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+  }
+
+  it.each(["keyboard", "pointer", "client"])(
+    "follows app history from the collapsed rail and back (%s)",
+    async (scenario) => {
+      mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      if (scenario === "client") mocks.agents = () => [testClient]
+      renderCollapsedSidebar()
+      const tile = () =>
+        screen.getByRole("button", {
+          name: scenario === "client" ? /^Claude/ : /^Telegram/,
+        })
+      tile().focus()
+      fireEvent.click(tile(), { detail: scenario === "pointer" ? 1 : 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (scenario === "pointer") {
+        expect(back).not.toHaveFocus()
+        return
+      }
+      expect(back).toHaveFocus()
+      fireEvent.click(back, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(tile()).toHaveFocus()
+    }
+  )
+
+  it("opens the collapsed agent menu with Shift+F10 and returns focus on Escape", async () => {
+    renderCollapsedSidebar()
+    const ops = screen.getByRole("button", { name: "Ops agent" })
+    ops.focus()
+    const shortcut = { key: "F10", shiftKey: true }
+    fireEvent.keyDown(ops, { ...shortcut, ctrlKey: true })
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(fireEvent.keyDown(ops, shortcut)).toBe(false)
+    flush()
+    const menu = screen.getByRole("menu", {
+      name: "Agent actions for Ops agent",
+    })
+    expect(ops).toHaveAttribute("aria-keyshortcuts", "Shift+F10")
+    fireEvent.keyDown(menu, { key: "Escape" })
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(ops).toHaveFocus()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it.each(["keyboard", "inert", "pointer"])(
+    "follows All chats from the collapsed rail into its own expanded pane (%s)",
+    async (scenario) => {
+      renderCollapsedSidebar(scenario === "inert")
+      const ops = screen.getByRole("button", { name: "Ops agent" })
+      ops.focus()
+      fireEvent.contextMenu(ops)
+      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : "Enter")
+      expect(ops).not.toBeInTheDocument()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      await new Promise(requestAnimationFrame)
+      if (scenario === "keyboard") expect(back).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "desktop",
+    "phone",
+    "pointer",
+    "moved",
+    "hidden",
+    "inert",
+    "switched",
+    "unmount",
+  ])(
+    "enters agent history from All chats with keyboard focus (%s)",
+    async (scenario) => {
+      const phone = scenario === "phone"
+      const view = render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={phone} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+      ops.focus()
+      if (phone) fireEvent.keyDown(ops, { key: "F10", shiftKey: true })
+      else fireEvent.contextMenu(ops)
+      flush()
+      selectAllChats(scenario === "pointer" ? "pointer" : phone ? " " : "Enter")
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      const other = document.createElement("button")
+      view.container.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "hidden" || scenario === "inert")
+        view.container.setAttribute(scenario, "")
+      if (scenario === "switched") {
+        setSidebarDrill({ kind: "agent", agent: agent("another") })
+        flush()
+      }
+      if (scenario === "unmount") view.unmount()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "desktop" || phone) expect(back).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    "desktop",
+    "phone pin",
+    "missing",
+    "moved",
+    "pointer",
+    "unmount",
+    "inert",
+  ])("returns keyboard focus after Back to agents (%s)", async (scenario) => {
+    const ops = agent("ops", { name: "Ops agent", pinned: true })
+    const [agents, setAgents] = createSignal([
+      agent("main", { kind: "main", name: "" }),
+      ops,
+    ])
+    mocks.agents = agents
+    const view = render(() => <BotSidebar mobile={scenario === "phone pin"} />)
+    if (scenario === "phone pin") setSidebarDrill({ kind: "agent", agent: ops })
+    else
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    if (scenario === "missing") setAgents(agents().slice(0, 1))
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    back.focus()
+    fireEvent.click(back, { detail: scenario === "pointer" ? 1 : 0 })
+    flush()
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    if (scenario === "moved") ditto.focus()
+    if (scenario === "unmount") view.unmount()
+    if (scenario === "inert") view.container.setAttribute("inert", "")
+    await new Promise(requestAnimationFrame)
+    if (scenario === "missing" || scenario === "moved")
+      expect(ditto).toHaveFocus()
+    else if (
+      scenario === "pointer" ||
+      scenario === "unmount" ||
+      scenario === "inert"
+    )
+      expect(document.body).toHaveFocus()
+    else
+      expect(screen.getByRole("button", { name: /^Ops agent$/ })).toHaveFocus()
+    expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
   it("opens a thread from an agent's history and returns to the agents", async () => {
@@ -2162,6 +2934,146 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  describe("focus after archiving an agent", () => {
+    const three = () => [
+      agent("one", { name: "One" }),
+      agent("two", { name: "Two" }),
+      agent("three", { name: "Three" }),
+    ]
+    const button = (name: string) => screen.getByRole("button", { name })
+    const row = (name: string) =>
+      button(`Agent actions for ${name}`)
+        .closest(".bot-row")!
+        .querySelector<HTMLElement>("[data-agent-thread]")!
+    const archive = async (name: string) => {
+      fireEvent.click(button(`Archive ${name}`))
+      await Promise.resolve()
+      flush()
+      expect(
+        screen.queryByRole("button", { name: `Archive ${name}` })
+      ).toBeNull()
+    }
+
+    it.each([
+      ["the next agent", "Two", "Three"],
+      ["the previous agent after the last one", "Three", "Two"],
+    ])("moves to %s", async (_, archived, focused) => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      row(archived).focus()
+      await archive(archived)
+      await waitFor(() => expect(row(focused)).toHaveFocus())
+    })
+
+    it("moves on when the write's response already removed the row", async () => {
+      // useUpdateChatAgent patches the cached list before mutate() resolves.
+      const [list, setList] = createSignal(three())
+      mocks.agents = list
+      mocks.updateAgent.mockImplementationOnce(async () => {
+        setList(three().filter((row) => row.id !== "two"))
+        flush()
+        return {}
+      })
+      render(() => <BotSidebar />)
+      row("Two").focus()
+      await archive("Two")
+      await waitFor(() => expect(row("Three")).toHaveFocus())
+    })
+
+    it("stays put when the person has already moved on", async () => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      const elsewhere = row("One")
+      elsewhere.focus()
+      await archive("Two")
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(elsewhere).toHaveFocus()
+    })
+
+    it("returns to the agent that Undo brings back", async () => {
+      mocks.agents = three
+      render(() => <BotSidebar />)
+      await archive("Two")
+      const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+        action: { onClick: () => void }
+      }
+      undo.action.onClick()
+      await Promise.resolve()
+      flush()
+      await waitFor(() => expect(row("Two")).toHaveFocus())
+    })
+  })
+
+  it("focuses the section name field every time it opens", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    for (let time = 0; time < 2; time++) {
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+
+      fireEvent.keyDown(field, { key: "Escape" })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Rename Work" })
+        ).toHaveFocus()
+      )
+    }
+  })
+
+  it.each(["composer", "lost", "unmounted"])(
+    "restores focus after delayed section deletion only when needed (%s)",
+    async (destination) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+        { id: "s2", name: "Home", position: 1, agentIds: [], threadIds: [] },
+      ]
+      const [agents, setAgents] = createSignal(mocks.agents())
+      mocks.agents = agents
+      const removal = Promise.withResolvers<void>()
+      mocks.removeSection.mockReturnValueOnce(removal.promise)
+      const { unmount } = render(() => (
+        <>
+          <BotSidebar />
+          <textarea aria-label="Composer" />
+        </>
+      ))
+      const remove = screen.getByRole("button", { name: "Delete section Work" })
+      const next = screen.getByRole("button", { name: "Rename Home" })
+      const focusNext = vi.spyOn(next, "focus")
+      const composer = screen.getByLabelText("Composer")
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      fireEvent.click(remove)
+      flush()
+      expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+      if (destination === "composer") composer.focus()
+      if (destination === "unmounted") unmount()
+      else {
+        // Refresh the directory with Work removed while the request settles.
+        mocks.sections = mocks.sections.slice(1)
+        setAgents(agents().map((item) => ({ ...item })))
+        flush()
+        expect(remove).not.toBeInTheDocument()
+      }
+      removal.resolve()
+      await removal.promise
+      await Promise.resolve()
+      if (destination === "lost") expect(next).toHaveFocus()
+      else expect(focusNext).not.toHaveBeenCalled()
+      if (destination === "composer") expect(composer).toHaveFocus()
+    }
+  )
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
@@ -2205,10 +3117,103 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("names the list headings by their label alone, without their actions", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    const agents = screen.getByRole("heading", {
+      level: 3,
+      name: "Your agents",
+    })
+    expect(agents).toHaveTextContent(/^Your agents$/)
+    expect(agents).not.toContainElement(
+      screen.getByRole("button", { name: "New agent" })
+    )
+
+    const work = screen.getByRole("heading", { level: 4, name: "Work" })
+    expect(work).not.toContainElement(
+      screen.getByRole("button", { name: "Delete section Work" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
+    expect(work).toHaveAccessibleName("Work")
+  })
+
   it("creates an agent from the list heading", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
+  })
+
+  it.each([false, true])(
+    "refocuses Retry when the first directory page fails again (mobile=%s)",
+    async (mobile) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.error = failed
+      mocks.pending = () => !failed()
+      mocks.agents = () => []
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      render(() => <BotSidebar mobile={mobile} />)
+      const retry = screen.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      setFailed(false)
+      flush()
+      expect(retry).not.toBeInTheDocument()
+      setFailed(true)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus()
+    }
+  )
+
+  it.each(["recover", "moved", "navigated", "unmounted", "pointer"])(
+    "handles focus after directory retry (%s)",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      mocks.error = failed
+      const page = Promise.withResolvers<void>()
+      mocks.retry.mockReturnValueOnce(page.promise)
+      render(() => <BotSidebar />)
+      const retry = screen.getByRole("button", { name: /Try again/ })
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "pointer" ? 1 : 0 })
+      const other = screen.getByRole("button", { name: "New agent" })
+      if (scenario === "moved") other.focus()
+      if (scenario === "navigated") mocks.activeThreadId = "another-thread"
+      if (scenario === "unmounted") cleanup()
+      setFailed(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(retry).not.toBeInTheDocument()
+      if (scenario === "moved") expect(other).toHaveFocus()
+      else if (scenario !== "recover") expect(document.body).toHaveFocus()
+      else
+        expect(
+          screen.getByRole("button", { name: /^Ops agent Keeps/ })
+        ).toHaveFocus()
+    }
+  )
+
+  it("offers retry for a failed directory page without hiding loaded agents", () => {
+    mocks.error = () => true
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeVisible()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.retry).toHaveBeenCalledOnce()
   })
 
   it("keeps settled rows through a refresh and offers retry on failure", async () => {
@@ -2224,10 +3229,10 @@ describe("BotSidebar", () => {
     cleanup()
 
     mocks.agents = () => []
-    mocks.error = true
+    mocks.error = () => true
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(mocks.refetch).toHaveBeenCalled()
+    expect(mocks.retry).toHaveBeenCalled()
   })
 
   it("keeps the selected agent avatar visible for Main Ditto and custom agents", () => {
@@ -2288,6 +3293,138 @@ describe("BotSidebar", () => {
       expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
       expect(pendingPixelStage()).toBeNull()
     })
+  })
+
+  it.each([
+    "pin",
+    "detached",
+    "immediate",
+    "key",
+    "unpin",
+    "pointer",
+    "moved",
+    "press",
+    "inert",
+    "hidden",
+    "scope",
+    "unmount",
+  ])(
+    "keeps keyboard focus across delayed mobile pin changes (%s)",
+    async (scenario) => {
+      const pinned = scenario === "unpin"
+      const ops = agent("ops", { name: "Ops", pinned })
+      const [agents, setAgents] = createSignal([ops])
+      mocks.agents = agents
+      const view = render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const button = () =>
+        view.container.querySelector<HTMLButtonElement>(
+          '[data-agent-thread="ops-main"]'
+        )!
+      const original = button()
+      original.focus()
+      fireEvent.keyDown(original, { key: "F10", shiftKey: true })
+      flush()
+      const menu = screen.getByRole("menu")
+      const item = screen.getByRole("menuitem", {
+        name: pinned ? "Unpin" : "Pin",
+      })
+      if (scenario === "pointer") fireEvent.click(item, { detail: 1 })
+      else {
+        fireEvent.keyDown(menu, { key: "Home" })
+        flush()
+        fireEvent.keyDown(menu, { key: "ArrowDown" })
+        flush()
+        expect(menu).toHaveAttribute("aria-activedescendant", item.id)
+        if (scenario === "detached") {
+          setAgents([])
+          flush()
+          expect(original.isConnected).toBe(false)
+        }
+        fireEvent.keyDown(menu, { key: "Enter" })
+      }
+      flush()
+      expect(mocks.updateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: "ops", input: { pinned: !pinned } })
+      )
+      if (scenario === "key") fireEvent.keyDown(original, { key: "Tab" })
+      if (scenario !== "immediate") await new Promise(requestAnimationFrame)
+      const other = document.createElement("button")
+      view.container.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "press") fireEvent.pointerDown(other)
+      if (scenario === "hidden" || scenario === "inert")
+        view.container.setAttribute(scenario, "")
+      if (scenario === "scope")
+        mocks.graphState = {
+          alias: "work",
+          kgID: "work",
+          status: "resolved",
+          label: "Work",
+          canWrite: true,
+          ready: true,
+        }
+      if (scenario === "unmount") view.unmount()
+      setAgents([{ ...ops, pinned: !pinned }])
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(original.isConnected).toBe(false)
+      if (
+        scenario === "pin" ||
+        scenario === "detached" ||
+        scenario === "unpin" ||
+        scenario === "immediate"
+      )
+        expect(button()).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
+
+  it("puts Ditto first and shows pinned agents only once on mobile", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Ops", pinned: true }),
+      agent("free", { name: "Free" }),
+    ]
+    mocks.counts = { providers: [{ provider: "telegram", total: 2 }] }
+    render(() => <BotSidebar mobile />)
+    expect(
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Ditto", "Ops"])
+    expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
+    expect(document.querySelector(".bot-app-tile")).toBeNull()
+  })
+
+  it("names working mobile pins without losing approval priority or marking idle agents", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops",
+        pinned: true,
+        pendingApprovals: 2,
+        unreadMessages: 3,
+      }),
+      agent("idle", { name: "Idle", pinned: true, unreadMessages: 1 }),
+    ]
+    mocks.sessions = [thread("ops-side", { agentId: "ops" })]
+    mocks.streaming = ["main", "ops-side"]
+    render(() => <BotSidebar mobile />)
+
+    const main = screen.getByRole("button", { name: /^Ditto/ })
+    const ops = screen.getByRole("button", { name: /^Ops/ })
+    const idle = screen.getByRole("button", { name: /^Idle/ })
+    expect(ops).toHaveAccessibleName(/needs 2 approvals/)
+    expect(ops).not.toHaveAccessibleName(/unread/)
+    expect(idle).toHaveAccessibleName(/1 unread message/)
+    expect(idle).not.toHaveAccessibleName(/Working/)
+    expect(main).toHaveAccessibleName(/Ditto.*Working/)
+    expect(ops).toHaveAccessibleName(/Ops.*Working/)
   })
 
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
@@ -2355,6 +3492,216 @@ describe("BotSidebar", () => {
     ).not.toHaveAttribute("aria-current")
   })
 
+  it.each([
+    { id: "coach", student: true, enabled: false },
+    { id: "optimistic-agent:coach", student: false, enabled: false },
+    { id: "coach", student: false, enabled: true },
+  ])(
+    "advertises the mobile agent shortcut only when handled ($id, student=$student)",
+    ({ id, student, enabled }) => {
+      if (student) {
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID: "app_test-course_owner",
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          role: "student",
+          ready: true,
+        }
+      }
+      mocks.agents = () => [agent(id, { name: "Coach" })]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const row = screen.getByRole("button", { name: /^Coach$/ })
+      const key = new KeyboardEvent("keydown", {
+        key: "F10",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(row, key)
+      expect(key.defaultPrevented).toBe(enabled)
+      expect(row.getAttribute("aria-keyshortcuts")).toBe(
+        enabled ? "Shift+F10" : null
+      )
+    }
+  )
+
+  it.each([
+    ["main:A", true],
+    ["main", true],
+    ["side", false],
+  ] as const)(
+    "classifies fallback Space history row %s for title and menu",
+    (id, isMain) => {
+      const original = sidebarMenus.useSidebarContextMenus
+      const openThreadContextMenu = vi.fn()
+      const spy = vi
+        .spyOn(sidebarMenus, "useSidebarContextMenus")
+        .mockImplementation(() => ({
+          ...original(),
+          openThreadContextMenu,
+        }))
+      try {
+        mocks.laneRows = [thread(id, { title: "Original" })]
+        render(() => <BotSidebar mobile />)
+        setSidebarDrill({
+          kind: "agent",
+          agent: agent("main", { kind: "main", mainThreadId: "", kgId: "A" }),
+        })
+        flush()
+        const row = document.querySelector<HTMLButtonElement>(
+          `[data-chat-thread-id="${id}"]`
+        )!
+        expect.soft(row).toHaveTextContent(isMain ? "Main chat" : "Original")
+        fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+        expect
+          .soft(openThreadContextMenu)
+          .toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ id }),
+            expect.objectContaining({ isMain })
+          )
+      } finally {
+        spy.mockRestore()
+      }
+    }
+  )
+
+  it.each([
+    ["main:A", true],
+    ["side", false],
+  ] as const)(
+    "offers desktop history actions for %s consistent with the mobile menu",
+    async (id, isMain) => {
+      mocks.realThreadMenu = true
+      mocks.laneRows = [thread(id, { title: "Original" })]
+      render(() => <BotSidebar />)
+      setSidebarDrill({
+        kind: "agent",
+        agent: agent("main", { kind: "main", mainThreadId: "", kgId: "A" }),
+      })
+      flush()
+      const trigger = screen.getByRole("button", { name: /^Chat actions for / })
+      expect
+        .soft(trigger)
+        .toHaveAccessibleName(
+          isMain ? "Chat actions for Main chat" : "Chat actions for Original"
+        )
+      trigger.focus()
+      fireEvent.keyDown(trigger, { key: "Enter" })
+      flush()
+      expect(await screen.findByRole("menuitem", { name: "Pin" })).toBeVisible()
+      for (const name of ["Rename", "Archive"]) {
+        const item = screen.queryByRole("menuitem", { name })
+        if (isMain) expect.soft(item).toBeNull()
+        else expect(item).toBeVisible()
+      }
+    }
+  )
+
+  it.each([
+    [false, "next"],
+    [true, "next"],
+    [false, "previous"],
+    [true, "last"],
+    [true, "moved"],
+    [false, "press"],
+    [true, "changed"],
+  ] as const)(
+    "returns chat history focus after Archive and Undo (mobile %s, %s)",
+    async (mobile, scenario) => {
+      mocks.realThreadMenu = true
+      const original = [thread("first"), thread("second"), thread("third")]
+      if (scenario === "last") original.splice(0, 1)
+      if (scenario === "last" || scenario === "previous") original.pop()
+      const [rows, setRows] = createSignal(original)
+      mocks.laneSessions = rows
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={mobile} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      setSidebarDrill({ kind: "agent", agent: agent("ops") })
+      flush()
+      const control = (id: string) => {
+        const open = document.querySelector<HTMLButtonElement>(
+          `[data-chat-thread-id="${id}"]`
+        )!
+        return mobile
+          ? open
+          : open.parentElement!.querySelector<HTMLButtonElement>(
+              ".thread-row-menu"
+            )!
+      }
+      const trigger = control("second")
+      trigger.focus()
+      fireEvent.keyDown(
+        trigger,
+        mobile ? { key: "F10", shiftKey: true } : { key: "Enter" }
+      )
+      flush()
+      const item = await screen.findByRole("menuitem", { name: "Archive" })
+      if (mobile) {
+        const menu = screen.getByRole("menu")
+        fireEvent.keyDown(menu, { key: "End" })
+        flush()
+        fireEvent.keyDown(menu, { key: "Enter" })
+      } else {
+        item.focus()
+        fireEvent.keyDown(item, { key: "Enter" })
+        fireEvent.keyUp(item, { key: "Enter" })
+      }
+      flush()
+      await waitFor(() =>
+        expect(mocks.toastSuccess).toHaveBeenCalledWith(
+          "Chat archived",
+          expect.anything()
+        )
+      )
+      await waitFor(() => expect(trigger).toHaveFocus())
+      const search = document.querySelector<HTMLInputElement>(
+        ".bot-threads__search"
+      )!
+      if (scenario === "moved") search.focus()
+      if (scenario === "press") fireEvent.pointerDown(document.body)
+      if (scenario === "changed")
+        setSidebarDrill({ kind: "agent", agent: agent("billing") })
+      setRows(original.filter((row) => row.id !== "second"))
+      flush()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "moved" || scenario === "last")
+        expect(search).toHaveFocus()
+      else if (scenario === "press" || scenario === "changed")
+        expect(document.body).toHaveFocus()
+      else
+        expect(
+          control(scenario === "previous" ? "first" : "third")
+        ).toHaveFocus()
+      if (scenario !== "next") return
+      const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+        action: { onClick: () => void }
+      }
+      const button = document.createElement("button")
+      document.body.append(button)
+      button.focus()
+      undo.action.onClick()
+      button.remove()
+      setRows(original)
+      flush()
+      await new Promise(requestAnimationFrame)
+      expect(control("second")).toHaveFocus()
+    }
+  )
   it("replaces per-row three-dots menus with touch long-press menus on mobile", () => {
     vi.useFakeTimers()
     try {
@@ -2372,7 +3719,7 @@ describe("BotSidebar", () => {
         }),
       ]
       const queryClient = new QueryClient()
-      render(() => (
+      const home = render(() => (
         <QueryClientProvider client={queryClient}>
           <ContextMenuProvider>
             <BotSidebar mobile />
@@ -2387,24 +3734,6 @@ describe("BotSidebar", () => {
       expect(
         screen.queryByRole("button", { name: "Agent actions for Ops agent" })
       ).toBeNull()
-
-      const makeTouchPointer = (
-        type: string,
-        init: { pointerId?: number; clientX?: number; clientY?: number } = {}
-      ) => {
-        const event = new Event(type, {
-          bubbles: true,
-          cancelable: true,
-        }) as PointerEvent
-        Object.defineProperties(event, {
-          pointerId: { value: init.pointerId ?? 1 },
-          pointerType: { value: "touch" },
-          isPrimary: { value: true },
-          clientX: { value: init.clientX ?? 120 },
-          clientY: { value: init.clientY ?? 180 },
-        })
-        return event
-      }
 
       // Long-pressing an agent row opens its consolidated context menu
       // (with Move to… submenu and Archive agent) and suppresses the trailing click.
@@ -2457,11 +3786,25 @@ describe("BotSidebar", () => {
         screen.queryByRole("menuitem", { name: "Mark all read" })
       ).toBeNull()
       expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
-      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
+      home.unmount()
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ContextMenuProvider>
+            <MobileAppsSheet
+              pane={useAgentPaneDirectory()}
+              close={() => {}}
+              onNavigate={() => {}}
+            >
+              {null}
+            </MobileAppsSheet>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
       // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))
@@ -2958,6 +4301,230 @@ describe("BotSidebar", () => {
     )
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  const makeTouchPointer = (
+    type: string,
+    init: { pointerId?: number; clientX?: number; clientY?: number } = {}
+  ) => {
+    const event = new Event(type, {
+      bubbles: true,
+      cancelable: true,
+    }) as PointerEvent
+    Object.defineProperties(event, {
+      pointerId: { value: init.pointerId ?? 1 },
+      pointerType: { value: "touch" },
+      isPrimary: { value: true },
+      clientX: { value: init.clientX ?? 120 },
+      clientY: { value: init.clientY ?? 180 },
+    })
+    return event
+  }
+
+  it.each(["right click", "Shift+F10", "long press"])(
+    "keeps student Main navigable without a menu on %s",
+    async (gesture) => {
+      vi.useFakeTimers()
+      try {
+        const kgID = "app_test-course_owner"
+        mocks.graphState = {
+          alias: "test-org/test-course",
+          kgID,
+          status: "resolved",
+          label: "Test Course",
+          canWrite: false,
+          canChat: true,
+          canAdminister: false,
+          role: "student",
+          isStudent: true,
+          ready: true,
+        }
+
+        mocks.agents = () => [
+          agent("main", {
+            kind: "main",
+            name: "",
+            kgId: kgID,
+          }),
+        ]
+        mocks.sessions = [
+          thread("private-main", {
+            agentId: "main",
+            visibility: "private",
+            kgID,
+          }),
+        ]
+        render(() => (
+          <QueryClientProvider client={new QueryClient()}>
+            <ContextMenuProvider>
+              <BotSidebar mobile={gesture !== "right click"} />
+            </ContextMenuProvider>
+          </QueryClientProvider>
+        ))
+        const main = screen.getByRole("button", { name: "Ditto" })
+        if (gesture === "right click")
+          fireEvent.contextMenu(main, { button: 2 })
+        else if (gesture === "Shift+F10")
+          fireEvent.keyDown(main, { key: "F10", shiftKey: true })
+        else {
+          main.dispatchEvent(makeTouchPointer("pointerdown"))
+          vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+          window.dispatchEvent(makeTouchPointer("pointerup"))
+        }
+        flush()
+        expect(screen.queryByTestId("ditto-context-menu")).toBeNull()
+        expect(main).not.toHaveAttribute("aria-keyshortcuts")
+        fireEvent.click(main)
+        // Mobile opens after the next paint, desktop in a microtask.
+        await vi.advanceTimersByTimeAsync(20)
+        expect(mocks.openThread).toHaveBeenCalledWith("private-main")
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("reports a failed private thread after navigating within the same Space", async () => {
+    const first = Promise.withResolvers<{ err: Error }>()
+    vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    mocks.activeThreadId = "recent"
+    const err = new Error("Could not open private chat")
+    first.resolve({ err })
+    await first.promise
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      err,
+      expect.anything(),
+      expect.objectContaining({ where: "Sidebar" })
+    )
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it.each(["pending", "existing", "repeated", "unmounted"] as const)(
+    "keeps a newer rail selection ahead of an expanded sidebar request (%s)",
+    async (scenario) => {
+      const first = Promise.withResolvers<{ ok: Session }>()
+      const second = Promise.withResolvers<{ ok: Session }>()
+      vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+      if (scenario !== "existing")
+        vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(
+          scenario === "repeated" ? first.promise : second.promise
+        )
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID: "app_test-course_owner",
+        status: "resolved",
+        label: "Test Course",
+        canWrite: false,
+        canChat: true,
+        canAdminister: false,
+        role: "student",
+        isStudent: true,
+        ready: true,
+      }
+      mocks.agents = () => [agent("First"), agent("Second")]
+      if (scenario === "existing") {
+        mocks.sessions = [
+          thread("private-b", {
+            agentId: "Second",
+            kgID: "app_test-course_owner",
+            visibility: "private",
+          }),
+        ]
+        mocks.activeThreadId = "private-b"
+      }
+      if (scenario !== "unmounted")
+        mocks.openThread.mockImplementationOnce((id: string) => {
+          mocks.activeThreadId = id
+        })
+      const expanded = render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "First" }))
+      await Promise.resolve()
+      // Collapsing keeps the expanded pane mounted behind the rail.
+      expanded.container.hidden = true
+      const rail = render(() => (
+        <ShellNavigationContext
+          value={{
+            openSidebar: vi.fn(),
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <StudioRail
+            student
+            studentKgID="app_test-course_owner"
+            account={<button type="button">Account</button>}
+            settingsNav={() => <nav />}
+          />
+        </ShellNavigationContext>
+      ))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: scenario === "repeated" ? "First" : "Second",
+        })
+      )
+      expect(ensureStudentPrivateThread).toHaveBeenCalledTimes(
+        scenario === "existing" ? 1 : 2
+      )
+      if (scenario === "unmounted") rail.unmount()
+      first.resolve({ ok: { id: "private-a" } as Session })
+      await first.promise
+      await Promise.resolve()
+      second.resolve({ ok: { id: "private-b" } as Session })
+      await second.promise
+      if (scenario === "unmounted")
+        expect(mocks.openThread).not.toHaveBeenCalled()
+      else
+        expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith(
+          scenario === "repeated" ? "private-a" : "private-b"
+        )
+    }
+  )
+
+  it("ignores a late private thread after a newer agent click", async () => {
+    const first = Promise.withResolvers<{ ok: Session }>()
+    vi.mocked(ensureStudentPrivateThread)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ok: { id: "private-b" } as Session })
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [agent("First"), agent("Second")]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "First" }))
+    await Promise.resolve()
+    fireEvent.click(screen.getByRole("button", { name: "Second" }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
+    first.resolve({ ok: { id: "private-a" } as Session })
+    await first.promise
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("private-b")
   })
 
   it("hides New agent and routes student agent clicks to their private thread", async () => {

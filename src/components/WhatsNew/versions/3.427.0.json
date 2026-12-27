@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Easier space switching on phones",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse spaces in a full-screen view",
+          "description": "On phones, the space switcher now opens as a full-screen sheet with a dedicated header, close button, and roomier rows. The compact dropdown remains on larger screens."
+        }
+      ]
+    }
+  ]
+}

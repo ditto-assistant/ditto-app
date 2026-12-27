@@ -1,7 +1,11 @@
 import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createMemo, createSignal } from "solid-js"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
+import { createMemo, createSignal, Loading } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 const read = vi.hoisted(() => vi.fn())
@@ -15,7 +19,80 @@ vi.mock("@/hooks/useAuth", () => ({
 import { useResourceBilling } from "./useResourceBilling"
 afterEach(() => {
   cleanup()
+  focusManager.setFocused(undefined)
+  vi.useRealTimers()
   vi.clearAllMocks()
+})
+describe("resource billing after returning from checkout", () => {
+  const free = resourcesFixture({
+    planKey: "free",
+    billingModel: "flexible_credits",
+    features: { ...resourcesFixture().features, manualModels: false },
+  })
+  const pro = resourcesFixture({
+    planKey: "pro",
+    billingModel: "flexible_credits",
+    features: { ...resourcesFixture().features, manualModels: true },
+  })
+  const returnToApp = async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    // The client reacts to focus asynchronously.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+  }
+
+  it("picks up a plan bought in another window with one request, without blanking the screen", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    let answer!: (value: typeof pro) => void
+    read
+      .mockReset()
+      .mockResolvedValueOnce(free)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve
+          })
+      )
+    const client = new QueryClient({
+      // The app-wide default (src/lib/queryClient.ts).
+      defaultOptions: { queries: { refetchOnWindowFocus: false } },
+    })
+    // The sidebar and the composer both read the same payer.
+    const mounted: ReturnType<typeof useResourceBilling>[] = []
+    const Reader = () => {
+      const billing = useResourceBilling()
+      mounted.push(billing)
+      return <p>{billing.snapshot()?.planKey ?? "unknown"}</p>
+    }
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback={<p>suspended</p>}>
+          <Reader />
+          <Reader />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(view.getAllByText("free")).toHaveLength(2))
+    expect(read).toHaveBeenCalledOnce()
+
+    // Flipping between windows does not turn into a request per flip.
+    await returnToApp()
+    await returnToApp()
+    expect(read).toHaveBeenCalledOnce()
+
+    vi.setSystemTime(Date.now() + 16_000)
+    await returnToApp()
+    await returnToApp()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(view.queryByText("suspended")).toBeNull()
+    expect(view.getAllByText("free")).toHaveLength(2)
+
+    answer(pro)
+    await waitFor(() => expect(view.getAllByText("pro")).toHaveLength(2))
+    expect(mounted[0]!.snapshot()).toEqual(pro)
+    client.clear()
+  })
 })
 describe("resource billing authority after refresh", () => {
   it("publishes a warm answer without a Retry and drops it for a cold workspace", async () => {

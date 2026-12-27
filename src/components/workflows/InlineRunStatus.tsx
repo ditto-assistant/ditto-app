@@ -4,6 +4,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   emptyRunTone,
   findNextSteps,
   findSavedFiles,
@@ -14,6 +15,7 @@ import {
   runFailure,
   type SavedFile,
   selectResultStep,
+  stepNumber,
   stoppedAtLine,
 } from "@/components/recipes/runPresentation"
 import {
@@ -23,12 +25,18 @@ import {
   Loader2,
 } from "@/components/shell/AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { foundNothing, pendingQuestion } from "@/api/recipes"
+import {
+  foundNothing,
+  pendingQuestion,
+  type RecipeStepRun,
+} from "@/api/recipes"
 import {
   useAnswerRecipeRun,
+  useRecipe,
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
+import { AddCreditsAction } from "./AddCreditsAction"
 import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunUnavailable } from "./RunUnavailable"
 import { RunQuestionForm } from "./RunQuestionForm"
@@ -39,7 +47,8 @@ import {
 } from "@/lib/workflowQuestion"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
-import { T, useT } from "@/i18n"
+import AgentProgressLine from "@/components/chat-message/AgentProgressLine"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { DittoHTTPError } from "@/types/errors"
@@ -86,6 +95,10 @@ export const InlineRunStatus: Component<{
     steps().find(
       (s) => s.status === "running" || s.status === "awaiting_approval"
     )
+  const running = () =>
+    status() === "running" &&
+    !pendingQuestion(data()) &&
+    (!current() || current()?.status === "running")
   const saved = createMemo(() =>
     findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
   )
@@ -186,6 +199,10 @@ export const InlineRunStatus: Component<{
     const f = failure()
     return f && reconnectTarget(f)
   }
+  const needsCredits = () => {
+    const f = failure()
+    return !!f && addCreditsFixes(f)
+  }
 
   // A run this account can't read (deleted, another account's, or failing to
   // load) has no status: without this it read as "Running…" for good, with an
@@ -196,7 +213,10 @@ export const InlineRunStatus: Component<{
 
   return (
     <div
-      class={cn("mt-3 min-w-0 [overflow-wrap:anywhere]", insetBox)}
+      class={cn(
+        "mt-3 min-w-0 [overflow-wrap:anywhere]",
+        !running() && insetBox
+      )}
       aria-live="polite"
       data-workflow-run-id={props.runId}
       data-workflow-step-run-id={
@@ -221,16 +241,25 @@ export const InlineRunStatus: Component<{
         <Show when={detail() && !data()}>
           <T>This question is no longer available.</T>
         </Show>
+        <Show when={running()}>
+          <LiveWorkflowProgress
+            recipeId={props.recipeId}
+            steps={steps()}
+            at={run.dataUpdatedAt}
+          />
+        </Show>
         <div
           class={[
             "flex-wrap items-center justify-between gap-x-2 gap-y-1",
-            { flex: !hideHeader() },
+            { flex: !hideHeader(), "mt-2": running() },
           ]}
           hidden={hideHeader()}
         >
           <span
+            hidden={running()}
             class={[
-              "flex min-w-0 gap-1.5 text-sm",
+              "min-w-0 gap-1.5 text-sm",
+              { flex: !running() },
               {
                 "items-center": !failureLine(),
                 // A failure's sentence wraps; its icon stays on the first line.
@@ -351,11 +380,13 @@ export const InlineRunStatus: Component<{
                   <Show
                     when={status() === "awaiting_approval"}
                     fallback={
-                      <span class="truncate">
-                        <Show when={current()} fallback={<T>Running…</T>}>
-                          {(s) => s().name}
-                        </Show>
-                      </span>
+                      <Show when={!running()}>
+                        <span class="truncate">
+                          <Show when={current()} fallback={<T>Running…</T>}>
+                            {(s) => s().name}
+                          </Show>
+                        </span>
+                      </Show>
                     }
                   >
                     <T>Waiting for your approval</T>
@@ -374,6 +405,9 @@ export const InlineRunStatus: Component<{
           <span class="flex shrink-0 items-center gap-2">
             <Show when={reconnect()}>
               {(target) => <ReconnectAppAction target={target()} />}
+            </Show>
+            <Show when={needsCredits()}>
+              <AddCreditsAction />
             </Show>
             <Show when={empty() && !quietEmpty()}>
               <SecondaryAction onClick={fix}>
@@ -463,4 +497,40 @@ const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
       )}
     </For>
   )
+}
+
+// Load the outline only while running. Step runs are history, so their
+// length and raw positions cannot tell us the total or editor ordinal.
+const LiveWorkflowProgress: Component<{
+  recipeId: string
+  steps: RecipeStepRun[]
+  at: number
+}> = (props) => {
+  const t = useT()
+  const recipe = useRecipe(() => props.recipeId)
+  const progress = createMemo(() => {
+    const step = props.steps.find((s) => s.status === "running")
+    const plan = untrackedQueryData(recipe)
+    const known =
+      step?.stepId &&
+      plan?.id === props.recipeId &&
+      plan.steps.some((s) => s.id === step.stepId)
+    const previous = props.steps.findLast(
+      (s) => s.status === "completed" && s.name
+    )
+    return {
+      summary: step?.name || t(msg("Running…")),
+      detail: previous
+        ? `✓ ${previous.name}`
+        : known
+          ? undefined
+          : t(msg("Workflow in progress")),
+      icons: [],
+      updateId: props.steps.length,
+      at: props.at,
+      step: known ? stepNumber(step, plan) : undefined,
+      total: known ? plan.steps.length : undefined,
+    }
+  })
+  return <AgentProgressLine progress={progress()} />
 }

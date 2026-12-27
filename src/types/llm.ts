@@ -25,6 +25,7 @@ export type Vendor =
   | "xai"
   | "moonshotai"
   | "qwen"
+  | "qwencloud"
   | "deepseek"
   | "nvidia"
   | "bytedance"

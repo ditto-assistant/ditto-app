@@ -1,9 +1,8 @@
 import { Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
+import { useInboxFirstSetup } from "./setupVariant"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { useUser } from "@/hooks/useUser"
@@ -41,7 +40,7 @@ export default function PersistedSetupTranscript() {
   const { user } = useAuth()
   const profile = useOnboardingProfile()
   const tos = useTermsOfService()
-  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const setupChat = useInboxFirstSetup()
   let userQuery: ReturnType<typeof useUser> | null = null
   try {
     useQueryClient()
@@ -183,7 +182,10 @@ export default function PersistedSetupTranscript() {
             <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
             <div class="ditto-welcome__bubbles">
               <p class="ditto-welcome__bubble is-last">
-                <T>Thanks! Can I help with your email or calendar?</T>
+                <T>
+                  I can help with your inbox, schedule, and files. You choose
+                  what I can access when Google asks.
+                </T>
               </p>
             </div>
           </div>
@@ -194,7 +196,7 @@ export default function PersistedSetupTranscript() {
               data-testid="persisted-inbox-declined"
             >
               <p class="ditto-welcome__bubble is-user is-last">
-                <T>No, I'm good</T>
+                <T>Maybe later</T>
               </p>
             </div>
           </Show>
@@ -220,7 +222,14 @@ export default function PersistedSetupTranscript() {
                         fallback={
                           <Show
                             when={connectedStarterCopy(steps()) === "gmail"}
-                            fallback={<T>Your account is connected.</T>}
+                            fallback={
+                              <Show
+                                when={connectedStarterCopy(steps()) === "super"}
+                                fallback={<T>Your account is connected.</T>}
+                              >
+                                <T>Google services are connected.</T>
+                              </Show>
+                            }
                           >
                             <T>Gmail is connected.</T>
                           </Show>

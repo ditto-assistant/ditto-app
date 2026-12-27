@@ -162,8 +162,11 @@ vi.mock("@/components/shell/CreateSheet", () => ({
 }))
 
 vi.mock("@/components/shell/ThreadRowMenu", () => ({
-  default: (props: { session: Session }) => (
-    <button aria-label={`Chat actions for ${props.session.title}`} />
+  default: (props: { session: Session; isMain?: boolean }) => (
+    <button
+      data-main={String(!!props.isMain)}
+      aria-label={`Chat actions for ${props.session.title}`}
+    />
   ),
 }))
 
@@ -766,6 +769,9 @@ describe("ChatContactsSidebar", () => {
     flush()
     expect(mocks.scopedProvider).toBe("telegram")
     expect(screen.getByRole("button", { name: /^Mom/ })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Chat actions for Mom" })
+    ).toHaveAttribute("data-main", "false")
   })
 
   it("keeps apps with older chats visible before their thread page loads", async () => {
@@ -1597,6 +1603,35 @@ describe("ChatContactsSidebar", () => {
     expect(
       within(profile).getByRole("button", { name: "Configure" })
     ).toBeInTheDocument()
+  })
+
+  it("protects Main contact menus while keeping ordinary chats editable", () => {
+    mocks.scopedSessions = [
+      {
+        ...sessions[0]!,
+        id: "main:A",
+        title: "Primary",
+        agentId: "main",
+        threadKind: "main",
+      },
+      {
+        ...sessions[0]!,
+        id: "side",
+        title: "Side",
+        agentId: "main",
+        threadKind: "normal",
+      },
+      sessions[0]!,
+    ]
+    render(() => <ChatContactsSidebar detailContactId="ditto:main" />)
+    for (const title of ["Side", "Roadmap"]) {
+      expect(
+        screen.getByRole("button", { name: `Chat actions for ${title}` })
+      ).toHaveAttribute("data-main", "false")
+    }
+    expect(
+      screen.getByRole("button", { name: "Chat actions for Primary" })
+    ).toHaveAttribute("data-main", "true")
   })
 
   it("separates MCP data sessions from ordinary chats in Ditto details", () => {

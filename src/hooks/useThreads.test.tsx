@@ -12,6 +12,7 @@ import {
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { toast } from "@/lib/toast"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
@@ -1932,6 +1933,119 @@ describe("ThreadProvider", () => {
     expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
   })
 
+  it("shows an edited agent's new name and description without waiting for a refetch (DITTO-4104)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    const directoryKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const agent = (id: string) => ({
+      id,
+      mainThreadId: `${id}-main`,
+      name: "New Thread",
+      kind: "chat",
+      status: "active",
+      pinned: false,
+      metadata: { description: "Old", avatar: { color: "red", shape: "cat" } },
+    })
+    queryClient.setQueryData(directoryKey, {
+      pages: [
+        { ...sidebarListResponse(), agents: [agent("edited")] },
+        { ...sidebarListResponse(), agents: [agent("other")] },
+      ],
+      pageParams: ["", "next"],
+    })
+    const agents = () =>
+      queryClient
+        .getQueryData<{
+          pages: { agents: ReturnType<typeof agent>[] }[]
+        }>(directoryKey)
+        ?.pages.flatMap((page) => page.agents)
+    const threads = renderThreadProvider()
+
+    await threads().updateThread("edited-main", {
+      title: "Trip planner",
+      metadata: { description: "Plans trips" },
+    })
+
+    flush()
+    expect(agents()).toEqual([
+      {
+        ...agent("edited"),
+        name: "Trip planner",
+        metadata: {
+          description: "Plans trips",
+          avatar: { color: "red", shape: "cat" },
+        },
+      },
+      agent("other"),
+    ])
+
+    // A chat that is not an agent's main thread never renames the agent, and
+    // the server ignores a blank title.
+    await threads().updateThread("some-chat", { title: "Side chat" })
+    await threads().updateThread("other-main", { title: "  " })
+    flush()
+    expect(agents()?.map((row) => row.name)).toEqual([
+      "Trip planner",
+      "New Thread",
+    ])
+  })
+
+  it.each([
+    {
+      action: "deleting",
+      run: (threads: ThreadsContext) => threads.deleteThread("gone"),
+      ids: ["kept"],
+    },
+    {
+      action: "restoring",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("gone", { status: "active" }),
+      ids: ["kept"],
+    },
+    {
+      // The archived row's own data comes from the refetch.
+      action: "archiving",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("new", { status: "archived", pinned: false }),
+      ids: ["gone", "kept"],
+    },
+  ])(
+    "refreshes the Archive list after $action an agent (DITTO-4242)",
+    async ({ run, ids }) => {
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: true,
+        json: async () => ({}),
+      })
+      // The key the Archive page's query ends up with: useDittoQuery appends
+      // the uid after the graph.
+      const archiveKey = ["sessions", "archived", "", "user-1"]
+      const otherScopeKey = ["sessions", "archived", "other-space", "user-1"]
+      const list = {
+        items: [makeSession("gone"), makeSession("kept")],
+        nextCursor: "",
+      }
+      queryClient.setQueryData(archiveKey, list)
+      queryClient.setQueryData(otherScopeKey, list)
+      const threads = renderThreadProvider()
+
+      await run(threads())
+
+      flush()
+      expect(
+        queryClient
+          .getQueryData<typeof list>(archiveKey)
+          ?.items.map((session) => session.id)
+      ).toEqual(ids)
+      expect(queryClient.getQueryState(archiveKey)?.isInvalidated).toBe(true)
+      expect(queryClient.getQueryData(otherScopeKey)).toEqual(list)
+      expect(queryClient.getQueryState(otherScopeKey)?.isInvalidated).toBe(
+        false
+      )
+    }
+  )
+
   it("prunes a registered search row once it is deleted or archived", async () => {
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({
       ok: true,
@@ -3019,6 +3133,82 @@ describe("ThreadProvider", () => {
       expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
       expect.objectContaining({ method: "DELETE" })
     )
+  })
+
+  // Creating stores no description; it came back empty after a reload.
+  it("saves a new agent's description after creating it, keeping its other metadata (DITTO-4168)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        ...makeSession("thread-1"),
+        metadata: { thought_train_id: 7 },
+      }),
+    }))
+    const threads = renderThreadProvider()
+
+    const session = await threads().createThread({
+      title: "Research",
+      metadata: { description: "Finds papers" },
+    })
+
+    const [url, init] = threadMocks.fetchWithDittoHeaders.mock.calls[1]!
+    expect(url).toContain("/api/v3/users/user-1/sessions/thread-1")
+    expect(init.method).toBe("PATCH")
+    expect(JSON.parse(init.body)).toEqual({
+      metadata: { thought_train_id: 7, description: "Finds papers" },
+    })
+    expect(session.metadata?.description).toBe("Finds papers")
+  })
+
+  it("keeps the new agent and says so when its description can't be saved", async () => {
+    const toastError = vi.spyOn(toast, "error").mockReturnValue("")
+    threadMocks.fetchWithDittoHeaders
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => makeSession("thread-1"),
+      })
+      .mockRejectedValueOnce(new Error("offline"))
+    const threads = renderThreadProvider()
+
+    const session = await threads().createThread({
+      title: "Research",
+      metadata: { description: "Finds papers" },
+    })
+    expect(session.id).toBe("thread-1")
+    expect(session.metadata?.description).toBeUndefined()
+    expect(toastError).toHaveBeenCalledWith(
+      "The description wasn't saved. Add it again from Edit agent."
+    )
+  })
+
+  it("gives up on a creation that never answers and looks for the agent (DITTO-4373)", async () => {
+    const deadline = new AbortController()
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal)
+    try {
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) => {
+            // Some browsers drop the reason and reject with an AbortError.
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError"))
+            )
+          })
+      )
+      const threads = renderThreadProvider()
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+      const creation = threads().createThread({ title: "Slowpoke" })
+      deadline.abort(new DOMException("signal timed out", "TimeoutError"))
+
+      await expect(creation).rejects.toMatchObject({ name: "TimeoutError" })
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["sessions", "", "user-1", "recent", ""],
+        exact: true,
+      })
+    } finally {
+      timeout.mockRestore()
+    }
   })
 
   it("performs no Personal Main reads or writes for an unresolved alias", async () => {

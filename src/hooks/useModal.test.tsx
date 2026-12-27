@@ -1,6 +1,13 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createMemo, flush, Loading } from "solid-js"
+import {
+  createContext,
+  createMemo,
+  createSignal,
+  flush,
+  Loading,
+  useContext,
+} from "solid-js"
 import { ModalId, ModalProvider, useModal } from "./useModal"
 
 const updateMocks = vi.hoisted(() => ({
@@ -68,6 +75,59 @@ function EntryPoints() {
 }
 
 describe("modal opening context", () => {
+  it("shares a content provider between the app and registered modals", () => {
+    const Shared = createContext<{
+      count: () => number
+      increment: () => void
+    }>()
+    let mounts = 0
+    const Scope = (props: { children: import("@solidjs/web").JSX.Element }) => {
+      mounts++
+      // A wrapper may itself need ModalContext, just as BookmarkProvider does.
+      const modal = useModal()
+      const [count, setCount] = createSignal(0)
+      return (
+        <Shared value={{ count, increment: () => setCount((n) => n + 1) }}>
+          <button onClick={() => modal.createOpenHandler(ModalId.newThread)()}>
+            Open saved memory
+          </button>
+          {props.children}
+        </Shared>
+      )
+    }
+    const App = () => (
+      <output aria-label="Saved count">{useContext(Shared).count()}</output>
+    )
+    const Memory = () => {
+      const shared = useContext(Shared)
+      return <button onClick={shared.increment}>Bookmark memory</button>
+    }
+    render(() => (
+      <ModalProvider
+        contentProvider={Scope}
+        registry={{ [ModalId.newThread]: { component: Memory } }}
+      >
+        <App />
+        <EntryPoints />
+      </ModalProvider>
+    ))
+    const count = screen.getByLabelText("Saved count")
+    for (let i = 1; i <= 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Open saved memory" }))
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Bookmark memory" }))
+      flush()
+      expect(count).toHaveTextContent(String(i))
+      fireEvent.click(screen.getByRole("button", { name: "Close editor" }))
+      flush()
+      expect(
+        screen.queryByRole("button", { name: "Bookmark memory" })
+      ).not.toBeInTheDocument()
+    }
+    expect(mounts).toBe(1)
+    expect(screen.getByLabelText("Saved count")).toBe(count)
+  })
+
   it("keeps the app attached while a newly opened modal loads", async () => {
     let finish!: (value: string) => void
     const LoadingEditor = () => {

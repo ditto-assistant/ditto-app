@@ -135,7 +135,8 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: mocks.open,
 }))
 
-import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
+import { WorkflowCard } from "./WorkflowCard"
+import { WorkflowCardSchema } from "./workflowCardProtocol"
 
 const renderCard = (raw: Record<string, unknown> = {}) => {
   const card = WorkflowCardSchema.parse({

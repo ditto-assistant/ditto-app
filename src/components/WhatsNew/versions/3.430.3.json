@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find To-dos in Tools",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open To-dos from the Tools launcher",
+          "description": "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace."
+        }
+      ]
+    }
+  ]
+}

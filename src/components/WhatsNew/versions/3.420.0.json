@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open Space to-dos from the sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get to your Space's to-dos faster",
+          "description": "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent."
+        }
+      ]
+    }
+  ]
+}

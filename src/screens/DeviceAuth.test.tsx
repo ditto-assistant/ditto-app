@@ -323,6 +323,23 @@ describe("DeviceAuth", () => {
     expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
   })
 
+  it("offers the plans only when the endpoint slots are used", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    expect(screen.queryByRole("button", { name: "View plans" })).toBeNull()
+
+    cleanup()
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [endpoint({})],
+      limit: 1,
+      used: 1,
+    }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "View plans" }))
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/settings/usage")
+  })
+
   it("locks the endpoint the CLI command named and verifies with it", async () => {
     mocks.searchParams = {
       code: "ABCD-1234",

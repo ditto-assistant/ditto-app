@@ -80,8 +80,12 @@ for (const [snippet, reason] of [
     "sign the downloadable DMG with the Developer ID (DITTO-2435)",
   ],
   [
-    'join(root, "scripts/desktop/notarize-dmg.mjs")',
-    "notarize and staple the DMG after electron-builder (DITTO-2435)",
+    '"scripts/desktop/notarize-built-dmg.cjs"',
+    "notarize and staple the DMG as soon as it is built (DITTO-2435)",
+  ],
+  [
+    '"stapler",\n      "validate",\n      dmg',
+    "refuse a DMG without a stapled ticket (DITTO-2435)",
   ],
   [
     'copy("desktop/installer", installer)',
@@ -99,16 +103,50 @@ for (const [snippet, reason] of [
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
+    "config.afterSign = afterSign",
+    "run Windows Castlabs EVS VMP signing in afterSign after Authenticode signing",
+  ],
+  [
     "env: { ...env, PATH: builderPath }",
     "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
   ],
+  [
+    '{ from: "node_modules", to: "node_modules", filter: ["**/*"] }',
+    "select the staged snapshot node_modules explicitly so electron-builder does not drop @heyditto/cli and @lydell/node-pty",
+  ],
+  [
+    'config.asarUnpack = [\n  "node_modules/**",',
+    "unpack staged node_modules beside app.asar",
+  ],
 ])
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
+
+const afterPack = read("scripts/desktop/after-pack-update.cjs")
+for (const [snippet, reason] of [
+  [
+    "verifyPackagedUnpackedModules(context)",
+    "fail packaging if app.asar.unpacked is missing @heyditto/cli or @lydell/node-pty",
+  ],
+  [
+    "@heyditto/cli/dist/cli.js",
+    "verify the unpacked Ditto CLI entrypoint in afterPack",
+  ],
+  [
+    "ELECTRON_RUN_AS_NODE",
+    "smoke-run the unpacked Ditto CLI via the packaged Electron binary",
+  ],
+])
+  check(afterPack.includes(snippet), `after-pack-update.cjs must ${reason}`)
 
 const builder = parse(read("electron-builder.yml"))
 check(
   Array.isArray(builder.files) && builder.files.includes("dist-renderer/**"),
   "electron-builder.yml must package dist-renderer/** inside the signed app bundle"
+)
+check(
+  builder.electronDownload?.mirror ===
+    "https://github.com/castlabs/electron-releases/releases/download/",
+  "electron-builder.yml must download Castlabs Electron for Content Security releases for Widevine CDM support"
 )
 check(
   builder.mac?.identity === null,
@@ -204,6 +242,12 @@ check(
 check(
   workflow.concurrency?.["cancel-in-progress"] === false,
   "a new desktop dispatch must leave the running release in progress"
+)
+check(
+  workflow.jobs.build.needs === "superseded" &&
+    workflow.jobs.build.if.includes("!cancelled()") &&
+    workflow.jobs.build.if.includes("needs.superseded.outputs.by == ''"),
+  "a build may be skipped only for a newer queued release, never because the check failed"
 )
 const steps = workflow.jobs.build.steps.map((step) => step.run ?? "").join("\n")
 for (const [snippet, reason] of [

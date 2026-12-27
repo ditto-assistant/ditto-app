@@ -8,10 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  parseChatAppDiscoveryApps,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { parseChatAppDiscoveryApps } from "./chatAppConnectionsCardProtocol"
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -20,6 +18,12 @@ vi.mock(
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
@@ -250,24 +254,6 @@ it("shows connected-only panels with an empty feature map", () => {
   expect(
     screen.getByRole("group", { name: "Slack, connected" })
   ).toBeInTheDocument()
-})
-
-it("still honors a rollout flag a caller passes (setup's own)", () => {
-  setTestFlags({})
-  render(() => (
-    <ChatAppConnectionsCard
-      flag="inbox_first_setup"
-      apps={[
-        {
-          slug: "slack",
-          name: "Slack",
-          source: "ditto",
-          connectionStatus: "connected",
-        },
-      ]}
-    />
-  ))
-  expect(screen.queryByRole("group", { name: "Slack, connected" })).toBeNull()
 })
 
 it("presents the email screenshot's attention state without discarding valid apps", () => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See which Space you're chatting in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "View the active Space in chat",
+          "description": "The chat header now shows the active Space beneath its title, making it easier to see where a conversation belongs. Space names remain visible on narrow phones."
+        }
+      ]
+    }
+  ]
+}

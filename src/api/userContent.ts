@@ -7,7 +7,11 @@ import {
   fetchWithDittoHeaders,
   fetchWithDittoHeadersForUser,
 } from "@/lib/fetch"
-import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  fetchDittoAPI,
+  fetchDittoAPIOrThrow,
+  parseDittoErrorResponse,
+} from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
 import { getEffectiveFileType } from "@/lib/utils"
 
@@ -159,10 +163,7 @@ export async function uploadFile(
     }
 
     if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to upload file: HTTP ${response.status} - ${errorText}`
-      )
+      return parseDittoErrorResponse(response, await response.text())
     }
 
     const data = await response.json()

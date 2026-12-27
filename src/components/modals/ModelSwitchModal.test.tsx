@@ -113,8 +113,14 @@ vi.mock("@/lib/toast", () => ({
   toast: { error: mocks.toastError },
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
+  featuresQueryKey: (uid: string | undefined) => ["features", uid],
   useFeature: (key: string) => () => mocks.flags[key] === true,
+  useFeaturesAnswer: () => () => "current",
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
@@ -416,6 +422,33 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     vi.restoreAllMocks()
   })
 
+  it("falls back to the current Ditto Picks when the API returns none", () => {
+    const pick = (id: string, displayName: string): LLMModel => ({
+      ...model(id, displayName, 1),
+      name: id,
+      openrouterName: id,
+    })
+    mocks.promptModels = [
+      model("model-alpha", "Model Alpha", 2),
+      pick("anthropic/claude-opus-5.6", "Claude Opus 5.6"),
+      pick("google/gemini-helium", "Gemini Helium"),
+      pick("anthropic/claude-haiku-5.5", "Claude Haiku 5.5"),
+    ]
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+
+    const names = screen
+      .getAllByRole("button", { name: /^Select / })
+      .map((row) => row.getAttribute("aria-label"))
+    expect(screen.getByText("Ditto Picks")).toBeTruthy()
+    expect(names).toEqual([
+      "Select Claude Haiku 5.5",
+      "Select Gemini Helium",
+      "Select Claude Opus 5.6",
+      "Select Model Alpha",
+    ])
+    expect(screen.getAllByText("Recommended")).toHaveLength(1)
+  })
+
   it("blocks Auto and model writes in an entitled read-only company workspace", () => {
     Object.assign(mocks.graph, {
       companyID: "org",
@@ -591,6 +624,36 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         ).toBeNull()
         expect(requestSettings).not.toHaveBeenCalled()
       } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("offers no action during setup while the holdout's arm is unknown (DITTO-2989)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      mocks.flags.inbox_first_setup = true
+      mocks.flags.inbox_first_setup_holdout = true
+      mocks.keysInSetup = true
+      try {
+        render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+      } finally {
+        mocks.flags.inbox_first_setup_holdout = false
         setSettingsHeld(false)
       }
     })

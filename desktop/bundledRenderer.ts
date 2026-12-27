@@ -51,6 +51,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
   ".webm": "video/webm",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".webp": "image/webp",
+  ".safetensors": "application/octet-stream",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".xml": "application/xml; charset=utf-8",

@@ -14,7 +14,8 @@ import {
 import { clearGenUIAnswers } from "@/lib/genUIAnswers"
 import { clearGenUIDraft } from "@/lib/genUIDrafts"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
-import { ToolApprovalCard, type ToolApprovalProposal } from "./ToolApprovalCard"
+import { ToolApprovalCard } from "./ToolApprovalCard"
+import { type ToolApprovalProposal } from "./toolApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),

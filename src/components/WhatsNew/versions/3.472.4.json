@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep subject edits while composing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve drafts during IME composition",
+          "description": "Edits to a subject are now preserved while you compose text with an input method editor, so your in-progress text isn't replaced before you finish entering it."
+        }
+      ]
+    }
+  ]
+}

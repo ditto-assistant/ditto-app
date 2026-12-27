@@ -5,13 +5,14 @@ import {
 } from "@/components/workflows/workflowNavigation"
 import { Dynamic } from "@solidjs/web"
 import { requestWorkflowQuestion } from "@/components/workflows/workflowQuestionNavigation"
-import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import {
   type Component,
   createEffect,
   createSignal,
   createUniqueId,
   For,
+  lazy,
   Loading,
   onCleanup,
   onSettled,
@@ -35,6 +36,10 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
+import {
+  restoreFocusIfDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   canDismissNotification,
@@ -42,6 +47,7 @@ import {
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
+  hasClearableNotifications,
   isNotificationActionPending,
   isNotificationPending,
   isNotificationUnread,
@@ -54,6 +60,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  othersInGroup,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -68,9 +75,17 @@ import {
   updateApplying,
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
+import { NotificationPreview } from "./NotificationPreview"
+import { PanelDivider } from "@/components/shell/PanelDivider"
+import { notificationsDock } from "@/lib/notificationsDock"
 import {
+  clearInboxNotifications,
   dismissInboxNotification,
+  forgetOlderNotifications,
+  hasOlderNotifications,
   inboxStatus,
+  loadOlderNotifications,
+  olderNotificationsStatus,
   refreshNotificationInbox,
 } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
@@ -111,6 +126,12 @@ import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
+
+/** Its form fields are only needed by a notification that asks a question. */
+const NotificationRunQuestion = lazy(
+  () => import("@/components/workflows/NotificationRunQuestion"),
+  { export: "NotificationRunQuestion" }
+)
 
 export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
@@ -214,12 +235,38 @@ const WorkflowQuestionActions: Component<{
       </Show>
       <div id={formId} class="w-full min-w-0" hidden={!expanded()}>
         <Show when={!props.compact || disclosure() !== "initial"}>
-          <NotificationRunQuestion
-            recipeId={question.recipeId}
-            runId={question.runId}
-            stepRunId={question.stepRunId}
-            onAnswered={answered}
-          />
+          <OptionalLazyBoundary
+            name="NotificationRunQuestion"
+            fallback={(retry) => (
+              <p class="text-xs text-muted-foreground" role="status">
+                {t(msg("Couldn't load this."))}{" "}
+                <button
+                  type="button"
+                  class="min-h-11 underline underline-offset-4"
+                  onClick={() => retry()}
+                >
+                  {t(msg("Retry"))}
+                </button>
+              </p>
+            )}
+          >
+            <Loading
+              fallback={
+                <div
+                  class="h-24 w-full animate-skeleton-pulse rounded-lg bg-muted/45"
+                  role="status"
+                  aria-label={t(msg("Loading…"))}
+                />
+              }
+            >
+              <NotificationRunQuestion
+                recipeId={question.recipeId}
+                runId={question.runId}
+                stepRunId={question.stepRunId}
+                onAnswered={answered}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         </Show>
       </div>
     </div>
@@ -234,6 +281,7 @@ const requestTime = new Intl.DateTimeFormat(undefined, {
 function closedWorkflowRequest(entry: Notification): boolean {
   return (
     entry.serverKind === "workflow_needs_you" &&
+    !entry.workflowFailed &&
     (entry.done === true || entry.actionable === false)
   )
 }
@@ -253,8 +301,13 @@ function historicalWorkflowName({ title, body }: Notification): string {
   )
 }
 
-const timeAgo = (timestamp: number): string => {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+const usesRelativeTime = (entry: Notification) =>
+  !!entry.groupKey ||
+  (entry.serverKind !== "workflow_needs_you" &&
+    entry.serverKind !== "workflow_run_finished")
+
+const timeAgo = (timestamp: number, now: number): string => {
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
   if (seconds < 60) return "now"
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
@@ -643,18 +696,60 @@ export const NotificationList: Component<{
 }> = (props) => {
   const t = useT()
   const rows = () => (props.needsOnly ? needsYouList() : notificationList())
+  // The closed drawer stays mounted. Share one clock across visible relative
+  // labels and catch up immediately when the drawer opens again.
+  const [now, setNow] = createSignal(Date.now())
+  createEffect(
+    () => props.active !== false && rows().some(usesRelativeTime),
+    (running) => {
+      if (!running) return
+      const tick = () => setNow(Date.now())
+      tick()
+      const timer = window.setInterval(tick, 60_000)
+      return () => window.clearInterval(timer)
+    }
+  )
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<
-    string | null
-  >(null)
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<{
+    id: string
+    revision: number
+    needsOnly: boolean
+  } | null>(null)
   // The error entry whose detail is open. One at a time, so the list stays a
   // list rather than a wall of expanded panels.
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
     null
   )
+
+  // Dismissing a focused row removes its button. Keep the keyboard in this
+  // list without landing on another dismiss action or stealing a later focus.
+  const restoreAfterDismiss = (button: HTMLButtonElement, revision: number) => {
+    if (document.activeElement !== button) return
+    const row = button.closest("li")
+    const panel = button.closest<HTMLElement>(
+      '[role="dialog"], [role="tabpanel"]'
+    )
+    const next =
+      row?.nextElementSibling?.querySelector<HTMLElement>(".notification-row")
+    const previous =
+      row?.previousElementSibling?.querySelector<HTMLElement>(
+        ".notification-row"
+      )
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        revision !== getNotificationScopeRevision() ||
+        props.active === false ||
+        props.needsOnly ||
+        panel?.closest("[inert]")
+      )
+        return
+      return next?.isConnected ? next : previous?.isConnected ? previous : panel
+    })
+  }
 
   const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -689,12 +784,37 @@ export const NotificationList: Component<{
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingWorkspaceEntry(entry.id)
+      setPendingWorkspaceEntry({
+        id: entry.id,
+        revision: getNotificationScopeRevision(),
+        needsOnly: !!props.needsOnly,
+      })
       return
     }
     // A stale workspace should leave a workflow's inline answer available.
     // Close the drawer only once we know its chat can be opened.
     if (!entry.thread) toggleNotificationsPopover(false)
+    // A reconnect notice is read once Settings opens: staying in an unsaved
+    // editor must leave it there to try again.
+    if (
+      entry.href &&
+      !entry.thread &&
+      !entry.taskTarget &&
+      !entry.fileSuggestionTarget &&
+      openMCPReconnect(
+        entry.href,
+        {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        },
+        () => markNotificationSeen(entry.id)
+      )
+    )
+      return
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
     markNotificationSeen(entry.id)
@@ -837,17 +957,6 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      if (
-        openMCPReconnect(entry.href, {
-          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
-          onOpenFailed: () => {
-            toast.error(
-              t(msg("Couldn't open your browser or sign-in window. Try again."))
-            )
-          },
-        })
-      )
-        return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&
@@ -892,17 +1001,25 @@ export const NotificationList: Component<{
     }
   )
 
-  // Gated on `active` too, so a close that lands in the same flush as the
-  // directory settling cannot activate the row behind a closed drawer.
+  // All and Needs you share this list. Cancel as soon as the selected row
+  // leaves its tab or group, even if the directory settles in the same flush.
   createEffect(
-    () =>
-      props.active === false || workspaceDirectory.isPending()
-        ? null
-        : pendingWorkspaceEntry(),
-    (id) => {
-      if (!id) return
+    () => {
+      const pending = pendingWorkspaceEntry()
+      if (!pending) return
+      const current = rows().find((row) => row.id === pending.id)
+      if (
+        !current ||
+        props.active === false ||
+        !!props.needsOnly !== pending.needsOnly ||
+        getNotificationScopeRevision() !== pending.revision
+      )
+        return null
+      if (!workspaceDirectory.isPending()) return current
+    },
+    (current) => {
+      if (current === undefined) return
       setPendingWorkspaceEntry(null)
-      const current = getNotification(id)
       if (current) activate(current)
     }
   )
@@ -955,6 +1072,7 @@ export const NotificationList: Component<{
           {(entry) => {
             const revision = getNotificationScopeRevision()
             const detailId = createUniqueId()
+            const previewId = createUniqueId()
             const expanded = () =>
               !!entry().error && expandedErrorId() === entry().id
             return (
@@ -987,12 +1105,16 @@ export const NotificationList: Component<{
                     entry().error ? (expanded() ? "true" : "false") : undefined
                   }
                   aria-controls={expanded() ? detailId : undefined}
-                  onClick={() =>
-                    entry().action === "apply_update" ||
-                    entry().kind === "tool_approval"
-                      ? markNotificationSeen(entry().id)
-                      : activate(entry())
-                  }
+                  onClick={() => {
+                    if (revision !== getNotificationScopeRevision()) return
+                    setPendingWorkspaceEntry(null)
+                    if (
+                      entry().action === "apply_update" ||
+                      entry().kind === "tool_approval"
+                    )
+                      markNotificationSeen(entry().id)
+                    else activate(entry())
+                  }}
                 >
                   <span class="notification-icon" aria-hidden="true">
                     <Dynamic
@@ -1012,11 +1134,16 @@ export const NotificationList: Component<{
                           entry().title)}
                     </strong>
                     <Show when={!expanded()}>
-                      <span>
-                        {closedWorkflowRequest(entry())
-                          ? historicalWorkflowName(entry())
-                          : (getNotificationContent(entry().id)?.description ??
-                            notificationPreviewText(entry()))}
+                      <span id={previewId}>
+                        <NotificationPreview
+                          text={
+                            closedWorkflowRequest(entry())
+                              ? historicalWorkflowName(entry())
+                              : (getNotificationContent(entry().id)
+                                  ?.description ??
+                                notificationPreviewText(entry()))
+                          }
+                        />
                       </span>
                     </Show>
                   </span>
@@ -1026,18 +1153,30 @@ export const NotificationList: Component<{
                         {t(msg("Needs you"))}
                       </span>
                     </Show>
-                    <Show when={entry().done || entry().actionable === false}>
+                    <Show
+                      when={
+                        entry().done ||
+                        (entry().actionable === false &&
+                          !entry().workflowFailed)
+                      }
+                    >
                       <span>{t(msg("No action needed"))}</span>
+                    </Show>
+                    <Show when={othersInGroup(entry().id) > 0}>
+                      <span>
+                        {t(msg("{{count}} more"), {
+                          count: othersInGroup(entry().id),
+                        })}
+                      </span>
                     </Show>
                     <time
                       class="notification-time"
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {entry().serverKind === "workflow_needs_you" ||
-                      entry().serverKind === "workflow_run_finished"
-                        ? requestTime.format(entry().timestamp)
-                        : timeAgo(entry().timestamp)}
+                      {usesRelativeTime(entry())
+                        ? timeAgo(entry().timestamp, now())
+                        : requestTime.format(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
@@ -1124,8 +1263,10 @@ export const NotificationList: Component<{
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
                     aria-label={`Dismiss: ${entry().title}`}
-                    onClick={() => {
+                    aria-describedby={expanded() ? undefined : previewId}
+                    onClick={(event) => {
                       if (revision !== getNotificationScopeRevision()) return
+                      restoreAfterDismiss(event.currentTarget, revision)
                       if (entry().serverId) props.onDismiss?.(entry())
                       else removeNotification(entry().id)
                     }}
@@ -1163,12 +1304,6 @@ function notificationsTrigger(): HTMLElement | null {
   )
 }
 
-/** Focus fell out of the page: nothing, the body, or a now-inert drawer. */
-function focusWasDropped(): boolean {
-  const active = document.activeElement
-  return !active || active === document.body || !!active.closest("[inert]")
-}
-
 // "View all" closes the drawer (making its button inert) and opens the full
 // notifications view, which may mount a beat later behind a Loading boundary.
 // Hand keyboard focus to the view's selected tab once it exists (DITTO-4020).
@@ -1185,7 +1320,7 @@ function focusPendingSurface(): void {
   )
   if (!tab) return
   surfaceFocusPending = false
-  if (focusWasDropped()) tab.focus({ preventScroll: true })
+  restoreFocusIfDropped(tab, { preventScroll: true })
 }
 function requestSurfaceFocus(): void {
   surfaceFocusPending = true
@@ -1193,15 +1328,21 @@ function requestSurfaceFocus(): void {
 }
 
 /**
- * Notifications expand from the shell header, sharing its card and theme.
+ * On desktop, notifications open as the same docked column as Chat details.
+ * Elsewhere they expand from the shell header, sharing its card and theme.
  * "View all" opens the full-screen notification surface.
  */
 export const NotificationsPopover: Component<{
   /** Another top drawer (a dialog) owns the slot: stay closed under it. */
   suppressed?: boolean
 }> = (props) => {
+  const t = useT()
   let panelRef: HTMLElement | undefined
+  let viewAllRef: HTMLButtonElement | undefined
   let focusRevision = 0
+  // The docked panel leaves a notch for the header's own actions, as wide as
+  // they are: the bell alone, or with Live beside it.
+  const [barActionsWidth, setBarActionsWidth] = createSignal<number>()
   const active = () => notificationsPopoverOpen() && !props.suppressed
   // The drawer frame is chrome; its body reads query-backed notification
   // state. Mounting the body in the bell's own flush entangled the click with
@@ -1224,6 +1365,18 @@ export const NotificationsPopover: Component<{
   // it, so keyboard users return to the control that opened the drawer.
   createEffect(active, (open) => {
     if (!open) return
+    // They can change while the panel stays open beside the chat.
+    const barActions = document.querySelector<HTMLElement>(
+      ".shell-header > .header-actions"
+    )
+    const measureBarActions = () =>
+      setBarActionsWidth(barActions?.offsetWidth || undefined)
+    measureBarActions()
+    const barActionsResize =
+      barActions && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measureBarActions)
+        : undefined
+    if (barActions) barActionsResize?.observe(barActions)
     const revision = focusRevision
     queueMicrotask(() => {
       if (revision === focusRevision && active())
@@ -1235,7 +1388,12 @@ export const NotificationsPopover: Component<{
     // first, and on /chat the composer editor consumes Escape (ProseMirror
     // prevents default), so the drawer never closed (DITTO-4089).
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented
+      )
         return
       // A modal above the drawer owns Escape (it closes first).
       if (hasActiveModalRoot()) return
@@ -1244,6 +1402,8 @@ export const NotificationsPopover: Component<{
       closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
+      // Beside the page it stays until closed, as Chat details does.
+      if (notificationsDock()?.besidePage) return
       const target = event.target as Node
       if (
         panelRef?.contains(target) ||
@@ -1264,6 +1424,7 @@ export const NotificationsPopover: Component<{
     document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
+      barActionsResize?.disconnect()
       document.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
@@ -1277,12 +1438,31 @@ export const NotificationsPopover: Component<{
       id="header-notifications-drawer"
       class="notifications-popover header-notifications-drawer top-drawer-history"
       data-active={active() ? "true" : "false"}
+      data-docked={notificationsDock() ? "true" : undefined}
+      data-resized={notificationsDock()?.width ? "true" : undefined}
+      style={{
+        "--details-size": notificationsDock()?.width
+          ? `${notificationsDock()?.width}px`
+          : undefined,
+        "--bar-actions-width": barActionsWidth()
+          ? `${barActionsWidth()}px`
+          : undefined,
+      }}
       inert={!active()}
       aria-hidden={active() ? undefined : "true"}
       role="dialog"
       tabindex={-1}
       aria-label="Notifications"
     >
+      <Show when={notificationsDock()}>
+        {(dock) => (
+          <PanelDivider
+            label={t(msg("Resize notifications"))}
+            available={dock().available}
+            resize={(width) => dock().resize(width)}
+          />
+        )}
+      </Show>
       <header class="notifications-header">
         <h2>Notifications</h2>
         <button
@@ -1298,7 +1478,12 @@ export const NotificationsPopover: Component<{
             <button
               type="button"
               class="notifications-view-all"
-              onClick={() => markAllNotificationsSeen()}
+              onClick={(event) => {
+                // Marking everything read removes this button.
+                if (document.activeElement === event.currentTarget)
+                  viewAllRef?.focus({ preventScroll: true })
+                markAllNotificationsSeen()
+              }}
             >
               Mark all read
             </button>
@@ -1306,6 +1491,9 @@ export const NotificationsPopover: Component<{
           <button
             type="button"
             class="notifications-view-all"
+            ref={(button) => {
+              viewAllRef = button
+            }}
             onClick={() => {
               toggleNotificationsPopover(false)
               showCards()
@@ -1329,8 +1517,70 @@ export const NotificationsPopover: Component<{
             onDismiss={dismissInboxNotification}
           />
         </Loading>
+        <Show when={hasClearableNotifications()}>
+          <footer class="notifications-footer">
+            <ClearAllButton focusAfter={() => panelRef ?? null} />
+          </footer>
+        </Show>
       </Show>
     </section>
+  )
+}
+
+/** Clearing removes this button, so keyboard focus moves to the list. */
+const ClearAllButton: Component<{ focusAfter: () => HTMLElement | null }> = (
+  props
+) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      class="notifications-view-all"
+      onClick={() => {
+        clearInboxNotifications(t)
+        scheduleRestoreFocusIfDropped(props.focusAfter, {
+          preventScroll: true,
+        })
+      }}
+    >
+      {t(msg("Clear all"))}
+    </button>
+  )
+}
+
+/** The end of the full list: the next page of older notifications. */
+const OlderNotifications: Component = () => {
+  const t = useT()
+  const loading = () => olderNotificationsStatus() === "loading"
+  const loadOlder = async () => {
+    await loadOlderNotifications()
+    // The last page removes this button. Keep keyboard focus in the list.
+    scheduleRestoreFocusIfDropped(
+      () => document.getElementById("notifications-panel"),
+      { preventScroll: true }
+    )
+  }
+  return (
+    <Show when={hasOlderNotifications()}>
+      <div class="notifications-loading">
+        <Show when={olderNotificationsStatus() === "error"}>
+          <p role="status">{t(msg("Couldn't load older notifications."))}</p>
+        </Show>
+        <button
+          type="button"
+          class="notification-action"
+          aria-disabled={loading() ? "true" : undefined}
+          aria-busy={loading() ? "true" : "false"}
+          onClick={() => void loadOlder()}
+        >
+          {loading()
+            ? t(msg("Loading notifications…"))
+            : olderNotificationsStatus() === "error"
+              ? t(msg("Try again"))
+              : t(msg("Load older"))}
+        </button>
+      </div>
+    </Show>
   )
 }
 
@@ -1348,15 +1598,15 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   // later, unrelated mount of this view cannot take focus for it.
   onCleanup(() => {
     if (untrack(cardSurfaceView) !== "cards") surfaceFocusPending = false
+    forgetOlderNotifications()
   })
   // Done unmounts this view and its button, so focus would fall to the body.
   // Return it to the bell that opens notifications.
   const done = () => {
     surfaceFocusPending = false
     props.onDone?.()
-    requestAnimationFrame(() => {
-      if (focusWasDropped())
-        notificationsTrigger()?.focus({ preventScroll: true })
+    scheduleRestoreFocusIfDropped(() => notificationsTrigger(), {
+      preventScroll: true,
     })
   }
   return (
@@ -1426,14 +1676,32 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             count: needsYouList().length,
           })}
         </span>
-        <button
-          type="button"
-          class="notifications-view-all"
-          disabled={!unreadNotificationCount()}
-          onClick={() => markAllNotificationsSeen()}
-        >
-          {t(msg("Mark all read"))}
-        </button>
+        <div class="notifications-header-actions">
+          <button
+            type="button"
+            class="notifications-view-all"
+            disabled={!unreadNotificationCount()}
+            onClick={(event) => {
+              // Move focus within this toolbar before the button disables.
+              const button = event.currentTarget
+              if (document.activeElement === button)
+                button
+                  .closest(".notifications-toolbar")
+                  ?.querySelector<HTMLElement>(
+                    '[role="tab"][aria-selected="true"]'
+                  )
+                  ?.focus({ preventScroll: true })
+              markAllNotificationsSeen()
+            }}
+          >
+            {t(msg("Mark all read"))}
+          </button>
+          <Show when={tab() === "all" && hasClearableNotifications()}>
+            <ClearAllButton
+              focusAfter={() => document.getElementById("notifications-panel")}
+            />
+          </Show>
+        </div>
       </div>
       <div
         id="notifications-panel"
@@ -1452,6 +1720,9 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
           }
           onDismiss={dismissInboxNotification}
         />
+        <Show when={tab() === "all"}>
+          <OlderNotifications />
+        </Show>
       </div>
     </section>
   )

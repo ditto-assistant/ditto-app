@@ -32,6 +32,7 @@ vi.mock("@/hooks/useNativeApps", () => ({
   useNativeApps: () => ({ isPending: false, data: undefined }),
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  markComposioAuthorizationReturned: vi.fn(),
   releaseComposioAuthorization: vi.fn(),
 }))
 vi.mock("@/hooks/useGitHub", () => ({

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Verify your email when you sign up",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a clear path to verify your account",
+          "description": "Sign-up verification emails now use Ditto’s branding. If email delivery fails, you can recover your sign-up or resend the verification message, with clearer guidance on when to try again."
+        }
+      ]
+    }
+  ]
+}

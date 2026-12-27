@@ -257,3 +257,11 @@ export function nextOrderedMarkerText(marker: string): string {
   )
   return `${next.length <= 9 ? next : numberText}${delimiter}`
 }
+
+/** Fast check for whether markdown text contains block structures that benefit from an expanded composer card. */
+export function hasBlockMarkdownSyntax(text: string): boolean {
+  if (!text) return false
+  return /(?:^|\n)[ \t]*(?:[-*+] |\d+[.)] |#{1,6} |> |```|~~~|---|___|\*\*\*)/.test(
+    text
+  )
+}

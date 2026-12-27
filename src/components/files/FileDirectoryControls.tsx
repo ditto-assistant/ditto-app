@@ -13,11 +13,11 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   FILE_SORT_OPTIONS,
   FILE_SOURCE_FILTERS,
-  type FileSort,
 } from "@/components/files/filesState"
 import { LIBRARY_TYPE_FILTERS } from "@/components/files/libraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
@@ -180,8 +180,34 @@ export function FileFilterMenu(props: {
       directory.sourceFilter() === source ? "all" : source
     )
   }
-  const selectSort = (sort: FileSort): void => {
-    directory.selectSort(sort)
+  const handleSortKeyDown = (
+    event: KeyboardEvent & { currentTarget: HTMLButtonElement },
+    index: number
+  ): void => {
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    const count = FILE_SORT_OPTIONS.length
+    let next: number
+    if (event.key === "ArrowDown" || event.key === "ArrowRight")
+      next = (index + 1) % count
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
+      next = (index + count - 1) % count
+    else if (event.key === "Home") next = 0
+    else if (event.key === "End") next = count - 1
+    else return
+
+    event.preventDefault()
+    directory.selectSort(FILE_SORT_OPTIONS[next].id)
+    event.currentTarget.parentElement
+      ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+      [next]?.focus()
   }
 
   return (
@@ -370,7 +396,7 @@ export function FileFilterMenu(props: {
               aria-label={t(msg("Sort files"))}
             >
               <For each={FILE_SORT_OPTIONS}>
-                {(option) => (
+                {(option, index) => (
                   <button
                     type="button"
                     role="radio"
@@ -380,7 +406,9 @@ export function FileFilterMenu(props: {
                     aria-checked={
                       directory.sort() === option.id ? "true" : "false"
                     }
-                    onClick={() => selectSort(option.id)}
+                    tabindex={directory.sort() === option.id ? 0 : -1}
+                    onKeyDown={(event) => handleSortKeyDown(event, index())}
+                    onClick={() => directory.selectSort(option.id)}
                   >
                     <span>{option.label}</span>
                     <BrandIcon name="check" />
@@ -412,7 +440,10 @@ export function FileStarIcon(props: { filled?: boolean }) {
   )
 }
 
-export function FileLibraryToolbar() {
+export function FileLibraryToolbar(props: {
+  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  searchField?: () => HTMLInputElement | undefined
+}) {
   const directory = useFilesDirectory()
   const sortLabel = () =>
     FILE_SORT_OPTIONS.find((item) => item.id === directory.sort())?.label ??
@@ -525,7 +556,10 @@ export function FileLibraryToolbar() {
           <button
             type="button"
             class="file-toolbar-clear"
-            onClick={directory.clearFilters}
+            onClick={(event) => {
+              moveFocusFromPressed(event, { field: props.searchField?.() })
+              directory.clearFilters()
+            }}
           >
             Clear filters
           </button>

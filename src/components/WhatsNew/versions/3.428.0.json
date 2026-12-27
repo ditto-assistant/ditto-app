@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose Google services during setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Customize your Google connection",
+          "description": "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup."
+        }
+      ]
+    }
+  ]
+}

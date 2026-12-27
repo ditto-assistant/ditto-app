@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto")
 const { ENV_KEY_MAP } = require("./local-env.cjs")
 const { startProvider } = require("./code-providers.cjs")
+const { detectCliProxy, LAUNCH_TIMEOUT_MS } = require("./cliproxy.cjs")
 const { cancelLocalTask } = require("./local-task.cjs")
 
 const MAX_PROMPT_CHARS = 32_000
@@ -380,6 +381,7 @@ class LocalChatController {
     env = process.env,
     fetchImpl = fetch,
     startCliProvider = startProvider,
+    detectProxy = detectCliProxy,
     gammaTransport = null,
   } = {}) {
     this.gammaTransport = gammaTransport
@@ -387,6 +389,7 @@ class LocalChatController {
     this.env = env
     this.fetchImpl = fetchImpl
     this.startCliProvider = startCliProvider
+    this.detectProxy = detectProxy
     this.active = new Map()
   }
 
@@ -549,6 +552,26 @@ class LocalChatController {
           ? `Relevant local memories:\n${memoryLines.join("\n")}\n\nUser: ${prompt.trim()}`
           : prompt.trim()
         const resumeKey = `local-chat-resume:${sid}:${provider}`
+        const cliProxy = await this.detectProxy({
+          timeoutMs: LAUNCH_TIMEOUT_MS,
+        }).catch(() => null)
+        if (record.cancelled) {
+          this.emit({
+            scope: "local-chat",
+            accountKey: acct,
+            type: "cancelled",
+            runId,
+            sessionId: sid,
+          })
+          return {
+            runId,
+            sessionId: sid,
+            userMessage: userMsg,
+            assistantMessage: null,
+            recalledCount: memoryLines.length,
+            cancelled: true,
+          }
+        }
         const run = this.startCliProvider(
           provider,
           promptWithMemories,
@@ -559,6 +582,7 @@ class LocalChatController {
             sessionId: sid,
             resumeCursor: store.getSetting(resumeKey, null),
             onResumeCursor: (cursor) => store.setSetting(resumeKey, cursor),
+            ...(cliProxy?.state === "ready" ? { cliProxy } : {}),
           }
         )
         cliChild = run.child

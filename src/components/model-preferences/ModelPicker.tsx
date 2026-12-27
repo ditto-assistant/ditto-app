@@ -40,6 +40,7 @@ const ModelPickRow: Component<{
 }> = (props) => (
   <button
     type="button"
+    aria-pressed={props.selected ? "true" : "false"}
     onClick={props.onSelect}
     class={cn(
       "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
@@ -236,6 +237,11 @@ export const ModelPicker: Component<{
         <Input
           value={search()}
           onInput={(e) => setSearch(e.currentTarget.value)}
+          onKeyDown={(event) => {
+            // Searching must not submit the surrounding editor.
+            if (event.key === "Enter" && !event.isComposing)
+              event.preventDefault()
+          }}
           placeholder={t(msg("Search models…"))}
           aria-label={t(msg("Search models"))}
           class="pl-9"
@@ -267,6 +273,11 @@ export const ModelPicker: Component<{
               No TEE models match right now. Leave on Auto to route
               confidentially to TEE inference.
             </T>
+          </p>
+        </Match>
+        <Match when={search().trim().length > 0 && visible().length === 0}>
+          <p class="px-1 py-3 text-xs text-muted-foreground" role="status">
+            <T>No matching models.</T>
           </p>
         </Match>
         <Match when={true}>

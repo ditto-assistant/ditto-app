@@ -1,3 +1,4 @@
+import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { deep, snapshot } from "solid-js"
 import { queryData } from "@/lib/queryData"
 import {
@@ -25,6 +26,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   onCleanup,
   Show,
 } from "solid-js"
@@ -107,7 +110,15 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
+import { useBittensorDiscordConnections } from "@/hooks/useBittensorDiscord"
+import { Radio } from "lucide-solid"
 import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
+
+const LazyBittensorDiscordDialog = lazy(() =>
+  import("./BittensorDiscordDialog").then((m) => ({
+    default: m.BittensorDiscordDialog,
+  }))
+)
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_APP_PAGE_URLS } from "@/api/features"
@@ -147,6 +158,19 @@ import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
 import type { JSX } from "@solidjs/web"
 
+// Components, not elements: the connector list is rebuilt each time a status
+// check settles, and an element in it would be a new icon in every row.
+const BittensorDiscordIcon = () => (
+  <AppRowIcon icon={<Radio class="h-4 w-4 text-cyan-500" />} />
+)
+const GoogleWorkspaceIcon = () => <AppRowIcon icon={<GoogleWorkspaceGlyph />} />
+const YouTubeIcon = () => <AppRowIcon icon={<YouTubeGlyph />} />
+const PlaidLocalIcon = () => <AppRowIcon icon={<Lock class="h-4 w-4" />} />
+const XIcon = () => <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />
+const InstagramIcon = () => (
+  <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />
+)
+
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
@@ -154,6 +178,49 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
+  const bittensorDiscordQuery = useBittensorDiscordConnections()
+  const bittensorDiscordData = useRetainedQueryData(bittensorDiscordQuery)
+  const bittensorDiscordConnections = createMemo(
+    () => bittensorDiscordData()?.connections ?? []
+  )
+  const bittensorDiscordActiveCount = createMemo(
+    () =>
+      bittensorDiscordConnections().filter((c) => c.status === "active").length
+  )
+  const bittensorDiscordStatus = (): SettingsAppStatus => {
+    if (bittensorDiscordQuery.isError) return "attention"
+    if (bittensorDiscordConnections().some((c) => Boolean(c.lastError)))
+      return "attention"
+    return bittensorDiscordActiveCount() > 0 ? "connected" : "available"
+  }
+  const bittensorDiscordSummary = (): string => {
+    if (bittensorDiscordQuery.isError)
+      return t(msg("Ditto couldn't check this connection. Open to retry."))
+    const active = bittensorDiscordConnections().filter(
+      (c) => c.status === "active"
+    )
+    if (active.length > 0) {
+      const labels = active.map((c) => `SN${c.netuid}`).join(", ")
+      return t(msg("Live on {{subnets}} · Signed gateway webhooks"), {
+        subnets: labels,
+      })
+    }
+    const pending = bittensorDiscordConnections().filter(
+      (c) => c.status === "pending_challenge"
+    )
+    if (pending.length > 0) {
+      return t(msg("Finish Finney remark verification for SN{{netuid}}."), {
+        netuid: String(pending[0].netuid),
+      })
+    }
+    return t(
+      msg(
+        "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway."
+      )
+    )
+  }
+  const youtube = useGoogleOAuth("youtube")
+  const publishYouTube = useGoogleOAuth("youtube-publish")
 
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
@@ -230,6 +297,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
+  const youtubeAccounts = createMemo(() =>
+    googleAccounts().filter((a) => a.youtubeAnalytics)
+  )
+  const youtubeStatus = (): "attention" | "connected" | "available" =>
+    googleStatus.isError
+      ? "attention"
+      : youtubeAccounts().length
+        ? "connected"
+        : "available"
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
   const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
@@ -419,6 +495,26 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       setObsidianLoading(false)
     }
   })
+  // The Google service whose account manager is open from the bundle dialog.
+  const [reviewedGoogleSlug, setReviewedGoogleSlug] = createSignal("")
+  const reviewedGoogleApp = createMemo(() =>
+    workspace.summary().apps.find((app) => app.slug === reviewedGoogleSlug())
+  )
+  const reviewGoogleService = (slug: string) => {
+    if (appPageUrlsEnabled()) {
+      // The catalog opens the manager from the service's own route.
+      syncedRouteWhileEnabled = true
+      setOpenAppIdRaw(null)
+      setReviewedGoogleSlug("")
+      setAppDetailRouteState({
+        appId: canonicalAppDetailSlug(slug),
+        connectionId: null,
+      })
+      return
+    }
+    setOpenAppId(null)
+    setReviewedGoogleSlug(slug)
+  }
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
     return isGoogleWorkspaceConnected(workspace.summary())
@@ -434,7 +530,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // After a Google app connects through the catalog, offer to retire the
   // legacy Workspace connection so the two do not expose duplicate tools.
   const recommendLegacyGoogleDisconnect = () => {
-    const accounts = googleAccounts()
+    const accounts = googleAccounts().filter((a) => !a.youtubeAnalytics)
     if (accounts.length === 0) return
 
     showConfirmationDialog({
@@ -588,6 +684,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       },
     }))
     // Unknown initial status is not evidence of a disconnected account.
+    apps.push({
+      slug: BITTENSOR_DISCORD_APP_ID,
+      recommendationSlugs: ["bittensor-discord", "bittensor"],
+      name: "Bittensor Subnet Discord",
+      description: bittensorDiscordSummary(),
+      categories: ["Communication", "Developer tools"],
+      icon: BittensorDiscordIcon,
+      connected: bittensorDiscordActiveCount() > 0,
+      status: bittensorDiscordStatus(),
+      onManage: () => setOpenAppId(BITTENSOR_DISCORD_APP_ID),
+    })
     if (githubStatusData() !== undefined)
       apps.push({
         slug: GITHUB_APP_ID,
@@ -607,11 +714,26 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name: t(msg("Google Workspace")),
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
-        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        icon: GoogleWorkspaceIcon,
         connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
-        attentionCountedInCatalog: true,
+        groupsServices: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
+      })
+    if (googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0)
+      apps.push({
+        slug: "youtube-analytics",
+        name: "YouTube Analytics",
+        description: t(
+          msg(
+            "Read YouTube reports and optionally upload, edit and schedule videos."
+          )
+        ),
+        categories: ["Social media"],
+        icon: YouTubeIcon,
+        connected: youtubeAccounts().length > 0,
+        status: youtubeStatus(),
+        onManage: () => setOpenAppId("youtube-analytics"),
       })
     // Keep legacy account management reachable while its status is unavailable.
     if (googleAccounts().length > 0 || googleStatus.isError)
@@ -623,7 +745,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name: t(msg("Google Workspace (legacy)")),
         description: googleSummary(),
         categories: ["Productivity", "Communication"],
-        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        icon: GoogleWorkspaceIcon,
         connected: googleAccounts().length > 0,
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
@@ -648,7 +770,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 )
               ),
         categories: ["Productivity"],
-        icon: <ObsidianGlyph />,
+        icon: ObsidianGlyph,
         connected: conns.length > 0,
         status: hasError
           ? "attention"
@@ -689,7 +811,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                   )
                 ),
         categories: ["Finance"],
-        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        icon: PlaidLocalIcon,
         connected: Boolean(plaid?.connected) || orphanTeardown,
         status:
           orphanTeardown || loadFailed || plaid?.lastSyncErrorCode
@@ -723,7 +845,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                 )
               ),
         categories: ["Communication"],
-        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        icon: XIcon,
         connected: Boolean(xState?.connected),
         status: xState?.connected ? "connected" : "available",
         onManage: () => setOpenAppId(X_LOCAL_APP_ID),
@@ -759,7 +881,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
                   )
                 ),
         categories: ["Communication"],
-        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        icon: InstagramIcon,
         connected: Boolean(igState?.connected),
         status:
           pausedScheduled || loadFailed
@@ -784,6 +906,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       chatApps: chat.apps(),
       githubReady: githubStatusData() !== undefined || githubStatus.isError,
       workspacePending: workspace.isPending(),
+      youtubeReady:
+        !!googleStatusData()?.youtubeAvailable ||
+        youtubeAccounts().length > 0 ||
+        googleStatus.isError,
       googleReady: googleAccounts().length > 0 || googleStatus.isError,
       googleSettled:
         !googleStatus.isPending && googleStatusData() !== undefined,
@@ -800,6 +926,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       githubReady,
       workspacePending,
       googleReady,
+      youtubeReady,
       googleSettled,
       obsidianOn,
       plaidAvailable,
@@ -827,8 +954,20 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         if (githubReady) setOpenAppIdRaw(GITHUB_APP_ID)
         return
       }
+      if (builtIn === BITTENSOR_DISCORD_APP_ID) {
+        setOpenAppIdRaw(BITTENSOR_DISCORD_APP_ID)
+        return
+      }
       if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
         if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        return
+      }
+      if (builtIn === "youtube-analytics") {
+        if (youtubeReady) setOpenAppIdRaw(builtIn)
+        else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
         return
       }
       if (builtIn === GOOGLE_APP_ID) {
@@ -925,6 +1064,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         nativeApps={nativeApps()}
         onManageChatApp={setOpenAppId}
         openNativeAppId={openAppId() ?? undefined}
+        manageApp={reviewedGoogleApp()}
+        onCloseManageApp={() => setReviewedGoogleSlug("")}
         onCloseNativeApp={() => setOpenAppId(null)}
         routeAppId={
           appPageUrlsEnabled()
@@ -1049,6 +1190,17 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }}
       />
 
+      <Show when={openAppId() === BITTENSOR_DISCORD_APP_ID}>
+        <Loading fallback={null}>
+          <LazyBittensorDiscordDialog
+            open={openAppId() === BITTENSOR_DISCORD_APP_ID}
+            onOpenChange={(open) => {
+              if (!open) setOpenAppId(null)
+            }}
+          />
+        </Loading>
+      </Show>
+
       <SettingsAppDialog
         open={openAppId() === GITHUB_APP_ID}
         onOpenChange={(open) => {
@@ -1086,6 +1238,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             ? recommendLegacyGoogleDisconnect
             : undefined
         }
+        onReview={reviewGoogleService}
       />
 
       <Show when={obsidianEnabled()}>
@@ -1231,6 +1384,75 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       </Show>
 
       <SettingsAppDialog
+        open={openAppId() === "youtube-analytics"}
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        icon={<AppRowIcon icon={<YouTubeGlyph />} />}
+        name="YouTube Analytics"
+        description={
+          <T>
+            Connect for read-only channel reports or add publishing access.
+            Uploads start private. Ditto asks for approval before each change.
+          </T>
+        }
+        status={youtubeStatus()}
+      >
+        <Show when={googleStatus.isError}>
+          <p role="alert">
+            <T>Couldn’t check your YouTube connection.</T>
+          </p>
+          <Button variant="outline" onClick={() => void googleStatus.refetch()}>
+            <T>Try again</T>
+          </Button>
+        </Show>
+        <For each={youtubeAccounts()} keyed={(account) => account.id}>
+          {(account) => (
+            <p>
+              <span>{account().email}</span> ·{" "}
+              {account().youtubePublishing ? (
+                <T>Analytics and publishing</T>
+              ) : (
+                <T>Read only</T>
+              )}
+            </p>
+          )}
+        </For>
+        <Show when={googleStatusData()?.youtubeAvailable}>
+          <Button
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
+            onClick={() => void youtube.connect()}
+          >
+            <T>Connect analytics</T>
+          </Button>
+          <p>
+            <T>
+              Google’s publishing permission includes deleting videos. Ditto
+              offers uploads, captions, thumbnails, edits and release controls
+              only.
+            </T>
+          </p>
+          <Button
+            variant="outline"
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
+            onClick={() => void publishYouTube.connect()}
+          >
+            <T>Connect analytics and publishing</T>
+          </Button>
+        </Show>
+        <Show when={youtubeAccounts().length > 0}>
+          <p>
+            <T>
+              Disconnecting a Google account also disconnects its other Google
+              services in Ditto.
+            </T>
+          </p>
+          <Button variant="outline" onClick={() => setOpenAppId(GOOGLE_APP_ID)}>
+            <T>Manage Google accounts</T>
+          </Button>
+        </Show>
+      </SettingsAppDialog>
+      <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
@@ -1260,6 +1482,14 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 // Reserved dialog ids for the two first-party integrations. Chat apps key off
 // their provider id, and the connector catalog never advertises these.
 const GITHUB_APP_ID = "__github"
+const BITTENSOR_DISCORD_APP_ID = "__bittensor_discord"
+const YouTubeGlyph: Component = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="1" y="4" width="22" height="16" rx="5" fill="#f03" />
+    <path d="M10 8.5v7l6-3.5z" fill="white" />
+  </svg>
+)
+
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"
@@ -1894,10 +2124,11 @@ const SlackInstallRow: Component<{
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
     setDraft(next)
-    updateInstall.mutate({
-      installId: props.install.id,
-      patch: { settings: next },
-    })
+    void updateInstall
+      .mutate({ installId: props.install.id, patch: { settings: next } })
+      // A refused change was not stored. Left in the draft, it would be sent
+      // again with every later edit and refuse those too. The hook shows why.
+      .catch(() => setDraft(snapshot(props.install.settings ?? {})))
   }
 
   const memorySavesEnabled = createMemo(

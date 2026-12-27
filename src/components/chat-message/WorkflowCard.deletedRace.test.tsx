@@ -23,9 +23,10 @@ import { DittoHTTPError } from "@/types/errors"
 import {
   __resetSupersededProposals,
   RecipeApprovalCard,
-  RecipeApprovalProposalSchema,
 } from "./RecipeApprovalCard"
-import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
+import { RecipeApprovalProposalSchema } from "./recipeApprovalCardProtocol"
+import { WorkflowCard } from "./WorkflowCard"
+import { WorkflowCardSchema } from "./workflowCardProtocol"
 
 const api = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),

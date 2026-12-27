@@ -8,10 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  parseWorkflowRunReport,
-  WorkflowRunReportCard,
-} from "./WorkflowRunReportCard"
+import { WorkflowRunReportCard } from "./WorkflowRunReportCard"
+import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   resolveRecipeMutate: vi.fn(),

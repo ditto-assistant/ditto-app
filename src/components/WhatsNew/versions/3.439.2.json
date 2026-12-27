@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand long-chat costs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a reply used many input tokens",
+          "description": "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind."
+        }
+      ]
+    }
+  ]
+}

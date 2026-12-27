@@ -65,11 +65,11 @@ vi.mock("./cardOutcome", () => ({
   },
 }))
 
+import { LoginSecretCard } from "./LoginSecretCard"
 import {
-  LoginSecretCard,
   LoginSecretCardSchema,
   type LoginSecretCardValue,
-} from "./LoginSecretCard"
+} from "./loginSecretCardProtocol"
 
 const card = (
   overrides: Partial<Record<string, unknown>> = {}

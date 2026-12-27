@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what cloud computers cost",
+      "features": [
+        {
+          "type": "new",
+          "title": "See the hourly price before choosing",
+          "description": "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting."
+        }
+      ]
+    }
+  ]
+}

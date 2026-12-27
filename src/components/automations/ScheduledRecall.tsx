@@ -13,7 +13,7 @@ import {
   useSovereignMemoryEnabled,
 } from "@/hooks/useSovereignMemory"
 import { T } from "@/i18n"
-import { runRecall } from "@/lib/sovereign/deviceRecall"
+import { runRecall, searchDevice } from "@/lib/sovereign/deviceRecall"
 import { openFactSession } from "@/lib/sovereign/facts"
 import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
 import {
@@ -83,13 +83,13 @@ function Grant(props: { action: ProposedAction; current: () => boolean }) {
     }
     if (!live() || !(await ctx.store.loadDevice(uid)))
       throw new Error("Device unavailable")
-    const { sync } = await openFactSession(ctx, request)
-    if (live()) arm(ctx, sync)
+    const session = await openFactSession(ctx, request)
+    if (live()) arm(ctx, session)
   }
 
   function arm(
     ctx: Parameters<typeof openFactSession>[0],
-    sync: Awaited<ReturnType<typeof openFactSession>>["sync"]
+    session: Awaited<ReturnType<typeof openFactSession>>
   ) {
     const until = Date.now() + recallWindow
     const current = () => ctx.current() && Date.now() < until
@@ -98,7 +98,10 @@ function Grant(props: { action: ProposedAction; current: () => boolean }) {
       now: Date.now,
       runs: listAutomationRuns,
       detail: getAutomationRun,
-      execute: (action) => runRecall({ ...ctx, current }, action, sync),
+      execute: (action) =>
+        runRecall({ ...ctx, current }, action, (queries) =>
+          searchDevice(session, queries)
+        ),
     })
     setPhase("waiting")
     deadline = setTimeout(() => stop("expired"), recallWindow)

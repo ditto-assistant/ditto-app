@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Open settings faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load settings as you need them",
+          "description": "Settings pages now load when you open them rather than all at once, so you can get to the page you need sooner."
+        }
+      ]
+    },
+    {
+      "title": "Clearer Slack bot settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know why Ditto restored a Slack setting",
+          "description": "If Slack rejects a bot setting, Ditto explains why Slack rejected the change and restores your previous setting, so your next edit won’t include the rejected value."
+        }
+      ]
+    }
+  ]
+}

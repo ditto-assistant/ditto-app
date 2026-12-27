@@ -10,12 +10,29 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { applyPairFeedback } from "@/lib/pairFeedbackCache"
 
 export type FeedbackFlagReason =
   | "inappropriate"
   | "harmful"
   | "offensive"
   | "other"
+
+export interface ReportHandler {
+  /** Shown in the report dialog, before the person sends it. */
+  note?: string
+  /** Resolves true only once the server has stored the report. */
+  submit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
+}
+
+/** The stored form of a report. Reviewers find reports by the [FLAG] prefix. */
+export const flagComment = (
+  reason: FeedbackFlagReason,
+  details?: string
+): string => {
+  const trimmed = details?.trim()
+  return `[FLAG] Reason: ${reason}` + (trimmed ? `\nDetails: ${trimmed}` : "")
+}
 
 interface UsePairFeedbackOptions {
   pairId: string
@@ -49,7 +66,7 @@ interface UsePairFeedbackResult {
 /**
  * Hook to manage feedback for a message pair
  * Initializes from conversation data instead of fetching per-message.
- * Submit/delete mutations still call the API and invalidate conversations cache.
+ * Submit/delete mutations call the API, then update the cached conversations.
  */
 export function usePairFeedback(
   options: UsePairFeedbackOptions
@@ -77,10 +94,11 @@ export function usePairFeedback(
   // The displayed feedback type - use optimistic if pending, otherwise confirmed
   const feedbackType = () => (isPending() ? optimisticType() : confirmedType())
 
-  // Invalidate conversations cache so feedback data stays fresh
-  const invalidateConversations = () => {
-    queryClient.invalidateQueries({ queryKey: ["conversations"] })
-  }
+  // Keep the cached chat feeds on what the server just stored.
+  const cacheFeedback = (
+    uid: string,
+    feedback: { type: FeedbackType; comment?: string } | null
+  ) => applyPairFeedback(queryClient, uid, options.pairId, feedback)
 
   // Mutation to submit feedback
   const submitMutation = useMutation(() => ({
@@ -121,7 +139,8 @@ export function usePairFeedback(
     type: FeedbackType,
     comment?: string
   ): Promise<boolean> => {
-    if (!user()?.uid) {
+    const uid = user()?.uid
+    if (!uid) {
       toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
@@ -143,7 +162,7 @@ export function usePairFeedback(
       // On success, confirm the state
       setConfirmedType(type)
       setIsPending(false)
-      invalidateConversations()
+      cacheFeedback(uid, { type, comment })
       track("feedback", {
         action: "create",
         context: response.feedbackType ?? type,
@@ -165,7 +184,8 @@ export function usePairFeedback(
 
   const addComment = async (comment: string): Promise<boolean> => {
     const currentType = confirmedType()
-    if (!currentType || !user()?.uid) return false
+    const uid = user()?.uid
+    if (!currentType || !uid) return false
     const kgID = sourceKG()
     if (kgID === null) return false
 
@@ -175,7 +195,7 @@ export function usePairFeedback(
         comment,
         kgId: kgID,
       })
-      invalidateConversations()
+      cacheFeedback(uid, { type: currentType, comment })
       track("feedback", { action: "update", context: "comment" })
       return true
     } catch (error) {
@@ -189,7 +209,8 @@ export function usePairFeedback(
     reason: FeedbackFlagReason,
     details?: string
   ): Promise<boolean> => {
-    if (!user()?.uid) {
+    const uid = user()?.uid
+    if (!uid) {
       toast.error(t(msg("Please sign in to submit feedback")))
       return false
     }
@@ -197,10 +218,7 @@ export function usePairFeedback(
     if (kgID === null) return false
 
     const previousType = confirmedType()
-    const normalizedDetails = details?.trim()
-    const reportComment =
-      `[FLAG] Reason: ${reason}` +
-      (normalizedDetails ? `\nDetails: ${normalizedDetails}` : "")
+    const reportComment = flagComment(reason, details)
 
     setOptimisticType("dislike")
     setIsPending(true)
@@ -214,7 +232,7 @@ export function usePairFeedback(
       })
       setConfirmedType("dislike")
       setIsPending(false)
-      invalidateConversations()
+      cacheFeedback(uid, { type: "dislike", comment: reportComment })
       track("feedback", { action: "flag", context: reason })
       return true
     } catch (error) {
@@ -227,7 +245,8 @@ export function usePairFeedback(
   }
 
   const removeFeedback = async (): Promise<void> => {
-    if (!user()?.uid) return
+    const uid = user()?.uid
+    if (!uid) return
     const kgID = sourceKG()
     if (kgID === null) return
 
@@ -243,7 +262,7 @@ export function usePairFeedback(
       // On success, confirm the state
       setConfirmedType(null)
       setIsPending(false)
-      invalidateConversations()
+      cacheFeedback(uid, null)
       track("feedback", { action: "delete" })
     } catch (error) {
       // On error, rollback

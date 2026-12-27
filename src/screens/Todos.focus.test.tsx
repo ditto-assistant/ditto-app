@@ -1,0 +1,326 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { notifyError } from "@/lib/errors"
+import Todos from "./Todos"
+
+// The real hooks run against this board, so cards are refetched and redrawn as
+// they are in the app (DITTO-4311).
+type Row = { id: string; title: string; status: string; position: number }
+const server = vi.hoisted(() => ({
+  rows: [] as Row[],
+  fail: false,
+  // Holds writes until released, to look at the page while one is pending.
+  gate: undefined as Promise<void> | undefined,
+}))
+
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fetchDittoAPI")>()),
+  fetchDittoAPIOrThrow: async (
+    url: string,
+    schema: { parse: (value: unknown) => unknown },
+    init?: { method?: string; body?: Partial<Row> }
+  ) => {
+    const method = init?.method ?? "GET"
+    const id = /todos\/([^/?]+)/.exec(url)?.[1]
+    if (method !== "GET") {
+      await server.gate
+      if (server.fail) throw new Error("refused")
+    }
+    if (url.endsWith("/history")) return schema.parse({ events: [] })
+    if (method === "GET") return schema.parse({ items: server.rows })
+    if (method === "DELETE") {
+      server.rows = server.rows.filter((row) => row.id !== id)
+      return schema.parse({})
+    }
+    if (method === "PATCH") {
+      server.rows = server.rows.map((row) =>
+        row.id === id ? { ...row, ...init?.body } : row
+      )
+      return schema.parse(server.rows.find((row) => row.id === id))
+    }
+    const position = server.rows.length
+    const row = {
+      status: "open",
+      title: "",
+      ...init?.body,
+      id: `n${position}`,
+      position,
+    }
+    server.rows = [...server.rows, row]
+    return schema.parse(row)
+  },
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: uid() }),
+    isAuthLoading: () => false,
+  }),
+}))
+vi.mock("@solidjs/router", () => ({ useSearchParams: () => [{}, vi.fn()] }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    status: "main",
+    kgID: "",
+    alias: "main",
+  }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemoryBySourcePairID: vi.fn(),
+    isSourcePairLoading: () => false,
+  }),
+}))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isSuccess: true,
+    data: { knowledgeGraphs: [] },
+  }),
+}))
+
+const [uid, setUid] = createSignal("alice")
+const focusedName = () => document.activeElement?.getAttribute("aria-label")
+const press = (role: string, name: string) => {
+  const control = screen.getByRole(role, { name })
+  control.focus()
+  fireEvent.click(control)
+  flush()
+}
+const deleteCard = async (title: string) => {
+  press("button", `Details for ${title}`)
+  press("button", `Delete ${title}`)
+  const confirm = await screen.findByRole("button", { name: "Delete" })
+  confirm.focus()
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.queryByText(title)).toBeNull())
+}
+const type = (field: HTMLElement, value: string) => {
+  fireEvent.input(field, { target: { value } })
+  flush()
+}
+
+beforeEach(async () => {
+  setUid("alice")
+  flush()
+  server.fail = false
+  server.gate = undefined
+  server.rows = [
+    { id: "a", title: "Alpha", status: "open", position: 0 },
+    { id: "b", title: "Bravo", status: "open", position: 1 },
+    { id: "c", title: "Charlie", status: "done", position: 2 },
+  ]
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <ConfirmationDialogProvider>
+        <Todos />
+      </ConfirmationDialogProvider>
+    </QueryClientProvider>
+  ))
+  await screen.findByText("Alpha")
+})
+afterEach(cleanup)
+
+const submit = (title: string) => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  type(box, title)
+  fireEvent.submit(box.closest("form")!)
+  flush()
+  return box
+}
+const holdWrites = () => {
+  let release = () => {}
+  server.gate = new Promise((resolve) => (release = resolve))
+  return () => release()
+}
+const added = () => server.rows.slice(3).map((row) => row.title)
+
+it("takes the next to-do while the last one saves (DITTO-4462)", async () => {
+  const release = holdWrites()
+  screen.getByLabelText("New to-do").focus()
+  const box = submit("Delta")
+  expect(box.value).toBe("")
+  expect(box.readOnly).toBe(false)
+  expect(box.disabled).toBe(false)
+  // Enter again on the emptied box adds nothing.
+  fireEvent.submit(box.closest("form")!)
+  submit("Echo")
+  type(box, "Fox")
+  release()
+  await screen.findByText("Echo")
+  expect(added()).toEqual(["Delta", "Echo"])
+  expect(box.isConnected).toBe(true)
+  expect(box.value).toBe("Fox")
+  expect(document.activeElement === box).toBe(true)
+})
+
+it("puts a to-do that couldn't be added back in the box", async () => {
+  server.fail = true
+  const box = submit("Delta")
+  await waitFor(() => expect(box.value).toBe("Delta"))
+  expect(screen.queryByText("Not added")).toBeNull()
+})
+
+it("keeps a failed to-do beside the one being typed", async () => {
+  const release = holdWrites()
+  server.fail = true
+  const box = submit("Delta")
+  type(box, "Echo")
+  release()
+  const retry = await screen.findByRole("button", { name: "Try again Delta" })
+  expect(box.value).toBe("Echo")
+
+  server.fail = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(added()).toEqual(["Delta"]))
+  await waitFor(() => expect(screen.queryByText("Not added")).toBeNull())
+  expect(box.value).toBe("Echo")
+  expect(document.activeElement === box).toBe(true)
+})
+
+it("removes a failed to-do that is no longer wanted", async () => {
+  const release = holdWrites()
+  server.fail = true
+  const box = submit("Delta")
+  type(box, "Echo")
+  release()
+  await screen.findByText("Not added")
+  press("button", "Remove “Delta”")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(box.value).toBe("Echo")
+  expect(added()).toEqual([])
+})
+
+it("doesn't show one account's unsent to-dos to the next", async () => {
+  const release = holdWrites()
+  server.fail = true
+  type(submit("Delta"), "Echo")
+  release()
+  await screen.findByText("Not added")
+  setUid("bob")
+  flush()
+  await screen.findByText("Alpha")
+  expect(screen.queryByText("Not added")).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>("New to-do").value).toBe("")
+})
+
+it("moves focus from the Add button to the box", async () => {
+  type(screen.getByLabelText("New to-do"), "Delta")
+  const add = screen.getByRole("button", { name: "Add" })
+  add.focus()
+  fireEvent.submit(add.closest("form")!)
+  await screen.findByText("Delta")
+  expect(document.activeElement?.id).toBe("todo-new")
+})
+
+it("follows a card to its new column", async () => {
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as not done"))
+})
+
+it("moves to the next card, then the previous one, then any, then the heading", async () => {
+  for (const [title, next] of [
+    ["Alpha", "Mark Bravo as done"],
+    ["Bravo", "Mark Charlie as not done"],
+  ]) {
+    await deleteCard(title)
+    await waitFor(() => expect(focusedName()).toBe(next))
+  }
+  await deleteCard("Charlie")
+  await waitFor(() =>
+    expect(document.activeElement?.textContent).toBe("To-dos")
+  )
+  expect(document.activeElement?.tagName).toBe("H1")
+})
+
+it("moves to a neighbour when a card leaves the board as won't do", async () => {
+  press("button", "Details for Bravo")
+  press("button", "Mark Bravo won't do")
+  await waitFor(() => expect(focusedName()).toBe("Mark Alpha as done"))
+})
+
+it("follows a card moved back from won't do", async () => {
+  press("button", "Details for Bravo")
+  press("button", "Mark Bravo won't do")
+  await screen.findByRole("button", { name: "Won’t do (1)" })
+  press("button", "Won’t do (1)")
+  press("button", "Move Bravo back to To Do")
+  await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
+  expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
+})
+
+it("focuses the title to edit, and the edit button after saving or cancelling", async () => {
+  press("button", "Details for Alpha")
+  const edit = async () => {
+    press("button", "Edit Alpha")
+    const title = screen.getByLabelText("To-do title")
+    await waitFor(() => expect(document.activeElement === title).toBe(true))
+    return title
+  }
+  await edit()
+  press("button", "Cancel")
+  await waitFor(() => expect(focusedName()).toBe("Edit Alpha"))
+
+  type(await edit(), "Alpha two")
+  const save = screen.getByRole("button", { name: "Save changes" })
+  save.focus()
+  fireEvent.submit(save.closest("form")!)
+  await waitFor(() => expect(focusedName()).toBe("Edit Alpha two"))
+  expect(screen.getByText("Alpha two")).toBeTruthy()
+})
+
+it("opens the link field focused, and Escape or the icon closes it", () => {
+  const icon = "Add link to Alpha"
+  press("button", "Details for Alpha")
+  press("button", icon)
+  const field = screen.getByLabelText("Link URL")
+  expect(document.activeElement === field).toBe(true)
+
+  // Escape that ends an input method's composition isn't for the form.
+  fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+  fireEvent.keyDown(field, { key: "Escape", keyCode: 229 })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeTruthy()
+
+  fireEvent.keyDown(field, { key: "Escape" })
+  flush()
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
+
+  press("button", icon)
+  const reopened = screen.getByLabelText("Link URL")
+  expect(document.activeElement === reopened).toBe(true)
+  press("button", icon)
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+  expect(focusedName()).toBe(icon)
+})
+
+it("leaves focus alone when the person has moved on", async () => {
+  press("checkbox", "Mark Alpha as done")
+  const search = screen.getByLabelText("Search to-dos")
+  search.focus()
+  await screen.findByRole("checkbox", { name: "Mark Alpha as not done" })
+  expect(document.activeElement === search).toBe(true)
+})
+
+it("stays on the pressed control when the change fails", async () => {
+  server.fail = true
+  press("checkbox", "Mark Alpha as done")
+  await waitFor(() => expect(notifyError).toHaveBeenCalled())
+  expect(focusedName()).toBe("Mark Alpha as done")
+})

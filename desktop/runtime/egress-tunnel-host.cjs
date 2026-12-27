@@ -26,26 +26,28 @@ const SETTINGS_FILE = "residential-egress.json"
 const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 const SAFE_DEVICE_ID = /^[A-Za-z0-9._-]{4,64}$/
 
+// A missing file means the user never chose, so the default applies. A file that
+// cannot be read may hold an opt-out, so the tunnel stays off.
 function readSettings(file) {
   try {
     const info = fs.lstatSync(file)
     if (!info.isFile() || info.size > 64 * 1024) {
-      return { enabled: true, deviceId: "", needsSave: true }
+      return { enabled: false, deviceId: "", needsSave: true }
     }
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"))
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { enabled: true, deviceId: "", needsSave: true }
+      return { enabled: false, deviceId: "", needsSave: true }
     }
     const rawId =
       typeof parsed.deviceId === "string" ? parsed.deviceId.trim() : ""
     const validId = SAFE_DEVICE_ID.test(rawId) ? rawId : ""
     return {
-      enabled: parsed.enabled !== false,
+      enabled: parsed.enabled === undefined || parsed.enabled === true,
       deviceId: validId,
       needsSave: !validId,
     }
-  } catch {
-    return { enabled: true, deviceId: "", needsSave: true }
+  } catch (error) {
+    return { enabled: error?.code === "ENOENT", deviceId: "", needsSave: true }
   }
 }
 

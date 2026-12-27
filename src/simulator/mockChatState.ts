@@ -1,4 +1,8 @@
 import {
+  DISCORD_EVENTS_THREAD_ID,
+  simulatorDiscordEvents,
+} from "./discordEventsFixture"
+import {
   AGENT_HANDOFF_THREAD_ID,
   agentHandoffConversation,
 } from "./agentHandoffFixture"
@@ -686,6 +690,20 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T02:30:00.000Z",
   },
   {
+    // Bittensor Discord webhook batches and a watch alert, resting as Discord
+    // event rows, beside a typed turn that only quotes their header.
+    id: DISCORD_EVENTS_THREAD_ID,
+    type: "chat",
+    title: "Discord Events QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T03:00:00.000Z",
+    updatedAt: "2026-04-30T03:30:00.000Z",
+  },
+  {
     // FB-128: Main Ditto hands work to other agents with message_agent; each
     // decided handoff renders as a thread under the turn that asked for it.
     id: AGENT_HANDOFF_THREAD_ID,
@@ -1255,7 +1273,10 @@ export type SimulatorChatAgentRow = Pick<
   "id" | "kind" | "name" | "mainThreadId" | "pinned"
 > &
   Partial<
-    Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
+    Pick<
+      ChatAgent,
+      "kgId" | "metadata" | "connections" | "lastActivityAt" | "status"
+    >
   >
 
 /** Unread messages a scenario seeds per thread id (see mockChatSidebar). */
@@ -1880,6 +1901,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   ["sim-agent-activity-run", simulatorAgentActivityRun()],
+  [DISCORD_EVENTS_THREAD_ID, simulatorDiscordEvents()],
   [AGENT_HANDOFF_THREAD_ID, agentHandoffConversation()],
   [CHAT_OVERFLOW_THREAD_ID, chatOverflowConversation()],
   [
@@ -1938,14 +1960,19 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     "main",
     [
       ...(typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("awayDigest") ===
-        "actions"
+      ["actions", "empty"].includes(
+        new URLSearchParams(window.location.search).get("awayDigest") ?? ""
+      )
         ? [
             {
               ...makeSimulatorMemory(
                 "sim-away-digest-1",
                 "While you were away",
-                "Two jobs needed your approval and a Telegram conversation was waiting for a reply.",
+                new URLSearchParams(window.location.search).get(
+                  "awayDigest"
+                ) === "empty"
+                  ? "While you were away, one message was sent on your behalf through Telegram. Nothing is waiting on you."
+                  : "Two jobs needed your approval and a Telegram conversation was waiting for a reply.",
                 new Date().toISOString()
               ),
               messageOrigin: "away_digest" as const,
@@ -1954,21 +1981,26 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   awaySince: new Date(Date.now() - 3600000).toISOString(),
                   dismissed:
                     sessionStorage.getItem("sim-away-summary") === "dismiss",
-                  actions: [
-                    { kind: "approval", id: "sim-away-1" },
-                    { kind: "approval", id: "sim-away-2" },
-                    {
-                      kind: "reply",
-                      id: "external:telegram-sim-1",
-                      provider: "Telegram",
-                      label: "Launch crew",
-                    },
-                    {
-                      kind: "job",
-                      id: "sim-job-001",
-                      label: "Agent task updates",
-                    },
-                  ].map((item, i) => ({
+                  actions: (new URLSearchParams(window.location.search).get(
+                    "awayDigest"
+                  ) === "empty"
+                    ? []
+                    : [
+                        { kind: "approval", id: "sim-away-1" },
+                        { kind: "approval", id: "sim-away-2" },
+                        {
+                          kind: "reply",
+                          id: "external:telegram-sim-1",
+                          provider: "Telegram",
+                          label: "Launch crew",
+                        },
+                        {
+                          kind: "job",
+                          id: "sim-job-001",
+                          label: "Agent task updates",
+                        },
+                      ]
+                  ).map((item, i) => ({
                     ...item,
                     state:
                       sessionStorage.getItem("sim-away-" + i) === "skip"
@@ -2088,7 +2120,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         [makeText("Create a memory map sketch I can inspect in Files.")],
         [
           makeText(
-            "Here is the [finished sketch](ditto://artifact/main/sim-image-1)."
+            "Here is the [finished sketch](ditto://artifact/main/sim-generated-image)."
           ),
           {
             type: "tool_result_image",
@@ -2097,7 +2129,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
               id: "sim-generated-image-result",
               output: JSON.stringify({
                 title: "Generated memory map sketch",
-                artifactId: "sim-image-1",
+                artifactId: "sim-generated-image",
                 agentId: "main",
               }),
             },
@@ -2281,13 +2313,17 @@ export const createSimulatorSession = (params: {
 }) => {
   const now = new Date().toISOString()
   const id = `sim-thread-${crypto.randomUUID()}`
+  // Like the server: a new thread's description only shapes its greeting, and a
+  // later PATCH is what stores it.
+  const { description: _greetingOnly, ...storedMetadata } =
+    params.metadata ?? {}
   const session: Session = {
     id,
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
     pinned: false,
-    metadata: params.metadata ?? null,
+    metadata: Object.keys(storedMetadata).length > 0 ? storedMetadata : null,
     // The backend trigger creates an owning agent for legacy seeded sessions.
     agentId: params.agentId ?? id,
     threadKind: params.threadKind ?? "main",
@@ -3319,6 +3355,47 @@ export const listSimulatorConnectorMessages = (
     ...(hasMore && oldest
       ? { nextCursor: encodeSimulatorConnectorCursor(oldest.sentAt) }
       : {}),
+  }
+}
+
+/**
+ * Which agent sent the owner's messages in one thread, as
+ * GET .../connector-threads/{id}/send-origins returns it. The first own message
+ * was typed by hand; the rest take turns so every label can be seen.
+ */
+export const listSimulatorConnectorSendOrigins = (sessionId: string) => {
+  const senders = [
+    {
+      kind: "agent",
+      name: "Research agent",
+      agentId: "sim-chat-agent",
+      threadId: "sim-agent-research-main",
+      authorization: "approved",
+    },
+    {
+      kind: "workflow",
+      name: "Launch updates",
+      authorization: "always_allowed",
+    },
+    {
+      kind: "agent",
+      agentId: "main",
+      threadId: "main",
+      authorization: "not_held",
+    },
+  ]
+  const own = (simulatorConnectorThreadMessages.get(sessionId) ?? []).filter(
+    (message) => message.isFromSelf
+  )
+  return {
+    origins: Object.fromEntries(
+      own
+        .slice(1)
+        .map((message, index) => [
+          message.messageId,
+          senders[index % senders.length],
+        ])
+    ),
   }
 }
 

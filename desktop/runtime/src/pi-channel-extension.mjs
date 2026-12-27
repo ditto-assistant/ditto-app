@@ -58,7 +58,9 @@ function register(
     defineTool({
       name,
       label,
-      description,
+      description: service === "discord"
+        ? description + " Discord prohibits personal account automation. Do not poll, bulk scan or mass send. Stop on limits or warnings, tell the user and never retry automatically."
+        : description,
       parameters,
       async execute(_toolCallId, params) {
         return call(action, values(params), service);

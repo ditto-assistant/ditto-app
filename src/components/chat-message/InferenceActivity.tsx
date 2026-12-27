@@ -1,3 +1,4 @@
+import { AskUserQuestionCard } from "./feedCards"
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import type { ContentV2 } from "@/api/getMemories"
 import type { BlockedSideEffect } from "@/api/LLM"
@@ -7,7 +8,6 @@ import {
   parseAskUserQuestions,
   summarizeAskUserQuestion,
 } from "@/lib/askUserQuestion"
-import { AskUserQuestionCard } from "./AskUserQuestionCard"
 import {
   BlockedSideEffectsPill,
   formatBlockedSideEffectReason,

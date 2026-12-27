@@ -91,7 +91,7 @@ describe("PersistedSetupTranscript", () => {
       "I agree"
     )
     expect(root).toHaveTextContent(
-      "Thanks! Can I help with your email or calendar?"
+      "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
     )
     expect(root).not.toHaveTextContent(/inbox scan|search, draft, or schedule/i)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
@@ -167,18 +167,18 @@ describe("PersistedSetupTranscript", () => {
     profileState.termsAcceptedAt = new Date().toISOString()
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
-      "Thanks! Can I help with your email or calendar?"
+      "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
     )
   })
 
-  it("keeps the user's No, I'm good reply when email/calendar was declined", () => {
+  it("keeps the user's Maybe later reply when email/calendar was declined", () => {
     profileState.profile = makeProfile({
       "chat-consent": "completed",
       inbox: "skipped",
     })
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-declined")).toHaveTextContent(
-      "No, I'm good"
+      "Maybe later"
     )
     expect(screen.queryByTestId("persisted-inbox-connected")).toBeNull()
   })

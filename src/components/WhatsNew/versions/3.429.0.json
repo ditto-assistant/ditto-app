@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "See subscription credit limits",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review your weekly credit limit",
+          "description": "When weekly subscription limits are available for your account, Usage & resource limits in Settings shows your weekly allowance, usage, remaining credits, and reset time. It also explains when a temporary limit lift is active."
+        },
+        {
+          "type": "improved",
+          "title": "Hear activity updates more clearly",
+          "description": "Screen readers now announce saved-memory and cross-agent activity with cleaner punctuation. Ditto omits decorative attachment icons from spoken share notifications."
+        }
+      ]
+    }
+  ]
+}

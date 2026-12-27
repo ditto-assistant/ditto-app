@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Unknown pages show a not-found message",
+          "description": "Opening an unrecognized Settings tab or Library folder now shows a Page not found message instead of taking you to a different page. Older tab links continue to redirect to their updated destinations."
+        }
+      ]
+    }
+  ]
+}

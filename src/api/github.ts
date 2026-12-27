@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 const GitHubConnectionSchema = z.object({
   id: z.string(),
@@ -59,8 +60,7 @@ export async function getGitHubAuthURL(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   return res.json()
 }
@@ -80,8 +80,7 @@ export async function exchangeGitHubCode(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to exchange code: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GitHubConnectionSchema.parse(data)
@@ -98,8 +97,7 @@ export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/status`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get GitHub status: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GitHubStatusSchema.parse(data)
@@ -111,8 +109,7 @@ export async function disconnectGitHub(userId: string): Promise<void> {
     { method: "DELETE" }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to disconnect GitHub: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
@@ -166,10 +163,7 @@ export async function getDittoCodeInstallation(
   if (res.status === 404 || res.status === 405 || res.status === 409)
     return null
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(
-      text || `Failed to check the Ditto Code installation: ${res.status}`
-    )
+    throw parseDittoErrorResponse(res, await res.text())
   }
   return DittoCodeInstallationSchema.parse(await res.json())
 }

@@ -74,7 +74,10 @@ jobs:
           # necessarily the release commit semantic-release just pushed. Read
           # current main and its full tag history so the gate below is accurate.
           ref: ${{ github.event.inputs.ref || 'main' }}
+          # Every commit and tag, but file contents only for the checked-out
+          # commit. A full clone also downloads thousands of branches' files (~30 s).
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           # Dependencies install and run in this job; keep the write-scoped
           # token out of .git/config. Only the claim step uses it, from env.
@@ -201,6 +204,7 @@ jobs:
           clean: true
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
+          filter: blob:none
           fetch-tags: true
           # Dependencies install and run in this job; keep the write-scoped
           # token out of .git/config. Only the claim step uses it, from env.

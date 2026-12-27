@@ -4,7 +4,6 @@ import {
   linkWithPopup,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCustomToken,
   unlink,
@@ -19,6 +18,7 @@ import {
   PASSWORD_PROVIDER_ID,
 } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import { sendBrandedVerificationEmail } from "@/lib/verificationEmail"
 import {
   acquireNativeOAuthCredential,
   type FederatedProviderID,
@@ -635,9 +635,7 @@ export async function createPassword(
 
   const refreshed = user
   if (!canAccessAuthenticatedRoutes(refreshed)) {
-    await withActionCodeSettingsFallback((settings) =>
-      sendEmailVerification(refreshed, settings)
-    )
+    await sendBrandedVerificationEmail(refreshed)
     return { needsEmailVerification: true }
   }
 

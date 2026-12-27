@@ -101,7 +101,9 @@ function renderSection() {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentPublishSection agentId="main" />
+      <form aria-label="Edit agent">
+        <AgentPublishSection agentId="main" />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -121,6 +123,16 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentPublishSection", () => {
+  it("keeps publishing fields outside the editor's submission and validation", async () => {
+    renderSection()
+    const section = await screen.findByTestId("agent-publish-section")
+    const fields = section.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea")
+    expect(fields).toHaveLength(4)
+    for (const field of fields) expect(field.form).toBeNull()
+  })
+
   it("renders nothing when publishing isn't available", async () => {
     available = false
     renderSection()
@@ -158,6 +170,35 @@ describe("AgentPublishSection", () => {
       "Enter a whole number of credits."
     )
     expect(screen.queryByText("Talk link")).toBeNull()
+  })
+
+  it("selects the preset that matches the current fee", async () => {
+    stored.public_fee_credits = 0
+    renderSection()
+    const fee = await screen.findByLabelText("Fee per message (credits)")
+    const selected = () =>
+      ["$0.00", "$0.01", "$0.10", "$1.00"].filter(
+        (name) =>
+          screen.getByRole("button", { name }).getAttribute("aria-pressed") ===
+          "true"
+      )
+    expect(selected()).toEqual(["$0.00"])
+
+    fireEvent.click(screen.getByRole("button", { name: "$0.01" }))
+    flush()
+    expect(fee).toHaveValue("10000000")
+    expect(selected()).toEqual(["$0.01"])
+
+    // The typed amount moves the selection, and other amounts clear it.
+    fireEvent.input(fee, { target: { value: "100,000,000" } })
+    flush()
+    expect(selected()).toEqual(["$0.10"])
+    for (const value of ["2000000", "1.5", ""]) {
+      fireEvent.input(fee, { target: { value } })
+      flush()
+      expect(selected()).toEqual([])
+    }
+    expect(requests.every((r) => r.method === "GET")).toBe(true)
   })
 
   it("saves a partial update and shows both links once public", async () => {

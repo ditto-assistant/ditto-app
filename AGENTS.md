@@ -9,7 +9,11 @@ Deep reference docs (load only when working on those areas):
 
 ## CI & Validation Baseline (DITTO-843)
 
-Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, and `tsgo` on PRs. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
+Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, `tsgo` and the startup size limit on PRs. `bun run build && bun run check:startup-js` measures the JavaScript the app downloads before it can show itself; load anything the first screen does not need with `lazy()` or `import()`. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
+
+To measure every screen, run `bun run perf:screens` (options are at the top of `scripts/tests/screen-perf-sweep.mjs`).
+
+To measure Sovereign Memory on the device, run `bun run perf:sovereign` (options are at the top of `scripts/tests/sovereign-perf/run.mjs`).
 
 For navigation, feed, composer or shell work, compare `bun run perf:navigation` before and after on the same machine. Install Chromium once with `bunx playwright install chromium --only-shell`. The command builds the simulator and checks 25 switches offline with a seeded cache. To repeat against that build, run `node scripts/tests/navigation-budget.mjs`. Compare visible text presentation, DOM readiness, request counts and simulated response bytes. Investigate actions at or above 100 ms and report outliers separately. Shared CI uses wider failure ceilings. See Daily navigation performance in Actions for the scheduled run and manual dispatch. For packaged startup and @ search, run `bun run perf:desktop`. It reports shell and option DOM readiness, visible mention label presentation, script count and file searches over three fresh browser contexts. The simulator cannot verify installed Mac presentation.
 
@@ -35,7 +39,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 ## PR Previews & Releases (summary)
 
-- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with trimmed snapshot & minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
+- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with a synthetic-only database, 72-hour expiry and minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
 - **Inference host:** API-key inference targets `https://router.heyditto.ai` (from `GET /api/v5/inference/endpoints` `baseUrl`, fallback `INFERENCE_BASE_URL_FALLBACK`).
 - **Releases:** conventional PR titles (`<type>(<scope>)?: <subject> [DITTO-123]`) drive `semantic-release` on `main`. Android & iOS versions are derived automatically — never hand-edit literal `versionCode`/`versionName`. See [docs/versioning-and-releases.md](docs/versioning-and-releases.md).
 
@@ -43,15 +47,16 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 - `src/api/` (Zod-validated clients), `src/components/` (`ui/` shadcn primitives, `ChatFeed.tsx`, `ComposeModal.tsx`, `SendMessage.jsx`, `ui/modals/Modal.tsx`), `src/control/` (`agent.js`, `templates/`), `src/hooks/` (Solid Query hooks, `useModal.tsx`, `useConversationHistory.tsx`), `src/screens/`, `src/styles/variables.css`, `src/types/`, `src/utils/`.
 
-## Adding a Settings tab (5 required places)
+## Adding a Settings tab (6 required places)
 
 Miss any one and the tab falls through to `general` or fails `capabilities:check`:
 
 1. `src/hooks/useHomeScreen.ts` — add id to `SettingsSurfaceTab` union **and** `normalizeSettingsSurfaceTab`.
 2. `src/components/modals/Settings/settingsNav.tsx` — add nav item.
-3. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
-4. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
-5. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
+3. `src/components/modals/Settings/settingsPages.ts` — add the page with `lazy()` and list it in `pages`. Never import a page statically in `Settings.tsx`: every other page would pay for it.
+4. `src/components/modals/Settings/Settings.tsx` — add to `tabContent()` `switch` **and** render `<Switch>` `<Match when={settingsSurfaceTab() === "<id>"}>`.
+5. If gated, filter out of `<For>` nav list AND guard tab content against deep links.
+6. `src/capabilities/prose.ts` — add `AuthoredSettingsTab`, run `bun run capabilities:build`, and sync to backend `pkg/capabilities/manifest.json`.
 
 ## Solid 2 & Solid Query v6 Contracts (summary)
 

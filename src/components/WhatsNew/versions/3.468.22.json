@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after archiving an agent",
+          "description": "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it."
+        }
+      ]
+    }
+  ]
+}

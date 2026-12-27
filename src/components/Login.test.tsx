@@ -22,6 +22,11 @@ import { resetInstantStartAutoForTests } from "@/lib/desktopInstantStart"
 import { queryClient } from "@/lib/queryClient"
 import { toast } from "@/lib/toast"
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: (...args: unknown[]) =>
+    mocks.sendEmailVerification(...args),
+}))
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
   resolve(repoRoot, "src/components/shell/auth.css"),
@@ -105,10 +110,21 @@ const mocks = vi.hoisted(() => ({
   bittensorStatus: vi.fn(),
   createBittensorChallenge: vi.fn(),
   verifyBittensorChallenge: vi.fn(),
+  fetchChatGPTSignIn: vi.fn(),
+  startChatGPTAuth: vi.fn(),
+  finishChatGPTAuth: vi.fn(),
+  confirmChatGPTLink: vi.fn(),
 }))
 
 // Desktop instant start reads the shared status probe and the challenge API;
 // the wallet button keeps its real probe.
+vi.mock("@/api/chatgptAuth", () => ({
+  fetchChatGPTSignIn: (...args: unknown[]) => mocks.fetchChatGPTSignIn(...args),
+  startChatGPTAuth: (...args: unknown[]) => mocks.startChatGPTAuth(...args),
+  finishChatGPTAuth: (...args: unknown[]) => mocks.finishChatGPTAuth(...args),
+  confirmChatGPTLink: (...args: unknown[]) => mocks.confirmChatGPTLink(...args),
+}))
+
 vi.mock("@/hooks/useBittensorSignIn", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useBittensorSignIn")>()),
   bittensorStatus: () => mocks.bittensorStatus(),
@@ -418,6 +434,10 @@ describe("Login", () => {
     })
     mocks.createBittensorChallenge.mockReset()
     mocks.verifyBittensorChallenge.mockReset()
+    mocks.fetchChatGPTSignIn.mockReset().mockResolvedValue(null)
+    mocks.startChatGPTAuth.mockReset()
+    mocks.finishChatGPTAuth.mockReset()
+    mocks.confirmChatGPTLink.mockReset().mockResolvedValue(undefined)
     resetInstantStartAutoForTests()
   })
 
@@ -943,9 +963,10 @@ describe("Login", () => {
     flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: "email" })
-    expect(
-      screen.getByRole("textbox", { name: "First name" })
-    ).toBeInTheDocument()
+    // Email is the only field: onboarding asks for the name.
+    expect(screen.getAllByRole("textbox").map((field) => field.id)).toEqual([
+      "login-email",
+    ])
     expect(
       screen.getByRole("button", { name: "Continue with email" })
     ).toBeInTheDocument()
@@ -977,6 +998,52 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
+  it.each(["auth/network-request-failed", "auth/too-many-requests"])(
+    "preserves the created account when verification mail fails (%s)",
+    async (code) => {
+      mocks.native = true
+      mocks.sendEmailVerification.mockRejectedValueOnce(
+        new FirebaseError(code, "Email unavailable", {
+          retryAfterSeconds: 7200,
+        })
+      )
+      render(() => <Login />)
+      fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+      expect(
+        await screen.findByRole("heading", { name: "Account created" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getAllByText(/Your account was created, but we couldn't send/)
+          .length
+      ).toBeGreaterThan(0)
+      expect(mocks.createUser).toHaveBeenCalledOnce()
+      expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledOnce()
+      if (code === "auth/too-many-requests") {
+        expect(
+          screen.getAllByText(/Try again once the resend option is available/)
+            .length
+        ).toBeGreaterThan(0)
+        expect(
+          screen.getByRole("button", { name: "Try again later" })
+        ).toBeDisabled()
+      } else {
+        expect(
+          screen.getByRole("button", { name: "Resend email" })
+        ).toBeEnabled()
+      }
+    }
+  )
+
   it("shows a verification screen after native password signup instead of opening terms", async () => {
     mocks.native = true
     render(() => <Login />)
@@ -985,8 +1052,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1029,10 +1094,10 @@ describe("Login", () => {
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
-    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
-      url: "https://assistant.heyditto.ai/login",
-      handleCodeInApp: false,
-    })
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(
+      mocks.authUser,
+      undefined
+    )
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
       "new@example.com",
@@ -1041,8 +1106,8 @@ describe("Login", () => {
     expect(mocks.createUser).toHaveBeenCalledWith({
       userID: "new-user-1",
       email: "new@example.com",
-      firstName: "New",
-      lastName: "User",
+      firstName: "",
+      lastName: "",
     })
   })
 
@@ -1096,8 +1161,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1126,8 +1189,6 @@ describe("Login", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
     flush()
-    fillInput("First Name", "New")
-    fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
     fillInput("Confirm password", "secret123")
@@ -1186,8 +1247,6 @@ describe("Login", () => {
       )
       flush()
       expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
-      fillInput("First Name", "New")
-      fillInput("Last Name", "User")
       fillInput("Email", "new@example.com")
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with email" })
@@ -1220,11 +1279,11 @@ describe("Login", () => {
       expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
         "new@example.com"
       )
-      // The address and names typed for that send are not left behind.
+      // The address typed for that send is not left behind.
       expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
     })
 
-    it("asks for every field before sending a sign-up link", () => {
+    it("asks for the address before sending a sign-up link", () => {
       const toastError = vi.spyOn(toast, "error")
       mocks.pathname = "/signup"
       render(() => <Login />)
@@ -1233,7 +1292,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("Email", "new@example.com")
       fireEvent.submit(
         screen
           .getByRole("button", { name: "Continue with email" })
@@ -1242,7 +1300,7 @@ describe("Login", () => {
       flush()
 
       expect(toastError).toHaveBeenCalledWith(
-        "Please fill out all fields before signing up."
+        "Please enter your email address."
       )
       expect(mocks.sendSignInLinkToEmail).not.toHaveBeenCalled()
       toastError.mockRestore()
@@ -1318,8 +1376,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("First Name", "New")
-      fillInput("Last Name", "User")
       fillInput("Email", "new@example.com")
       fillInput("Password", "secret123")
       fillInput("Confirm password", "secret123")
@@ -1328,11 +1384,9 @@ describe("Login", () => {
       await waitFor(() =>
         expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
       )
-      expect(
-        new URL(
-          mocks.sendEmailVerification.mock.calls[0][1].url
-        ).searchParams.get("redirect")
-      ).toBe("/onboarding?template=google-docs-notion&landing=home")
+      expect(mocks.sendEmailVerification.mock.calls[0][1]).toBe(
+        "/onboarding?template=google-docs-notion&landing=home"
+      )
       expect(readLanding("new-user-1")).toMatchObject({ utm_campaign: "paid" })
     })
 
@@ -1684,37 +1738,7 @@ describe("Login", () => {
       expect(mocks.updateUserName).not.toHaveBeenCalled()
     })
 
-    it("does not carry sign-up names into a sign-in link after switching modes", async () => {
-      mocks.pathname = "/signup"
-      render(() => <Login />)
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Sign up with email" })
-      )
-      flush()
-      fillInput("First Name", "Peyton")
-      fillInput("Last Name", "Spencer")
-      fillInput("Email", "existing@example.com")
-
-      fireEvent.click(screen.getByRole("button", { name: "Sign in instead" }))
-      flush()
-      fireEvent.click(
-        screen.getByRole("button", { name: "Email me a sign-in link" })
-      )
-      flush()
-
-      expect(
-        await screen.findByRole("heading", { name: "Check your email" })
-      ).toBeInTheDocument()
-      const stored = JSON.parse(
-        localStorage.getItem("ditto.emailLinkSignIn.v1") ?? "{}"
-      ) as Record<string, unknown>
-      expect(stored.email).toBe("existing@example.com")
-      expect(stored.firstName).toBeUndefined()
-      expect(stored.lastName).toBeUndefined()
-    })
-
-    it("saves names for password signup even when verification email sending fails", async () => {
+    it("saves the profile for password signup even when verification email sending fails", async () => {
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {})
@@ -1729,8 +1753,6 @@ describe("Login", () => {
         screen.getByRole("button", { name: "Sign up with email" })
       )
       flush()
-      fillInput("First Name", " Peyton ")
-      fillInput("Last Name", " Spencer ")
       fillInput("Email", "new@example.com")
       fillInput("Password", "secret123")
       fillInput("Confirm password", "secret123")
@@ -1742,8 +1764,8 @@ describe("Login", () => {
           expect(mocks.createUser).toHaveBeenCalledWith({
             userID: "new-user-1",
             email: "new@example.com",
-            firstName: "Peyton",
-            lastName: "Spencer",
+            firstName: "",
+            lastName: "",
           })
         )
       } finally {
@@ -2042,8 +2064,6 @@ describe("Login", () => {
         screen.queryByRole("button", { name: "Use a password instead" })
       ).not.toBeInTheDocument()
 
-      fillInput("First Name", "Mobile")
-      fillInput("Last Name", "User")
       fillInput("Email", "mobile@example.com")
       fireEvent.click(
         screen.getByRole("button", { name: "Continue with email" })
@@ -2282,6 +2302,15 @@ describe("Login", () => {
       )
       vi.stubGlobal("fetch", fetchMock)
       return fetchMock
+    }
+    // The ChatGPT button asks for its own availability on the same fetch.
+    const handoffCall = (fetchMock: ReturnType<typeof stubHandoffFetch>) => {
+      const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+      const handoffs = calls.filter(
+        ([url]) => url === "https://api.test/api/v5/auth/provider-handoff"
+      )
+      expect(handoffs).toHaveLength(1)
+      return handoffs[0]!
     }
     const microsoftButton = () =>
       screen.queryByRole("button", { name: "Continue with Microsoft" })
@@ -2869,11 +2898,7 @@ describe("Login", () => {
           { key: "prompt", value: "select_account" },
         ],
       })
-      const [url, init] = fetchMock.mock.calls[0] as unknown as [
-        string,
-        RequestInit,
-      ]
-      expect(url).toBe("https://api.test/api/v5/auth/provider-handoff")
+      const [, init] = handoffCall(fetchMock)
       expect(init.method).toBe("POST")
       expect((init.headers as Record<string, string>).Authorization).toBe(
         "Bearer ms-id"
@@ -2921,10 +2946,7 @@ describe("Login", () => {
       expect(browserSignIn).toHaveBeenCalledWith(
         expect.objectContaining({ provider: "microsoft" })
       )
-      const [, init] = fetchMock.mock.calls[0] as unknown as [
-        string,
-        RequestInit,
-      ]
+      const [, init] = handoffCall(fetchMock)
       expect((init.headers as Record<string, string>).Authorization).toBe(
         "Bearer browser-ms-id"
       )
@@ -3214,6 +3236,170 @@ describe("Login", () => {
       )
       expect(providerButtons[0]).toBe(taoButton)
       expect(taoButton).toHaveTextContent("Sign in with TAO")
+    })
+  })
+
+  describe("Sign in with ChatGPT", () => {
+    const chatGPTUser = {
+      uid: "chatgpt-user",
+      email: "person@example.com",
+      displayName: "Pat Example",
+      emailVerified: true,
+      providerData: [],
+    }
+    const returnFromOpenAI = (query = "code=the-code&state=the-state") => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-sign-in",
+        JSON.stringify({ browserToken: "this-browser", at: Date.now() })
+      )
+      window.history.replaceState({}, "", `/auth/openai/callback?${query}`)
+    }
+    beforeEach(() => {
+      mocks.signInWithCustomToken.mockReset().mockImplementation(() => {
+        mocks.authUser = chatGPTUser
+        return Promise.resolve({ user: chatGPTUser })
+      })
+    })
+    afterEach(() => window.history.replaceState({}, "", "/"))
+
+    it("offers the button only while the backend does, and never in a native app", async () => {
+      const first = render(() => <Login />)
+      await waitFor(() => expect(mocks.fetchChatGPTSignIn).toHaveBeenCalled())
+      expect(screen.queryByTestId("sign-in-chatgpt")).toBeNull()
+      first.unmount()
+
+      mocks.fetchChatGPTSignIn.mockClear().mockResolvedValue({ clientId: "c" })
+      const second = render(() => <Login />)
+      expect(await screen.findByTestId("sign-in-chatgpt")).toBeEnabled()
+      second.unmount()
+
+      mocks.native = true
+      mocks.fetchChatGPTSignIn.mockClear()
+      render(() => <Login />)
+      await Promise.resolve()
+      expect(mocks.fetchChatGPTSignIn).not.toHaveBeenCalled()
+    })
+
+    it("finishes with this browser's token and signs in", async () => {
+      returnFromOpenAI()
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "signed_in",
+        customToken: "custom",
+        userId: "chatgpt-user",
+      })
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.navigate).toHaveBeenNthCalledWith(1, "/login", {
+        replace: true,
+      })
+      expect(mocks.finishChatGPTAuth).toHaveBeenCalledExactlyOnceWith({
+        code: "the-code",
+        state: "the-state",
+        browserToken: "this-browser",
+      })
+      expect(mocks.signInWithCustomToken).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "custom"
+      )
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+    })
+
+    it("refuses a callback link someone else started", async () => {
+      window.history.replaceState(
+        {},
+        "",
+        "/auth/openai/callback?code=attacker&state=attacker"
+      )
+      const error = vi.spyOn(toast, "error")
+      render(() => <Login />)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(mocks.finishChatGPTAuth).not.toHaveBeenCalled()
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+      error.mockRestore()
+    })
+
+    it("gives the sign-in its own slot when another account is open", async () => {
+      returnFromOpenAI()
+      mocks.authUser = { ...chatGPTUser, uid: "someone-else" }
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "signed_in",
+        customToken: "custom",
+        userId: "chatgpt-user",
+      })
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(mocks.signInWithCustomToken).toHaveBeenCalled()
+      )
+      expect(mocks.addAccount).toHaveBeenCalledOnce()
+    })
+
+    it("connects an existing account only after the person signs in to it", async () => {
+      returnFromOpenAI()
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "merge_confirmation_required",
+        mergeToken: "merge",
+        maskedEmail: "p***@example.com",
+      })
+      render(() => <Login />)
+      expect(
+        await screen.findByTestId("chatgpt-link-notice")
+      ).toHaveTextContent("p***@example.com")
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = chatGPTUser
+        return Promise.resolve({ user: chatGPTUser })
+      })
+      fireEvent.click(screen.getByRole("button", { name: /google/i }))
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.confirmChatGPTLink).toHaveBeenCalledExactlyOnceWith("merge")
+      expect(sessionStorage.getItem("ditto:chatgpt-link")).toBeNull()
+    })
+
+    it("asks first when an account was already open", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      mocks.authUser = chatGPTUser
+      render(() => <Login />)
+      const connect = await screen.findByRole("button", {
+        name: "Connect ChatGPT",
+      })
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      fireEvent.click(connect)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.confirmChatGPTLink).toHaveBeenCalledExactlyOnceWith("merge")
+    })
+
+    it("still lets the person in when connecting fails", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      mocks.authUser = chatGPTUser
+      mocks.confirmChatGPTLink.mockRejectedValue(new Error("expired"))
+      render(() => <Login />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Connect ChatGPT" })
+      )
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    })
+
+    it("drops the connection when the person declines", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      render(() => <Login />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Don't connect" })
+      )
+      flush()
+      expect(screen.queryByTestId("chatgpt-link-notice")).toBeNull()
+      expect(sessionStorage.getItem("ditto:chatgpt-link")).toBeNull()
     })
   })
 })

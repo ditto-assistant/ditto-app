@@ -91,7 +91,8 @@ bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
 
 `desktop:build` builds the Vite web renderer (`bun run desktop:build:renderer`),
 the Electron main/preload bundles, and the native desktop helpers (Go 1.25 or
-newer, because the channel helpers pin `GOTOOLCHAIN=local`). Both commands
+newer, because the channel helpers pin `GOTOOLCHAIN=local`). The Go helpers
+compile alongside the rest (`scripts/desktop/build-lanes.mjs`). Both commands
 package from an immutable snapshot (`scripts/stage-desktop-package.mjs`),
 staging `build/` into `dist-renderer/` (excluding web-only PWA service worker
 scripts and iOS splash screens) without the web app's `node_modules`.
@@ -104,6 +105,10 @@ environment:
 | `CSC_LINK`, `CSC_KEY_PASSWORD`                          | Developer ID Application certificate (.p12, base64)                               |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization (`APPLE_API_KEY` is a path to the .p8) |
 | `DITTO_DESKTOP_REQUIRE_SIGNING=true`                    | Fail instead of producing an unsigned build                                       |
+| `CASTLABS_EVS_ACCOUNT_NAME`, `CASTLABS_EVS_PASSWORD`    | Castlabs EVS credentials for production Widevine VMP signing (`sign-pkg`)         |
+| `DITTO_DESKTOP_REQUIRE_VMP_SIGNING=true`                | Fail instead of skipping production VMP signing when EVS credentials are absent   |
+
+Ditto Desktop ships Castlabs Electron for Content Security (`castlabs/electron-releases`, `electronDownload.mirror` in `electron-builder.yml`) so Ditto Browser supports Google Widevine CDM (`com.widevine.alpha`). Castlabs EVS VMP signing (`scripts/desktop/evs-vmp-sign.cjs`) respects platform signing order so existing auto-updates remain unbroken: on macOS it runs in `afterPack` before Apple Developer ID codesigning and notarization (`codesign` seals the generated `.sig` files inside `Ditto.app`, preserving Squirrel.Mac verification and designated requirements); on Windows it runs in `afterSign` after Authenticode signing and before NSIS packaging (preserving `NsisUpdater` signature verification).
 
 Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
 for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an
@@ -118,8 +123,13 @@ stable designated requirement when copied outside the app bundle (TCC
 persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
 install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
+Only code gets its own signature: `sign-mac.cjs` skips fonts, images, models
+and other data under `Resources`, which the enclosing bundle's signature already
+seals by hash.
+
 The DMG is signed, notarized and stapled as well as the app inside it
-(`scripts/desktop/notarize-dmg.mjs`). The DMG uses LZFSE compression (`ULFO`),
+(`scripts/desktop/notarize-dmg.mjs`, started by `notarize-built-dmg.cjs` while
+the update ZIP is still compressing). The DMG uses LZFSE compression (`ULFO`),
 a badged macOS volume icon (`public/icons/desktop/icon.icns`, generated with
 macOS HIG squircle geometry via `bun run generate:desktop-icons`), and a Retina
 `660×400` (`1320×800` `@2x`) Tide Light brand-kit background generated from
@@ -145,7 +155,12 @@ keep `prerelease=true`.
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
    same draft tag. GitHub can hold up to 100 pending dispatches per group and
-   runs the builds one at a time.
+   runs the builds one at a time. When a signed stable Mac run reaches the
+   front and a newer stable version is already waiting, it skips its build
+   (`scripts/desktop-release-superseded.mjs`), because the newer release
+   contains it. If the newer build then fails, dispatch it again or let the next
+   release carry the changes. Prereleases, dry runs and `platform=all` runs are
+   never skipped.
 2. The workflow builds, signs, notarizes, staples and verifies the app and the
    DMG that contains it. It then runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public
@@ -204,7 +219,11 @@ Signed Apple-silicon macOS builds (`Ditto-<version>-mac-arm64.zip` + `latest-mac
 and signed Windows x64 builds (`Ditto-<version>-win-x64.exe` + `latest.yml`, via
 `NsisUpdater`) check the public repository's latest stable release and require a
 strictly newer version and the exact platform asset and metadata. Ditto asks before
-downloading; a verified update is staged for the next normal quit and reopen,
+downloading. Once one update has been downloaded with its
+`Ditto-<version>-mac-arm64.zip.blockmap`, later ones fetch only the changed parts
+of the ZIP and rebuild the rest from the cached copy; anything unexpected falls
+back to the full ZIP, and the SHA-512 and signature checks are the same either
+way. A verified update is staged for the next normal quit and reopen,
 without interrupting work. Staging, dev, Intel macOS, Linux, web and mobile builds
 do not use this feed. A build that predates the updater cannot update itself and
 needs one manual upgrade.

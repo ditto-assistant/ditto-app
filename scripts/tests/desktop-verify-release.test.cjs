@@ -5,6 +5,7 @@ const { mkdtempSync, writeFileSync, rmSync } = require("node:fs")
 const { tmpdir } = require("node:os")
 const { join } = require("node:path")
 const { spawnSync } = require("node:child_process")
+const { gzipSync } = require("node:zlib")
 
 test("publication verification binds the reviewed source, asset and update metadata", () => {
   const dir = mkdtempSync(join(tmpdir(), "ditto-release-"))
@@ -36,6 +37,15 @@ test("publication verification binds the reviewed source, asset and update metad
       size: bytes.length,
       digest: `sha256:${digest("sha256", bytes, "hex")}`,
     })
+    const mapOf = (size) =>
+      gzipSync(
+        JSON.stringify({
+          version: "2",
+          files: [{ name: "file", offset: 0, checksums: ["a"], sizes: [size] }],
+        })
+      )
+    const blockmapName = `${name}.blockmap`
+    const blockmap = mapOf(zip.length)
     const release = {
       tag_name: tag,
       draft: true,
@@ -43,6 +53,7 @@ test("publication verification binds the reviewed source, asset and update metad
       body: `Built from ditto-app ${source}.`,
       assets: [
         record(name, zip),
+        record(blockmapName, blockmap),
         record("latest-mac.yml", metadata),
         record(dmgName, dmg),
         record("SHA256SUMS.txt", sums),
@@ -53,7 +64,9 @@ test("publication verification binds the reviewed source, asset and update metad
     const zipFile = join(dir, name)
     const dmgFile = join(dir, dmgName)
     const sumsFile = join(dir, "SHA256SUMS.txt")
+    const blockmapFile = join(dir, blockmapName)
     writeFileSync(zipFile, zip)
+    writeFileSync(blockmapFile, blockmap)
     writeFileSync(metadataFile, metadata)
     writeFileSync(dmgFile, dmg)
     writeFileSync(sumsFile, sums)
@@ -71,6 +84,7 @@ test("publication verification binds the reviewed source, asset and update metad
           sha256,
           dmgFile,
           sumsFile,
+          blockmapFile,
         ],
         { encoding: "utf8" }
       ).status
@@ -106,6 +120,15 @@ test("publication verification binds the reviewed source, asset and update metad
     assert.notEqual(check(), 0)
     writeFileSync(sumsFile, sums)
     release.assets[sumsIndex] = record("SHA256SUMS.txt", sums)
+    assert.equal(check(), 0)
+
+    // A block map for another ZIP is refused, even when GitHub recorded it.
+    writeFileSync(blockmapFile, mapOf(zip.length + 1))
+    assert.notEqual(check(), 0)
+    release.assets[1] = record(blockmapName, mapOf(zip.length + 1))
+    assert.notEqual(check(), 0)
+    writeFileSync(blockmapFile, blockmap)
+    release.assets[1] = record(blockmapName, blockmap)
     assert.equal(check(), 0)
 
     // Multi-platform canonical draft (macOS + complete Windows x64 asset set)

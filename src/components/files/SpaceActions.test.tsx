@@ -141,8 +141,30 @@ describe("Space Library actions", () => {
           destination: "main",
           revision: 7,
           path: file.path,
+          title: "Report",
         },
       }
+    )
+  })
+  it("names a copy in the same Space after the name in the dialog", async () => {
+    mocks.request.mockReset().mockResolvedValueOnce({
+      id: "new",
+      agentId: "main",
+      revision: 1,
+      path: "report copy.md",
+    })
+    mount("copy")
+    expect(await screen.findByRole("textbox")).toHaveValue("Report copy")
+    await click("Create copy")
+    expect(await screen.findByText("Report copy")).toBeVisible()
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/api/v5/agents/main/artifacts/report/copy",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          path: "report copy.md",
+          title: "Report copy",
+        }),
+      })
     )
   })
 })

@@ -106,7 +106,7 @@ describe("automatic credit top-up controls", () => {
     expect(
       screen.getByText(/This limit caps what auto-top-up charges your card/)
     ).toHaveTextContent(
-      "each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left."
+      "each calendar month (UTC), fees and tax included. A top-up runs only if its full charge fits in what is left."
     )
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     flush()
@@ -328,6 +328,248 @@ describe("automatic credit top-up controls", () => {
       /cannot exceed refill amount/
     )
     expect(mocks.patch).not.toHaveBeenCalled()
+  })
+  describe("with a processing fee", () => {
+    const amountInput = () =>
+      screen.getByLabelText("Top-up amount (USD)") as HTMLInputElement
+    const withFee = (overrides: Partial<AutoTopUp> = {}) =>
+      configuration({
+        minimumAmountCents: 500,
+        processingFeeCents: 158,
+        processingFeeAccepted: false,
+        ...overrides,
+      })
+    it("starts new accounts at $5, shows the exact charge, and accepts the fee with it", async () => {
+      mocks.get.mockResolvedValue(withFee())
+      renderCard()
+      await loaded()
+      expect(amountInput().value).toBe("5")
+      expect(budgetInput().value).toBe("100")
+      expect(screen.getByTestId("auto-top-up-charge")).toHaveTextContent(
+        "Each refill: $5.00 of credits, $5.98 charged each time, plus tax. The charge includes a $0.98 processing fee, which adds no credits."
+      )
+      expect(enableButton()).toBeDisabled()
+      const consent = screen.getByRole("checkbox", {
+        name: /charge my saved payment method \$5\.98 plus tax for each \$5\.00 refill/,
+      })
+      fireEvent.click(consent)
+      flush()
+      // A different charge needs its own authorization.
+      fireEvent.input(amountInput(), { target: { value: "10" } })
+      flush()
+      expect(consent).not.toBeChecked()
+      expect(enableButton()).toBeDisabled()
+      fireEvent.input(amountInput(), { target: { value: "5" } })
+      flush()
+      fireEvent.click(consent)
+      flush()
+      fireEvent.click(enableButton())
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          {
+            enabled: true,
+            amountCents: 500,
+            thresholdCents: 500,
+            monthlyBudgetCents: 10000,
+            acceptProcessingFee: true,
+          },
+          undefined
+        )
+      )
+    })
+    it("requires whole dollars from $5 and a cap that covers the fee", async () => {
+      mocks.get.mockResolvedValue(withFee())
+      renderCard()
+      await loaded()
+      for (const value of ["4", "5.50", "1001"]) {
+        fireEvent.input(amountInput(), { target: { value } })
+        flush()
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Refill amount must be a whole dollar from $5 to $1,000."
+        )
+        expect(screen.queryByTestId("auto-top-up-charge")).toBeNull()
+      }
+      fireEvent.input(amountInput(), { target: { value: "5" } })
+      fireEvent.input(budgetInput(), { target: { value: "5.97" } })
+      flush()
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "must cover one refill with its processing fee ($5.98)"
+      )
+      fireEvent.input(budgetInput(), { target: { value: "5.98" } })
+      flush()
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+    it("keeps fee-free refills as they are until the amount changes, then asks again", async () => {
+      const current = withFee({
+        enabled: true,
+        status: "ready",
+        monthlyBudgetCents: 10000,
+      })
+      mocks.get.mockResolvedValue(current)
+      mocks.patch.mockResolvedValueOnce({
+        ...current,
+        monthlyBudgetCents: 5000,
+      })
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit auto-top-up" })
+      )
+      flush()
+      expect(amountInput().value).toBe("25")
+      expect(screen.getByTestId("auto-top-up-charge")).toHaveTextContent(
+        "$25.00 charged each time, plus tax. Your refills have no processing fee."
+      )
+      fireEvent.input(budgetInput(), { target: { value: "50" } })
+      flush()
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          {
+            enabled: true,
+            amountCents: 2500,
+            thresholdCents: 500,
+            monthlyBudgetCents: 5000,
+          },
+          undefined
+        )
+      )
+      await screen.findByText("Changes saved.")
+      fireEvent.input(amountInput(), { target: { value: "5" } })
+      flush()
+      const save = screen.getByRole("button", { name: "Save changes" })
+      expect(save).toBeDisabled()
+      fireEvent.click(screen.getByRole("checkbox", { name: /\$5\.98/ }))
+      flush()
+      expect(save).toBeEnabled()
+      fireEvent.click(save)
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            amountCents: 500,
+            acceptProcessingFee: true,
+          }),
+          undefined
+        )
+      )
+    })
+    it("re-sends acceptance when editing refills that already include the fee", async () => {
+      mocks.get.mockResolvedValue(
+        withFee({
+          enabled: true,
+          status: "ready",
+          amountCents: 500,
+          processingFeeCents: 98,
+          processingFeeAccepted: true,
+          monthlyBudgetCents: 10000,
+        })
+      )
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit auto-top-up" })
+      )
+      flush()
+      expect(screen.getByTestId("auto-top-up-charge")).toHaveTextContent(
+        "$5.98 charged each time"
+      )
+      fireEvent.input(budgetInput(), { target: { value: "50" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amountCents: 500,
+            monthlyBudgetCents: 5000,
+            acceptProcessingFee: true,
+          }),
+          undefined
+        )
+      )
+    })
+    it("asks again when an accepted refill changes to a different charge", async () => {
+      mocks.get.mockResolvedValue(
+        withFee({
+          enabled: true,
+          status: "ready",
+          amountCents: 500,
+          processingFeeCents: 98,
+          processingFeeAccepted: true,
+          monthlyBudgetCents: 10000,
+        })
+      )
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit auto-top-up" })
+      )
+      flush()
+      fireEvent.input(amountInput(), { target: { value: "50" } })
+      flush()
+      const save = screen.getByRole("button", { name: "Save changes" })
+      expect(save).toBeDisabled()
+      fireEvent.submit(save.closest("form")!)
+      flush()
+      expect(mocks.patch).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("checkbox", { name: /\$50\.00 refill/ }))
+      flush()
+      expect(save).toBeEnabled()
+      fireEvent.click(save)
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amountCents: 5000,
+            acceptProcessingFee: true,
+          }),
+          undefined
+        )
+      )
+    })
+    it("lets the payer accept an unaccepted charge without editing a limit", async () => {
+      mocks.get.mockResolvedValue(
+        withFee({
+          enabled: true,
+          status: "ready",
+          amountCents: 500,
+          processingFeeCents: 98,
+          monthlyBudgetCents: 10000,
+        })
+      )
+      renderCard()
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit auto-top-up" })
+      )
+      flush()
+      const save = screen.getByRole("button", { name: "Save changes" })
+      expect(save).toBeDisabled()
+      fireEvent.click(screen.getByRole("checkbox", { name: /\$5\.98/ }))
+      flush()
+      fireEvent.click(save)
+      flush()
+      await waitFor(() =>
+        expect(mocks.patch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amountCents: 500,
+            acceptProcessingFee: true,
+          }),
+          undefined
+        )
+      )
+    })
+    it("offers only $25 fee-free refills when the server does not report the fee", async () => {
+      renderCard()
+      await loaded()
+      expect(amountInput().value).toBe("25")
+      expect(screen.queryByTestId("auto-top-up-charge")).toBeNull()
+      fireEvent.input(amountInput(), { target: { value: "5" } })
+      flush()
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Refill amount must be a whole dollar from $25 to $1,000."
+      )
+    })
   })
   it("disables future charges even while a company payment is pending", async () => {
     mocks.get.mockResolvedValue(

@@ -20,10 +20,13 @@ export default function RemoteSessions(props: {
   const groups = createMemo(() =>
     [
       { id: "claude-code", ...remoteHarnessDisplay("claude-code") },
-      { id: "codex", ...remoteHarnessDisplay("codex") },
+      { id: "gemini", ...remoteHarnessDisplay("gemini") },
       { id: "grok", ...remoteHarnessDisplay("grok") },
+      { id: "codex", ...remoteHarnessDisplay("codex") },
       ...[...new Set(directory.rows().map((row) => row.harness))]
-        .filter((id) => !["claude-code", "codex", "grok"].includes(id))
+        .filter(
+          (id) => !["claude-code", "gemini", "grok", "codex"].includes(id)
+        )
         .map((id) => ({ id, ...remoteHarnessDisplay(id) })),
     ]
       .map((group) => ({

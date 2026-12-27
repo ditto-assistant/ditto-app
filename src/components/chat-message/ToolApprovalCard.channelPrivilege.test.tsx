@@ -8,7 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
-import { ToolApprovalCard, type ToolApprovalProposal } from "./ToolApprovalCard"
+import { ToolApprovalCard } from "./ToolApprovalCard"
+import { type ToolApprovalProposal } from "./toolApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -278,6 +279,10 @@ describe("ToolApprovalCard for a send on an app with a sending permission", () =
       approvalId: "appr-send-1",
       spec: { approvalId: "appr-send-1", toolName: "telegram_send_message" },
     })
+    // The sent card starts collapsed; its details carry the reason.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
     expect(
       await screen.findByText(/sending permission is Ask every time/)
     ).toBeInTheDocument()

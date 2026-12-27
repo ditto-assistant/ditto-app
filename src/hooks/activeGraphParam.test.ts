@@ -75,4 +75,15 @@ describe("graph alias matching", () => {
     expect(url.searchParams.has("graph")).toBe(false)
     expect(url.searchParams.get("snapshotTheme")).toBe("dark")
   })
+
+  it("moves an open to-do board to the Space just picked", () => {
+    expect(
+      buildGraphSwitchLocation({
+        pathname: "/todos",
+        search: "?space=app_a_b&issue=ENG-2&graph=team",
+        hash: "",
+        alias: "other",
+      })
+    ).toBe("/todos?graph=other")
+  })
 })

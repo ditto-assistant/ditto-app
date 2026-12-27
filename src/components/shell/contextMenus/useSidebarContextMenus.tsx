@@ -5,6 +5,8 @@ import {
   ArrowRightLeft,
   BellOff,
   EyeOff,
+  GitMerge,
+  Send,
   Volume2,
 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
@@ -20,13 +22,18 @@ import {
 import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
+  openMergeAgentModal,
+  openTransferAgentModal,
+} from "@/components/agents/agentActionModalState"
+import {
   canMoveChatAgent,
   canWriteAgentSourceSpace,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
-import { APP_LABELS } from "@/components/shell/agentPane"
+import { APP_LABELS, sidebarDrill } from "@/components/shell/agentPane"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -44,6 +51,10 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import {
+  isFocusDropped,
+  restoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -108,6 +119,7 @@ export function useSidebarContextMenus() {
   }
 
   let editRequest: AbortController | undefined
+  let stopPinFocus: (() => void) | undefined
   let disposed = false
 
   const cancelEditAgent = () => {
@@ -116,6 +128,7 @@ export function useSidebarContextMenus() {
   }
   onCleanup(() => {
     disposed = true
+    stopPinFocus?.()
     cancelEditAgent()
   })
 
@@ -421,7 +434,7 @@ export function useSidebarContextMenus() {
       {
         kind: "item",
         id: "open-memory",
-        label: t(msg("Memory")),
+        label: t(msg("Memories")),
         icon: () => <BrandIcon name="memory-settings" />,
         onSelect: () => {
           deps.surfaces.openMemories()
@@ -552,6 +565,7 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
+      onTogglePin?: () => void
       onShowHistory?: () => void
       onHide?: () => void
       onArchive?: () => void
@@ -566,6 +580,69 @@ export function useSidebarContextMenus() {
     }
   ) => {
     const deps = getDeps()
+    const trigger =
+      "currentTarget" in event ? event.currentTarget : event.returnFocusTo
+    const origin = trigger instanceof Element ? trigger : null
+    const pane = origin?.closest(".bot-sidebar")
+    const uid = deps.auth.user()?.uid
+    const graph = deps.activeKgID()
+    const watchPinFocus = () => {
+      stopPinFocus?.()
+      const thread = origin?.getAttribute("data-agent-thread")
+      if (
+        !origin ||
+        !thread ||
+        !pane ||
+        disposed ||
+        (document.activeElement !== origin && !isFocusDropped())
+      )
+        return
+      // Directory updates can replace the button several frames after dispatch.
+      // Follow only this move, until the next interaction or a failed/slow save.
+      const selector = agent.pinned ? ".bot-row__open" : ".home-pin"
+      const deadline = performance.now() + 5000
+      const controller = new AbortController()
+      const config = { capture: true, signal: controller.signal }
+      let frame = 0
+      const stop = () => {
+        controller.abort()
+        cancelAnimationFrame(frame)
+        stopPinFocus = undefined
+      }
+      const watch = () => {
+        if (
+          performance.now() > deadline ||
+          !pane.isConnected ||
+          pane.closest("[hidden], [inert]") ||
+          deps.auth.user()?.uid !== uid ||
+          deps.activeKgID() !== graph ||
+          (document.activeElement !== origin && !isFocusDropped())
+        )
+          return stop()
+        if (!origin.isConnected) {
+          const target = Array.from(
+            pane.querySelectorAll<HTMLButtonElement>(selector)
+          ).find((row) => row.dataset.agentThread === thread)
+          if (target) {
+            stop()
+            if (!target.closest("[hidden], [inert]"))
+              restoreFocusIfDropped(target)
+            return
+          }
+        }
+        frame = requestAnimationFrame(watch)
+      }
+      stopPinFocus = stop
+      document.addEventListener("keydown", stop, config)
+      document.addEventListener("pointerdown", stop, config)
+      document.addEventListener("focusin", stop, config)
+      frame = requestAnimationFrame(watch)
+    }
+    // Expanding the panel removes the rail. Keep its own persistent host
+    // so keyboard selection can find the newly visible history there.
+    const railHost = origin
+      ?.closest(".studio-rail")
+      ?.closest(".studio-sidebar.is-paned")
     const canCustomize = options?.canCustomize ?? true
     const canWriteAgentSpace = () =>
       canWriteAgentSourceSpace(
@@ -613,15 +690,56 @@ export function useSidebarContextMenus() {
 
     const canMoveSpace =
       canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()
+    // Write access can be revoked while the menu is open, so Move, Merge and
+    // Transfer check it again on click.
+    const confirmStillWritable = () => {
+      if (canWriteAgentSpace()) return true
+      toast.error(t(msg("You no longer have permission to move this agent.")))
+      return false
+    }
     const openMoveSpace = () => {
-      if (!canWriteAgentSpace()) {
-        toast.error(t(msg("You no longer have permission to move this agent.")))
-        return
-      }
+      if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
     }
+
+    // Merge and Transfer follow Move's rules: never the Main Agent, a template
+    // or a read-only Space. Merge targets and the dialog's search come from
+    // the active Space, so Merge is offered only for agents that live in it.
+    const agentKgID = agent.kgId ?? deps.activeKgID() ?? ""
+    const inActiveSpace =
+      normalizeKg(agentKgID) === normalizeKg(deps.activeKgID())
+    const lifecycleEntries: ContextMenuEntry[] = canMoveSpace
+      ? [
+          ...(inActiveSpace
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "merge-agent",
+                  label: t(msg("Merge into another agent…")),
+                  icon: () => <GitMerge class="h-4 w-4" />,
+                  onSelect: () => {
+                    if (!confirmStillWritable()) return
+                    openMergeAgentModal(agent, agentKgID, {
+                      onMerged: options?.onMoved ?? options?.onNavigate,
+                    })
+                  },
+                },
+              ]
+            : []),
+          {
+            kind: "item" as const,
+            id: "transfer-agent",
+            label: t(msg("Transfer to another account…")),
+            icon: () => <Send class="h-4 w-4" />,
+            onSelect: () => {
+              if (!confirmStillWritable()) return
+              openTransferAgentModal(agent, agentKgID)
+            },
+          },
+        ]
+      : []
 
     const sectionItems: ContextMenuSubmenuChildEntry[] = [
       ...(options?.onMoveSection
@@ -731,6 +849,18 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...(options?.onTogglePin
+        ? [
+            {
+              kind: "item" as const,
+              id: "toggle-agent-pin",
+              label: agent.pinned ? t(msg("Unpin")) : t(msg("Pin")),
+              icon: () => <BrandIcon name="pin" />,
+              onSelect: options.onTogglePin,
+              beforeKeyboardSelect: watchPinFocus,
+            },
+          ]
+        : []),
       ...(options?.onShowHistory
         ? [
             {
@@ -739,6 +869,20 @@ export function useSidebarContextMenus() {
               label: t(msg("All chats")),
               icon: () => <BrandIcon name="clock" />,
               onSelect: () => options.onShowHistory?.(),
+              keyboardFocusTarget: () => {
+                const sidebar = pane ?? railHost?.querySelector(".bot-sidebar")
+                const current = sidebarDrill()
+                if (
+                  !sidebar?.isConnected ||
+                  sidebar.closest("[hidden], [inert]") ||
+                  current?.kind !== "agent" ||
+                  current.agent.id !== agent.id
+                )
+                  return
+                return sidebar.querySelector<HTMLButtonElement>(
+                  ".bot-threads__back"
+                )
+              },
             },
           ]
         : []),
@@ -785,6 +929,7 @@ export function useSidebarContextMenus() {
         onSelect: () => editAgent(agent, name),
       },
       ...moveEntries,
+      ...lifecycleEntries,
       ...(!isMain && deps.threadMuteEnabled()
         ? [
             {
@@ -856,6 +1001,7 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     session: Session,
     options?: {
+      beforeArchive?: () => () => void
       isMain?: boolean
       onOpen?: () => void
       onNavigate?: () => void
@@ -901,6 +1047,7 @@ export function useSidebarContextMenus() {
     const archiveThread = async () => {
       if (archivingThreadIds.has(session.id)) return
       archivingThreadIds.add(session.id)
+      const onUndo = options?.beforeArchive?.()
       const wasPinned = Boolean(session.pinned)
       try {
         await deps.threads.updateThread(session.id, {
@@ -915,6 +1062,7 @@ export function useSidebarContextMenus() {
           action: {
             label: t(msg("Undo")),
             onClick: () => {
+              onUndo?.()
               void deps.threads
                 .updateThread(session.id, {
                   status: "active",

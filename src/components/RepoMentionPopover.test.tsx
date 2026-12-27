@@ -320,6 +320,60 @@ describe("RepoMentionPopover", () => {
     expect(onSelect).toHaveBeenCalledWith(workflow)
   })
 
+  it.each(["popover", "sheet"] as const)(
+    "tells an empty skill catalog from a search with no matches in the %s",
+    async (mode) => {
+      const [query, setQuery] = createSignal("")
+      render(() => (
+        <RepoMentionPopover
+          items={[]}
+          isLoading={false}
+          skillMode
+          visible
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode={mode}
+          query={query()}
+        />
+      ))
+      const listbox = screen.getByRole("listbox", {
+        name: "Skills and workflows",
+      })
+      expect(listbox).toHaveTextContent("No skills or workflows ready to use")
+      expect(listbox).toHaveTextContent(
+        "Add or turn them on in Settings › Skills or Settings › Workflows."
+      )
+      expect(listbox).not.toHaveTextContent("No matching")
+
+      setQuery("zzz")
+      await waitFor(() =>
+        expect(listbox).toHaveTextContent("No matching skills or workflows")
+      )
+      expect(listbox).not.toHaveTextContent("ready to use")
+    }
+  )
+
+  it("does not call the skill catalog empty when it failed to load", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[]}
+        isLoading={false}
+        skillMode
+        filesError
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        query=""
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    expect(listbox).toHaveTextContent(
+      "Some skills or workflows could not be loaded."
+    )
+    expect(listbox).not.toHaveTextContent("ready to use")
+    expect(listbox).not.toHaveTextContent("No matching")
+  })
+
   it("keeps option rows out of the tab order", () => {
     render(() => (
       <RepoMentionPopover
@@ -405,6 +459,31 @@ describe("RepoMentionPopover", () => {
       screen.getByRole("button", { name: "Close connected sources" })
     )
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves Enter to the IME until mobile search composition ends", () => {
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[app, repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={1}
+        onSelect={onSelect}
+        mode="sheet"
+      />
+    ))
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search connected sources",
+    })
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true })
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 })
+    expect(onSelect).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(search, { key: "Enter" })
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(repo)
   })
 
   it("bounds the mobile picker to the drawer space a keyboard leaves", async () => {

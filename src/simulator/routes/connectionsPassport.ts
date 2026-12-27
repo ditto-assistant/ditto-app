@@ -15,6 +15,11 @@ import {
   markDemoChatGPTImported,
   resetDemoChatGPTImport,
 } from "../demoChatGPTImport"
+import {
+  HOME_CHATS,
+  HOME_IMPORT_COUNTS,
+  isChatGPTImportScenario,
+} from "../scenarios/chatgptImport"
 import { simulatorDemoMode } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
@@ -177,8 +182,17 @@ const jobView = (job: PassportJob) => {
 /** One background step per poll, so the UI walks through each state. */
 const advance = (job: PassportJob) => {
   const demo = demoChatGPT(job)
-  const counts = demo ? DEMO_CHATGPT_IMPORT_COUNTS : IMPORT_COUNTS
-  const sample = demo ? DEMO_CHATGPT_IMPORT_SAMPLE : IMPORT_SAMPLE
+  const home = demo && isChatGPTImportScenario()
+  const counts = home
+    ? HOME_IMPORT_COUNTS
+    : demo
+      ? DEMO_CHATGPT_IMPORT_COUNTS
+      : IMPORT_COUNTS
+  const sample = home
+    ? HOME_CHATS
+    : demo
+      ? DEMO_CHATGPT_IMPORT_SAMPLE
+      : IMPORT_SAMPLE
   // A first import from another assistant has no duplicates to skip.
   const skipped = demo ? 0 : 4
   const step: Partial<PassportJob> | null =

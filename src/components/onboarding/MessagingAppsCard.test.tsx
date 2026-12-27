@@ -54,16 +54,13 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
 const card = vi.hoisted(() => ({
   rendered: [] as string[],
   connected: [] as unknown[],
-  flag: undefined as string | undefined,
 }))
 vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
   ChatAppConnectionsCard: (props: {
     apps: { slug: string; name: string }[]
-    flag?: string
     footer?: (connected: () => unknown[]) => unknown
   }) => {
     card.rendered = props.apps.map((app) => app.slug)
-    card.flag = props.flag
     return (
       <section data-testid="chat-app-connections">
         {props.footer?.(() => card.connected) as never}
@@ -137,7 +134,6 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     // WhatsApp is off for the account, Discord is coming soon, GroupMe is not
     // in its catalog, and Google Messages was not offered.
     expect(card.rendered).toEqual(["telegram", "slack"])
-    expect(card.flag).toBe("inbox_first_setup")
     expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument()
   })
 

@@ -1,5 +1,25 @@
+import {
+  AgentRosterCard,
+  AgentRosterUpdateMarker,
+  ArtifactDeleteApprovalCard,
+  AskUserQuestionToolCard,
+  BrowserActionApprovalCard,
+  BrowserLoginCard,
+  ChatAccountConnectionCard,
+  ChatAppConnectionsCard,
+  FeedbackApprovalCard,
+  FeedbackFollowUpCard,
+  InstagramWriteApprovalCard,
+  PRConversationCard,
+  RecipeApprovalCard,
+  SeedMemoriesDisplay,
+  TokenUsageDisplay,
+  ToolApprovalCard,
+  TweetDraftCard,
+  WorkflowRunReportCard,
+  XWriteApprovalCard,
+} from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
-import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -55,13 +75,12 @@ import {
 } from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
-  ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
   isChatAppDiscoveryTool,
   isChatConnectorPanelTool,
   parseChatAppDiscoveryApps,
   parseChatConnectorPanelApps,
-} from "./ChatAppConnectionsCard"
+} from "./chatAppConnectionsCardProtocol"
 import {
   Accessor,
   children,
@@ -88,7 +107,6 @@ import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   formatBlockedSideEffectReason,
   parseBlockedSideEffectToolResult,
@@ -120,10 +138,13 @@ import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_GENERATED_IMAGE_OBJECT_CLASS,
+  CHAT_IMAGE_BUTTON_CLASS,
   CHAT_IMAGE_OBJECT_CLASS,
 } from "./chatImageLayout"
 import { ChatImageSlot } from "./ChatImageSlot"
+import { chatImageNames } from "./chatImageNames"
 import { ImageCarousel } from "./ImageCarousel"
+import { WordAttachmentCard } from "./WordAttachmentCard"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
@@ -135,51 +156,29 @@ import {
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
-  BrowserLoginCard,
   isBrowserLoginOutput,
   parseBrowserLoginResult,
-} from "./BrowserLoginCard"
-import {
-  BrowserActionApprovalCard,
-  parseBrowserActionProposal,
-} from "./BrowserActionApprovalCard"
-import {
-  FeedbackFollowUpCard,
-  parseFeedbackFollowUpProposal,
-} from "./FeedbackFollowUpCard"
-import {
-  ArtifactDeleteApprovalCard,
-  parseArtifactDeleteProposal,
-} from "./ArtifactDeleteApprovalCard"
-import {
-  isRecoverableXReplyError,
-  XWriteApprovalCard,
-} from "./XWriteApprovalCard"
+} from "./browserLoginCardProtocol"
+import { parseBrowserActionProposal } from "./browserActionApprovalCardProtocol"
+import { parseFeedbackFollowUpProposal } from "./feedbackFollowUpCardProtocol"
+import { parseArtifactDeleteProposal } from "./artifactDeleteApprovalCardProtocol"
+import { isRecoverableXReplyError } from "./xWriteApprovalCardProtocol"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
-import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
 import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
-import {
-  FeedbackApprovalCard,
-  parseFeedbackApprovalProposal,
-} from "./FeedbackApprovalCard"
-import {
-  parseRecipeApprovalProposal,
-  RecipeApprovalCard,
-} from "./RecipeApprovalCard"
-import {
-  parseWorkflowRunReport,
-  WorkflowRunReportCard,
-} from "./WorkflowRunReportCard"
-import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
+import { parseFeedbackApprovalProposal } from "./feedbackApprovalCardProtocol"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
+import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 import {
   isGenerativeCardOutput,
   matchGenerativeCard,
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
-import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
-import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
-import { TweetDraftCard } from "./TweetCard"
+import {
+  skillImportFallback,
+  SkillImportSchema,
+} from "./skillImportCardProtocol"
+import { parseToolApprovalProposal } from "./toolApprovalCardProtocol"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
@@ -229,21 +228,16 @@ import {
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { SendProgress } from "./SendProgress"
 import { CardOutcomeProvider } from "./cardOutcome"
-import {
-  ChatAccountConnectionCard,
-  parseConnectorAccountAction,
-} from "./ChatAccountConnectionCard"
-import { AgentRosterCard, AgentRosterUpdateMarker } from "./AgentRosterCard"
+import { parseConnectorAccountAction } from "./chatAccountConnectionCardProtocol"
 import {
   parseAgentRosterResult,
   parseAgentRosterUpdate,
 } from "@/api/agentRosters"
+import { ToolSearchResultsCard } from "./ToolSearchResultsCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
-  ToolSearchResultsCard,
-} from "./ToolSearchResultsCard"
-import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
+} from "./toolSearchResultsCardProtocol"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -375,6 +369,11 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Drafting X DM..."),
     doneLabel: msg("Drafted X DM"),
+  },
+  present_telegram_bot_setup: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing Telegram bot setup…"),
+    doneLabel: msg("Opened Telegram bot setup"),
   },
   discord_bot_setup: {
     icon: Hash,
@@ -1076,6 +1075,33 @@ export function samePartContent(a: unknown, b: unknown): boolean {
   )
 }
 
+/** The call id of a tool result drawn as a card the person can act on. */
+const interactiveCardID = (part: ContentV2): string | undefined =>
+  part.type === "tool_result" &&
+  !!part.toolCallResponse?.id &&
+  (isNonBrowserGenerativeToolResult(part) ||
+    !!getInteractiveToolResultRecord(part.toolCallResponse.output))
+    ? part.toolCallResponse.id
+    : undefined
+
+/**
+ * Whether two parts are the same card, wherever each one was read from.
+ *
+ * The saved copy of a finished reply is never equal to the streamed one: the
+ * server adds each part's row id, and the feed adds where the part sits in the
+ * stored reply. None of that is drawn, and treating it as a change rebuilt
+ * every card as the reply finished, losing what had been typed into it
+ * (DITTO-2531). A card is its call and that call's result.
+ */
+const sameInteractiveCard = (a: ContentV2, b: ContentV2): boolean =>
+  !a.deferred &&
+  !b.deferred &&
+  !a.truncated &&
+  !b.truncated &&
+  interactiveCardID(a) !== undefined &&
+  interactiveCardID(a) === interactiveCardID(b) &&
+  samePartContent(a.toolCallResponse, b.toolCallResponse)
+
 type DisplayItem =
   | {
       type: "activity"
@@ -1585,15 +1611,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Appending a token/detail, or refetching the turn into equal copies of
     // its parts, must not remount an already visible approval card and steal
     // focus from its fields. Reuse unchanged display records: unchanged means
-    // the same content (samePartContent), not the same object.
+    // the same content (samePartContent), not the same object. A card is also
+    // unchanged when only its place or its storage fields differ. Cards whose
+    // drawing depends on their place (connection offers) are left out.
     const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
       next.map((item) => {
         const old = previous?.find((candidate) =>
           item.type === "part"
             ? candidate.type === "part" &&
               candidate.key === item.key &&
-              candidate.index === item.index &&
-              samePartContent(candidate.part, item.part)
+              ((candidate.index === item.index &&
+                samePartContent(candidate.part, item.part)) ||
+                (!hasConnectionOffers(item.part) &&
+                  sameInteractiveCard(candidate.part, item.part)))
             : candidate.type === "activity" &&
               candidate.key === item.key &&
               candidate.items.length === item.items.length &&
@@ -1603,7 +1633,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   samePartContent(entry.part, item.items[index].part)
               )
         )
-        return old ?? item
+        if (!old) return item
+        // A kept card may have moved; its place still orders the reply.
+        if (old.type === "part" && item.type === "part") old.index = item.index
+        return old
       })
     const items: DisplayItem[] = []
     let activityParts: ActivityPartItem[] = []
@@ -1644,12 +1677,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // the stream that drew it (the conversation API returns seed memories as
     // a field, not a part), and an index key rebuilt every part after the
     // difference, including the whole rendered answer, as the reply finished.
+    // A card is keyed by its call: the feed leaves other results out of a
+    // saved reply, which moves the card's place among them.
+    const cardIDs = new Set<string>()
     const partKeys: string[] = []
     const kindCounts: Record<string, number> = {}
     nonImageParts().forEach((part, index) => {
       const ordinal = kindCounts[part.type] ?? 0
       kindCounts[part.type] = ordinal + 1
-      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      const cardID = interactiveCardID(part)
+      if (cardID && !cardIDs.has(cardID)) {
+        cardIDs.add(cardID)
+        partKeys[index] = `${props.keyPrefix}-card-${cardID}`
+      } else {
+        partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+      }
     })
 
     nonImageParts().forEach((part, index) => {
@@ -2255,6 +2297,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const [isPlaying, setIsPlaying] = createSignal(false)
     const [currentTime, setCurrentTime] = createSignal(0)
     const [duration, setDuration] = createSignal(0)
+    const [playbackFailed, setPlaybackFailed] = createSignal(false)
+    let disposed = false
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let audioRef!: HTMLAudioElement
 
@@ -2264,36 +2308,84 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
       const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
       const handleLoadedMetadata = () => setDuration(audio.duration)
+      const handlePlay = () => {
+        setIsPlaying(true)
+        setPlaybackFailed(false)
+      }
+      const handlePause = () => setIsPlaying(false)
       const handleEnded = () => setIsPlaying(false)
+      const handleError = () => {
+        setIsPlaying(false)
+        setPlaybackFailed(true)
+      }
+      const handleEmptied = () => {
+        setIsPlaying(false)
+        setPlaybackFailed(false)
+        setCurrentTime(0)
+        setDuration(0)
+      }
 
       audio.addEventListener("timeupdate", handleTimeUpdate)
       audio.addEventListener("loadedmetadata", handleLoadedMetadata)
       audio.addEventListener("ended", handleEnded)
+      audio.addEventListener("play", handlePlay)
+      audio.addEventListener("pause", handlePause)
+      audio.addEventListener("error", handleError)
+      audio.addEventListener("emptied", handleEmptied)
 
       return () => {
+        disposed = true
         audio.removeEventListener("timeupdate", handleTimeUpdate)
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
+        audio.removeEventListener("play", handlePlay)
+        audio.removeEventListener("pause", handlePause)
+        audio.removeEventListener("error", handleError)
+        audio.removeEventListener("emptied", handleEmptied)
       }
     })
 
-    const handlePlayPause = () => {
+    const handlePlayPause = async () => {
       const audio = audioRef
       if (!audio) return
-
-      if (isPlaying()) {
+      const retrying = playbackFailed() || !!audio.error
+      if (!audio.paused && !retrying) {
         audio.pause()
-      } else {
-        audio.play()
+        return
       }
-      setIsPlaying(!isPlaying())
+
+      const source = audio.src
+      setPlaybackFailed(false)
+      try {
+        // A failed media element keeps its error until explicitly reloaded.
+        if (retrying) audio.load()
+        await audio.play()
+      } catch (error) {
+        if (disposed || audio.src !== source) return
+        // Pausing or changing the source can cancel a pending play request.
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError" &&
+          !audio.error
+        )
+          return
+        console.error("Audio playback failed:", error)
+        setIsPlaying(false)
+        setPlaybackFailed(true)
+      }
     }
 
     const handleSeek = (
       e: InputEvent & { currentTarget: HTMLInputElement }
     ) => {
       const audio = audioRef
-      if (!audio) return
+      if (
+        !audio ||
+        playbackFailed() ||
+        !Number.isFinite(duration()) ||
+        duration() <= 0
+      )
+        return
 
       const newTime = (parseFloat(e.currentTarget.value) / 100) * duration()
       audio.currentTime = newTime
@@ -2307,6 +2399,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           variant="outline"
           size="sm"
           onClick={handlePlayPause}
+          aria-label={t(
+            playbackFailed()
+              ? msg("Retry audio: {{name}}")
+              : isPlaying()
+                ? msg("Pause audio: {{name}}")
+                : msg("Play audio: {{name}}"),
+            { name: audioProps.filename }
+          )}
           class="shrink-0"
         >
           <Show when={isPlaying()} fallback={<Play size={16} />}>
@@ -2337,6 +2437,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               max="100"
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
+              disabled={
+                playbackFailed() ||
+                !Number.isFinite(duration()) ||
+                duration() <= 0
+              }
               class="flex-1 h-2 cursor-pointer accent-foreground"
               aria-label={t(msg("Audio progress"))}
             />
@@ -2344,6 +2449,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               {formatMediaTime(duration())}
             </span>
           </div>
+          <Show when={playbackFailed()}>
+            <p role="alert" class="mt-1 text-xs text-muted-foreground">
+              <T>Could not play this audio. Try again.</T>
+            </p>
+          </Show>
         </div>
       </div>
     )
@@ -4321,6 +4431,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "fuzzy_match"
               | "entity_timeline"
               | "temporal_anchor"
+              | "taxonomic_match"
+              | "canonical_gloss"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"
@@ -4415,16 +4527,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        return <WordAttachmentCard part={part} />
       case "text/markdown":
+      case "application/json":
+      case "text/vtt":
+      case "application/x-subrip":
       case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
+        const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
+        const subtitle =
+          part.type === "text/vtt"
+            ? "VTT"
+            : part.type === "application/x-subrip"
+              ? "SRT"
+              : null
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : isCsvDocument
             ? "document.csv"
-            : "document.pdf"
+            : isJSONDocument
+              ? "document.json"
+              : subtitle
+                ? `captions.${subtitle.toLowerCase()}`
+                : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
         // when artifact_link_refresh is enabled, materialized PDFs also open
         // in the artifact previewer so previews and downloads use authenticated
@@ -4458,7 +4586,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ? t(msg("Markdown file"))
                 : isCsvDocument
                   ? t(msg("CSV file"))
-                  : t(msg("PDF")),
+                  : isJSONDocument
+                    ? t(msg("JSON file"))
+                    : (subtitle ?? t(msg("PDF"))),
               name: part.originalFilename || fallbackFilename,
             })}
           >
@@ -4469,6 +4599,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <T>Markdown File</T>
                 ) : isCsvDocument ? (
                   <T>CSV File</T>
+                ) : isJSONDocument ? (
+                  <T>JSON File</T>
+                ) : subtitle ? (
+                  subtitle
                 ) : (
                   <T>PDF Document</T>
                 )}
@@ -4482,12 +4616,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <ChevronRight size={16} class="text-muted-foreground shrink-0" />
           </button>
         )
+      case "audio/aac":
+      case "audio/flac":
+      case "audio/m4a":
+      case "audio/mpga":
+      case "audio/pcm":
+      case "audio/x-aac":
+      case "audio/x-m4a":
+      case "audio/x-wav":
       case "audio/wav":
       case "audio/mp3":
       case "audio/webm":
       case "audio/mp4":
       case "audio/mpeg":
       case "audio/ogg":
+      case "audio/opus":
         const filename =
           part.originalFilename ||
           part.content.split("/").pop()?.split("?")[0] ||
@@ -4508,27 +4651,28 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       <Show
         when={androidRenderingStability()}
         fallback={
-          <img
-            src={image.content}
-            alt={
-              image.alt ||
-              t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-            }
-            loading="lazy"
-            class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
-            draggable={false}
+          <button
+            type="button"
+            class={CHAT_IMAGE_BUTTON_CLASS}
+            aria-label={chatImageNames([image], t)[0]?.openLabel}
             onClick={(e) => {
               e.stopPropagation()
               openImagePart(image)
             }}
-          />
+          >
+            <img
+              src={image.content}
+              alt={chatImageNames([image], t)[0]?.alt}
+              loading="lazy"
+              class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+              draggable={false}
+            />
+          </button>
         }
       >
         <ChatImageSlot
           image={image}
-          alt={
-            image.alt || t(msg("{{prefix}} image"), { prefix: props.keyPrefix })
-          }
+          alt={chatImageNames([image], t)[0]?.alt ?? ""}
           kgID={imageRecoveryKgID()}
           agentId={imageRecoveryAgentId()}
           onImageClick={openImagePart}
@@ -5213,14 +5357,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               when={props.liveProgress}
               fallback={
                 <div
-                  class="chat-typing-dots not-prose"
-                  data-testid="chat-typing-dots"
+                  class="chat-typing-label not-prose"
+                  data-testid="chat-typing-label"
                   role="status"
                   aria-label={t(msg("Ditto is replying"))}
                 >
-                  <span />
-                  <span />
-                  <span />
+                  {t(msg("Thinking..."))}
                 </div>
               }
             >
@@ -5240,7 +5382,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             >
               <ImageCarousel
                 images={imageParts()}
-                keyPrefix={props.keyPrefix}
                 kgID={imageRecoveryKgID()}
                 agentId={imageRecoveryAgentId()}
                 onImageClick={openImagePart}

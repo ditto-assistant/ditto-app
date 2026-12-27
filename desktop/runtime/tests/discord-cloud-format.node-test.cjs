@@ -85,6 +85,27 @@ test("formatDiscordMessageForCloud resolves mentions, formats embeds, converts s
   assert.equal(formatted.attachments[3].url, "https://cdn.discordapp.com/attachments/1/2/chart.webp");
 });
 
+test("embed media only loads from Discord hosts, never from the sender's server", () => {
+  const urlsFor = (embed) =>
+    formatDiscordMessageForCloud({ content: "", embeds: [embed] }).attachments.map((a) => a.url);
+  const proxied = "https://images-ext-1.discordapp.net/external/sig/https/sender.example/a.png";
+  assert.deepEqual(
+    urlsFor({ imageUrl: "https://sender.example/a.png", imageProxyUrl: proxied }),
+    [proxied],
+  );
+  assert.deepEqual(
+    urlsFor({
+      imageUrl: "https://sender.example/a.png",
+      thumbnailUrl: "https://cdn.discordapp.com.sender.example/t.png",
+    }),
+    [],
+  );
+  assert.deepEqual(urlsFor({ type: "video", videoUrl: "https://sender.example/clip.mp4" }), []);
+  assert.deepEqual(urlsFor({ type: "gifv", videoUrl: "https://media.tenor.com/abc/clip.mp4" }), [
+    "https://media.tenor.com/abc/clip.mp4",
+  ]);
+});
+
 test("inferAttachmentType falls back to filename extension when contentType is omitted", () => {
   assert.equal(inferAttachmentType("", "photo.webp"), "image");
   assert.equal(inferAttachmentType("", "clip.mov"), "video");

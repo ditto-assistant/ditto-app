@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { Component, createUniqueId, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { cn } from "@/lib/utils"
@@ -24,7 +25,7 @@ export const SettingsIntro: Component<SettingsIntroProps> = (props) => (
   <header class={cn("settings-intro", props.class)}>
     <div class="settings-intro-copy">
       <Show when={props.title}>
-        <Dynamic component={props.headingLevel === 1 ? "h1" : "h2"}>
+        <Dynamic component={props.headingLevel === 1 ? PageHeading : "h2"}>
           {props.title}
         </Dynamic>
       </Show>
@@ -186,7 +187,10 @@ interface SettingsActionRowCommonProps extends SettingsRowProps {
   ariaControls?: string
   ariaExpanded?: boolean
   ariaHaspopup?: JSX.HTMLAttributes<HTMLElement>["aria-haspopup"]
-  trailing?: JSX.Element
+  /** Defaults to nothing; pass `"chevron"` when the row opens its details. */
+  trailing?: JSX.Element | "chevron"
+  /** Test id of the stretched button or link, not of the row. */
+  openTestId?: string
 }
 
 type SettingsActionRowProps = SettingsActionRowCommonProps &
@@ -227,6 +231,7 @@ export const SettingsActionRow: Component<SettingsActionRowProps> = (props) => (
         <button
           type="button"
           class="settings-row-open"
+          data-testid={props.openTestId}
           aria-label={props.ariaLabel}
           aria-controls={props.ariaControls}
           aria-expanded={
@@ -245,6 +250,7 @@ export const SettingsActionRow: Component<SettingsActionRowProps> = (props) => (
       {(href) => (
         <a
           class="settings-row-open"
+          data-testid={props.openTestId}
           href={href()}
           target={props.target}
           rel={props.rel}
@@ -267,7 +273,13 @@ export const SettingsActionRow: Component<SettingsActionRowProps> = (props) => (
       icon={props.icon}
       iconStyle={props.iconStyle}
       action={props.action}
-      trailing={props.trailing}
+      trailing={
+        props.trailing === "chevron" ? (
+          <span class="settings-row-chevron" aria-hidden="true" />
+        ) : (
+          props.trailing
+        )
+      }
       groupMeta
     >
       {props.children}

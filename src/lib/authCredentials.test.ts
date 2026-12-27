@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const ACTION_CODE_SETTINGS = { url: "https://app.heyditto.ai/login" }
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: mocks.sendEmailVerification,
+}))
+
 const mocks = vi.hoisted(() => {
   const state = {
     isNativePlatform: false,

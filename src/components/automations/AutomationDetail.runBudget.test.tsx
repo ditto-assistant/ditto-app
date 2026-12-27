@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AutomationSchema } from "@/api/automations"
@@ -36,9 +36,55 @@ vi.mock("@/hooks/useAutomations", () => ({
   useRunAutomationNow: () => ({ isPending: false, mutate: vi.fn() }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
 }))
-vi.mock("./AutomationForm", () => ({ AutomationForm: () => null }))
+vi.mock("./AutomationForm", () => ({
+  AutomationForm: (props: { onDone: () => void }) => (
+    <button type="button" onClick={() => props.onDone()}>
+      Form closes
+    </button>
+  ),
+}))
 
 import { AutomationDetail } from "./AutomationDetail"
+
+// DITTO-4315: Cancel and Save go away with the form.
+it("puts focus back on Edit when the form closes", async () => {
+  const automation = AutomationSchema.parse({
+    id: "auto-edit",
+    userId: "u1",
+    name: "Weekday digest",
+    enabled: true,
+    status: "active",
+    triggerType: "cron",
+    cronExpr: "0 8 * * 1-5",
+    timezone: "UTC",
+    executionMode: "agentic",
+    allowedTools: [],
+    autoApproveTools: [],
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-02T08:00:00Z",
+  })
+  render(() => (
+    <ConfirmationDialogProvider>
+      <AutomationDetail
+        automation={automation}
+        onBack={() => {}}
+        onSelectRun={() => {}}
+        onDeleted={() => {}}
+        writable
+      />
+    </ConfirmationDialogProvider>
+  ))
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit workflow" }))
+  const close = await screen.findByRole("button", { name: "Form closes" })
+  close.focus()
+  fireEvent.click(close)
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Edit workflow" })
+    )
+  )
+})
 
 describe("AutomationDetail bounded run budget UI", () => {
   beforeEach(() => {

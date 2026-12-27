@@ -15,11 +15,15 @@ export type MobileNavHistoryState = Record<string, unknown> & {
 }
 
 const [mobileHomeOpen, setMobileHomeOpen] = createSignal(false)
+/** The phone home's agent list has left its loading state at least once. */
+const [mobileHomeListed, setMobileHomeListed] = createSignal(false)
 const [mobileNavDisabledForDesktop, setMobileNavDisabledForDesktop] =
   createSignal(false)
 
 export {
+  mobileHomeListed,
   mobileHomeOpen,
+  setMobileHomeListed,
   setMobileHomeOpen,
   mobileNavDisabledForDesktop,
   setMobileNavDisabledForDesktop,

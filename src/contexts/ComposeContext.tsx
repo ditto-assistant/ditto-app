@@ -25,6 +25,11 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  getResolvedOptimisticSession,
+  OPTIMISTIC_AGENT_ID_PREFIX,
+} from "@/lib/optimisticAgentCreation"
+import { activeTemporaryChatID } from "@/lib/temporaryChats"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import { probeCodeThreadActivity } from "@/lib/codeThreadActivity"
@@ -91,6 +96,21 @@ interface ComposerSnapshot {
   audios: File[]
   replyingTo: MessageReplyDraft | null
 }
+type AttachmentDraft = Pick<ComposerSnapshot, "images" | "documents" | "audios">
+interface AttachmentScope {
+  key: string
+  temporary: boolean
+  agentID: string
+  graphAlias: string
+  graphReady: boolean
+}
+interface DocumentValidation {
+  token: number
+  account: string | null
+  scope: AttachmentScope
+  edit: MessageEditDraft | null
+  epoch: number
+}
 
 interface ComposeContextType {
   message: Accessor<string>
@@ -108,6 +128,10 @@ interface ComposeContextType {
   setDocuments: Setter<File[]>
   audios: Accessor<File[]>
   setAudios: Setter<File[]>
+  /** Keep asynchronously validated files with the draft that selected them. */
+  captureDocumentAttachmentTarget: () => (files: readonly File[]) => void
+  isValidatingDocuments: Accessor<boolean>
+  beginDocumentValidation: () => () => void
   editingMessage: Accessor<MessageEditDraft | null>
   beginMessageEdit: (
     pairID: string,
@@ -181,6 +205,11 @@ interface ComposeContextType {
   ) => CallbackDisposer
   focusMainInput: (options?: FocusMainInputOptions) => void
 }
+
+// draftStorageKey JSON-encodes the agent id, so it appears quoted in the key.
+const OPTIMISTIC_AGENT_KEY = new RegExp(
+  `"(${OPTIMISTIC_AGENT_ID_PREFIX}[^"]+)"`
+)
 
 const ComposeContext = createContext<ComposeContextType | null>(null)
 
@@ -279,6 +308,90 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [replyingTo, setReplyingToSignal] =
     createSignal<MessageReplyDraft | null>(null)
   let composerBeforeEdit: ComposerSnapshot | null = null
+  // Files stay in memory, scoped like text. Never persist their bytes/URLs or
+  // carry them across account lifecycles. Temporary drafts are discarded on
+  // departure, while saved chat drafts survive navigation and layout remounts.
+  const attachmentDrafts = new Map<string, AttachmentDraft>()
+  let previousAttachmentScope: AttachmentScope | null = null
+  let attachmentScopeEpoch = 0
+  let nextValidationToken = 0
+  const [documentValidations, setDocumentValidations] = createSignal<
+    DocumentValidation[]
+  >([])
+  const [appliedAttachmentScope, setAppliedAttachmentScope] = createSignal("")
+  const readAttachments = (): AttachmentDraft => ({
+    images: images(),
+    documents: documents(),
+    audios: audios(),
+  })
+  const applyAttachments = (draft?: AttachmentDraft) => {
+    setImages(draft?.images ?? [])
+    setDocuments(draft?.documents ?? [])
+    setAudios(draft?.audios ?? [])
+  }
+  const rememberAttachments = (key: string, draft: AttachmentDraft) => {
+    if (draft.images.length || draft.documents.length || draft.audios.length)
+      attachmentDrafts.set(key, draft)
+    else attachmentDrafts.delete(key)
+  }
+  const attachmentScope = (): AttachmentScope => {
+    const temporary = mainSurface() === "temporary"
+    const { alias, ready } = activeGraph()
+    const agentID = promptStorage.agentId()
+    return {
+      temporary,
+      agentID,
+      graphAlias: alias,
+      graphReady: ready,
+      key: temporary
+        ? `temporary\u0000${activeTemporaryChatID() ?? ""}`
+        : ready
+          ? `saved\u0000${promptStorage.scopeKey()}`
+          : `unresolved\u0000${alias}\u0000${agentID}`,
+    }
+  }
+  const moveAttachmentDraft = (from: string, to: string) => {
+    const moved = attachmentDrafts.get(from)
+    if (!moved || from === to) return
+    attachmentDrafts.delete(from)
+    const existing = attachmentDrafts.get(to)
+    rememberAttachments(to, {
+      images: [...(existing?.images ?? []), ...moved.images],
+      documents: [...(existing?.documents ?? []), ...moved.documents],
+      audios: [...(existing?.audios ?? []), ...moved.audios],
+    })
+  }
+  // The same chat can change its key without the person going anywhere: a new
+  // agent gets its real id, or the Space it is in finishes loading. Files
+  // follow the chat, as its text does (migrateOptimisticComposerDraft).
+  const createdAgentKey = (key: string): string => {
+    const pendingID = key.match(OPTIMISTIC_AGENT_KEY)?.[1]
+    const created = pendingID && getResolvedOptimisticSession(pendingID)
+    return created
+      ? key.replace(JSON.stringify(pendingID), JSON.stringify(created.id))
+      : key
+  }
+  const currentAttachmentKey = (
+    scope: AttachmentScope,
+    current = attachmentScope()
+  ): string =>
+    !scope.temporary &&
+    !scope.graphReady &&
+    !current.temporary &&
+    current.graphReady &&
+    scope.graphAlias === current.graphAlias &&
+    scope.agentID === current.agentID
+      ? current.key
+      : createdAgentKey(scope.key)
+  const followRenamedAttachmentScopes = (
+    previous: AttachmentScope | null,
+    current: AttachmentScope
+  ) => {
+    for (const key of [...attachmentDrafts.keys()])
+      moveAttachmentDraft(key, createdAgentKey(key))
+    if (previous)
+      moveAttachmentDraft(previous.key, currentAttachmentKey(previous, current))
+  }
 
   // Scope transitions AND draft hydration live in ONE effect, deliberately.
   //
@@ -306,8 +419,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       isExplicitNewThread: newThreadDraftAgentID() !== null,
       // Track late server drafts without subscribing to the composer's own text.
       resolved: promptStorage.hydration(),
+      attachments: attachmentScope(),
     }),
-    ({ draftScope, accountScope, resetSeq, isExplicitNewThread, resolved }) => {
+    ({
+      draftScope,
+      accountScope,
+      resetSeq,
+      isExplicitNewThread,
+      resolved,
+      attachments,
+    }) => {
       const accountChanged =
         previousAccountScope !== null && previousAccountScope !== accountScope
       const scopeChanged =
@@ -317,7 +438,39 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         previousNewThreadResetSeq !== resetSeq &&
         isExplicitNewThread
       previousNewThreadResetSeq = resetSeq
+      if (accountChanged) attachmentDrafts.clear()
+      if (
+        accountChanged ||
+        (previousAttachmentScope &&
+          previousAttachmentScope.key !== attachments.key)
+      ) {
+        attachmentScopeEpoch += 1
+        if (
+          !accountChanged &&
+          previousAttachmentScope &&
+          !previousAttachmentScope.temporary
+        )
+          rememberAttachments(
+            previousAttachmentScope.key,
+            composerBeforeEdit ?? readAttachments()
+          )
+        followRenamedAttachmentScopes(previousAttachmentScope, attachments)
+        applyAttachments(
+          attachments.temporary
+            ? undefined
+            : attachmentDrafts.get(attachments.key)
+        )
+        if (composerBeforeEdit && !scopeChanged && !accountChanged) {
+          setLocalMessage(composerBeforeEdit.message)
+          setReplyingToSignal(composerBeforeEdit.replyingTo)
+          setEditingMessage(null)
+          composerBeforeEdit = null
+        }
+      }
+      previousAttachmentScope = attachments
+      setAppliedAttachmentScope(attachments.key)
       if (accountChanged) {
+        setDocumentValidations([])
         setEditingMessage(null)
         setReplyingToSignal(null)
         composerBeforeEdit = null
@@ -364,14 +517,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       }
       if (scopeChanged) {
         // An edit belongs to the thread where it started. Do not carry the edit
-        // text or its cancel snapshot into another thread. Restore any attachment
-        // draft kept in the snapshot on an ordinary graph/thread switch. Across
-        // account changes, no transient content may survive into the next user.
-        if (composerBeforeEdit && !accountChanged) {
-          setImages(composerBeforeEdit.images)
-          setDocuments(composerBeforeEdit.documents)
-          setAudios(composerBeforeEdit.audios)
-        }
+        // text or its cancel snapshot into another thread. Its original files
+        // were retained under the departing attachment scope above.
         setEditingMessage(null)
         setReplyingToSignal(null)
         composerBeforeEdit = null
@@ -494,6 +641,74 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       })
     }
   )
+
+  const captureDocumentAttachmentTarget = () => {
+    flush()
+    const scope = attachmentScope()
+    const account = previousAccountScope
+    const epoch = attachmentScopeEpoch
+    const edit = editingMessage()
+    return (files: readonly File[]) => {
+      flush()
+      if (files.length === 0 || account !== previousAccountScope) return
+      const key = currentAttachmentKey(scope)
+      const active = previousAttachmentScope?.key === key
+      // Temporary departures end the file intent, even if that chat reopens.
+      if (scope.temporary && (!active || epoch !== attachmentScopeEpoch)) return
+      if (edit && (!active || editingMessage() !== edit)) return
+      // Selecting a file before beginning an edit belongs to the ordinary
+      // draft behind it, not to the message now being edited.
+      if (active && !edit && composerBeforeEdit) {
+        composerBeforeEdit.documents = [
+          ...composerBeforeEdit.documents,
+          ...files,
+        ]
+        return
+      }
+      const current = active ? readAttachments() : attachmentDrafts.get(key)
+      const next: AttachmentDraft = {
+        images: current?.images ?? [],
+        documents: [...(current?.documents ?? []), ...files],
+        audios: current?.audios ?? [],
+      }
+      if (active) applyAttachments(next)
+      else rememberAttachments(key, next)
+    }
+  }
+
+  const beginDocumentValidation = () => {
+    flush()
+    const scope = attachmentScope()
+    const validation: DocumentValidation = {
+      token: ++nextValidationToken,
+      account: previousAccountScope,
+      scope,
+      edit: editingMessage(),
+      epoch: attachmentScopeEpoch,
+    }
+    setDocumentValidations((current) => [...current, validation])
+    let finished = false
+    return () => {
+      if (finished) return
+      finished = true
+      setDocumentValidations((current) =>
+        current.filter((item) => item.token !== validation.token)
+      )
+    }
+  }
+  const isValidatingDocuments = () => {
+    appliedAttachmentScope()
+    const { key } = attachmentScope()
+    const account = `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
+    const edit = editingMessage()
+    return documentValidations().some(
+      (item) =>
+        item.account === account &&
+        currentAttachmentKey(item.scope) === key &&
+        item.edit === edit &&
+        (!item.scope.temporary || item.epoch === attachmentScopeEpoch)
+    )
+  }
 
   // Custom setter that updates local state immediately and persists the draft.
   // Debouncing + per-agent keying live in usePromptStorage.savePrompt, which
@@ -772,6 +987,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       options,
     }
   }
+  // A destination can change before the scope effect applies its draft. Do
+  // not render or start uploading the departing files under that destination.
+  const attachmentsReady = () =>
+    appliedAttachmentScope() === attachmentScope().key &&
+    appliedAccountScope() ===
+      `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
 
   let mountedComposerSocketHandlers = 0
   let composerHandlerMountSeq = 0
@@ -1056,12 +1277,15 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         appliedAccountScope,
         setMessage,
         appendToMessage,
-        images,
+        images: () => (attachmentsReady() ? images() : []),
         setImages,
-        documents,
+        documents: () => (attachmentsReady() ? documents() : []),
         setDocuments,
-        audios,
+        audios: () => (attachmentsReady() ? audios() : []),
         setAudios,
+        captureDocumentAttachmentTarget,
+        isValidatingDocuments,
+        beginDocumentValidation,
         editingMessage,
         beginMessageEdit,
         cancelMessageEdit,

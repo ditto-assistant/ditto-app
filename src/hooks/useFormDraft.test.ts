@@ -169,6 +169,23 @@ describe("useFormDraft", () => {
     dispose()
   })
 
+  it("forgets the last account's refusal when the account changes", async () => {
+    const [user, setUser] = createSignal({ uid: "u1" })
+    auth.user = user
+    const { create, draft, dispose } = setup()
+    const refusal = new Error("limit")
+    create.mockResolvedValueOnce({ err: refusal } as never)
+    draft.autosave({ goal: "first" })
+    flush()
+    await draft.flush()
+    flush()
+    expect(draft.lastRefusal()).toBe(refusal)
+    setUser({ uid: "u2" })
+    flush()
+    expect(draft.lastRefusal()).toBeNull()
+    dispose()
+  })
+
   it("ignores the ID of a create that returns after the account has changed", async () => {
     const [user, setUser] = createSignal({ uid: "u1" })
     auth.user = user

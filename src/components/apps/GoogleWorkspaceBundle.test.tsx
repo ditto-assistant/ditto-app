@@ -81,6 +81,157 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     })
   })
 
+  // DITTO-3697: the review must name the service and account, and must not
+  // push the person to connect every other service.
+  it("names the service and account that need review and preselects nothing", () => {
+    const summary = summarizeGoogleWorkspace([
+      {
+        ...makeGoogleApp("gmail", "Gmail"),
+        connectionStatus: "needs_attention",
+        connections: [
+          {
+            id: "ca_1",
+            status: "ACTIVE",
+            alias: "home@example.com",
+            identity: { email: "home@example.com", name: "" },
+          },
+          {
+            id: "ca_2",
+            status: "EXPIRED",
+            alias: "work@example.com",
+            identity: { email: "work@example.com", name: "" },
+          },
+        ],
+      },
+      makeGoogleApp("googlecalendar", "Google Calendar"),
+      makeGoogleApp("googledrive", "Google Drive"),
+    ])
+    const onReview = vi.fn()
+    render(() => (
+      <GoogleWorkspaceBundleDialog
+        bundle={{
+          summary: createMemo(() => summary),
+          isPending: () => false,
+          isError: () => false,
+          refetch: vi.fn(),
+          isConnected: vi.fn(async () => false),
+        }}
+        open={true}
+        onOpenChange={vi.fn()}
+        onReview={onReview}
+      />
+    ))
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Review Google Workspace" })
+    ).toBeTruthy()
+    expect(screen.getByText("Gmail account 2: Sign-in expired.")).toBeTruthy()
+    expect(screen.queryByText(/example.com/)).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: /Gmail/ })).toBeNull()
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2)
+    for (const box of screen.getAllByRole("checkbox"))
+      expect(box).not.toBeChecked()
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Gmail" }))
+    expect(onReview).toHaveBeenCalledWith("gmail")
+    expect(mocks.connectMutate).not.toHaveBeenCalled()
+  })
+
+  it("lets existing users keep individual access and reconsider without starting OAuth", () => {
+    const summary = summarizeGoogleWorkspace([
+      { ...makeGoogleApp("gmail", "Gmail"), connectionStatus: "connected" },
+      makeGoogleApp("googlesuper", "Google Super"),
+      makeGoogleApp("googlecalendar", "Google Calendar"),
+    ])
+    const bundle: GoogleWorkspaceBundle = {
+      summary: createMemo(() => summary),
+      isPending: () => false,
+      isError: () => false,
+      refetch: vi.fn(),
+      isConnected: vi.fn(async () => false),
+    }
+    render(() => (
+      <GoogleWorkspaceBundleDialog
+        bundle={bundle}
+        open={true}
+        onOpenChange={vi.fn()}
+        onReview={vi.fn()}
+      />
+    ))
+    flush()
+    const upgrade = () =>
+      screen.queryByRole("button", { name: "Add Google Super" })
+    expect(upgrade()).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep individual services" })
+    )
+    flush()
+    expect(upgrade()).toBeNull()
+    expect(screen.getByText("Gmail")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Show Google Super" }))
+    flush()
+    expect(upgrade()).toBeTruthy()
+    expect(mocks.connectMutate).not.toHaveBeenCalled()
+  })
+
+  it.each(["googlesuper", "gmail"])(
+    "requires a click and starts only the chosen %s consent",
+    async (slug) => {
+      const open = vi.spyOn(window, "open").mockReturnValue({
+        closed: false,
+        close: vi.fn(),
+        location: { href: "about:blank" },
+      } as unknown as Window)
+      try {
+        mocks.connectMutate.mockResolvedValueOnce({
+          redirectUrl: "https://connect.composio.dev/" + slug,
+          connectedAccountId: "ca-" + slug,
+        })
+        const summary = summarizeGoogleWorkspace([
+          makeGoogleApp("gmail", "Gmail"),
+          makeGoogleApp("googlesuper", "Google Super"),
+        ])
+        const bundle: GoogleWorkspaceBundle = {
+          summary: createMemo(() => summary),
+          isPending: () => false,
+          isError: () => false,
+          refetch: vi.fn(),
+          isConnected: vi.fn(async () => false),
+        }
+        render(() => (
+          <GoogleWorkspaceBundleDialog
+            bundle={bundle}
+            open={true}
+            onOpenChange={vi.fn()}
+            onReview={vi.fn()}
+          />
+        ))
+        flush()
+        expect(open).not.toHaveBeenCalled()
+        expect(mocks.connectMutate).not.toHaveBeenCalled()
+        expect(summary.suggestedSlugs).toEqual([])
+        if (slug === "gmail") {
+          fireEvent.click(screen.getByRole("button", { name: /Select all/i }))
+          flush()
+        }
+        fireEvent.click(
+          screen.getByRole("button", {
+            name:
+              slug === "gmail" ? /Connect 1 service/i : /Connect Google Super/i,
+          })
+        )
+        flush()
+        await waitFor(() =>
+          expect(mocks.connectMutate).toHaveBeenCalledTimes(1)
+        )
+        expect(mocks.connectMutate.mock.calls[0]?.[0].slug).toBe(slug)
+      } finally {
+        open.mockRestore()
+      }
+    }
+  )
+
   it("advances through each Google service via the desktop OAuth bridge after backend confirmation", async () => {
     const steps: Array<
       ReturnType<
@@ -145,6 +296,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
         bundle={bundle}
         open={true}
         onOpenChange={onOpenChange}
+        onReview={vi.fn()}
         onConnected={onConnected}
       />
     ))
@@ -240,6 +392,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
         bundle={bundle}
         open={true}
         onOpenChange={onOpenChange}
+        onReview={vi.fn()}
         onConnected={onConnected}
       />
     ))
@@ -294,6 +447,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
         bundle={bundle}
         open={true}
         onOpenChange={vi.fn()}
+        onReview={vi.fn()}
       />
     ))
     flush()
@@ -339,6 +493,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
           bundle={bundle}
           open={true}
           onOpenChange={vi.fn()}
+          onReview={vi.fn()}
         />
       ))
       flush()

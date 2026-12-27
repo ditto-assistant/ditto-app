@@ -1,44 +1,23 @@
-import { createEffect, Show } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { Show } from "solid-js"
+import GoogleSetupPicker from "./GoogleSetupPicker"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "@/components/chat-message/ChatAppConnectionsCard"
 import { BrandIcon } from "@/components/shell/Brand"
-import { Button } from "@/components/ui/button"
+
 import { useAuth } from "@/hooks/useAuth"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
-import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
-import { reportSetupWrite } from "./reportSetupWrite"
+import { GOOGLE_CONNECTED_STEPS } from "./inboxFirstSteps"
+
 import { notifyError } from "@/lib/errors"
-
-const GMAIL: ChatAppDiscoveryApp = {
-  slug: "gmail",
-  name: "Gmail",
-  source: "composio",
-  connectionStatus: "available",
-  connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
-}
-
-const GOOGLE_CALENDAR: ChatAppDiscoveryApp = {
-  slug: "googlecalendar",
-  name: "Google Calendar",
-  source: "composio",
-  connectionStatus: "available",
-  connectUrl: "/connections/apps?connect=googlecalendar&connectSource=composio",
-}
-
-const STARTER_APPS: ChatAppDiscoveryApp[] = [GMAIL, GOOGLE_CALENDAR]
 
 const where = "Setup chat › Email & calendar"
 
 export function connectedStarterCopy(
   steps: Readonly<Record<string, OnboardingStepResolution>>
-): "both" | "calendar" | "gmail" | "unknown" {
+): "super" | "both" | "calendar" | "gmail" | "unknown" {
+  if (steps["inbox-googlesuper"] === "completed") return "super"
   const hasGmail = steps["inbox-gmail"] === "completed"
   const hasCalendar = steps["inbox-calendar"] === "completed"
   if (hasGmail && hasCalendar) return "both"
@@ -48,8 +27,10 @@ export function connectedStarterCopy(
 }
 
 /** Save the connector decision and move to Main. A verified connection
- * offers a scan separately. */
-export default function InboxFirstSetup() {
+ * leaves individual service grants to Google. */
+export default function InboxFirstSetup(props: {
+  exposureRef?: (el: HTMLDivElement) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const steps = useSetupSteps()
@@ -63,7 +44,8 @@ export default function InboxFirstSetup() {
   }
 
   // This write ends onboarding. Setup-only cards are invalid afterwards.
-  // The verified connection owns the optional scan question.
+  // A bundle connection confirms no particular service or scan permission.
+
   let decided = false
   const finish = (steps: Record<string, OnboardingStepResolution>) => {
     const uid = user()?.uid
@@ -89,7 +71,11 @@ export default function InboxFirstSetup() {
 
   return (
     <>
-      <div class="ditto-welcome__group" data-testid="setup-inbox">
+      <div
+        class="ditto-welcome__group"
+        data-testid="setup-inbox"
+        ref={(el) => props.exposureRef?.(el)}
+      >
         <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
         <div
           class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
@@ -97,90 +83,16 @@ export default function InboxFirstSetup() {
           <p
             class={["ditto-welcome__bubble", { "is-last": answer() !== null }]}
           >
-            <T>Thanks! Can I help with your email or calendar?</T>
+            <T>
+              I can help with your inbox, schedule, and files. You choose what I
+              can access when Google asks.
+            </T>
           </p>
           <Show when={answer() === null}>
             <div class="ditto-welcome__attachment">
-              <ChatAppConnectionsCard
-                apps={STARTER_APPS}
-                flag={FLAG_INBOX_FIRST_SETUP}
-                title={t(msg("Email & calendar"))}
-                footer={(connected) => {
-                  const recordedApps = new Set<string>()
-                  // Connecting either Gmail or Google Calendar answers this
-                  // step and moves setup on automatically; connecting the
-                  // second app later still records its step without sending a
-                  // duplicate completion.
-                  createEffect(
-                    () =>
-                      connected().filter(
-                        (app) =>
-                          app.slug === "gmail" || app.slug === "googlecalendar"
-                      ),
-                    (connectedApps) => {
-                      if (connectedApps.length === 0) return
-                      const extraSteps: Record<
-                        string,
-                        OnboardingStepResolution
-                      > = {}
-                      if (
-                        connectedApps.some((app) => app.slug === "gmail") &&
-                        !recordedApps.has("gmail")
-                      ) {
-                        recordedApps.add("gmail")
-                        extraSteps["inbox-gmail"] = "completed"
-                      }
-                      if (
-                        connectedApps.some(
-                          (app) => app.slug === "googlecalendar"
-                        ) &&
-                        !recordedApps.has("googlecalendar")
-                      ) {
-                        recordedApps.add("googlecalendar")
-                        extraSteps["inbox-calendar"] = "completed"
-                      }
-                      if (!decided) {
-                        finish({
-                          [SETUP_APPS_STEP]: "completed",
-                          inbox: "completed",
-                          ...extraSteps,
-                        })
-                        return
-                      }
-                      if (Object.keys(extraSteps).length > 0) {
-                        const uid = user()?.uid
-                        if (uid) {
-                          const body = { steps: extraSteps }
-                          reportSetupWrite(
-                            patch.mutate(body),
-                            body,
-                            t,
-                            {
-                              operation: t(msg("Couldn't save your answer")),
-                              where,
-                            },
-                            { uid, current: () => user()?.uid }
-                          )
-                        }
-                      }
-                    }
-                  )
-                  return (
-                    <div
-                      class="ditto-welcome__actions mt-4"
-                      data-testid="setup-inbox-actions"
-                    >
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        data-testid="setup-inbox-decline"
-                        onClick={() => finish({ inbox: "skipped" })}
-                      >
-                        <T>No, I'm good</T>
-                      </Button>
-                    </div>
-                  )
-                }}
+              <GoogleSetupPicker
+                onSkip={() => finish({ inbox: "skipped" })}
+                onComplete={() => finish(GOOGLE_CONNECTED_STEPS)}
               />
             </div>
           </Show>
@@ -190,7 +102,7 @@ export default function InboxFirstSetup() {
       <Show when={answer() === "declined"}>
         <div class="ditto-welcome__reply" data-testid="setup-inbox-answer">
           <p class="ditto-welcome__bubble is-user is-last">
-            <T>No, I'm good</T>
+            <T>Maybe later</T>
           </p>
         </div>
       </Show>
@@ -208,7 +120,14 @@ export default function InboxFirstSetup() {
                     fallback={
                       <Show
                         when={connectedStarterCopy(steps()) === "gmail"}
-                        fallback={<T>Your account is connected.</T>}
+                        fallback={
+                          <Show
+                            when={connectedStarterCopy(steps()) === "super"}
+                            fallback={<T>Your account is connected.</T>}
+                          >
+                            <T>Google services are connected.</T>
+                          </Show>
+                        }
                       >
                         <T>Gmail is connected.</T>
                       </Show>

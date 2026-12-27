@@ -77,6 +77,38 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(logo)
   })
 
+  it.each([
+    { isComposing: true, keyCode: 27 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves Escape to the input method ($keyCode)", (keys) => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    const input = document.createElement("input")
+    modal.appendChild(input)
+    document.body.appendChild(modal)
+    const close = vi.fn()
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      onClose: close,
+    })
+    try {
+      input.focus()
+      const escape = { key: "Escape", bubbles: true, cancelable: true }
+      const composing = new KeyboardEvent("keydown", { ...escape, ...keys })
+      input.dispatchEvent(composing)
+      expect(composing.defaultPrevented).toBe(false)
+      expect(close).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(input)
+
+      const plain = new KeyboardEvent("keydown", escape)
+      input.dispatchEvent(plain)
+      expect(plain.defaultPrevented).toBe(true)
+      expect(close).toHaveBeenCalledOnce()
+    } finally {
+      release()
+    }
+  })
+
   it("respects an Escape already handled by a child overlay", () => {
     const modal = document.createElement("div")
     modal.dataset.modalRoot = "true"
@@ -104,6 +136,43 @@ describe("modal-accessibility", () => {
     )
     expect(close).toHaveBeenCalledOnce()
     release()
+  })
+
+  it("ignores a stale return when the same child trap resumes before cleanup runs", async () => {
+    const outer = document.createElement("div")
+    outer.dataset.modalRoot = "true"
+    const trigger = document.createElement("button")
+    outer.append(trigger)
+    const child = document.createElement("div")
+    child.dataset.modalRoot = "true"
+    const input = document.createElement("input")
+    child.append(input)
+    document.body.append(outer, child)
+    for (const element of [outer, trigger, child, input])
+      setVisibleRect(element)
+
+    const activate = () =>
+      activateModalFocusTrap({
+        modalElement: child,
+        initialFocusTarget: input,
+        returnFocusTo: trigger,
+        onClose: vi.fn(),
+      })
+    trigger.focus()
+    const suspend = activate()
+    await Promise.resolve()
+    suspend()
+    const close = activate()
+    await Promise.resolve()
+    try {
+      vi.runAllTimers()
+      expect(document.activeElement).toBe(input)
+    } finally {
+      close()
+      child.remove()
+      vi.runAllTimers()
+    }
+    expect(document.activeElement).toBe(trigger)
   })
 
   it("restores focus to the explicit return target after teardown", async () => {

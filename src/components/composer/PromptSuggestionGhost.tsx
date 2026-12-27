@@ -1,5 +1,5 @@
 import { ArrowUp, CornerDownLeft, X } from "lucide-solid"
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, createMemo, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
 import type { ComposerTextElement } from "@/lib/chat/composerField"
@@ -161,7 +161,8 @@ export function PromptSuggestionGhost(props: {
    * Send a whole-prompt (follow-up) suggestion as it is. When given, the touch
    * row's primary button sends in one tap (FB-146) instead of inserting the
    * text and waiting for a second tap on Send; tapping the ghost text itself
-   * still inserts it for editing.
+   * still inserts it for editing. With a fine pointer a follow-up's text lets
+   * clicks through to the field instead (DITTO-4303, CSS).
    */
   onSend?: () => void
   onDismiss: () => void
@@ -382,12 +383,18 @@ export function PromptSuggestionGhost(props: {
     })
   }
 
-  // One observer per field, not one per streamed delta.
+  // One observer per active suggestion on a field, not one per streamed delta,
+  // and none while idle so composer mounts/remounts skip textarea.offsetParent
+  // forced layout and observer overhead.
+  const hasSuggestion = createMemo(() => Boolean(props.suggestion))
   createEffect(
-    () => props.textarea,
-    (textarea) => {
+    () => ({
+      textarea: props.textarea,
+      active: hasSuggestion(),
+    }),
+    ({ textarea, active }) => {
       if (textarea !== tailTarget) clearTail()
-      if (!textarea || typeof ResizeObserver === "undefined") return
+      if (!active || !textarea || typeof ResizeObserver === "undefined") return
       const observer = new ResizeObserver(() => {
         if (props.suggestion) schedule()
       })

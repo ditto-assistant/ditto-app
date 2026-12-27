@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import {
   type Component,
   createEffect,
@@ -106,14 +107,14 @@ const MemoriesSurface: Component = () => {
             >
               <BrandIcon name="back" />
             </button>
-            <h1 class="mr-1 text-sm font-semibold text-foreground">
+            <PageHeading class="mr-1 text-sm font-semibold text-foreground">
               <Switch fallback={t(msg("Memories"))}>
                 <Match when={memoriesTab() === "map"}>{t(msg("Graph"))}</Match>
                 <Match when={memoriesTab() === "facts"}>
                   {t(msg("About you"))}
                 </Match>
               </Switch>
-            </h1>
+            </PageHeading>
             <Show when={memoriesTab() !== "map" && memoriesTab() !== "facts"}>
               <button
                 type="button"
@@ -235,14 +236,14 @@ const MemoriesSurface: Component = () => {
         data-main-surface="memories"
       >
         <header class="depth-header">
-          <h1
+          <PageHeading
             ref={(element) => {
               subjectsHeading = element
             }}
             tabindex={-1}
           >
             <T>Memories</T>
-          </h1>
+          </PageHeading>
           <Show when={factsEnabled()}>
             <button
               type="button"

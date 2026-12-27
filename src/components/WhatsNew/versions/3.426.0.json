@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow workflow progress in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "See the active step as a workflow runs",
+          "description": "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls."
+        }
+      ]
+    }
+  ]
+}

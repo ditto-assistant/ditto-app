@@ -17,9 +17,15 @@ vi.mock("@/api/chainGamma", () => api)
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
 }))
-const notices = vi.hoisted(() => ({ notifyError: vi.fn(), success: vi.fn() }))
+const notices = vi.hoisted(() => ({
+  notifyError: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
 vi.mock("@/lib/errors", () => ({ notifyError: notices.notifyError }))
-vi.mock("@/lib/toast", () => ({ toast: { success: notices.success } }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: notices.success, error: notices.error },
+}))
 const linking = vi.hoisted(() => ({
   createBittensorChallenge: vi.fn(),
   finishPastedSignatureLink: vi.fn(),
@@ -200,9 +206,160 @@ beforeEach(() => {
   api.unlinkChainGammaKey.mockReset().mockResolvedValue(undefined)
   notices.notifyError.mockReset()
   notices.success.mockReset()
+  notices.error.mockReset()
 })
 
 describe("PayWithTaoCard", () => {
+  it("starts a quoted USD payment in one click only for a single detected account", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({ depositAfterMint: 25000000000n })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Main",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    vi.stubGlobal("injectedWeb3", { talisman: { enable: vi.fn() } })
+    try {
+      renderCard({
+        deps,
+        desktop: false,
+        collapsible: true,
+        usd: 25,
+        connectWallets,
+      })
+      const button = await screen.findByRole(
+        "button",
+        { name: /Pay with TAO.*12.5/ },
+        { timeout: 3500 }
+      )
+      expect(connectWallets).not.toHaveBeenCalled()
+      fireEvent.click(button)
+      await waitFor(() => expect(chain.mint).toHaveBeenCalledTimes(1))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it("explains when a quote changes while waiting for the payment lock", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps()
+    let acquired!: (lock: object) => Promise<void>
+    const request = vi.fn(
+      (_key: string, _options: object, callback: typeof acquired) => {
+        acquired = callback
+      }
+    )
+    vi.stubGlobal("navigator", { locks: { request } })
+    vi.stubGlobal("injectedWeb3", { talisman: { enable: vi.fn() } })
+    try {
+      renderCard({
+        deps,
+        desktop: false,
+        collapsible: true,
+        usd: 25,
+        connectWallets: async () => [
+          {
+            address: BOB,
+            name: "Main",
+            source: "talisman",
+            cryptoType: "sr25519" as const,
+          },
+        ],
+      })
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: /Pay with TAO.*12.5/ },
+          { timeout: 3500 }
+        )
+      )
+      await waitFor(() => expect(request).toHaveBeenCalled())
+      fireEvent.click(screen.getByRole("button", { name: "Enter TAO" }))
+      flush()
+      await acquired({})
+      expect(notices.error).toHaveBeenCalledWith(
+        expect.stringContaining("Payment details changed")
+      )
+      expect(chain.mint).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it("waits for funds before starting a single-account payment", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps()
+    let release!: (value: Map<string, bigint>) => void
+    const delayed = new Promise<Map<string, bigint>>((resolve) => {
+      release = resolve
+    })
+    chain.balances.mockReturnValue(delayed)
+    vi.stubGlobal("injectedWeb3", { talisman: { enable: vi.fn() } })
+    try {
+      renderCard({
+        deps,
+        desktop: false,
+        collapsible: true,
+        usd: 25,
+        connectWallets: async () => [
+          {
+            address: ALICE,
+            name: "Low",
+            source: "talisman",
+            cryptoType: "sr25519" as const,
+          },
+        ],
+      })
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: /Pay with TAO.*12.5/ },
+          { timeout: 3500 }
+        )
+      )
+      await waitFor(() => expect(chain.balances).toHaveBeenCalled())
+      expect(chain.mint).not.toHaveBeenCalled()
+      release(new Map([[ALICE, 12500000000n]]))
+      expect(await screen.findByText(/Insufficient TAO/)).toBeInTheDocument()
+      expect(chain.mint).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it("waits for a wallet choice when several accounts are available", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps()
+    vi.stubGlobal("injectedWeb3", { talisman: { enable: vi.fn() } })
+    try {
+      renderCard({
+        deps,
+        desktop: false,
+        collapsible: true,
+        usd: 25,
+        connectWallets: async () =>
+          [ALICE, BOB].map((address) => ({
+            address,
+            name: address,
+            source: "talisman",
+            cryptoType: "sr25519" as const,
+          })),
+      })
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: /Pay with TAO.*12.5/ },
+          { timeout: 3500 }
+        )
+      )
+      expect(
+        await screen.findByRole("button", { name: "Pay 12.5 TAO" })
+      ).toBeDisabled()
+      expect(chain.mint).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it("offers status instead of another payment after a submitted mint reload", async () => {
     const key = "ditto:tao-pending:user-1"
     localStorage.setItem(key, "0x" + "a".repeat(64))

@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 // One knowledge graph the user can browse in the Memories tab. The UI labels and
 // switches by `alias` ("main" for the user's main KG, or the app id for an app
@@ -73,10 +74,7 @@ export async function deleteAccessibleKnowledgeGraph(
       { method: "DELETE" }
     )
     if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to delete Space: HTTP ${response.status} - ${errorText}`
-      )
+      return parseDittoErrorResponse(response, await response.text())
     }
     return { ok: true }
   } catch (error) {

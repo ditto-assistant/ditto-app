@@ -13,6 +13,8 @@ vi.mock("@/i18n", () => ({
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
 }))
+// The module also holds the workflow page, whose own reads need no client here.
+vi.mock("@/hooks/useAutomations", () => ({ useAutomationTools: vi.fn() }))
 
 import { RunInputsForm } from "./RecipeDetail"
 import type { JSX } from "@solidjs/web"

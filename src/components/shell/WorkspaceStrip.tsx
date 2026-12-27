@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Loading, Show } from "solid-js"
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { FLAG_SPACE_TEMPLATES } from "@/api/features"
 import {
@@ -8,7 +9,10 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { BrandIcon } from "@/components/shell/Brand"
-import { CreateSpaceDialog } from "@/components/shell/CreateSpaceDialog"
+import {
+  type InlineMenu,
+  inlineMenuContent,
+} from "@/components/shell/inlineMenu"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -26,11 +31,15 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
-import { todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
+import { todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
+
+const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"), {
+  export: "CreateSpaceDialog",
+})
 
 // Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
@@ -63,6 +72,8 @@ interface WorkspaceStripProps {
   iconOnly?: boolean
   /** Where the menu opens (the folded rail opens it to the right). */
   placement?: "bottom-start" | "right-start"
+  /** Opens the menu inside the sidebar instead of floating it. */
+  inline?: InlineMenu
   /** Called after navigating away (e.g. creating a Space or opening templates). */
   onNavigate?: () => void
 }
@@ -75,6 +86,7 @@ interface WorkspaceStripProps {
 export function SidebarSpaceSwitcher(props: {
   iconOnly?: boolean
   placement?: "bottom-start" | "right-start"
+  inline?: InlineMenu
   onNavigate?: () => void
 }) {
   return (
@@ -87,6 +99,7 @@ export function SidebarSpaceSwitcher(props: {
         compact
         iconOnly={props.iconOnly}
         placement={props.placement}
+        inline={props.inline}
         onNavigate={props.onNavigate}
       />
     </Loading>
@@ -96,10 +109,18 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
+  const surfaces = useSurfaceCoordinator()
   const activeGraph = useActiveGraphState()
   const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
+  // Controlled so the phone sheet's close button can dismiss the menu.
+  const [floatingOpen, setFloatingOpen] = createSignal(false)
+  const menuOpen = () => props.inline?.open() ?? floatingOpen()
+  const setMenuOpen = (open: boolean) => {
+    if (props.inline) props.inline.setOpen(open)
+    else setFloatingOpen(open)
+  }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -204,7 +225,12 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     >
       {/* Non-modal so the New Space dialog owns #root isolation cleanly when
           opened from this menu (matching ThreadRowMenu and StudioAccount). */}
-      <DropdownMenu modal={false} placement={props.placement ?? "bottom-start"}>
+      <DropdownMenu
+        modal={false}
+        open={menuOpen()}
+        onOpenChange={setMenuOpen}
+        placement={props.placement ?? "bottom-start"}
+      >
         <DropdownMenuTrigger
           ref={triggerRef}
           class="workspace-trigger"
@@ -226,13 +252,37 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
-          class="workspace-menu floating-menu portal-scope"
+          {...inlineMenuContent(props.inline)}
+          class={
+            props.inline
+              ? "workspace-menu studio-inline-menu"
+              : "workspace-menu floating-menu portal-scope"
+          }
           onCloseAutoFocus={(event: Event) => {
             // Suppress the menu's close-focus return while handing focus to the
             // New Space dialog so the trigger does not steal focus back.
             if (createOpen()) event.preventDefault()
           }}
         >
+          {/* Phones show the menu as a full-screen sheet (app.css); this
+              header gives it a title and a close target. Hidden elsewhere. */}
+          <div class="workspace-menu-header">
+            <span class="workspace-menu-title">
+              <T>Spaces</T>
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              class="workspace-menu-close"
+              aria-label={t(msg("Close"))}
+              onClick={() => {
+                setMenuOpen(false)
+                triggerRef?.focus({ preventScroll: true })
+              }}
+            >
+              <BrandIcon name="close" />
+            </button>
+          </div>
           <div class="workspace-menu-list">
             <Show when={directory.workspaces().length === 0}>
               <div class="workspace-menu-status">
@@ -323,10 +373,9 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
                 class="workspace-menu-action"
                 onSelect={() => {
                   const space = directory.activeWorkspace()
-                  if (space && todoSpaceSupported(space))
-                    window.location.assign(
-                      todoRoute(space.isMain ? "" : space.kgID)
-                    )
+                  if (!space || !todoSpaceSupported(space)) return
+                  surfaces.openTodoBoard()
+                  props.onNavigate?.()
                 }}
               >
                 <BrandIcon name="check" />
@@ -367,13 +416,17 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
         </DropdownMenuContent>
       </DropdownMenu>
       <Show when={createOpen()}>
-        <CreateSpaceDialog
-          open={createOpen()}
-          onOpenChange={setCreateOpen}
-          onCreated={() => props.onNavigate?.()}
-          returnFocusTo={() => triggerRef}
-          workspaces={directory.workspaces}
-        />
+        <OptionalLazyBoundary name="CreateSpaceDialog">
+          <Loading fallback={null}>
+            <CreateSpaceDialog
+              open={createOpen()}
+              onOpenChange={setCreateOpen}
+              onCreated={() => props.onNavigate?.()}
+              returnFocusTo={() => triggerRef}
+              workspaces={directory.workspaces}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </section>
   )

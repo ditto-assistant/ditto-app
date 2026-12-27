@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your away summary",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show or hide the summary with a compact toggle",
+          "description": "When there are no actions to review, hide or show the while-you-were-away summary with a small labeled toggle beneath the reply. When actions are available, the same toggle appears in the summary card."
+        }
+      ]
+    }
+  ]
+}

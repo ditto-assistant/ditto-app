@@ -2,7 +2,7 @@ import { CodeSurface, MemoriesSurface, TemporaryChatSurface } from "./lazyTools"
 import { isDesktopApp } from "@/lib/platform"
 import type { PrimaryDestination } from "@/lib/shell"
 
-export type Tool = PrimaryDestination | "memories" | "archived"
+export type Tool = PrimaryDestination | "memories" | "archived" | "todos"
 
 // The first Code item and individually targeted routes can prepare their
 // modules without mounting their views or starting any account queries.
@@ -15,6 +15,7 @@ const loaders: Partial<Record<Tool, () => Promise<unknown>>> = {
   files: () => import("@/components/files/FilesSurface"),
   studio: () => import("@/components/shell/StudioEntrySurface"),
   friends: () => import("@/components/shell/FriendsSurface"),
+  todos: () => import("@/components/shell/TodosSurface"),
   archived: () => import("@/components/modals/Settings/ArchivedTabContent"),
 }
 

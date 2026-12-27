@@ -131,7 +131,7 @@ export function useCreateSpace() {
       toast.success(t(msg("Space created")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create Space"))),
+      notifyError(e, t, { operation: t(msg("Failed to create Space")) }),
   }))
 }
 
@@ -154,7 +154,7 @@ export function useProvisionCompanyGraph() {
       toast.success(t(msg("Company Space created")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create Space"))),
+      notifyError(e, t, { operation: t(msg("Failed to create Space")) }),
   }))
 }
 
@@ -193,7 +193,7 @@ export function useShareGraph(appId: Accessor<string>) {
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update sharing"))),
+      notifyError(e, t, { operation: t(msg("Failed to update sharing")) }),
   }))
 }
 
@@ -211,7 +211,7 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update sharing"))),
+      notifyError(e, t, { operation: t(msg("Failed to update sharing")) }),
   }))
 }
 
@@ -263,7 +263,9 @@ export function useShareMCPServerWithSpace(appId: Accessor<string>) {
       ])
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to share MCP connection"))),
+      notifyError(e, t, {
+        operation: t(msg("Failed to share MCP connection")),
+      }),
   }))
 }
 
@@ -290,7 +292,9 @@ export function useRevokeSpaceSharedMCPServer(appId: Accessor<string>) {
       ])
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to revoke MCP connection"))),
+      notifyError(e, t, {
+        operation: t(msg("Failed to revoke MCP connection")),
+      }),
   }))
 }
 
@@ -357,7 +361,7 @@ export function useMintGraphKey() {
       queryClient.invalidateQueries({ queryKey: ["graphKeys", input.appId] })
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to mint key"))),
+      notifyError(e, t, { operation: t(msg("Failed to mint key")) }),
   }))
 }
 
@@ -378,7 +382,7 @@ export function useUpdateGraphKeyTools() {
       toast.success(t(msg("Tools updated")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update tools"))),
+      notifyError(e, t, { operation: t(msg("Failed to update tools")) }),
   }))
 }
 
@@ -427,7 +431,7 @@ export function useSetGraphKeyThreads() {
       toast.success(t(msg("Thread access updated")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update threads"))),
+      notifyError(e, t, { operation: t(msg("Failed to update threads")) }),
   }))
 }
 
@@ -453,7 +457,7 @@ export function useRenameGraphSlug() {
       toast.success(t(msg("Space renamed")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to rename Space"))),
+      notifyError(e, t, { operation: t(msg("Failed to rename Space")) }),
   }))
 }
 
@@ -488,7 +492,8 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success(t(msg("Space transferred to you")))
     },
-    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
+    onError: (e: Error) =>
+      notifyError(e, t, { operation: t(msg("Accept failed")) }),
   }))
 }
 
@@ -508,7 +513,8 @@ export function useDeclineGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       toast.success(t(msg("Transfer declined")))
     },
-    onError: (e: Error) => toast.error(e.message || t(msg("Decline failed"))),
+    onError: (e: Error) =>
+      notifyError(e, t, { operation: t(msg("Decline failed")) }),
   }))
 }
 
@@ -541,7 +547,8 @@ export function useAcceptTryout() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["appGrants"] })
     },
-    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
+    onError: (e: Error) =>
+      notifyError(e, t, { operation: t(msg("Accept failed")) }),
   }))
 }
 
@@ -561,6 +568,7 @@ export function useAcceptAppInvite() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       toast.success(t(msg("App connected")))
     },
-    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
+    onError: (e: Error) =>
+      notifyError(e, t, { operation: t(msg("Accept failed")) }),
   }))
 }

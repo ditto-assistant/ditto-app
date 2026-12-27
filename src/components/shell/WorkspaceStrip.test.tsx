@@ -6,6 +6,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  openTodoBoard: vi.fn(),
   activeAlias: "main",
   activeGraphState: { status: "main", label: "Personal Space" } as {
     status: "main" | "resolved" | "loading" | "missing"
@@ -78,6 +79,10 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openTodoBoard: mocks.openTodoBoard }),
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
@@ -232,6 +237,22 @@ describe("WorkspaceStrip", () => {
     expect(
       screen.queryByRole("button", { name: "Work" })
     ).not.toBeInTheDocument()
+  })
+
+  it("closes from the sheet header's close button", () => {
+    render(() => <WorkspaceStrip />)
+    openMenu()
+
+    const menu = screen.getByRole("menu")
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Close" }))
+    flush()
+    vi.runAllTimers()
+    flush()
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
+    ).toHaveAttribute("aria-expanded", "false")
   })
 
   it("groups personal and shared memories in the dropdown", () => {
@@ -529,7 +550,7 @@ describe("WorkspaceStrip", () => {
 
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     const submit = within(dialog).getByRole("button", { name: "Create Space" })
     expect(submit).toBeDisabled()
@@ -565,7 +586,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     fireEvent.input(input, { target: { value: "Research" } })
     flush()
@@ -590,6 +611,20 @@ describe("WorkspaceStrip", () => {
         name: "Open to-dos",
       })
     ).toBeVisible()
+  })
+  it("opens the board in the app through the surface coordinator", () => {
+    setTestFlags({ todo_boards: true })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "Open to-dos",
+    })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+    flush()
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
   it("honors a board denial even when extraction is enabled", () => {
     setTestFlags({ todo_boards: false, todo_extraction: true })
@@ -643,7 +678,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Launch QA" },
     })
@@ -673,7 +708,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Legal" },
     })
@@ -706,7 +741,9 @@ describe("WorkspaceStrip", () => {
           name: "New Space",
         })
       )
-      const dialog = within(screen.getByRole("dialog", { name: "New Space" }))
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "New Space" })
+      )
       fireEvent.input(dialog.getByLabelText("New Space name"), {
         target: { value: "Legal" },
       })
@@ -792,7 +829,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Legal" },
     })
@@ -838,7 +875,7 @@ describe("WorkspaceStrip", () => {
     )
   })
 
-  it("hides company parent options while organization membership is still loading", () => {
+  it("hides company parent options while organization membership is still loading", async () => {
     setTestFlags({})
     mocks.companiesPending = true
     mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
@@ -851,7 +888,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const locationSelect = within(dialog).getByTestId(
       "create-space-location"
     ) as HTMLSelectElement
@@ -879,7 +916,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Guarded" },
     })

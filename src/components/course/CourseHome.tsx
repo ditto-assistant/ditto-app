@@ -78,6 +78,8 @@ import {
 } from "@/lib/studentPrivateThread"
 import { cn } from "@/lib/utils"
 
+import TurnOffCourseButton from "./TurnOffCourseButton"
+
 import "./CourseHome.css"
 
 const FilePreview = lazy(() => import("@/components/files/FilePreview"))
@@ -158,6 +160,7 @@ export default function CourseHome(props: { layout: SpaceLayoutResponse }) {
         <Show when={canManage()}>
           <OwnerBar
             appId={appId()}
+            archived={props.layout.viewer.archived}
             previewing={coursePreviewAsStudent()}
             onPreviewChange={setCoursePreviewAsStudent}
           />
@@ -239,6 +242,7 @@ export default function CourseHome(props: { layout: SpaceLayoutResponse }) {
 
 function OwnerBar(props: {
   appId: string
+  archived: boolean
   previewing: boolean
   onPreviewChange: (next: boolean) => void
 }) {
@@ -267,6 +271,9 @@ function OwnerBar(props: {
           <FolderOpen class="size-4" aria-hidden="true" />
           <T>Manage files</T>
         </Button>
+        <Show when={!props.archived}>
+          <TurnOffCourseButton appId={props.appId} />
+        </Show>
       </Show>
     </div>
   )

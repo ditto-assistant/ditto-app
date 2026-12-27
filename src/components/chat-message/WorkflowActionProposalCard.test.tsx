@@ -38,10 +38,8 @@ vi.mock("@/api/automations", () => ({
   deleteAutomation: (...a: unknown[]) => mocks.deleteAutomation(...a),
 }))
 
-import {
-  WorkflowActionProposalCard,
-  WorkflowActionProposalSchema,
-} from "./WorkflowActionProposalCard"
+import { WorkflowActionProposalCard } from "./WorkflowActionProposalCard"
+import { WorkflowActionProposalSchema } from "./workflowActionProposalCardProtocol"
 
 const renderCard = (raw: Record<string, unknown>) => {
   const proposal = WorkflowActionProposalSchema.parse({

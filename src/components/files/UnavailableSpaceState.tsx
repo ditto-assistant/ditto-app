@@ -8,6 +8,7 @@ import {
   useRestoreSpace,
 } from "@/hooks/useSpaceArchive"
 import { msg, useT } from "@/i18n"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 
 /** How long to keep landing focus in the new view after a switch. */
 const SWITCH_FOCUS_WATCH_MS = 3000
@@ -31,9 +32,8 @@ export function focusSwitchedSpaceView(): void {
   window.addEventListener("pointerdown", stop, true)
   const tick = () => {
     if (stopped) return
-    const active = document.activeElement
     if (
-      (!active || active === document.body) &&
+      isFocusDropped() &&
       !document.querySelector("[data-testid=files-unavailable-space]")
     ) {
       document

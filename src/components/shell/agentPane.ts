@@ -15,7 +15,9 @@ import {
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { activeChatEmote } from "@/lib/chatEmote"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   dittoCodeAgentIds,
   isDittoCodeAgent,
@@ -29,6 +31,47 @@ import type { LocalService } from "@/desktop/local-chat-model"
 // (Claude Code, Codex…) are reached from the launcher instead, so they are
 // never mistaken for agents. This module is the one place that decides which
 // is which, shared by the pane and the launcher.
+
+/** Retry disappears when the directory recovers. Keep keyboard navigation
+ * inside the original pane unless the user has moved on. */
+export async function retryAgentDirectory(
+  event: MouseEvent,
+  retry: () => Promise<unknown> | undefined,
+  route: () => string
+) {
+  const button = event.currentTarget
+  const pane =
+    event.detail === 0 &&
+    button instanceof HTMLElement &&
+    button === document.activeElement
+      ? button.closest<HTMLElement>(".bot-sidebar, .studio-rail")
+      : null
+  if (!pane || !(button instanceof HTMLElement)) return retry()
+  const before = route()
+  const drill = sidebarDrill()
+  await retry()
+  scheduleRestoreFocusIfDropped(() => {
+    if (
+      button.isConnected ||
+      !pane.isConnected ||
+      pane.closest("[hidden], [inert]") ||
+      sidebarDrill() !== drill ||
+      route() !== before
+    )
+      return null
+    return (
+      // A retry without cached rows replaces the button while pending. A
+      // second failure mounts a fresh Retry before the directory settles.
+      pane.querySelector<HTMLElement>("[data-agent-directory-retry]") ??
+      pane.querySelector<HTMLElement>(
+        ".bot-row__open, .studio-rail__agent:not(.studio-rail__ditto)"
+      ) ??
+      pane.querySelector<HTMLElement>(
+        ".bot-primary__card, .bot-heading__action, .studio-rail__agent, .studio-rail__new-agent"
+      )
+    )
+  })
+}
 
 /** Agent kinds a person talks to (connector agents are apps). */
 const AGENT_KINDS = new Set([
@@ -203,8 +246,8 @@ export function isCodingClient(agent: ChatAgent): boolean {
 }
 
 export type SidebarDrill =
-  | { kind: "agent"; agent: ChatAgent }
-  | { kind: "app"; provider: string }
+  | { kind: "agent"; agent: ChatAgent; appOrigin?: "search" | "tile" }
+  | { kind: "app"; provider: string; fromSearch?: boolean }
   // Desktop only: chats from a service signed in on this computer.
   | { kind: "local"; service: LocalService }
 
@@ -215,6 +258,48 @@ export const sidebarDrill = drill
 export const setSidebarDrill = (next: SidebarDrill | null): void => {
   setDrill(next)
 }
+// A phone sheet normally returns focus to its opener. When a keyboard user
+// drills into an app, continue into the new list instead.
+export function followAppHistory(
+  event: MouseEvent,
+  target: string | ChatAgent
+): void {
+  const button = event.currentTarget
+  if (
+    event.detail !== 0 ||
+    !(button instanceof HTMLElement) ||
+    document.activeElement !== button
+  )
+    return
+  const home = button.closest(".is-mobile-home")
+  // The collapsed rail unmounts on expansion. Its sidebar owns both views.
+  const pane = home ?? button.closest(".bot-sidebar, .studio-sidebar")
+  if (!pane) return
+  const opener = home?.querySelector(
+    button.closest(".mobile-home-search")
+      ? ".mobile-home__search"
+      : ".launcher__trigger"
+  )
+  scheduleRestoreFocusIfDropped(
+    () => {
+      const current = sidebarDrill()
+      if (typeof target === "string") {
+        if (current?.kind !== "app" || current.provider !== target) return
+      } else if (
+        current?.kind !== "agent" ||
+        !current.appOrigin ||
+        current.agent.id !== target.id
+      )
+        return
+      const back = pane.querySelector<HTMLButtonElement>(
+        ".bot-sidebar .bot-threads__back"
+      )
+      if (back?.isConnected && !back.closest("[hidden], [inert]")) return back
+    },
+    { extraDropped: (active) => active === opener }
+  )
+}
+
 // An agent belongs to the space that listed it. Left open across a space
 // switch, its drill kept the pane on the old space's agent (asking the new
 // space for that agent's chats) instead of the new space's agents, until a
@@ -251,13 +336,21 @@ export function isSpaceMainAgent(agent: ChatAgent, kgID: string): boolean {
 }
 
 /** Canonical main thread ID for an agent row, scoped to its Space when set. */
-export function mainThreadIdOf(agent: ChatAgent): string {
+export function mainThreadIdOf(agent: ChatAgent, kgId = agent.kgId): string {
   if (agent.kind === "main") {
-    return (
-      agent.mainThreadId || (agent.kgId ? `main:${agent.kgId}` : MAIN_AGENT_ID)
-    )
+    return agent.mainThreadId || (kgId ? `main:${kgId}` : MAIN_AGENT_ID)
   }
   return agent.mainThreadId || agent.id
+}
+
+/** Directory rows may omit their Space. Never read Personal while resolving it. */
+export function agentAvatarMood(
+  agent: ChatAgent,
+  activeKgID: string | undefined
+) {
+  const kgID = agent.kgId || activeKgID
+  if (kgID === undefined) return undefined
+  return activeChatEmote(kgID, mainThreadIdOf(agent, kgID))?.mood
 }
 
 /** True when `activeThreadId` belongs to this Main agent in its own Space. */

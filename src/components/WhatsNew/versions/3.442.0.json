@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect apps from workflow steps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Connect a missing app without leaving a workflow",
+          "description": "When a workflow step depends on an app that is no longer connected, the workflow page now shows which app is missing and offers a Connect action, so you can reconnect it there."
+        }
+      ]
+    }
+  ]
+}

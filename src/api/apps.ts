@@ -4,6 +4,8 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 const GoogleAccountSchema = z.object({
+  youtubeAnalytics: z.boolean().optional(),
+  youtubePublishing: z.boolean().optional(),
   id: z.string(),
   email: z.string(),
   givenName: z.string().optional().default(""),
@@ -14,6 +16,7 @@ const GoogleAccountSchema = z.object({
 })
 
 export const GoogleStatusSchema = z.object({
+  youtubeAvailable: z.boolean().optional(),
   isConnected: z.boolean(),
   gmailEnabled: z.boolean(),
   calendarEnabled: z.boolean(),
@@ -54,8 +57,7 @@ export async function updateGoogleSettings(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update settings: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GoogleStatusSchema.parse(data)
@@ -63,14 +65,14 @@ export async function updateGoogleSettings(
 
 export async function getGoogleAuthURL(
   userId: string,
-  redirectUri: string
+  redirectUri: string,
+  service?: "youtube" | "youtube-publish"
 ): Promise<string> {
   const res = await fetchWithDittoHeaders(
-    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}${service ? "&service=" + encodeURIComponent(service) : ""}`
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return data.url
@@ -92,8 +94,7 @@ export async function exchangeGoogleCode(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to exchange code: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
@@ -125,8 +126,7 @@ export async function updateGoogleAccount(
     }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to update Google account: ${res.status}`)
+    throw parseDittoErrorResponse(res, await res.text())
   }
   const data = await res.json()
   return GoogleAccountSchema.parse(data)

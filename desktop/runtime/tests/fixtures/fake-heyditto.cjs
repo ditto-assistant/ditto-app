@@ -65,6 +65,16 @@ const inventory = () => ({
       models: { native: ["sonnet"] },
     },
     {
+      id: "gemini",
+      name: "Gemini",
+      installed: true,
+      version: "0.4.0",
+      signedIn: true,
+      startable: true,
+      inference: ["native"],
+      models: { native: ["gemini-2.5-pro"] },
+    },
+    {
       id: "cursor",
       name: "Cursor",
       installed: true,

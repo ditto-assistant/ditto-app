@@ -147,31 +147,30 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                   <ComposeProvider>
                                     <ReadAloudProvider>
                                       <MemoryNodeViewerProvider>
-                                        <ModalProvider registry={modalRegistry}>
-                                          <BookmarkProvider>
-                                            <SimulatorGateProvider>
-                                              <SimulatorController />
-                                              <MemoryLinkHandler />
-                                              <ComposeModal />
-                                              <Loading
-                                                fallback={<AppSkeleton />}
-                                              >
-                                                <Layout class="main-layout simulator-layout">
-                                                  {window.location.pathname ===
-                                                  "/studio-prototype" ? (
-                                                    <StudioPrototype />
-                                                  ) : (
-                                                    <HomeScreen />
-                                                  )}
-                                                </Layout>
-                                              </Loading>
-                                              <Portal
-                                                mount={getInteractiveOverlayRoot()}
-                                              >
-                                                <AppToaster offset={50} />
-                                              </Portal>
-                                            </SimulatorGateProvider>
-                                          </BookmarkProvider>
+                                        <ModalProvider
+                                          registry={modalRegistry}
+                                          contentProvider={BookmarkProvider}
+                                        >
+                                          <SimulatorGateProvider>
+                                            <SimulatorController />
+                                            <MemoryLinkHandler />
+                                            <ComposeModal />
+                                            <Loading fallback={<AppSkeleton />}>
+                                              <Layout class="main-layout simulator-layout">
+                                                {window.location.pathname ===
+                                                "/studio-prototype" ? (
+                                                  <StudioPrototype />
+                                                ) : (
+                                                  <HomeScreen />
+                                                )}
+                                              </Layout>
+                                            </Loading>
+                                            <Portal
+                                              mount={getInteractiveOverlayRoot()}
+                                            >
+                                              <AppToaster offset={50} />
+                                            </Portal>
+                                          </SimulatorGateProvider>
                                         </ModalProvider>
                                       </MemoryNodeViewerProvider>
                                     </ReadAloudProvider>

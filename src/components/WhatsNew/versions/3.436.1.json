@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer share notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Screen readers skip the attachment icon",
+          "description": "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”"
+        }
+      ]
+    }
+  ]
+}

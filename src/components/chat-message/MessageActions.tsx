@@ -11,7 +11,15 @@ import {
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, onSettled, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  lazy,
+  Loading,
+  onSettled,
+  Show,
+} from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
@@ -29,7 +37,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
 import { msg, T, useT, Var } from "@/i18n"
-import { usePairFeedback } from "@/hooks/usePairFeedback"
+import { type ReportHandler, usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -44,13 +52,12 @@ import { useAuth } from "@/hooks/useAuth"
 import { notifyError } from "@/lib/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
-import MemoryShareDialog from "./MemoryShareDialog"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
-import { usageCostLabel } from "./TokenUsageDisplay"
-import UsageDetailsDialog from "./UsageDetailsDialog"
+import { usageCostLabel } from "./usageCostLabel"
 import {
   autoEffortLabel,
   autoTierName,
@@ -71,6 +78,12 @@ interface MessageActionsProps {
    * full breakdown; nothing about cost is drawn on the reply itself.
    */
   usage?: TokenUsage
+  /**
+   * Name the model that answered beside the actions when Auto chose it. The
+   * user did not pick that model, so nothing else on the reply says which it
+   * was. The name opens the usage details; it never carries a cost.
+   */
+  showAutoModel?: boolean
   /** Ordinary user messages keep Copy and Edit in the single More menu. */
   compactUser?: boolean
   /** Ordinary replies offer document actions once, through More. */
@@ -133,7 +146,12 @@ interface MessageActionsProps {
   /** Completed user/assistant messages with readable text can be replied to. */
   canReply?: boolean
   onReply?: () => void
+  /** Stores a report itself, for replies that are never saved as a pair. */
+  reportHandler?: ReportHandler
 }
+
+const MemoryShareDialog = lazy(() => import("./MemoryShareDialog"))
+const UsageDetailsDialog = lazy(() => import("./UsageDetailsDialog"))
 
 const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
 
@@ -222,12 +240,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
+  const answeringModel = () => {
+    const usage = props.usage
+    return usage
+      ? readModelName(usage.execution?.finalModel ?? usage.model)
+      : ""
+  }
   const usageSummary = () => {
     const usage = props.usage
-    if (!usage) return ""
-    const model = usage.execution?.finalModel ?? usage.model
-    return `${readModelName(model)} · ${usageCostLabel(usage, t)}`
+    return usage ? `${answeringModel()} · ${usageCostLabel(usage, t)}` : ""
   }
+  // The model that answered, not the one Auto asked for: they differ when a
+  // fallback served the turn.
+  const autoModelName = () =>
+    props.showAutoModel && !props.isUser && savedAutoDecision(props.usage)
+      ? answeringModel()
+      : ""
   // How Ditto tuned the request, when Auto did: the reply no longer carries it.
   const tunedSummary = () => {
     const decision = savedAutoDecision(props.usage)
@@ -255,6 +283,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const canLinkMemory = () => linkableRow() && !linkStillSaving()
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
+  let autoModelTrigger: HTMLButtonElement | undefined
+  let usageFromModel = false
   let editFromMenu = false
   let replyFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
@@ -400,7 +430,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }
 
   const canReport = () =>
-    !props.isUser && !props.hideActions.feedback && isWritable()
+    !props.isUser &&
+    (!!props.reportHandler || (!props.hideActions.feedback && isWritable()))
 
   const openReportDialog = () => {
     triggerLightHaptic()
@@ -416,7 +447,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     reason: Parameters<typeof feedback.submitFlag>[0],
     details?: string
   ) => {
-    const success = await feedback.submitFlag(reason, details)
+    const success = await (props.reportHandler
+      ? props.reportHandler.submit(reason, details)
+      : feedback.submitFlag(reason, details))
     if (success) {
       setFlagDialogOpen(false)
       props.onReportSubmitted?.()
@@ -592,6 +625,29 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
+        {/* Ahead of the overflow button, which a mouse user only sees on hover:
+            after it, the name would float past an empty gap. */}
+        <Show when={autoModelName()}>
+          <button
+            ref={(element) => {
+              autoModelTrigger = element
+            }}
+            type="button"
+            class="response-model"
+            data-testid="message-auto-model"
+            onClick={() => {
+              triggerLightHaptic()
+              usageFromModel = true
+              setUsageDialogOpen(true)
+            }}
+          >
+            <span>{autoModelName()}</span>{" "}
+            <span class="sr-only">
+              <T>Usage details</T>
+            </span>
+          </button>
+        </Show>
+
         {/* Overflow menu - secondary actions. When opened inside a modal dialog
             or phone action sheet, keep modal={true} so the menu un-hides itself
             from the parent dialog's aria-hide-outside isolation. */}
@@ -638,7 +694,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <DropdownMenuItem
                 class="chat-message-menu-metadata gap-2 text-xs text-muted-foreground"
                 data-testid="message-usage-menu-item"
-                onSelect={() => setUsageDialogOpen(true)}
+                onSelect={() => {
+                  usageFromModel = false
+                  setUsageDialogOpen(true)
+                }}
               >
                 <span class="min-w-0 flex-1 space-y-1">
                   <Show when={props.timestampLabel}>
@@ -941,16 +1000,21 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         </div>
       </Show>
       <Show when={canLinkMemory() && shareDialogMounted()}>
-        <MemoryShareDialog
-          open={shareDialogOpen()}
-          pairID={props.pairID}
-          onClose={() => setShareDialogOpen(false)}
-          returnFocus={() => moreActionsTrigger}
-        />
+        <OptionalLazyBoundary name="MemoryShareDialog">
+          <Loading fallback={null}>
+            <MemoryShareDialog
+              open={shareDialogOpen()}
+              pairID={props.pairID}
+              onClose={() => setShareDialogOpen(false)}
+              returnFocus={() => moreActionsTrigger}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
       <Show when={flagDialogMounted()}>
         <FeedbackFlagDialog
           open={flagDialogOpen()}
+          note={props.reportHandler?.note}
           onSubmit={handleFlagSubmit}
           onClose={() => setFlagDialogOpen(false)}
           returnFocus={() => {
@@ -964,12 +1028,20 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       </Show>
       <Show when={usageDialogMounted() && props.usage}>
         {(usage) => (
-          <UsageDetailsDialog
-            open={usageDialogOpen()}
-            usage={usage()}
-            onClose={() => setUsageDialogOpen(false)}
-            returnFocus={() => moreActionsTrigger}
-          />
+          <OptionalLazyBoundary name="UsageDetailsDialog">
+            <Loading fallback={null}>
+              <UsageDetailsDialog
+                open={usageDialogOpen()}
+                usage={usage()}
+                onClose={() => setUsageDialogOpen(false)}
+                returnFocus={() =>
+                  usageFromModel && autoModelTrigger?.isConnected
+                    ? autoModelTrigger
+                    : moreActionsTrigger
+                }
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         )}
       </Show>
     </div>

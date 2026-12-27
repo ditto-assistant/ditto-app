@@ -13,11 +13,11 @@ const mocks = vi.hoisted(() => ({
   },
   submit: vi.fn(),
   remove: vi.fn(),
-  invalidate: vi.fn(),
+  applyFeedback: vi.fn(),
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
+  useQueryClient: () => ({}),
   useMutation: (factory: () => { mutationFn: (value: unknown) => unknown }) => {
     const options = factory()
     return { mutate: (value?: unknown) => options.mutationFn(value) }
@@ -39,6 +39,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
+vi.mock("@/lib/pairFeedbackCache", () => ({
+  applyPairFeedback: mocks.applyFeedback,
+}))
+
 import { usePairFeedback } from "./usePairFeedback"
 
 describe("usePairFeedback graph scope", () => {
@@ -49,7 +53,7 @@ describe("usePairFeedback graph scope", () => {
     mocks.remove.mockReset().mockResolvedValue({
       ok: { success: true, pairId: "pair-1" },
     })
-    mocks.invalidate.mockReset()
+    mocks.applyFeedback.mockReset()
     Object.assign(mocks.activeGraph, {
       alias: "company-a",
       kgID: "app_company-a_owner",
@@ -79,6 +83,12 @@ describe("usePairFeedback graph scope", () => {
       feedbackType: "like",
       comment: undefined,
     })
+    expect(mocks.applyFeedback).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "member-1",
+      "pair-1",
+      { type: "like", comment: undefined }
+    )
 
     Object.assign(mocks.activeGraph, {
       alias: "main",
@@ -91,6 +101,12 @@ describe("usePairFeedback graph scope", () => {
       pairId: "pair-1",
       kgId: "app_company-a_owner",
     })
+    expect(mocks.applyFeedback).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "member-1",
+      "pair-1",
+      null
+    )
   })
 
   it("fails closed when a legacy message has no immutable scope", async () => {

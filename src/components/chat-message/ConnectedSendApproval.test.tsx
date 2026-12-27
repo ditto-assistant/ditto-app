@@ -21,11 +21,11 @@ import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
 import { resetGmailSentReceiptsForTest } from "./gmailSentReceipt"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
 // Held WhatsApp, Slack and Gmail sends drawn as the message or email they
 // are, and edited in place (DITTO-2469). Production components; only the
@@ -1729,6 +1729,11 @@ describe("Gmail sent receipt (system notification and chat status)", () => {
     flush()
 
     await screen.findByText("Sent from founder@gmail.com")
+    // A sent card starts collapsed; its receipt is one tap away.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /show details/i })
+    )
+    flush()
     expect(screen.getByText("Gmail reply")).toBeInTheDocument()
     expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
     expect(

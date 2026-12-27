@@ -203,6 +203,10 @@ test("LocalBrowserDriver enforces real CDP origin, TOCTOU expectedOrigin, local 
 
 test("LocalBrowserDriver registers browser CDP screencast source on ComputerLiveStreamManager", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-stream-"));
+  // The stream's own timer is unref'd. Without this, Node exits while the test
+  // waits for a frame and cancels every later test in this file.
+  const keepAlive = setInterval(() => {}, 1_000);
+  t.after(() => clearInterval(keepAlive));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });
@@ -252,6 +256,75 @@ test("LocalBrowserDriver registers browser CDP screencast source on ComputerLive
   assert.equal(frames[0].source, "browser");
   assert.equal(frames[1].source, "browser");
   assert.equal(frames[1].scaleFactor, 2);
+});
+
+test("LocalBrowserDriver retries a failed dialog answer, never leaves a page from a probe, and forgets closed tabs", async () => {
+  const runtime = createStubBrowserRuntime();
+  const answers = [];
+  let failNextAnswer = false;
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, params, options) => {
+    if (method !== "Page.handleJavaScriptDialog") return sendCdp(method, params, options);
+    if (failNextAnswer) {
+      failNextAnswer = false;
+      throw new Error("The page did not respond in time.");
+    }
+    answers.push(params.accept);
+    return {};
+  };
+  let listeners = 0;
+  const onCdpEvent = runtime.onCdpEvent;
+  runtime.onCdpEvent = (method, fn) => {
+    const off = onCdpEvent(method, fn);
+    listeners += 1;
+    return () => {
+      listeners -= 1;
+      off();
+    };
+  };
+  const driver = new LocalBrowserDriver({ runtime, logError: () => {} });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Saved" });
+  failNextAnswer = true;
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+  assert.deepEqual(answers, []);
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+  assert.deepEqual(answers, [true]);
+
+  // Another call is driving while this probe runs.
+  driver.humanControlActive = true;
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "beforeunload" });
+  driver.humanControlActive = false;
+  driver._activeDriveCount = 1;
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+  assert.deepEqual(answers, [true]);
+  driver._activeDriveCount = 0;
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
+  assert.deepEqual(answers, [true, false]);
+
+  assert.ok(listeners > 0);
+  runtime.emitEvent("Target.targetDestroyed", { targetId: "tab-1" }, "");
+  assert.equal(listeners, 0);
+  assert.equal(driver.sessions.has("tab-1"), false);
+});
+
+test("LocalBrowserDriver clicks only once the page has been drawn", async () => {
+  const runtime = createStubBrowserRuntime();
+  const steps = [];
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, params, options) => {
+    if (String(params?.expression).includes('getEntriesByType("paint")')) {
+      const drawn = steps.includes("not drawn");
+      steps.push(drawn ? "drawn" : "not drawn");
+      return { result: { value: !drawn } };
+    }
+    if (method === "Input.dispatchMouseEvent") steps.push(params.type);
+    return sendCdp(method, params, options);
+  };
+  const driver = new LocalBrowserDriver({ runtime });
+  await driver.call("computer_browser", { action: "click", target: "Continue" });
+  assert.deepEqual(steps, ["not drawn", "drawn", "mouseMoved", "mousePressed", "mouseReleased"]);
 });
 
 test("ComputerRelay routes browser_target + computer_browser and does not suppress physical local input during browser calls (DITTO-3577)", async (t) => {
@@ -1284,7 +1357,7 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
   const redirectedProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 145, y: 235 });
   assert.equal(redirectedProbe.sensitivePageKind, "payment");
   assert.equal(redirectedProbe.isSecureField, true);
-  assert.match(seenLocalPointExpr, /elementFromPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
+  assert.match(seenLocalPointExpr, /atPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
 });
 
 test("LocalBrowserDriver iframe probe never exposes input value attribute, never maps DOM frameIndex to BFS order, and never attaches OOPIF targets by URL across tabs (DITTO-3589)", async (t) => {
@@ -1549,7 +1622,7 @@ test("LocalBrowserDriver iframe probe never exposes input value attribute, never
   const siblingExpr = capturedExprByContext.get(102) || "";
   assert.doesNotMatch(
     siblingExpr,
-    /elementFromPoint\(45,\s*35\)/,
+    /atPoint\(45,\s*35\)/,
     "ambiguous srcdoc iframe must not pass translated coordinates to unrelated BFS sibling frame",
   );
   assert.equal(

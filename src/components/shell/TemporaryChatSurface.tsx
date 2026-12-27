@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import {
   createEffect,
   createMemo,
@@ -20,6 +21,10 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
+import {
+  temporaryReplyText,
+  useTemporaryReplyReport,
+} from "@/hooks/useTemporaryReplyReport"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
@@ -52,9 +57,9 @@ export function TemporaryChatEmptyState(props: {
       aria-labelledby="v2-temporary-empty-heading"
     >
       <div class="temporary-empty-copy">
-        <h1 id="v2-temporary-empty-heading">
+        <PageHeading id="v2-temporary-empty-heading">
           Talk it through. Nothing sticks.
-        </h1>
+        </PageHeading>
         <p>
           Ditto can use your memories to help, but nothing from this chat is
           saved. It stays on this device and disappears after 24 hours.
@@ -101,6 +106,7 @@ export default function TemporaryChatSurface() {
   const { user } = useAuth()
   useTemporaryChatsStore()
   const turn = useTemporaryChatTurn()
+  const reportReply = useTemporaryReplyReport()
   const avatar = useUserAvatar()
   const chat = createMemo(() => activeTemporaryChat())
   const [pendingTrial, setPendingTrial] = createSignal<SpaceTrial>()
@@ -274,7 +280,7 @@ export default function TemporaryChatSurface() {
             </span>
             <span class="temporary-heading">
               <p>Temporary chat</p>
-              <h1>{chat()?.title || "New temporary chat"}</h1>
+              <PageHeading>{chat()?.title || "New temporary chat"}</PageHeading>
               <p class="temporary-meta" role="status">
                 <strong>Not saved to memory.</strong>{" "}
                 <Show when={chat()}>
@@ -317,7 +323,7 @@ export default function TemporaryChatSurface() {
               fallback={
                 <div class="temporary-empty">
                   <div class="temporary-empty-copy">
-                    <h1>Ask about this Space</h1>
+                    <PageHeading>Ask about this Space</PageHeading>
                     <p>
                       Your Ditto can use your memories alongside the published
                       notes. This chat stays on this device for up to 24 hours.
@@ -373,9 +379,13 @@ export default function TemporaryChatSurface() {
                         outputParts={message.output}
                         timestamp={message.timestamp}
                         isUser={false}
+                        isLatestReply={message.id === messages().at(-1)?.id}
                         isOptimistic={isStreaming()}
                         actorUID={user()?.uid}
                         hideActions={{ delete: true, feedback: true }}
+                        reportHandler={reportReply(() =>
+                          temporaryReplyText(message)
+                        )}
                         menuProps={{ id: message.id }}
                       />
                     </Show>

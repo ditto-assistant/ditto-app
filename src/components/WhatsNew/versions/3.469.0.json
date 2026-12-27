@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Approve feedback cards by voice",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm feedback cards in Live Mode",
+          "description": "When a feedback card asks for your approval in Live Mode, you can now approve it by voice."
+        }
+      ]
+    }
+  ]
+}

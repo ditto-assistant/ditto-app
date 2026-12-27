@@ -28,6 +28,12 @@ export function useResourceBilling(
     enabled: !!user()?.uid,
     retry: false,
     staleTime: 15_000,
+    // A plan is often bought in another window (the desktop and mobile apps
+    // hand checkout to the browser), so plan gates must recheck on return. The
+    // app-wide default is off. `true`, not "always": staleTime then limits
+    // this to one request per payer every 15 seconds however often the person
+    // switches windows. Reconnect already refetches a stale answer.
+    refetchOnWindowFocus: true,
   }))
   const query = withCachedQueryData(observer, key)
   const [snapshot, setSnapshot] = createSignal<BillingResources>()

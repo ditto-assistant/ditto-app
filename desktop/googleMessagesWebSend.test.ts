@@ -233,3 +233,36 @@ it("never retries an unacknowledged submission", async () => {
   await result
   expect(clicked).toHaveBeenCalledTimes(1)
 })
+
+it("can submit with an overlapping inactive copy of Send", async () => {
+  const { button, field, clicked, send } = fixture(true)
+  const other = document.querySelector("button")!
+  other.hidden = false
+  Object.defineProperty(other, "getClientRects", { value: () => [{}] })
+  button.onclick = () => {
+    field.textContent = ""
+    document.querySelector("mws-messages-list")!.innerHTML +=
+      '<mws-message-wrapper is-outgoing="true" msg-id="accepted"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper>'
+  }
+  expect(await send()).toMatchObject({ id: "accepted" })
+  expect(clicked).toHaveBeenCalledTimes(1)
+})
+it("does not authorize two actionable send controls", async () => {
+  vi.useFakeTimers()
+  const { button, clicked, send, before } = fixture(true)
+  const other = document.querySelector("button")!
+  other.hidden = false
+  Object.defineProperty(other, "getClientRects", { value: () => [{}] })
+  Object.defineProperty(other, "getBoundingClientRect", {
+    value: () => ({ left: 100, top: 0, width: 10, height: 10 }),
+  })
+  Object.defineProperty(document, "elementFromPoint", {
+    configurable: true,
+    value: (x: number) => (x > 90 ? other : button),
+  })
+  const result = expect(send()).rejects.toThrow("single available Send button")
+  await vi.advanceTimersByTimeAsync(3000)
+  await result
+  expect(before).not.toHaveBeenCalled()
+  expect(clicked).not.toHaveBeenCalled()
+})

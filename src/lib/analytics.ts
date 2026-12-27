@@ -262,7 +262,7 @@ export const track = (eventName: string, props?: AnalyticsProps): void => {
     if (!isSafeAnalyticsEventName(eventName)) return
     const clean = sanitizeAnalyticsProps(props)
     emit(eventName, {
-      url: redactAnalyticsUrl(window.location.href),
+      url: window.location.href,
       ...(clean ? { props: clean } : {}),
     })
   } catch {

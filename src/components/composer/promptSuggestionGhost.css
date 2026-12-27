@@ -310,6 +310,14 @@ html.dark .prompt-suggestion-key--dismiss {
    pointer the row stays in the accessibility tree, visually hidden until one
    of its buttons takes focus. */
 @media (pointer: fine) {
+  /* A follow-up fills the empty field, right where a reader clicks to start
+     typing, so that click belongs to the field: it must not put the
+     suggestion in the draft (DITTO-4303). The Space keycap still accepts.
+     Touch keeps tap-to-insert. */
+  .prompt-suggestion-ghost[data-mode="followup"] .prompt-suggestion-text {
+    pointer-events: none;
+  }
+
   .prompt-suggestion-actions {
     position: absolute;
   }

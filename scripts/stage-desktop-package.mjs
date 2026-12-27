@@ -19,7 +19,10 @@ import {
   verifyNativeRuntime,
 } from "./desktop-native-runtime.mjs"
 import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
-import { stageHeydittoCli } from "./desktop-heyditto-cli.mjs"
+import {
+  resolveStagedCliVersion,
+  stageHeydittoCli,
+} from "./desktop-heyditto-cli.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
@@ -128,7 +131,13 @@ copy("build", join(app, "dist-renderer"), {
     )
   },
 })
-copy("public/icons", join(app, "public/icons"))
+copy("public/icons", join(app, "public/icons"), {
+  // iOS launch images.
+  filter: (source) =>
+    !/^splash(\/|$)/.test(
+      relative("public/icons", source).replaceAll("\\", "/")
+    ),
+})
 copy("desktop/runtime", join(app, "desktop/runtime"), {
   filter: (source) =>
     !/^(tests|vendor|native-src)(\/|$)/.test(
@@ -243,11 +252,12 @@ writeFileSync(
 // Remote Control, Teleport and Ditto-started coding sessions run the pinned
 // Ditto CLI as a child process. Stage it with its dependency closure under the
 // app's node_modules (unpacked below); see desktop-heyditto-cli.mjs.
-stageHeydittoCli({
+const stagedCliPackages = stageHeydittoCli({
   root,
   app,
   licenses: join(resources, "licenses", "heyditto-cli"),
 })
+const stagedCliVersion = resolveStagedCliVersion(stagedCliPackages)
 for (const dependency of [
   "ws",
   "qrcode",
@@ -292,15 +302,31 @@ config.npmRebuild = true
 config.beforeBuild = beforeBuild
 const afterPack = join(snapshot, "after-pack-update.cjs")
 copy("scripts/desktop/after-pack-update.cjs", afterPack)
+copy("scripts/desktop/evs-vmp-sign.cjs", join(snapshot, "evs-vmp-sign.cjs"))
+const afterSign = join(snapshot, "after-sign-evs.cjs")
+copy("scripts/desktop/after-sign-evs.cjs", afterSign)
 config.afterPack = afterPack
+config.afterSign = afterSign
 // node-pty is a native addon, and the Ditto CLI hands its own hook and server
 // scripts to coding harnesses by path, so both must be real files.
-// asarUnpack only unpacks files already selected, so select them too.
+// electron-builder's default AppFileWalker skips a root `node_modules` dir
+// (app-builder-lib `createFilter`), and `beforeBuild = () => false` disables
+// its external dependency collector so the web app's node_modules can never
+// leak in. Pointing a FileMatcher directly at `from: "node_modules"` packs
+// our curated snapshot `node_modules/`, and `asarUnpack` unpacks every file
+// into `app.asar.unpacked/node_modules/`.
 config.files = [
   ...(Array.isArray(config.files) ? config.files : []),
-  "node_modules/**",
+  { from: "node_modules", to: "node_modules", filter: ["**/*"] },
 ]
-config.asarUnpack = ["node_modules/**"]
+// The ASAR is one compressed entry in the update ZIP, so any change to the app
+// downloads all of it again. Keep models, fonts and images beside it: they
+// rarely change, and an update then reuses the installed copy's bytes. Code
+// stays inside.
+config.asarUnpack = [
+  "node_modules/**",
+  "dist-renderer/**/*.{safetensors,onnx,wasm,woff,woff2,ttf,jpg,png,mp3}",
+]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },
@@ -367,9 +393,15 @@ if (release) {
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;
-    // it is notarized and stapled after electron-builder finishes. Stapling
-    // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
+    // the hook notarizes and staples it while the ZIP is still compressing.
+    // Stapling rewrites the DMG, so skip its blockmap, which nothing ships or
+    // reads.
     config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
+    if (notarizing)
+      config.artifactBuildCompleted = join(
+        root,
+        "scripts/desktop/notarize-built-dmg.cjs"
+      )
   }
   if (isWin) {
     const winArch = process.arch === "arm64" ? "arm64" : "x64"
@@ -464,6 +496,10 @@ const releasePlatformArgs = isWin
 if (isWin && !signing) {
   env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
 }
+env.DITTO_DESKTOP_RELEASE = release ? "true" : "false"
+env.DITTO_DESKTOP_MAC_SIGNING = isMac && signing ? "true" : "false"
+env.DITTO_DESKTOP_WIN_SIGNING = isWin && signing ? "true" : "false"
+env.DITTO_DESKTOP_EXPECTED_CLI_VERSION = stagedCliVersion
 const result = spawnSync(
   process.execPath,
   [
@@ -479,17 +515,23 @@ const result = spawnSync(
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
 if (isMac && release && signing && notarizing) {
-  // electron-builder notarized the app only; notarize and staple the DMG too.
+  // Never hand over a DMG the hook above did not notarize and staple.
   const dmg = join(
     root,
     config.directories.output,
     `Ditto-${packageData.version}-mac-arm64.dmg`
   )
-  const notarized = spawnSync(
-    process.execPath,
-    [join(root, "scripts/desktop/notarize-dmg.mjs"), dmg],
-    { cwd: root, stdio: "inherit", env }
+  const stapled = spawnSync(
+    "/bin/bash",
+    [
+      join(root, "scripts/desktop/apple-online-check.sh"),
+      "xcrun",
+      "stapler",
+      "validate",
+      dmg,
+    ],
+    { cwd: root, stdio: "inherit" }
   )
-  if (notarized.error) throw new Error("Could not run DMG notarization")
-  process.exitCode = notarized.status ?? 1
+  if (stapled.error) throw new Error("Could not check the DMG's ticket")
+  process.exitCode = stapled.status ?? 1
 }

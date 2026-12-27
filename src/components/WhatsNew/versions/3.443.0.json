@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep completed approvals compact",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Collapse resolved approval cards",
+          "description": "After you approve or reject an action, its card now collapses to a compact summary while keeping the outcome visible. Expand it whenever you want to review the details again."
+        }
+      ]
+    }
+  ]
+}

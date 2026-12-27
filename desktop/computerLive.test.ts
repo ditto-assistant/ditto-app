@@ -99,9 +99,13 @@ describe("Computer Use and Live preload", () => {
   it("only exposes one approval during delivery of a production voice event", async () => {
     const { computerLivePreload } = await import("./preloadComputerLive")
     let receive: ((event: { data: string }) => void) | undefined
+    const opened: unknown[][] = []
     class Socket {
       static OPEN = 1
       readyState = 1
+      constructor(...args: unknown[]) {
+        opened.push(args)
+      }
       set onmessage(callback: (event: { data: string }) => void) {
         receive = callback
       }
@@ -110,7 +114,7 @@ describe("Computer Use and Live preload", () => {
     try {
       let replay: (() => Promise<unknown>) | undefined
       const channel = computerLivePreload.openVoiceSocket(
-        "wss://api.heyditto.ai/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
+        "wss://api.heyditto.ai/api/v2/realtime/ws?token=a.b.c&client_caps=delegated_task,desktop_offer",
         (_kind, _data, step) => {
           if (!step) return
           replay = step
@@ -119,6 +123,12 @@ describe("Computer Use and Live preload", () => {
         }
       )
       expect(channel).toBeTruthy()
+      expect(opened).toEqual([
+        [
+          expect.not.stringContaining("token="),
+          ["ditto-realtime.v1", "firebase-token.a.b.c"],
+        ],
+      ])
       receive?.({
         data: JSON.stringify({
           type: "transcript",

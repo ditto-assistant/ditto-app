@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -23,6 +24,7 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  flush,
   For,
   onSettled,
   Show,
@@ -92,13 +94,13 @@ const APPLE_STANDARD_EULA_URL =
 
 const emptyProfileLink = (): ProfileLink => ({ title: "", url: "" })
 
+const trimProfileLink = (link: ProfileLink) => ({
+  title: link.title.trim(),
+  url: link.url.trim(),
+})
+
 const cleanProfileLinks = (links: ProfileLink[]) =>
-  links
-    .map((link) => ({
-      title: link.title.trim(),
-      url: link.url.trim(),
-    }))
-    .filter((link) => link.title || link.url)
+  links.map(trimProfileLink).filter((link) => link.title || link.url)
 
 const isHTTPURL = (value: string) => {
   try {
@@ -113,11 +115,17 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(left)) ===
   JSON.stringify(cleanProfileLinks(right))
 
+const profileName = (user: User) =>
+  [user.firstName, user.lastName].filter(Boolean).join(" ").trim()
+
+// Match useProfileNameSync: only backfill when the first name is missing.
+// A saved first name with no last name is already a complete profile.
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  user.firstName || firstNameFromDisplayName(displayName)
+  user.firstName?.trim() || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  user.lastName || lastNameFromDisplayName(displayName)
+  user.lastName?.trim() ||
+  (user.firstName?.trim() ? "" : lastNameFromDisplayName(displayName))
 
 const userHandle = (user: User) => user.handle || user.username || ""
 
@@ -343,6 +351,40 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
+  const [validateLinks, setValidateLinks] = createSignal(false)
+  const linkError = createMemo(() => {
+    // Keep the displayed row numbers. Completely blank rows are omitted on save.
+    const rows = profileForm.profileLinks.map(trimProfileLink)
+    const incomplete = rows.findIndex((link) => !!link.title !== !!link.url)
+    if (incomplete >= 0) {
+      return {
+        index: incomplete,
+        field: rows[incomplete].title ? "url" : "title",
+        incomplete: true,
+      }
+    }
+    const invalid = rows.findIndex((link) => link.url && !isHTTPURL(link.url))
+    if (invalid >= 0) return { index: invalid, field: "url", incomplete: false }
+  })
+  const invalidLinkField = (index: number, field: "title" | "url") => {
+    const error = linkError()
+    return validateLinks() && error?.index === index && error.field === field
+      ? "true"
+      : undefined
+  }
+
+  let addLinkButton: HTMLButtonElement | undefined
+  let linkList: HTMLDivElement | undefined
+  const focusLinkAfterEdit = (event: MouseEvent, index: number) => {
+    // Only keyboard activations should move into a field and open a keyboard.
+    if (event.detail !== 0) return
+    flush()
+    const titles =
+      linkList?.querySelectorAll<HTMLInputElement>("[data-link-title]")
+    const target = titles?.[Math.min(index, titles.length - 1)] ?? addLinkButton
+    target?.focus()
+  }
+
   const updateCachedUser = (patch: Partial<User>) => {
     queryClient.setQueryData<User>(userQueryKey(props.user.uid), (current) =>
       normalizeUserHandle({
@@ -389,16 +431,21 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       toast.error(t(msg("Profile description is too long")))
       return
     }
-    const incompleteLink = profileLinks.find((link) => !link.title || !link.url)
-    if (incompleteLink) {
-      toast.error(t(msg("Each profile link needs a title and URL")))
+    const error = linkError()
+    if (error) {
+      setValidateLinks(true)
+      toast.error(
+        error.incomplete
+          ? t(msg("Each profile link needs a title and URL"))
+          : t(msg("Profile links must use http or https URLs"))
+      )
+      flush()
+      linkList
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus()
       return
     }
-    const invalidLink = profileLinks.find((link) => !isHTTPURL(link.url))
-    if (invalidLink) {
-      toast.error(t(msg("Profile links must use http or https URLs")))
-      return
-    }
+    setValidateLinks(false)
 
     const {
       name: nameChanged,
@@ -439,8 +486,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           // A refused handle is the person's to fix, so say why next to the
           // field. Anything else is a fault: toast it with a reference.
           const refusal = handleRefusalMessage(error, t)
-          if (refusal) setHandleError(refusal)
-          else
+          if (refusal) {
+            if (profileForm.handle.trim() === handle) setHandleError(refusal)
+          } else
             notifyError(error, t, {
               operation: t(msg("Couldn't update your handle")),
               where: "Settings › Profile",
@@ -464,6 +512,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         }
         updateCachedUser({ profileDescription, profileLinks })
       }
+      // Publish the saved baseline before checking for edits made in flight.
+      // Closing the standalone editor would discard those newer changes.
+      flush()
+      if (canSave()) return
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
           ? t(msg("Profile updated"))
@@ -675,23 +727,35 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               type="button"
               variant="ghost"
               size="sm"
+              ref={(element) => {
+                addLinkButton = element
+              }}
               disabled={!canAddLink()}
-              onClick={() =>
+              onClick={(event) => {
+                const index = profileForm.profileLinks.length
                 setProfileForm((form) => {
                   form.profileLinks.push(emptyProfileLink())
                 })
-              }
+                focusLinkAfterEdit(event, index)
+              }}
             >
               <Plus class="h-4 w-4" />
               <T>Add</T>
             </Button>
           </div>
-          <div class="space-y-2">
+          <div
+            class="space-y-2"
+            ref={(element) => {
+              linkList = element
+            }}
+          >
             <For each={profileForm.profileLinks}>
               {(link, index) => (
                 <div class="grid gap-2 rounded-md border bg-background/60 p-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                   <Input
+                    data-link-title=""
                     value={link.title}
+                    aria-invalid={invalidLinkField(index(), "title")}
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
                     maxlength={80}
@@ -705,6 +769,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   />
                   <Input
                     value={link.url}
+                    aria-invalid={invalidLinkField(index(), "url")}
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
                     inputmode="url"
@@ -724,11 +789,13 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     aria-label={t(msg("Remove link {{n}}"), {
                       n: index() + 1,
                     })}
-                    onClick={() =>
+                    onClick={(event) => {
+                      const i = index()
                       setProfileForm((form) => {
-                        form.profileLinks.splice(index(), 1)
+                        form.profileLinks.splice(i, 1)
                       })
-                    }
+                      focusLinkAfterEdit(event, i)
+                    }}
                   >
                     <X class="h-4 w-4" />
                   </Button>
@@ -899,8 +966,6 @@ export const AccountProfileEditor: Component<{
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const authAvatar = useUserAvatar()
-  const [editingProfile, setEditingProfile] =
-    createSignal<EditingProfile | null>(null)
   // Reset remounts the form and disables the button that had focus, which
   // would drop keyboard and screen-reader users onto the page body. The
   // remounted form takes focus on its first field instead (DITTO-3864).
@@ -909,6 +974,21 @@ export const AccountProfileEditor: Component<{
     const profile = queryData(userQuery)
     return profile === undefined ? undefined : deep(profile)
   })
+  const editSnapshot = (): EditingProfile | null => {
+    const profile = currentProfile()
+    const auth = authUser()
+    return profile && auth
+      ? {
+          user: { ...profile, uid: auth.uid },
+          authDisplayName: auth.displayName,
+        }
+      : null
+  }
+  // The profile is usually cached by now, so the form can be there on the first
+  // frame. Waiting for the effect below showed "Loading profile…" and then
+  // pushed the rest of the page off the screen.
+  const [editingProfile, setEditingProfile] =
+    createSignal<EditingProfile | null>(untrackedSettled(editSnapshot) ?? null)
   const avatarSource = createMemo(() =>
     userAvatarSrc(currentProfile()?.avatarURL, authAvatar())
   )
@@ -917,17 +997,9 @@ export const AccountProfileEditor: Component<{
   // Take one edit snapshot. Background profile refetches must not replace a
   // draft or unmount its focused input while the user is making changes.
   createEffect(
-    () => ({
-      profile: currentProfile(),
-      auth: authUser(),
-      editing: editingProfile(),
-    }),
-    ({ profile, auth, editing }) => {
-      if (editing || !profile || !auth) return
-      setEditingProfile({
-        user: { ...profile, uid: auth.uid },
-        authDisplayName: auth.displayName,
-      })
+    () => ({ next: editSnapshot(), editing: editingProfile() }),
+    ({ next, editing }) => {
+      if (!editing && next) setEditingProfile(next)
     }
   )
 
@@ -1040,10 +1112,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const showNativeIOSLegalLinks = isNativeIOSPlatform()
   const displayName = () => {
     const profile = user()
-    if (profile?.firstName && profile.lastName) {
-      return `${profile.firstName} ${profile.lastName}`
-    }
-    return authUser()?.displayName || t(msg("No name"))
+    return (
+      (profile && profileName(profile)) ||
+      authUser()?.displayName ||
+      t(msg("No name"))
+    )
   }
   const accountLabel = (account: {
     displayName: string | null

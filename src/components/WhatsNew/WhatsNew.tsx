@@ -33,7 +33,6 @@ import {
   selectedWhatsNewReviewState,
   type WhatsNewReviewState,
 } from "./whatsNewState"
-import { VERSION_COMPONENTS_BY_VERSION } from "./versionsList"
 import "./WhatsNew.css"
 
 function ReleaseNotesLoading() {
@@ -124,23 +123,25 @@ type ReleaseNotesContentProps = {
 
 /** Mounted inside the local boundary so module and render failures stay here. */
 function ReleaseNotesAttempt(props: ReleaseNotesContentProps) {
-  const ready = createMemo(async () => {
+  // One loader per release ever shipped: over 160 KB of source that only this
+  // open drawer reads.
+  const versions = createMemo(async () => {
     // Preview failures take the same Suspense/ErrorBoundary path as a failed
     // version module. The retry below remounts a fresh loader in both cases.
     if (import.meta.env.VITE_SIMULATOR) {
-      if (props.review === "loading") return new Promise<boolean>(() => {})
+      if (props.review === "loading") return new Promise<never>(() => {})
       if (props.review === "error" || props.review === "retry-error")
         throw new Error("Release note review failure")
     }
-    return true
+    return (await import("./versionsList")).VERSION_COMPONENTS_BY_VERSION
   })
   const VersionComponent = () =>
     import.meta.env.VITE_SIMULATOR && props.review === "unavailable"
       ? undefined
-      : VERSION_COMPONENTS_BY_VERSION[props.version]
+      : versions()[props.version]
 
   return (
-    <Show when={ready()}>
+    <Show when={versions()}>
       <Show
         when={VersionComponent()}
         keyed

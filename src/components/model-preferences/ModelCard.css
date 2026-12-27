@@ -158,8 +158,8 @@
   overflow-wrap: anywhere;
 }
 
-.model-family-subtitle > span + span::before,
-.model-family-metadata > span + span::before {
+.model-family-subtitle > span:where(:not(:first-child))::before,
+.model-family-metadata > span:where(:not(:first-child))::before {
   content: "·";
   padding-inline: 6px;
 }

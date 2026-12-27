@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep long searches within reach",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Fit long queries in mobile search",
+          "description": "Long search queries now stay within the mobile search action, keeping the search control easier to use."
+        }
+      ]
+    }
+  ]
+}

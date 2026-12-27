@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer to-do editing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear which to-do you’re editing",
+          "description": "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader."
+        }
+      ]
+    }
+  ]
+}
