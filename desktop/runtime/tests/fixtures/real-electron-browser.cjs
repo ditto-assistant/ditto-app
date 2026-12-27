@@ -174,8 +174,10 @@ const cases = {
     const page = await call({ action: "snapshot" });
     return { ok: tab.ok, text: page.text };
   },
-  async failedTab({ call, open }) {
+  async failedTab({ call, open, runtime }) {
     await open("/");
+    // Windows retries a refused connection for about two seconds.
+    runtime.initialLoadTimeoutMs = 10_000;
     const tab = await call({
       action: "tabs",
       tab_action: "new",
