@@ -34,12 +34,14 @@ import {
   requestThreadView,
 } from "@/hooks/useHomeScreen"
 import {
+  isSettingsNavItemVisible,
   settingsHeadingForTab,
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
+import { useCachedFeatureLookup } from "@/hooks/useFeatures"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
@@ -514,12 +516,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     for (const list of failedWorkflowLists()) void list.refetch()
   }
 
+  const featureOn = useCachedFeatureLookup()
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
     if (!term) return [] // settings only surface once you type
 
     return settingsNavItems()
+      .filter((item) => isSettingsNavItemVisible(item, featureOn))
       .map((item, index) => ({
         item,
         index,

@@ -34,6 +34,8 @@ export const SettingsAppStatusPill: Component<{
   status: SettingsAppStatus
   compact?: boolean
   availableLabel?: JSX.Element
+  /** Why the app needs attention, said in place of "Needs attention". */
+  attentionReason?: string
   class?: string
 }> = (props) => {
   const foreground = (): string => {
@@ -49,7 +51,7 @@ export const SettingsAppStatusPill: Component<{
   return (
     <span
       class={cn(
-        "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex max-w-full shrink-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap",
         !props.compact && "rounded-full border px-2 py-0.5",
         props.class
       )}
@@ -65,14 +67,16 @@ export const SettingsAppStatusPill: Component<{
         <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
       </Show>
       <Show when={props.status === "attention"}>
-        <AlertCircle class="h-3 w-3" aria-hidden="true" />
+        <AlertCircle class="h-3 w-3 shrink-0" aria-hidden="true" />
       </Show>
       <Show when={props.status === "pending"}>
         <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
       </Show>
       <Switch fallback={props.availableLabel ?? <T>Not connected</T>}>
         <Match when={props.status === "attention"}>
-          <T>Needs attention</T>
+          <Show when={props.attentionReason} fallback={<T>Needs attention</T>}>
+            <span class="truncate">{props.attentionReason}</span>
+          </Show>
         </Match>
         <Match when={props.status === "pending"}>
           <T>Connecting</T>
@@ -102,6 +106,8 @@ export const SettingsAppRow: Component<{
   summary: JSX.Element
   status: SettingsAppStatus
   availableLabel?: JSX.Element
+  /** Why the app needs attention, said in place of "Needs attention". */
+  attentionReason?: string
   /** Keep connection state in the copy column for compact directory rows. */
   statusInSummary?: boolean
   /** Inline control shown before the pill. Must carry `relative z-10`. */
@@ -131,6 +137,7 @@ export const SettingsAppRow: Component<{
             <SettingsAppStatusPill
               status={props.status}
               availableLabel={props.availableLabel}
+              attentionReason={props.attentionReason}
             />
           }
         >
@@ -153,6 +160,7 @@ export const SettingsAppRow: Component<{
                   <SettingsAppStatusPill
                     status={props.status}
                     availableLabel={props.availableLabel}
+                    attentionReason={props.attentionReason}
                     compact
                   />
                 </Show>
@@ -169,6 +177,7 @@ export const SettingsAppRow: Component<{
                 <SettingsAppStatusPill
                   status={props.status}
                   availableLabel={props.availableLabel}
+                  attentionReason={props.attentionReason}
                 />
                 <ChevronRight
                   class="h-4 w-4 shrink-0 text-muted-foreground"

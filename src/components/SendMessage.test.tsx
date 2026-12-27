@@ -8652,7 +8652,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("disables all media entry points for TEE models", () => {
+    it("disables all media, but not the Add menu, for TEE models", () => {
       mockCameraHasCamera[1](true)
       mockModelDetailsData = {
         displayName: "Qwen3 32B TEE",
@@ -8668,7 +8668,16 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add context or action")).toBeDisabled()
+      // Tasks, the Vault and the phone model picker take no attachment.
+      const addMenu = screen.getByLabelText("Add context or action")
+      expect(addMenu).toBeEnabled()
+      fireEvent.click(addMenu)
+      for (const name of ["Camera", "Files"])
+        expect(screen.getByRole("button", { name })).toBeDisabled()
+      const createTask = screen.getByRole("button", { name: "Create task" })
+      expect(createTask).toBeEnabled()
+      fireEvent.click(createTask)
+      expect(mockRequestAgentTasksContextual).toHaveBeenCalledOnce()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeDisabled()

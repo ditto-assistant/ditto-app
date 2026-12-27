@@ -1,5 +1,14 @@
 import { strict as assert } from "node:assert"
-import { readFileSync } from "node:fs"
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 import {
   AUTH_CONSENT_HEALTH_URL,
@@ -7,6 +16,7 @@ import {
   type AuthHealthFetch,
   productionConsentConfig,
   productionConsentEnabled,
+  replaceConfigFile,
 } from "./configure-hosting-redirects"
 
 const base = readFileSync(
@@ -192,4 +202,64 @@ test("Workbox consent exclusions preserve its user-controlled activation policy"
   assert.match(source, /skipWaiting:\s*false/)
   assert.match(source, /clientsClaim:\s*false/)
   assert.match(source, /registerType:\s*["']prompt["']/)
+})
+
+function withConfig(run: (path: string, files: () => string[]) => void): void {
+  const directory = mkdtempSync(join(tmpdir(), "hosting-config-"))
+  const path = join(directory, "firebase.json")
+  try {
+    writeFileSync(path, "original")
+    // Another run's file, which this one must never remove.
+    writeFileSync(path + ".auth-consent-other", "other")
+    run(path, () => readdirSync(directory).sort())
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+const expectedFiles = ["firebase.json", "firebase.json.auth-consent-other"]
+
+test("replacing the config leaves only the new config behind", () => {
+  withConfig((path, files) => {
+    replaceConfigFile(path, "generated")
+    assert.equal(readFileSync(path, "utf8"), "generated")
+    assert.deepEqual(files(), expectedFiles)
+  })
+})
+
+test("a failed rename keeps the config, reports it and removes its temporary file", () => {
+  withConfig((path, files) => {
+    let written = ""
+    assert.throws(
+      () =>
+        replaceConfigFile(path, "generated", {
+          writeFileSync,
+          renameSync: (temporary) => {
+            written = readFileSync(temporary, "utf8")
+            throw new Error("rename refused")
+          },
+        }),
+      /rename refused/
+    )
+    assert.equal(written, "generated")
+    assert.equal(readFileSync(path, "utf8"), "original")
+    assert.deepEqual(files(), expectedFiles)
+  })
+})
+
+test("a write that fails part way removes its temporary file", () => {
+  withConfig((path, files) => {
+    assert.throws(
+      () =>
+        replaceConfigFile(path, "generated", {
+          writeFileSync: (temporary) => {
+            writeFileSync(temporary, "gene")
+            throw new Error("disk full")
+          },
+          renameSync,
+        }),
+      /disk full/
+    )
+    assert.equal(readFileSync(path, "utf8"), "original")
+    assert.deepEqual(files(), expectedFiles)
+  })
 })

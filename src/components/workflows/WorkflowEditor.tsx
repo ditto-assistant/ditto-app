@@ -1909,6 +1909,15 @@ export const WorkflowEditor: Component<{
     }
   )
   const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
+  // Leaving keeps the draft, so the buttons that leave say so. "Cancel" is for
+  // when nothing is kept: a form not changed yet, or edits to a saved workflow.
+  const leavingKeepsDraft = () =>
+    !isEdit() && !createdId() && (draft.pending() || !!draft.draftId())
+  const LeaveLabel = () => (
+    <Show when={leavingKeepsDraft()} fallback={<T>Cancel</T>}>
+      <T>Save draft and close</T>
+    </Show>
+  )
 
   // This view replaces whatever opened it (the list's "New workflow", a
   // template card, a workflow's Edit), so that control is gone and focus
@@ -3097,7 +3106,7 @@ export const WorkflowEditor: Component<{
     <form onSubmit={save} onKeyDown={holdEnterWhileTryLeads} class={viewStack}>
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
-          <T>Cancel</T>
+          <LeaveLabel />
         </BackAction>
 
         <div class="flex items-start justify-between gap-3">
@@ -4139,7 +4148,7 @@ export const WorkflowEditor: Component<{
             when={createdId()}
             fallback={
               <SecondaryAction onClick={requestClose}>
-                <T>Cancel</T>
+                <LeaveLabel />
               </SecondaryAction>
             }
           >

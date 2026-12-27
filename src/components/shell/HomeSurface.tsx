@@ -11,6 +11,7 @@ import { msg, useT } from "@/i18n"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { useThreads } from "@/hooks/useThreads"
+import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { activeBotFor } from "./activeBot"
 import type { JSX } from "@solidjs/web"
 
@@ -55,6 +56,10 @@ export function EmptyThread() {
     )
   )
   const { user } = useAuth()
+  // HomeScreen swaps the composer for a read-only notice on the same gate, so a
+  // starter here would prefill a composer that is not there (#1966).
+  const activeGraph = useActiveGraphState()
+  const canChat = () => activeGraphCanChat(activeGraph())
   const personalChat = () =>
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
@@ -112,26 +117,28 @@ export function EmptyThread() {
                 )
               )}
             </p>
-            <div
-              class="chat-empty-hero-chips"
-              role="group"
-              aria-label={t(msg("Suggested prompts"))}
-            >
-              <For each={MAIN_CHAT_STARTERS}>
-                {(starter) => {
-                  const text = () => t(starter)
-                  return (
-                    <button
-                      type="button"
-                      class="chat-empty-hero-chip"
-                      onClick={() => pickStarter(text())}
-                    >
-                      {text()}
-                    </button>
-                  )
-                }}
-              </For>
-            </div>
+            <Show when={canChat()}>
+              <div
+                class="chat-empty-hero-chips"
+                role="group"
+                aria-label={t(msg("Suggested prompts"))}
+              >
+                <For each={MAIN_CHAT_STARTERS}>
+                  {(starter) => {
+                    const text = () => t(starter)
+                    return (
+                      <button
+                        type="button"
+                        class="chat-empty-hero-chip"
+                        onClick={() => pickStarter(text())}
+                      >
+                        {text()}
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+            </Show>
           </section>
         }
       >

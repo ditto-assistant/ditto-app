@@ -9,6 +9,7 @@ import {
   resetNotificationsForTest,
   setNotificationScope,
   toggleNotificationsPopover,
+  unreadNotificationCount,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import {
@@ -19,7 +20,10 @@ import {
 import { consumeWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { NotificationList } from "./NotificationsPanel"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
-import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import {
+  deferSurfaceLeave,
+  registerSurfaceLeaveGuard,
+} from "@/lib/surfaceLeaveGuard"
 
 const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
@@ -253,6 +257,51 @@ describe("V2 notification navigation", () => {
     flush()
     expect(pendingReconnect()?.serverId).toBe("srv-1")
     expect(pendingReconnect()?.popup).toBe(popup)
+  })
+
+  it("keeps a reconnect notice unread when the person stays in their editor", async () => {
+    const closed = Promise.withResolvers<void>()
+    const popup = { close: vi.fn(() => closed.resolve()) }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    upsertNotification({
+      id: "srv:mcp-expired",
+      kind: "mcp",
+      title: "Reconnect SN118 Backroom",
+      body: "Sign in again to restore its tools.",
+      timestamp: Date.now(),
+      href: "/connections/mcp?reconnect=srv-1",
+    })
+    flush()
+    let leave = false
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: async () => leave,
+    })
+    mocks.requestSettings.mockImplementation(() => {
+      deferSurfaceLeave(() => {})
+    })
+    try {
+      render(() => <NotificationList />)
+      const row = () => screen.getByRole("button", { name: /Reconnect SN118/ })
+      fireEvent.click(row())
+      await closed.promise
+      flush()
+      expect(unreadNotificationCount()).toBe(1)
+
+      leave = true
+      fireEvent.click(row())
+      await vi.waitFor(() => {
+        flush()
+        expect(unreadNotificationCount()).toBe(0)
+      })
+      expect(popup.close).toHaveBeenCalledOnce()
+    } finally {
+      unregister()
+      mocks.requestSettings.mockReset()
+    }
   })
 
   it("opens the exact task in-app instead of relying on browser history", async () => {

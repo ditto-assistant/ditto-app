@@ -225,6 +225,13 @@ export const AutomationToolSchema = z.object({
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
 
 /**
+ * The one entry an allowed-tools list holds to mean "no tools at all". An
+ * empty list means every tool. A run that finds this entry gets no tools,
+ * whatever else is listed (the backend's automations.ToolsNone).
+ */
+export const NO_TOOLS = "none"
+
+/**
  * The section a tool is listed under: a branded connector's tools under its
  * own app, everything else under its group.
  */

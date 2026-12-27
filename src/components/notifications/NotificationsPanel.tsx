@@ -794,6 +794,27 @@ export const NotificationList: Component<{
     // A stale workspace should leave a workflow's inline answer available.
     // Close the drawer only once we know its chat can be opened.
     if (!entry.thread) toggleNotificationsPopover(false)
+    // A reconnect notice is read once Settings opens: staying in an unsaved
+    // editor must leave it there to try again.
+    if (
+      entry.href &&
+      !entry.thread &&
+      !entry.taskTarget &&
+      !entry.fileSuggestionTarget &&
+      openMCPReconnect(
+        entry.href,
+        {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        },
+        () => markNotificationSeen(entry.id)
+      )
+    )
+      return
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
     markNotificationSeen(entry.id)
@@ -936,17 +957,6 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
-      if (
-        openMCPReconnect(entry.href, {
-          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
-          onOpenFailed: () => {
-            toast.error(
-              t(msg("Couldn't open your browser or sign-in window. Try again."))
-            )
-          },
-        })
-      )
-        return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&

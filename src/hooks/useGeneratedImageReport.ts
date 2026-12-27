@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { type FeedbackFlagReason, flagComment } from "@/hooks/usePairFeedback"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { applyPairFeedback } from "@/lib/pairFeedbackCache"
 import { toast } from "@/lib/toast"
 import { getErrorStatus } from "@/types/errors"
 
@@ -58,7 +59,10 @@ export function useGeneratedImageReport() {
         comment,
       })
       if (saved.ok) {
-        void queryClient.invalidateQueries({ queryKey: ["conversations"] })
+        applyPairFeedback(queryClient, uid, pairId, {
+          type: "dislike",
+          comment,
+        })
         return
       }
       const status = getErrorStatus(saved.err)

@@ -45,8 +45,10 @@ import {
   FONT_SIZE_SCALE_VALUE,
   type FontSize,
   fontSizePresetFor,
+  PALETTE_DEFAULTS,
   paletteHexValue,
   type Radius,
+  readablePalette,
   resolveBase,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
@@ -364,21 +366,16 @@ function AdvancedThemePicker(props: {
 const customPaletteFields: {
   key: (typeof CUSTOM_PALETTE_KEYS)[number]
   label: string
-  fallback: string
 }[] = [
-  { key: "--background", label: msg("Background"), fallback: "#f7f7f8" },
-  { key: "--foreground", label: msg("Text"), fallback: "#2a2a2c" },
-  { key: "--card", label: msg("Card"), fallback: "#efeff0" },
-  { key: "--primary", label: msg("Primary"), fallback: "#2a2a2c" },
-  {
-    key: "--primary-foreground",
-    label: msg("Primary text"),
-    fallback: "#f7f7f8",
-  },
-  { key: "--secondary", label: msg("Secondary"), fallback: "#e5e5e7" },
-  { key: "--muted", label: msg("Muted"), fallback: "#dedee0" },
-  { key: "--accent", label: msg("Accent"), fallback: "#d3d3d6" },
-  { key: "--border", label: msg("Border"), fallback: "#b8b8bc" },
+  { key: "--background", label: msg("Background") },
+  { key: "--foreground", label: msg("Text") },
+  { key: "--card", label: msg("Card") },
+  { key: "--primary", label: msg("Primary") },
+  { key: "--primary-foreground", label: msg("Primary text") },
+  { key: "--secondary", label: msg("Secondary") },
+  { key: "--muted", label: msg("Muted") },
+  { key: "--accent", label: msg("Accent") },
+  { key: "--border", label: msg("Border") },
 ]
 
 function CustomPaletteEditor(props: {
@@ -386,6 +383,12 @@ function CustomPaletteEditor(props: {
   onChange: (key: string, value: string) => void
 }) {
   const t = useT()
+  const painted = createMemo(() => readablePalette(props.palette))
+  const swappedLabels = () =>
+    customPaletteFields
+      .filter((field) => painted().swapped.includes(field.key))
+      .map((field) => t(field.label))
+      .join(", ")
   return (
     <fieldset class="personalization-palette">
       <legend>
@@ -399,7 +402,8 @@ function CustomPaletteEditor(props: {
                 type="color"
                 aria-label={t(field.label)}
                 value={
-                  paletteHexValue(props.palette?.[field.key]) ?? field.fallback
+                  paletteHexValue(props.palette?.[field.key]) ??
+                  PALETTE_DEFAULTS[painted().base][field.key]
                 }
                 onInput={(event) =>
                   props.onChange(field.key, event.currentTarget.value)
@@ -410,6 +414,16 @@ function CustomPaletteEditor(props: {
           )}
         </For>
       </div>
+      <p role="status" class="mt-3 text-xs text-muted-foreground empty:hidden">
+        {swappedLabels()
+          ? t(
+              msg(
+                "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}"
+              ),
+              { colors: swappedLabels() }
+            )
+          : ""}
+      </p>
     </fieldset>
   )
 }

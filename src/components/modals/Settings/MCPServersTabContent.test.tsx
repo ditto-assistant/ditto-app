@@ -10,12 +10,14 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
+import { DittoHTTPError } from "@/types/errors"
 import MCPServersTabContent from "./MCPServersTabContent"
 import { clearMCPReconnect, openMCPReconnect } from "@/lib/mcpReconnect"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 
 const mocks = vi.hoisted(() => ({
   servers: [] as MCPServer[],
+  listError: null as Error | null,
   createServer: vi.fn(),
   updateServer: vi.fn(),
   toggleServer: vi.fn(),
@@ -73,8 +75,12 @@ vi.mock("@/hooks/useMCPServers", () => ({
   useMCPServersList: () => ({
     isLoading: false,
     isPending: false,
-    isError: false,
-    error: null,
+    get isError() {
+      return mocks.listError !== null
+    },
+    get error() {
+      return mocks.listError
+    },
     get data() {
       return { servers: mocks.servers }
     },
@@ -138,13 +144,14 @@ const makeServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   ...overrides,
 })
 
-const renderTab = (queryClient = new QueryClient()) => {
+const renderTab = (queryClient = new QueryClient(), cached = true) => {
   // The tab keeps its rows in an effect-owned store fed from the authenticated
   // cache entry, so a background refresh cannot blank them (#2628). Seed the
   // same key the component reads.
-  queryClient.setQueryData(["mcpServers", "test-user"], {
-    servers: mocks.servers,
-  })
+  if (cached)
+    queryClient.setQueryData(["mcpServers", "test-user"], {
+      servers: mocks.servers,
+    })
   return render(() => (
     <QueryClientProvider client={queryClient}>
       <MCPServersTabContent />
@@ -498,6 +505,7 @@ describe("MCP reconnect deep link", () => {
     ]
   })
   afterEach(() => {
+    mocks.listError = null
     clearMCPReconnect()
     vi.unstubAllGlobals()
     cleanup()
@@ -521,6 +529,97 @@ describe("MCP reconnect deep link", () => {
     expect(mocks.startOAuth).toHaveBeenCalledExactlyOnceWith("srv-1")
     expect(open).toHaveBeenCalledTimes(1)
     expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  const statusError = (status: number) =>
+    new DittoHTTPError(status, "list failed")
+
+  it("still signs in when a refresh fails but the list is already here", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    mocks.listError = statusError(503)
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["signed out", 401, true],
+    ["not allowed", 403, true],
+    ["without any list", 503, false],
+  ])("closes the window when %s", (_, status, cached) => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    mocks.listError = statusError(status)
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab(undefined, cached)
+    flush()
+    expect(popup.close).toHaveBeenCalledOnce()
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+  })
+
+  it("does nothing more when the window is closed before the list loads", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    popup.closed = true
+    renderTab()
+    flush()
+    // The way back is still in front of them.
+    await screen.findByRole("button", { name: "Reconnect SN118 Backroom" })
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["closed while sign-in starts", true],
+    ["blocked by the browser", false],
+  ])("handles a window %s", async (_, opened) => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => (opened ? popup : null))
+    )
+    let start!: (value: { authorization_url: string }) => void
+    mocks.startOAuth.mockReturnValue(
+      new Promise((resolve) => {
+        start = resolve
+      })
+    )
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+    await vi.waitFor(() => expect(mocks.startOAuth).toHaveBeenCalledOnce())
+    popup.closed = true
+    start({ authorization_url: "https://auth.example.com/authorize" })
+    // Let the sign-in start's own promise chain finish.
+    for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+    expect(popup.location.href).toBe("")
+    if (opened) expect(assign).not.toHaveBeenCalled()
+    else
+      expect(assign).toHaveBeenCalledExactlyOnceWith(
+        "https://auth.example.com/authorize"
+      )
   })
 
   it("closes the reserved window without starting OAuth for an unknown server", () => {

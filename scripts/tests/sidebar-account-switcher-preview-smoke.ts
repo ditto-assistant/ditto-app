@@ -45,6 +45,7 @@ import {
   previewTestEmail,
   previewTestUID,
   prScope,
+  routineAccounts,
 } from "../preview-test-accounts"
 import { passOnboardingIfShown } from "./onboardingFlow"
 
@@ -446,15 +447,15 @@ async function switchTo(
 const rosterFile = process.env.PREVIEW_ROSTER_FILE
 if (rosterFile && existsSync(rosterFile)) {
   const handles = new Set(
-    parseRoster(JSON.parse(readFileSync(rosterFile, "utf8"))).accounts.map(
-      (account) => account.handle
-    )
+    routineAccounts(
+      parseRoster(JSON.parse(readFileSync(rosterFile, "utf8"))).accounts
+    ).map((account) => account.handle)
   )
   if (!handles.has("hero") || !handles.has("friend")) {
     check(
       "roster",
       "INCONCLUSIVE",
-      "needs both `hero` and `friend` preview accounts"
+      "needs both `hero` and `friend` preview accounts, neither fresh"
     )
     report()
     process.exit(0)

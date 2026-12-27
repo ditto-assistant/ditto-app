@@ -280,6 +280,22 @@ describe("PreferencesTabContent", () => {
     })
   })
 
+  it("says which picks aren't used because text would disappear", async () => {
+    mocks.setAppearanceState?.({
+      theme: "custom",
+      customPalette: { "--background": "#ffffff" },
+    })
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(screen.queryByText(/isn't using them as picked/)).toBeNull()
+
+    await fireEvent.input(screen.getByLabelText("Text"), {
+      target: { value: "#fefefe" },
+    })
+    expect(screen.getByText(/isn't using them as picked: Text$/)).toBeVisible()
+    // The pick itself stays in the picker, ready for a background to suit it.
+    expect(screen.getByLabelText("Text")).toHaveValue("#fefefe")
+  })
+
   it("edits one palette colour at a time and shows defaults for invalid values", async () => {
     mocks.setAppearanceState?.({
       theme: "custom",

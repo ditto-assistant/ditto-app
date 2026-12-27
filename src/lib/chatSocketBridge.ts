@@ -46,6 +46,8 @@ import {
   parseWorkflowSuggestionEvent,
   type WorkflowSuggestionEvent,
 } from "@/api/workflowSuggestions"
+import { msg, type TranslateFn } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors/userFacingError"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
 export const MAIN_SESSION_ID = "main"
@@ -866,6 +868,8 @@ export interface StreamPlanScope {
    * requester can tell the two apart.
    */
   wasStopRequested?: (turnID: string | undefined) => boolean
+  /** Puts a failure's reason in the reader's language. English when absent. */
+  t?: TranslateFn
 }
 
 function sessionIDFromPayload(event: ChatSocketEvent): string {
@@ -1026,7 +1030,45 @@ export function isStoppedStreamTerminal(
   return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
 }
 
-export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+/**
+ * Failures whose cause and fix the failed-message card and its notice already
+ * explain (`toUserFacingError`). The reply says the same thing: without this
+ * they read as a generic failure that blames the model or the provider
+ * (DITTO-2829).
+ */
+const SHARED_COPY_FAILURE_CODES = new Set([
+  "wallet_funds_reserved",
+  "response_not_saved",
+  "invalid_prompt",
+  "provider_content_filtered",
+  "model_privacy_unavailable",
+  "tee_inference_unavailable",
+  "space_archived",
+  "workspace_access_revoked",
+  "space_limit_reached",
+  "resource_limit_reached",
+  "saved_workflow_limit_reached",
+  "active_workflow_limit_reached",
+  "workflow_capacity_unavailable",
+])
+
+export function streamErrorDisplayMessage(
+  event: ChatSocketEvent,
+  t: TranslateFn = (key) => key
+): string {
+  if (event.code && SHARED_COPY_FAILURE_CODES.has(event.code)) {
+    const failure = { code: event.code }
+    const { title, message } = toUserFacingError(failure, t)
+    // Read from the English, which is the same in every language.
+    const saysSaved = /message is saved/i.test(
+      toUserFacingError(failure).message
+    )
+    return [
+      `**${title}.**`,
+      message,
+      ...(saysSaved ? [] : [t(msg("Your message is saved."))]),
+    ].join(" ")
+  }
   switch (event.code) {
     case "turn_interrupted":
       return "**Ditto was interrupted before finishing.** Your message is saved. Try again to finish the response."
@@ -1114,6 +1156,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     normalizedError.includes("google-ai") ||
     normalizedError.includes("gemini")
   const isProviderLimitError =
+    event.code === "provider_rate_limited" ||
     /\b429\b/.test(normalizedError) ||
     normalizedError.includes("too many requests") ||
     normalizedError.includes("resource exhausted") ||
@@ -1191,7 +1234,7 @@ export function planStreamEvent(
       ...(isStoppedStreamTerminal(event, scope.wasStopRequested)
         ? { errorMessage: STOPPED_REPLY_MESSAGE }
         : event.type === "stream.error"
-          ? { errorMessage: streamErrorDisplayMessage(event) }
+          ? { errorMessage: streamErrorDisplayMessage(event, scope.t) }
           : {}),
       ...identity,
     }

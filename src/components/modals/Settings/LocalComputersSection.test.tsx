@@ -9,6 +9,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Host, HostEnrollment } from "@/api/sessionControl"
+import { T } from "@/i18n"
 
 const mocks = vi.hoisted(() => ({
   features: new Map<string, boolean>(),
@@ -21,6 +22,11 @@ const mocks = vi.hoisted(() => ({
   revokeHost: vi.fn(),
   confirm: vi.fn(),
 }))
+
+vi.mock("@/i18n", async (importOriginal) => {
+  const i18n = await importOriginal<typeof import("@/i18n")>()
+  return { ...i18n, T: vi.fn(i18n.T) }
+})
 
 vi.mock("@/components/computers/LocalComputerLiveView", () => ({
   LocalComputerLiveView: (props: { computerId: string }) => (
@@ -178,6 +184,34 @@ describe("LocalComputersSection", () => {
         "Revoked from Settings"
       )
     )
+  })
+
+  // Production Solid throws NoOwnerError when a click handler renders <T>, so
+  // Revoke did nothing. Dev Solid stays quiet: assert the click renders no <T>.
+  it.each([
+    { kind: "an enrolled computer", enrolled: true },
+    { kind: "an older computer without a device key", enrolled: false },
+  ])("asks before revoking $kind", async ({ enrolled }) => {
+    mocks.features.set("local_computers", true)
+    mocks.hosts = [
+      {
+        id: "host-1",
+        name: "Mac",
+        kind: "cli",
+        online: false,
+        enrolled,
+        sessions: [],
+      },
+    ]
+    mocks.confirm.mockResolvedValue(false)
+    renderSection()
+    const revoke = await screen.findByRole("button", { name: "Revoke" })
+    vi.mocked(T).mockClear()
+    fireEvent.click(revoke)
+    expect(T).not.toHaveBeenCalled()
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    await Promise.resolve()
+    expect(mocks.revokeHost).not.toHaveBeenCalled()
   })
 
   describe("approval code field", () => {

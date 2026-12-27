@@ -3181,6 +3181,36 @@ describe("ThreadProvider", () => {
     )
   })
 
+  it("gives up on a creation that never answers and looks for the agent (DITTO-4373)", async () => {
+    const deadline = new AbortController()
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(deadline.signal)
+    try {
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) => {
+            // Some browsers drop the reason and reject with an AbortError.
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError"))
+            )
+          })
+      )
+      const threads = renderThreadProvider()
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+      const creation = threads().createThread({ title: "Slowpoke" })
+      deadline.abort(new DOMException("signal timed out", "TimeoutError"))
+
+      await expect(creation).rejects.toMatchObject({ name: "TimeoutError" })
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["sessions", "", "user-1", "recent", ""],
+        exact: true,
+      })
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
   it("performs no Personal Main reads or writes for an unresolved alias", async () => {
     threadMocks.activeKgID.mockReturnValue(undefined)
     const threads = renderThreadProvider()

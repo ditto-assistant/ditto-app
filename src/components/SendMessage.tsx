@@ -1947,22 +1947,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return ""
   })
-  const mediaInputDisabledReason = createMemo(() => {
-    if (isUploading()) return t(msg("Uploading files..."))
-    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
-    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
-    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
-    if (
-      !supportsImageInput() &&
-      !supportsFileInput() &&
-      !supportsAudioInput()
-    ) {
-      return t(msg("{{model}} does not support attachments"), {
-        model: currentModelLabel(),
-      })
-    }
-    return ""
-  })
   const rejectUnsupportedImageInput = () => {
     const reason = imageInputDisabledReason()
     if (!reason) return false
@@ -6318,9 +6302,14 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return { status: "blocked", reason: "The account is still switching." }
     // Consent first (consentHold): the chat's own composer is replaced while
-    // the card waits; this holds for every other composer too.
+    // the card waits; this holds for every other composer too. Offline, the
+    // Terms may just be unread, so say what is really in the way.
     const consentHeld = consentHold()
-    if (consentHeld) return consentHeld
+    if (consentHeld)
+      return (
+        offlineSendBlock([...images(), ...documents(), ...audios()]) ??
+        consentHeld
+      )
     const flagOnAtEntry = singleSendGuardEnabled()
     if (
       guardedSubmitEntryCount > 0 ||
@@ -12916,8 +12905,8 @@ export default function SendMessage(props: SendMessageProps) {
                             offer the same doors in the same order. */}
                         <div class="composer-plus-slot">
                           <ComposerAttachMenu
-                            disabled={!!mediaInputDisabledReason()}
-                            disabledReason={mediaInputDisabledReason()}
+                            // Never the whole menu: tasks, the Vault and, on
+                            // phones, the model picker are in it too.
                             sourceDisabledReason={(source) =>
                               source === "files"
                                 ? fileInputDisabledReason()

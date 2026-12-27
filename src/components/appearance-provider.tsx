@@ -259,7 +259,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
   createEffect(
     () => ({ next: appearance(), darkPreferred: !!prefersDark() }),
     ({ next, darkPreferred }) => {
-      const base = resolveBase(next.theme, darkPreferred)
+      const base = resolveBase(next.theme, darkPreferred, next.customPalette)
       applyAppearance(document.documentElement, next, darkPreferred)
       void syncNativeSystemBars(
         base,
@@ -301,7 +301,12 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     setAppearance,
     setCustomPaletteColor,
     resetAppearance: () => setAppearance(DEFAULT_APPEARANCE),
-    effectiveTheme: () => resolveBase(appearance().theme, !!prefersDark()),
+    effectiveTheme: () =>
+      resolveBase(
+        appearance().theme,
+        !!prefersDark(),
+        appearance().customPalette
+      ),
   }
 
   return <AppearanceContext value={value}>{props.children}</AppearanceContext>

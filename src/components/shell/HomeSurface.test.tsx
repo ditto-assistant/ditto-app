@@ -53,6 +53,18 @@ vi.mock("@/components/onboarding/ConversationalWelcome", () => ({
   ),
 }))
 
+const graphState = vi.hoisted(() => ({
+  current: { canWrite: true, canChat: true } as {
+    canWrite: boolean
+    canChat?: boolean
+  },
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => graphState.current,
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "empty-state-user", emailVerified: true }),
@@ -69,6 +81,7 @@ beforeEach(() => {
   threadState.activeThreadId = null
   threadState.sessions = []
   threadState.agents = []
+  graphState.current = { canWrite: true, canChat: true }
   clearPendingAgentThread()
   setMainSurface("new-chat")
   flush()
@@ -94,6 +107,31 @@ describe("EmptyThread", () => {
       "Remember something for me"
     )
     expect(composeMocks.focusMainInput).toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: "a read-only Space", graph: { canWrite: false, canChat: false } },
+    { name: "a Space without chat access", graph: { canWrite: false } },
+  ])("offers no starter chips in $name", ({ graph }) => {
+    graphState.current = graph
+    render(() => <EmptyThread />)
+
+    expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
+    expect(
+      screen.queryByRole("group", { name: "Suggested prompts" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Remember something for me" })
+    ).toBeNull()
+  })
+
+  it("keeps the starter chips for a student who can chat without writing", () => {
+    graphState.current = { canWrite: false, canChat: true }
+    render(() => <EmptyThread />)
+
+    expect(
+      screen.getByRole("group", { name: "Suggested prompts" })
+    ).toBeVisible()
   })
 
   it("shows a Home send's message at once while its chat is being placed", () => {

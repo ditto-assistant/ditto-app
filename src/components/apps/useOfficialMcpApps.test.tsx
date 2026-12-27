@@ -538,6 +538,33 @@ describe("useOfficialMcpApps", () => {
       )
     })
 
+    it.each(["before", "while"])(
+      "stops when the window is closed %s sign-in starts",
+      async (when) => {
+        const assign = vi.fn()
+        vi.stubGlobal("location", { ...window.location, assign })
+        const server = granolaServer({ oauth_status: "expired" })
+        mocks.servers = [server]
+        if (when === "before") popup.closed = true
+        else
+          mocks.startOAuth.mockImplementation(async () => {
+            popup.closed = true
+            return { authorization_url: "https://mcp-auth.granola.ai/x" }
+          })
+        render(() => <Harness />)
+        await official.connect(granola(), {
+          server,
+          popup: popup as unknown as Window,
+        })
+        expect(mocks.startOAuth).toHaveBeenCalledTimes(
+          when === "before" ? 0 : 1
+        )
+        expect(assign).not.toHaveBeenCalled()
+        expect(popup.location.href).toBe("about:blank")
+        vi.unstubAllGlobals()
+      }
+    )
+
     it("will not disconnect while a sign-in to the same app is starting", async () => {
       const server = granolaServer({ oauth_status: "expired" })
       mocks.servers = [server]

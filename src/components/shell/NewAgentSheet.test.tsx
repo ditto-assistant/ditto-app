@@ -296,6 +296,26 @@ describe("NewAgentSheet", () => {
     expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
   })
 
+  it("says a timed-out agent may still appear instead of that it failed", async () => {
+    mocks.createThread.mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    )
+    render(() => <NewAgentSheet onClose={mocks.onClose} />)
+
+    typeInto(screen.getByTestId("v2-new-agent-name"), "Slowpoke")
+    typeInto(screen.getByRole("textbox", { name: "Purpose" }), "Finds papers")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        expect.stringContaining("Creating Slowpoke is taking too long"),
+        expect.anything()
+      )
+    )
+    expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
+  })
+
   it("marks a seeded subject as selected and keeps focus on it", () => {
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
 

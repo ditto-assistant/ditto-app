@@ -995,6 +995,23 @@ const WorkflowsSurface: Component = () => {
       trigger.isConnected ? trigger : newWorkflowButton
     )
   }
+  // Escape on a run goes to its workflow, and on a workflow to the list, as
+  // each page's own back button does. Registered before the editor's step,
+  // which opens on top of these pages.
+  createEffect(
+    () =>
+      selectedRunId()
+        ? leaveRun
+        : selectedRecipeId()
+          ? () => openRecipe(null)
+          : selectedAutomationId()
+            ? () => openAutomation(null)
+            : undefined,
+    (goBack) => {
+      if (!goBack) return
+      return registerSettingsEscapeStep(goBack)
+    }
+  )
   // Escape backs out of the editor to what was under it, as Cancel does (a
   // draft still saving finishes first). The next Escape leaves Settings.
   createEffect(creatingNew, (open) => {

@@ -1,3 +1,5 @@
+import type { TranslateFn } from "@/i18n"
+import es from "@/locales/es.json"
 import { describe, expect, it, vi } from "vitest"
 import {
   beginSharedAgentsLoading,
@@ -46,6 +48,8 @@ import {
   withStoppedNotice,
   workflowSuggestionFromChatEvent,
 } from "./chatSocketBridge"
+
+import { toUserFacingError } from "@/lib/errors/userFacingError"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
 vi.mock("@/firebaseConfig", () => ({
@@ -2758,6 +2762,34 @@ describe("connectorTypingEventNotices", () => {
   })
 })
 
+describe("failure reasons in the reader's language", () => {
+  const spanish = es as Record<string, string>
+  const t: TranslateFn = (key) => spanish[key] ?? key
+
+  it("translates the whole reply, and says once that the message is saved", () => {
+    for (const code of ["space_archived", "response_not_saved"]) {
+      const plan = planStreamEvent(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          topic: "thread:t1",
+          threadID: "t1",
+          code,
+          error: "raw",
+        }),
+        { isLocalEcho: () => false, activeSessionId: "t1", t }
+      )
+      if (plan.kind !== "rehydrate") throw new Error(plan.kind)
+      const { title, message } = toUserFacingError({ code }, t)
+      expect(title).not.toBe(toUserFacingError({ code }).title)
+      expect(plan.errorMessage).toContain(`**${title}.** ${message}`)
+      expect(plan.errorMessage).not.toContain("message is saved")
+      expect(
+        plan.errorMessage?.endsWith(` ${spanish["Your message is saved."]}`)
+      ).toBe(!/message is saved/i.test(toUserFacingError({ code }).message))
+    }
+  })
+})
+
 describe("provider authentication recovery", () => {
   it("maps OpenRouter 401 to safe actionable copy instead of repeating credentials", () => {
     const text = streamErrorDisplayMessage(
@@ -2865,6 +2897,60 @@ describe("provider authentication recovery", () => {
       expect(message).toContain("Settings → Models")
       expect(message).not.toMatch(/limiting requests|out of usage/)
     }
+  })
+})
+
+describe("failures with a known cause (DITTO-2829)", () => {
+  const reply = (code: string, error = "") =>
+    streamErrorDisplayMessage(event({ type: "stream.error", code, error }))
+
+  it("says credits are held instead of blaming the model or provider", () => {
+    const text = reply(
+      "wallet_funds_reserved",
+      "Some of your credits are held for work that's still finishing. Try again in a moment."
+    )
+    expect(text).toContain("credits are held for work")
+    expect(text).toContain("Your message is saved.")
+    expect(text).not.toMatch(/choose another model|provider connection/)
+  })
+
+  it.each([
+    "wallet_funds_reserved",
+    "response_not_saved",
+    "invalid_prompt",
+    "provider_content_filtered",
+    "model_privacy_unavailable",
+    "tee_inference_unavailable",
+    "space_archived",
+    "workspace_access_revoked",
+    "space_limit_reached",
+    "resource_limit_reached",
+    "saved_workflow_limit_reached",
+    "active_workflow_limit_reached",
+    "workflow_capacity_unavailable",
+  ])("gives %s the same reason as the failed-message card", (code) => {
+    const card = toUserFacingError({ code })
+    const unknown = toUserFacingError({ code: "a_code_nobody_knows" })
+    const text = reply(code, "raw detail")
+
+    expect(card.title).not.toBe(unknown.title)
+    expect(text).toContain(card.title)
+    expect(text).toContain(card.message)
+    expect(text.match(/message is saved/g)).toHaveLength(1)
+    expect(text).not.toContain("raw detail")
+  })
+
+  it("recognizes a rate limit by its code, whatever the text says", () => {
+    expect(
+      reply(
+        "provider_rate_limited",
+        "The AI provider is temporarily rate-limited. Your message is saved; retry it in a moment."
+      )
+    ).toContain("limiting requests right now")
+  })
+
+  it("keeps the general reply for a cause nobody knows", () => {
+    expect(reply("generation_failed")).toContain("get a reply")
   })
 })
 
