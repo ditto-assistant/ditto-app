@@ -496,8 +496,28 @@ describe("AppCatalog", () => {
     }
   )
 
+  it("only shows the active directory's empty message for an unmatched search", async () => {
+    mocks.catalogState = () => []
+    render(() => <AppCatalog connectionDirectory />)
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+    fireEvent.input(search, { target: { value: "unmatched-app" } })
+    flush()
+    const generic = "No apps match these filters."
+    await waitFor(() => expect(screen.getByText(generic)).toBeVisible())
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    flush()
+    expect(
+      screen.getByText("No suggestions match these filters. Try All apps.")
+    ).toBeVisible()
+    expect(screen.queryByText(generic)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    expect(screen.getByText(generic)).toBeVisible()
+  })
+
   it("shows grounded suggestions in the same directory and only reviews on click", async () => {
     const notion = apps.find((app) => app.slug === "notion")!
+    mocks.catalogState = () => []
     mocks.recommendations = {
       apps: [{ ...notion, recommendationReason: "mentioned" }],
       basis: "personalized",
