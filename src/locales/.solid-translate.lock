@@ -88217,6 +88217,18 @@
     "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it.": {
       "hash": "b1bf1f76c96a7de7",
       "source": "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it."
+    },
+    "Keep your to-do updates": {
+      "hash": "96ff7e7d30a0a058",
+      "source": "Keep your to-do updates"
+    },
+    "Preserve drafts when collapsing details": {
+      "hash": "7001fa575b2cceee",
+      "source": "Preserve drafts when collapsing details"
+    },
+    "Unsent comments and edits on a to-do now stay in place when you collapse its details, so you can pick up where you left off when you reopen it.": {
+      "hash": "74a32e6529621f30",
+      "source": "Unsent comments and edits on a to-do now stay in place when you collapse its details, so you can pick up where you left off when you reopen it."
     }
   }
 }
