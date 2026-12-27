@@ -236,9 +236,7 @@ export default function MobileHomeSearch(props: {
         if (
           !selection.isCurrent() ||
           !activeGraphIsStudent(activeGraph()) ||
-          activeGraph().kgID !== kgID ||
-          mainSurface() !== surface ||
-          threads.activeThreadId() !== thread
+          activeGraph().kgID !== kgID
         )
           return
         if (!result.ok) {
@@ -248,6 +246,9 @@ export default function MobileHomeSearch(props: {
           })
           return
         }
+        // Navigation cancels a late switch, not feedback on the current request.
+        if (mainSurface() !== surface || threads.activeThreadId() !== thread)
+          return
         session = result.ok
         invalidateStudentPrivateThreadQueries(queryClient, agent.id)
       }

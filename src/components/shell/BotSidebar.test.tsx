@@ -1143,7 +1143,16 @@ describe("BotSidebar", () => {
     }
   )
 
-  it.each(["failed", "created", "dismissed", "newer", "existing"] as const)(
+  const searchScenarios = [
+    "failed",
+    "created",
+    "dismissed",
+    "newer",
+    "existing",
+    "failure after navigation",
+    "success after navigation",
+  ] as const
+  it.each(searchScenarios)(
     "opens student search results only after resolving the private chat (%s)",
     async (scenario) => {
       const kgID = "app_test-course_owner"
@@ -1178,16 +1187,20 @@ describe("BotSidebar", () => {
       }
       if (scenario === "dismissed") view.unmount()
       if (scenario === "existing" || scenario === "newer") choose("Second")
+      const navigated =
+        scenario === "failure after navigation" ||
+        scenario === "success after navigation"
+      if (navigated) mocks.activeThreadId = "another-thread"
+      const failed =
+        scenario === "failed" || scenario === "failure after navigation"
       const err = new Error("Chat unavailable")
-      first.resolve(
-        scenario === "failed" ? { err } : { ok: { id: "private-a" } as Session }
-      )
+      first.resolve(failed ? { err } : { ok: { id: "private-a" } as Session })
       await first.promise
       await Promise.resolve()
-      if (scenario === "failed" || scenario === "dismissed") {
+      if (failed || navigated || scenario === "dismissed") {
         expect(mocks.openThread).not.toHaveBeenCalled()
         expect(close).not.toHaveBeenCalled()
-        if (scenario === "failed")
+        if (failed)
           expect(mocks.notifyError).toHaveBeenCalledWith(
             err,
             expect.anything(),
