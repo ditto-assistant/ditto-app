@@ -264,7 +264,7 @@ function DesktopSubscriptionLauncherInner(props: {
       >
         <button
           type="button"
-          class="bot-row__open flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+          class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
           data-testid="desktop-subscription-launcher-open"
           onClick={() => setOpen(true)}
         >
@@ -587,7 +587,7 @@ function DesktopSubscriptionLauncherInner(props: {
 }
 
 /**
- * Chat-accessible Bring Your Own Subscription launcher for Ditto Mobile and Web.
+ * Bring Your Own Subscription launcher, shown on the Code start page.
  * Shown whenever at least one online Ditto Desktop / `heyditto host` accepts
  * remote session starts, independent of the internal `remote_coding_tasks` flag.
  */

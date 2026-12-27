@@ -129,9 +129,6 @@ import {
 } from "./agentPane"
 import "./BotSidebar.css"
 
-const DesktopSubscriptionLauncher = lazy(
-  () => import("./DesktopSubscriptionLauncher")
-)
 const CloudDiscordPane = lazy(() => import("./CloudDiscordDirectory"), {
   export: "CloudDiscordPane",
 })
@@ -1602,16 +1599,6 @@ export default function BotSidebar(props: {
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />
-            <Show when={!props.mobile}>
-              <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
-                <Loading fallback={null}>
-                  <DesktopSubscriptionLauncher
-                    mobile={props.mobile}
-                    onNavigate={props.onNavigate}
-                  />
-                </Loading>
-              </OptionalLazyBoundary>
-            </Show>
           </Show>
           <Show when={agentsListed()} fallback={<BotSkeleton />}>
             <Show when={directory.isError()}>
