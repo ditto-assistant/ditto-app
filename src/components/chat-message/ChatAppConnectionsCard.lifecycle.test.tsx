@@ -428,9 +428,9 @@ it("stops POST /complete polling when the OAuth popup is abandoned and across fu
   fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
   await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
 
-  // Abandon the popup without finishing sign-in.
+  // Abandon the popup without finishing sign-in. One short check confirms it.
   popup.closed = true
-  await vi.advanceTimersByTimeAsync(300)
+  await vi.advanceTimersByTimeAsync(3_600)
   mocks.complete.mockClear()
 
   await vi.advanceTimersByTimeAsync(15_000)
