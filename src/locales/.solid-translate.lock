@@ -86561,6 +86561,18 @@
     "Preserve drafts during IME composition": {
       "hash": "1c373c09761ac0ff",
       "source": "Preserve drafts during IME composition"
+    },
+    "Find students in mobile search": {
+      "hash": "1df31e392a4997ce",
+      "source": "Find students in mobile search"
+    },
+    "Match student results to the sidebar": {
+      "hash": "ac1f26ac319dcf92",
+      "source": "Match student results to the sidebar"
+    },
+    "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you.": {
+      "hash": "fece652fa84c5a00",
+      "source": "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you."
     }
   }
 }
