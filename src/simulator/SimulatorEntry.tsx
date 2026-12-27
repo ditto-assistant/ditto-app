@@ -13,6 +13,7 @@ import { Component, getOwner, lazy, Loading, onSettled } from "solid-js"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { Portal } from "@solidjs/web"
 import LiveMode from "@/components/LiveMode"
+import { LiveModeDock } from "@/components/live/LiveModeDock"
 import { AppTranslationProvider } from "@/i18n"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -176,6 +177,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                     </ReadAloudProvider>
                                   </ComposeProvider>
                                   <LiveMode />
+                                  <LiveModeDock />
                                 </LiveModeProvider>
                               </ChatSocketProvider>
                             </ConversationProvider>
