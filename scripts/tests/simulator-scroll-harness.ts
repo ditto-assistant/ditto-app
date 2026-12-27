@@ -1263,8 +1263,12 @@ interface ConnectorScrollFrame {
   top: number
   height: number
   client: number
+  /** Scroller's width: a details pane beside the chat narrows it. */
+  width: number
   /** Scroller's top edge in the viewport: a header drawer pushes it down. */
   edge: number
+  /** Viewport top of the row being read since the last mark, if any. */
+  reading: number | null
   rows: number
   /** Height of the active header drawer, or -1 when none is open. */
   drawer: number
@@ -1287,6 +1291,8 @@ interface ConnectorScrollRecord {
   truncated: boolean
   /** performance.now() at start; every `t` is relative to it. */
   origin: number
+  /** The row at the scroller's top edge at the last mark. */
+  readingRow?: HTMLElement
 }
 
 /**
@@ -1377,7 +1383,11 @@ async function startConnectorScrollRecorder(page: Page) {
           top: Math.round(el.scrollTop),
           height: el.scrollHeight,
           client: el.clientHeight,
+          width: el.clientWidth,
           edge: Math.round(el.getBoundingClientRect().top),
+          reading: record.readingRow
+            ? Math.round(record.readingRow.getBoundingClientRect().top)
+            : null,
           rows: el.querySelectorAll("[data-message-id]").length,
           drawer: drawer
             ? Math.round(drawer.getBoundingClientRect().height)
@@ -1420,6 +1430,10 @@ async function markConnectorScrollRecorder(page: Page, label: string) {
       const record = w.__connectorScrollRecord
       if (!record) return
       const el = document.querySelector<HTMLElement>(scroller)
+      const edge = el?.getBoundingClientRect().top ?? 0
+      record.readingRow = [
+        ...(el?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []),
+      ].find((row) => row.getBoundingClientRect().bottom > edge)
       record.marks.push({
         t: Math.round(performance.now() - record.origin),
         label,
@@ -1445,6 +1459,8 @@ async function stopConnectorScrollRecorder(page: Page) {
     w.__connectorScrollRecorderStop = undefined
     const record = w.__connectorScrollRecord
     w.__connectorScrollRecord = undefined
+    // A live row can't leave the page.
+    if (record) record.readingRow = undefined
     return record ?? null
   })
   if (!record) return null
@@ -1453,7 +1469,9 @@ async function stopConnectorScrollRecorder(page: Page) {
       frame.top,
       frame.height,
       frame.client,
+      frame.width,
       frame.edge,
+      frame.reading,
       frame.rows,
       frame.drawer,
       frame.clearance,
@@ -1478,8 +1496,9 @@ async function stopConnectorScrollRecorder(page: Page) {
 }
 
 /**
- * Waits (bounded) until a recorded frame shows the open drawer's clearance
- * applied below the header, then a few more painted frames. The drawer can be
+ * Waits (bounded) until a recorded frame shows the open drawer making room:
+ * its clearance applied below the header or, for a pane beside the chat, a
+ * narrower scroller. Then a few more painted frames. The drawer can be
  * visible for a frame before its clearance shrinks the scroller, so a single
  * read taken as soon as it is visible may predate the resize under test.
  * Returns whether the clearance frame was seen.
@@ -1502,7 +1521,7 @@ async function waitForConnectorDrawerClearance(page: Page): Promise<boolean> {
               (frame) =>
                 (!click || frame.t >= click.t) &&
                 frame.drawer > 0 &&
-                frame.clearance > 0
+                (frame.clearance > 0 || frame.width < record.frames[0].width)
             )
             if (settled) after = 5
           } else if (--after <= 0) {
@@ -8454,7 +8473,9 @@ async function main() {
                   }
                 })
                 const visibleMatchingTitles = Array.from(
-                  document.querySelectorAll<HTMLElement>("h1, h2")
+                  document.querySelectorAll<HTMLElement>(
+                    'h1, h2, [role="heading"]'
+                  )
                 ).filter((element) => {
                   const style = getComputedStyle(element)
                   const box = element.getBoundingClientRect()
@@ -8563,6 +8584,9 @@ async function main() {
 
             // Chat details, opened from the chat's name, is the sheet that
             // hangs from the bar and reserves its height above the history.
+            // Tablets have room for it beside the chat: the narrower history
+            // rewraps, so scrollTop must change to keep the same row in place.
+            const besideChat = viewport.id === "tablet"
             const scrollBeforeMemory = Number(metrics.scrollTop)
             await markConnectorScrollRecorder(page, "click")
             await page.locator(".shell-header .header-title-pill").click()
@@ -8575,7 +8599,10 @@ async function main() {
               .locator(".connector-chat-scroll")
               .evaluate((element) => element.scrollTop)
             await markConnectorScrollRecorder(page, "drawer-visible")
-            if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
+            if (
+              !besideChat &&
+              Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2
+            ) {
               // Evidence only: let the drawer finish opening so the record
               // shows whether the move continued. The verdict is already fixed.
               await page.waitForTimeout(400)
@@ -8591,10 +8618,23 @@ async function main() {
             const clickMark = trace?.marks.find(
               (mark) => mark.label === "click"
             )
-            const movedFrames = (trace?.changedFrames ?? []).filter(
+            const afterClick = (trace?.changedFrames ?? []).filter(
+              (frame) => !clickMark || frame.t >= clickMark.t
+            )
+            const readingBefore = trace?.changedFrames.findLast(
               (frame) =>
-                (!clickMark || frame.t >= clickMark.t) &&
-                Math.abs(frame.top - scrollBeforeMemory) > 2
+                frame.reading !== null && (!clickMark || frame.t <= clickMark.t)
+            )?.reading
+            if (besideChat && typeof readingBefore !== "number") {
+              throw new Error(
+                `${connector.provider} had no row to follow: ${JSON.stringify(trace)}`
+              )
+            }
+            const movedFrames = afterClick.filter((frame) =>
+              besideChat
+                ? frame.reading === null ||
+                  Math.abs(frame.reading - readingBefore!) > 2
+                : Math.abs(frame.top - scrollBeforeMemory) > 2
             )
             // No verdict without coverage: a drawer whose clearance never
             // painted, or a truncated record, did not observe the resize.
