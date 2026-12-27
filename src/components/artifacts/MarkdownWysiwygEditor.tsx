@@ -2061,17 +2061,35 @@ export const MarkdownWysiwygEditor: Component<{
       insertCleanHTML(html)
       return
     }
-    if (!markdown) {
-      event.preventDefault()
-      return
-    }
+    if (html) event.preventDefault()
+    if (!markdown) return
     if (!insertMarkdownPaste(editorRef, markdown, editorMessages())) {
-      if (richImagePaste) event.preventDefault()
+      if (html) insertCleanHTML(html)
       return
     }
     event.preventDefault()
     hydrateArtifactImages()
     syncFromEditor()
+  }
+
+  // Moving the editor's own text stays with the browser. Anything else that is
+  // dropped goes in like a formatted paste.
+  let draggingOwnText = false
+  const handleDrop = (event: DragEvent) => {
+    const html = event.dataTransfer?.getData("text/html") ?? ""
+    const own = draggingOwnText
+    draggingOwnText = false
+    if (own || !html) return
+    event.preventDefault()
+    if (!editorRef || !props.canEdit) return
+    const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY)
+    editorRef.focus()
+    if (caret && editorRef.contains(caret.startContainer)) {
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(caret)
+    }
+    insertCleanHTML(html)
   }
 
   return (
@@ -2099,6 +2117,13 @@ export const MarkdownWysiwygEditor: Component<{
           aria-multiline="true"
           spellcheck="true"
           onPaste={handleMarkdownPaste}
+          onDragStart={() => {
+            draggingOwnText = true
+          }}
+          onDragEnd={() => {
+            draggingOwnText = false
+          }}
+          onDrop={handleDrop}
           onInput={() => {
             if (applyMarkdownInputShortcut()) return
             if (applyInlineMarkdownShortcut()) return

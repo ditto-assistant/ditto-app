@@ -3,8 +3,9 @@ import { isFirstPartyAutoLoadImageSrc } from "@/lib/trustedImageUrl"
 
 const inertDocument = document.implementation.createHTMLDocument("")
 
+// The last ones hold text that the page may read as elements, or the reverse.
 const LOADING_ELEMENTS =
-  "style,link,script,base,meta,iframe,frame,frameset,object,embed,portal,video,audio,source,track,applet,bgsound,image,feImage,use"
+  "style,link,script,base,meta,iframe,frame,frameset,object,embed,portal,video,audio,source,track,applet,bgsound,image,feImage,use,noscript,noembed,noframes,xmp,plaintext"
 const LOADING_ATTRIBUTES = new Set([
   "srcset",
   "imagesrcset",
@@ -16,9 +17,10 @@ const LOADING_ATTRIBUTES = new Set([
   "xlink:href",
   "ping",
 ])
-// A function that can name a file, or whose result isn't known here.
+// A function that can name a file, or whose result isn't known here. var() only
+// reads the app's own values, as no custom property is let through.
 const LOADING_VALUE =
-  /(?:url|src|image|image-set|cross-fade|element|paint|var|env|attr|if)\s*\(|\\/i
+  /(?:url|src|image|image-set|cross-fade|element|paint|env|attr|if)\s*\(|\\/i
 
 /**
  * The last step before the document editor's HTML enters the page: nothing in
@@ -86,13 +88,13 @@ function cleanStyle(element: HTMLElement): boolean {
   let changed = /[\\"']|\/\*/.test(element.getAttribute("style") ?? "")
   for (const property of Array.from(style)) {
     const value = style.getPropertyValue(property)
-    if (!property.startsWith("--") && value && !LOADING_VALUE.test(value))
-      continue
+    if (!property.startsWith("--") && !LOADING_VALUE.test(value)) continue
     style.removeProperty(property)
     changed = true
   }
-  if (!changed) return false
-  const text = style.cssText
+  // A shorthand with var() has no value of its own above, only here.
+  const text = LOADING_VALUE.test(style.cssText) ? "" : style.cssText
+  if (!changed && text) return false
   if (text) element.setAttribute("style", text)
   else element.removeAttribute("style")
   return true

@@ -281,13 +281,13 @@ it("loads an outside image only after its button is pressed", () => {
 it("cleans formatted text before it is pasted", () => {
   const { editor, selectText } = mount(true)
   selectText()
-  const paste = (html: string) => {
+  const paste = (html: string, text = "hi") => {
     execCommand.mockClear()
     const event = Object.assign(
       new Event("paste", { bubbles: true, cancelable: true }),
       {
         clipboardData: {
-          getData: (type: string) => (type === "text/html" ? html : "hi"),
+          getData: (type: string) => (type === "text/html" ? html : text),
         },
       }
     )
@@ -308,6 +308,35 @@ it("cleans formatted text before it is pasted", () => {
     false,
     '<b style="color: red;">hi</b>'
   )
+  // Markdown that makes nothing falls back to the same way.
+  const style = '<b style="background-image:url(https://img.example/a.png)">'
+  expect(
+    paste(`${style}hi</b>`, "  [ref]: https://a.test\n").defaultPrevented
+  ).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    "<b>hi</b>"
+  )
+  // So does text that is dropped, unless it is the editor's own.
+  const drop = () => {
+    execCommand.mockClear()
+    const event = Object.assign(
+      new Event("drop", { bubbles: true, cancelable: true }),
+      { dataTransfer: { getData: () => `${style}hi</b>` } }
+    )
+    editor.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(drop()).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    "<b>hi</b>"
+  )
+  editor.dispatchEvent(new Event("dragstart", { bubbles: true }))
+  expect(drop()).toBe(false)
+  editor.dispatchEvent(new Event("dragend", { bubbles: true }))
   // Without formatting, the browser pastes the text itself.
   expect(paste("").defaultPrevented).toBe(false)
   expect(execCommand).not.toHaveBeenCalled()
