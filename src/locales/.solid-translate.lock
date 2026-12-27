@@ -17910,6 +17910,10 @@
       "hash": "de260cc1bca62940",
       "source": "Connect the services you use, then ask Ditto to work across them. The full catalog is available in Code Mode without filling every conversation with tool schemas."
     },
+    "Connect these in Connectors or Custom tools (MCP).": {
+      "hash": "31a9a6bfb7618fa6",
+      "source": "Connect these in Connectors or Custom tools (MCP)."
+    },
     "Connected accounts are identified automatically. Add another whenever you need one; labels are optional.": {
       "hash": "1b45c626f2211684",
       "source": "Connected accounts are identified automatically. Add another whenever you need one; labels are optional."
@@ -46726,6 +46730,10 @@
       "hash": "2f825eb49ebd1d38",
       "source": "This runs on a schedule. The box above does not cover everything: each run will pause for your OK before it {{actions}}. You review it in Settings → Workflows."
     },
+    "This runs the plugin's own code, which Ditto can't do yet.": {
+      "hash": "560c29ecc1011d86",
+      "source": "This runs the plugin's own code, which Ditto can't do yet."
+    },
     "Customize is now part of Settings": {
       "hash": "854baa8eea383ddb",
       "source": "Customize is now part of Settings"
@@ -48918,6 +48926,10 @@
       "hash": "f3a8d6981011626d",
       "source": "Look and feel"
     },
+    "Look for these apps in Connectors.": {
+      "hash": "fdf65194b3ef2406",
+      "source": "Look for these apps in Connectors."
+    },
     "Manage agents": {
       "hash": "d2bfb8aa4f26172a",
       "source": "Manage agents"
@@ -50922,6 +50934,14 @@
       "source": "Ditto can't import from a repository this size.",
       "hash": "37a591e420db9c00"
     },
+    "Ditto can't import slash commands yet.": {
+      "hash": "68291d06a35a96f1",
+      "source": "Ditto can't import slash commands yet."
+    },
+    "Ditto can't import sub-agents yet.": {
+      "hash": "ed9349f1aee4085f",
+      "source": "Ditto can't import sub-agents yet."
+    },
     "Ditto compares the installed version with the newest upstream commit. Nothing changes until you apply an update.": {
       "source": "Ditto compares the installed version with the newest upstream commit. Nothing changes until you apply an update.",
       "hash": "2a93c0b6f96a2411"
@@ -51082,6 +51102,10 @@
       "source": "Language servers",
       "hash": "9b7e9458f2bd8235"
     },
+    "Language servers only work in code editors.": {
+      "hash": "2c0a248c0d89cfba",
+      "source": "Language servers only work in code editors."
+    },
     "Let agents use {{name}}": {
       "source": "Let agents use {{name}}",
       "hash": "f0e353aae7675e73"
@@ -51234,6 +51258,10 @@
       "source": "Output styles",
       "hash": "e7f7319d1e9723ae"
     },
+    "Output styles change every reply, so Ditto doesn't import them.": {
+      "hash": "e0f74a61aefdb91e",
+      "source": "Output styles change every reply, so Ditto doesn't import them."
+    },
     "owner/repo or a github.com link": {
       "source": "owner/repo or a github.com link",
       "hash": "5b740c98a30a4bea"
@@ -51325,6 +51353,10 @@
     "Rules": {
       "source": "Rules",
       "hash": "4228aeb07c410ffc"
+    },
+    "Rules apply to every message, so Ditto doesn't import them yet.": {
+      "hash": "63b5e8455cfef5ac",
+      "source": "Rules apply to every message, so Ditto doesn't import them yet."
     },
     "Runs only when you type /{{command}}": {
       "source": "Runs only when you type /{{command}}",
@@ -51861,6 +51893,10 @@
     "Ditto can't reset another AI's usage limit. It keeps your project in Ditto so the AI you continue in can pick it up.": {
       "hash": "7a6ef07b88477411",
       "source": "Ditto can't reset another AI's usage limit. It keeps your project in Ditto so the AI you continue in can pick it up."
+    },
+    "Ditto can't show this plugin's own settings yet.": {
+      "hash": "06f2b92b3f42e115",
+      "source": "Ditto can't show this plugin's own settings yet."
     },
     "Ditto's approval screen shows what {{tool}} is asking for before you approve. To find your brief it needs to search and read your Ditto memory. You can disconnect it anytime in Settings, under Use Ditto in other apps.": {
       "hash": "a96e17aedb1d961f",
@@ -77122,6 +77158,10 @@
       "source": "This skill is unavailable in this chat.",
       "hash": "4d7ca9f432293080"
     },
+    "This skill needs scripts that Ditto can't run yet.": {
+      "hash": "48eb383f4e6d6f48",
+      "source": "This skill needs scripts that Ditto can't run yet."
+    },
     "Try an imported skill from its chat receipt": {
       "source": "Try an imported skill from its chat receipt",
       "hash": "702d6d2f6d35f657"
@@ -85217,6 +85257,10 @@
     "Ditto is still restricting the app's own address. It is already private when you open it from Ditto.": {
       "hash": "0f2195e7520fc74c",
       "source": "Ditto is still restricting the app's own address. It is already private when you open it from Ditto."
+    },
+    "Ditto is still reviewing this, so it can't be imported yet.": {
+      "hash": "4e0b6dccafe06e97",
+      "source": "Ditto is still reviewing this, so it can't be imported yet."
     },
     "Lowercase letters, numbers, - and _.": {
       "hash": "1bd6e542e8244a20",

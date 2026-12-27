@@ -95,6 +95,65 @@ export function componentKindLabel(kind: string, t: TranslateFn): string {
   }
 }
 
+/**
+ * Why a part of a plugin is left out, for the person choosing it. The server's
+ * own reasons are written for the people building imports (DITTO-4099), so
+ * they show only for a kind this app doesn't know yet.
+ */
+export function componentReason(
+  kind: string,
+  serverReason: string,
+  t: TranslateFn
+): string {
+  switch (kind) {
+    case "commands":
+      return t(msg("Ditto can't import slash commands yet."))
+    case "agents":
+      return t(msg("Ditto can't import sub-agents yet."))
+    case "rules":
+      return t(
+        msg("Rules apply to every message, so Ditto doesn't import them yet.")
+      )
+    case "output_styles":
+      return t(
+        msg("Output styles change every reply, so Ditto doesn't import them.")
+      )
+    case "hooks":
+    case "mcp_stdio":
+      return t(
+        msg("This runs the plugin's own code, which Ditto can't do yet.")
+      )
+    case "mcp_remote":
+      return t(msg("Connect these in Connectors or Custom tools (MCP)."))
+    case "lsp":
+      return t(msg("Language servers only work in code editors."))
+    case "apps":
+      return t(msg("Look for these apps in Connectors."))
+    case "user_config":
+      return t(msg("Ditto can't show this plugin's own settings yet."))
+    default:
+      return withoutIssueKeys(serverReason, t)
+  }
+}
+
+/** Why a skill isn't imported. Licence reasons name the licence, so they stay. */
+export function skillReason(
+  skill: { status: string; reason?: string; scripts: readonly string[] },
+  t: TranslateFn
+): string {
+  if (skill.status === "deferred" && skill.scripts.length > 0) {
+    return t(msg("This skill needs scripts that Ditto can't run yet."))
+  }
+  return withoutIssueKeys(skill.reason ?? "", t)
+}
+
+/** A reason that cites one of our own issues was never meant for this screen. */
+function withoutIssueKeys(reason: string, t: TranslateFn): string {
+  return /\bDITTO-\d+\b/.test(reason)
+    ? t(msg("Ditto is still reviewing this, so it can't be imported yet."))
+    : reason
+}
+
 export function skillStatusLabel(status: string, t: TranslateFn): string {
   switch (status) {
     case "importable":
