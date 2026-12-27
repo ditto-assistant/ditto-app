@@ -215,10 +215,22 @@ describe("V2 shared settings panel styles", () => {
       /@media \(max-width: 1023px\) \{[\s\S]*?\.settings-panel-system[\s\S]*?min-height: var\(--app-target-min\) !important;/
     )
     expect(styles).toMatch(
-      /\.settings-surface \.settings-surface-scroll \{[\s\S]*?padding-bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\) !important;/
+      /\.settings-surface \.settings-surface-scroll \{\s*--settings-scroll-end-space: calc\(96px \+ env\(safe-area-inset-bottom\)\);\s*padding-bottom: var\(--settings-scroll-end-space\) !important;/
     )
     expect(styles).toMatch(
       /\.settings-panel-system \.settings-surface-scroll button \{[\s\S]*?min-width: var\(--app-target-min\) !important;/
+    )
+  })
+
+  it("rests the Instructions save bar on the screen edge, not over a field", () => {
+    const studio = readFileSync(
+      resolve("src/components/shell/StudioSettings.css"),
+      "utf8"
+    )
+    // The offset must cancel the scroll area's own end padding, or the bar
+    // sticks that far up the page and splits the field behind it.
+    expect(studio).toMatch(
+      /\n\.instructions-save-bar \{[^}]*position: sticky;[^}]*bottom: calc\(-1 \* var\(--settings-scroll-end-space, 0px\)\);/
     )
   })
 })
