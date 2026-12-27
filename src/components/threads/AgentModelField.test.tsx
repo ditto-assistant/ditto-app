@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentModel } from "@/api/agentModel"
 import { AgentModelField } from "@/components/threads/AgentModelField"
+import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
@@ -92,6 +93,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
+  useMoveChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
   CHAT_AGENTS_QUERY_KEY: "chatAgents",
   useChatAgents: () => ({
     isSuccess: true,
@@ -129,8 +131,9 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
   AutoModelControl: () => <div />,
 }))
-vi.mock("@/components/agents/MoveAgentDialog", () => ({
-  default: () => <div role="dialog">Move agent</div>,
+vi.mock("@/hooks/useThreads", () => ({ useThreads: vi.fn() }))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: vi.fn(),
 }))
 
 function renderField() {
@@ -172,8 +175,23 @@ describe("AgentModelField", () => {
       url: expect.stringContaining("/api/v5/chat-threads/agent-1/model?kg="),
       method: "GET",
     })
-    fireEvent.click(screen.getByRole("button", { name: "Move…" }))
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Move agent")
+  })
+
+  it("opens Move above the editor and returns its drawer slot on cancel", async () => {
+    const editor = createTopDrawerDialogSlot()
+    editor.request()
+    try {
+      renderField()
+      fireEvent.click(await screen.findByRole("button", { name: "Move…" }))
+      expect(
+        await screen.findByRole("dialog", { name: /Move Researcher/ })
+      ).toBeVisible()
+      expect(editor.isActive()).toBe(false)
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(editor.isActive()).toBe(true))
+    } finally {
+      editor.release()
+    }
   })
 
   it.each(["select", "reselect", "reset"])(

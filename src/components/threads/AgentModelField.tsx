@@ -333,6 +333,7 @@ export const AgentModelField: Component<{
             <Show when={moving() && chatAgent()}>
               {(agent) => (
                 <MoveAgentDialog
+                  drawerPriority
                   agent={agent()}
                   currentKgID={current().kgId}
                   open
