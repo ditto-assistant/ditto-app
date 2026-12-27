@@ -13,7 +13,6 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   FILE_SORT_OPTIONS,
   FILE_SOURCE_FILTERS,
-  type FileSort,
 } from "@/components/files/filesState"
 import { LIBRARY_TYPE_FILTERS } from "@/components/files/libraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -181,8 +180,34 @@ export function FileFilterMenu(props: {
       directory.sourceFilter() === source ? "all" : source
     )
   }
-  const selectSort = (sort: FileSort): void => {
-    directory.selectSort(sort)
+  const handleSortKeyDown = (
+    event: KeyboardEvent & { currentTarget: HTMLButtonElement },
+    index: number
+  ): void => {
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
+    const count = FILE_SORT_OPTIONS.length
+    let next: number
+    if (event.key === "ArrowDown" || event.key === "ArrowRight")
+      next = (index + 1) % count
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
+      next = (index + count - 1) % count
+    else if (event.key === "Home") next = 0
+    else if (event.key === "End") next = count - 1
+    else return
+
+    event.preventDefault()
+    directory.selectSort(FILE_SORT_OPTIONS[next].id)
+    event.currentTarget.parentElement
+      ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+      [next]?.focus()
   }
 
   return (
@@ -371,7 +396,7 @@ export function FileFilterMenu(props: {
               aria-label={t(msg("Sort files"))}
             >
               <For each={FILE_SORT_OPTIONS}>
-                {(option) => (
+                {(option, index) => (
                   <button
                     type="button"
                     role="radio"
@@ -381,7 +406,9 @@ export function FileFilterMenu(props: {
                     aria-checked={
                       directory.sort() === option.id ? "true" : "false"
                     }
-                    onClick={() => selectSort(option.id)}
+                    tabindex={directory.sort() === option.id ? 0 : -1}
+                    onKeyDown={(event) => handleSortKeyDown(event, index())}
+                    onClick={() => directory.selectSort(option.id)}
                   >
                     <span>{option.label}</span>
                     <BrandIcon name="check" />
