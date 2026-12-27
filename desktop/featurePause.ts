@@ -27,7 +27,7 @@ export const MAX_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000
 export const MAX_FILE_CHARS = 16_384
 // Well below MAX_FILE_CHARS, so that the saved copy fits as well.
-const MAX_PAYLOAD_CHARS = 4096
+const MAX_PAYLOAD_CHARS = 2560
 const MAX_PAUSES = 8
 
 export interface FeaturePause {

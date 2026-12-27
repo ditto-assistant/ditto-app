@@ -18,7 +18,8 @@ const local = engine("ollama:small", true)
 function open(
   first: ReturnType<typeof engine>,
   pausedOverTime: string[][],
-  others: ReturnType<typeof engine>[] = []
+  others: ReturnType<typeof engine>[] = [],
+  gammaWallet?: Record<string, unknown>
 ) {
   const localChatSend = vi
     .fn()
@@ -54,6 +55,7 @@ function open(
   }
   ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
     platform: "electron",
+    ...(gammaWallet ? { bittensor: { gammaWallet } } : {}),
     capabilities: {
       localChatEnv,
       localChatSend,
@@ -73,10 +75,10 @@ function open(
       <DesktopLocalShell />
     </AppTranslationProvider>
   ))
-  const type = async () => {
+  const type = async (badge = first.badge) => {
     await waitFor(() =>
       expect(view.getByTestId("local-engine-badge").textContent).toContain(
-        first.badge
+        badge
       )
     )
     const box = view.getByPlaceholderText(
@@ -86,7 +88,21 @@ function open(
     await fireEvent.click(view.getByLabelText("Send message"))
     return box
   }
-  return { ...view, localChatSend, holdEnv, type }
+  const choose = async (id: string) => {
+    const badge = view.getByTestId("local-engine-badge")
+    await fireEvent.pointerDown(badge, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(badge)
+    const option = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        `[data-testid="local-engine-option-${id}"]`
+      )
+      expect(found).toBeTruthy()
+      return found!
+    })
+    await fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(option)
+  }
+  return { ...view, localChatEnv, localChatSend, holdEnv, choose, type }
 }
 
 afterEach(() => {
@@ -149,20 +165,7 @@ it("sends once when the engine is switched while the pause is checked", async ()
   await waitFor(() => view.getByTestId("cloud-engines-paused"))
   const release = view.holdEnv()
   await view.type()
-  await fireEvent.pointerDown(view.getByTestId("local-engine-badge"), {
-    button: 0,
-    pointerType: "mouse",
-  })
-  await fireEvent.click(view.getByTestId("local-engine-badge"))
-  const option = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>(
-      '[data-testid="local-engine-option-ollama:small"]'
-    )
-    expect(found).toBeTruthy()
-    return found!
-  })
-  await fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
-  await fireEvent.click(option)
+  await view.choose("ollama:small")
   await waitFor(() =>
     expect(view.getByTestId("local-engine-badge").textContent).toContain(
       "ollama:small"
@@ -178,6 +181,39 @@ it("sends once when the engine is switched while the pause is checked", async ()
   expect(view.localChatSend).toHaveBeenCalledTimes(1)
   expect(view.localChatSend.mock.calls[0][1]).toMatchObject({
     engineId: "ollama:small",
+  })
+})
+
+it("lets the main process decide when the pause cannot be checked", async () => {
+  const view = open(cloud, [["local-chat-cloud-engines"]])
+  await waitFor(() => view.getByTestId("cloud-engines-paused"))
+  view.localChatEnv.mockRejectedValueOnce(new Error("busy"))
+  const box = await view.type()
+  await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
+  // It refused, so the message comes back.
+  await waitFor(() => expect(box.value).toBe("Hello"))
+})
+
+it("sends through Ditto Router on the first click after the pause", async () => {
+  const wallet = (value: unknown) =>
+    vi.fn().mockResolvedValue({ ok: true, value })
+  const view = open(cloud, [["local-chat-cloud-engines"], []], [], {
+    status: wallet({ available: true, hasKey: true, address: "5Fake" }),
+    address: wallet("5Fake"),
+    services: wallet({ publisher: "5Fake" }),
+    balance: vi.fn().mockResolvedValue({ ok: false, code: "offline" }),
+  })
+  await waitFor(() => view.getByTestId("cloud-engines-paused"))
+  await view.choose("gamma")
+  await waitFor(() =>
+    expect(view.getByTestId("local-engine-badge").textContent).toContain(
+      "gamma"
+    )
+  )
+  await view.type("gamma")
+  await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
+  expect(view.localChatSend.mock.calls[0][1]).toMatchObject({
+    engineId: "gamma",
   })
 })
 

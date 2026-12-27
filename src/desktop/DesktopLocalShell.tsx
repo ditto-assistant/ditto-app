@@ -239,8 +239,10 @@ export default function DesktopLocalShell() {
   let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
   let slackSearchTimer: ReturnType<typeof setTimeout> | undefined
   let signInRunId = 0
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = undefined
     if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
@@ -832,28 +834,35 @@ export default function DesktopLocalShell() {
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
     if (engineIsPaused()) {
-      // The pause may have ended since. The main process decides.
+      // The pause may have ended since.
       if (recheckingPause) return
       recheckingPause = true
       const session = activeSessionId()
-      const latest = await bridge
-        .localChatEnv?.(LOCAL_UID)
-        .catch(() => null)
-        .finally(() => {
-          recheckingPause = false
-        })
-      if (!latest?.ok) return
+      let latest: DesktopLocalEnvironment | null = null
+      try {
+        const result = await bridge.localChatEnv?.(LOCAL_UID)
+        if (result?.ok) latest = result.value
+      } catch {
+        // Unknown, so the message goes on to the main process, which decides.
+      } finally {
+        recheckingPause = false
+      }
       // Whatever the person changed while waiting wins over this click.
       const unchanged =
+        !disposed &&
         !isSending() &&
         prompt().trim() === text &&
         activeSessionId() === session &&
-        activeEngine()?.id === engine.id &&
-        latest.value.engines.some((item) => item.id === engine.id)
-      setEnv(latest.value)
+        activeEngine()?.id === engine.id
+      const offered =
+        !latest ||
+        engine.id === GAMMA_ENGINE_ID ||
+        latest.engines.some((item) => item.id === engine.id)
+      if (latest && !disposed) setEnv(latest)
       if (
         !unchanged ||
-        latest.value.pausedFeatures?.includes("local-chat-cloud-engines")
+        !offered ||
+        latest?.pausedFeatures?.includes("local-chat-cloud-engines")
       )
         return
     }
