@@ -939,6 +939,7 @@ class CapabilityRuntime {
           prompt: req.prompt,
           engineId: req.engineId,
           trialSession: req.trialSession,
+          shareLocalExcerpts: req.shareLocalExcerpts === true,
         })
       }
       case "localChat.cancel":

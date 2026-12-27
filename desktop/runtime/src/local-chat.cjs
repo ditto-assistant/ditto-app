@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto")
-const { ENV_KEY_MAP } = require("./local-env.cjs")
+const { ENV_KEY_MAP, isOnDeviceEngine } = require("./local-env.cjs")
 const { startProvider } = require("./code-providers.cjs")
 const { detectCliProxy, LAUNCH_TIMEOUT_MS } = require("./cliproxy.cjs")
 const { cancelLocalTask } = require("./local-task.cjs")
@@ -372,8 +372,10 @@ function gammaWalletFailure(error) {
  *   this engine is the hotkey account's, built server-side from the
  *   X-Ditto-Session-Id thread, so no local memory is recalled or written.
  *
- * Local memories are recalled from Turso (`ditto-harness`) before the turn and
- * persisted back into Turso + SQLite on completion.
+ * Excerpts of local memories, indexed folders and past Codex or Cursor chats
+ * are added to the turn only when the engine runs on this computer, or when the
+ * person turned that on for this engine (`shareLocalExcerpts`). The turn is then
+ * saved to SQLite, and to local memory when this build has the memory engine.
  */
 class LocalChatController {
   constructor({
@@ -403,6 +405,7 @@ class LocalChatController {
     prompt,
     engineId,
     trialSession,
+    shareLocalExcerpts,
   }) {
     if (
       typeof prompt !== "string" ||
@@ -511,9 +514,10 @@ class LocalChatController {
         .reverse()
 
       memoryLines =
-        engineId === "gamma"
-          ? []
-          : await recallLocalMemories(store, harness, prompt)
+        engineId !== "gamma" &&
+        (isOnDeviceEngine(engineId) || shareLocalExcerpts === true)
+          ? await recallLocalMemories(store, harness, prompt)
+          : []
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",

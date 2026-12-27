@@ -7170,6 +7170,10 @@
       "hash": "ca862429dabb4a9a",
       "source": "Send emails on your behalf"
     },
+    "Send excerpts": {
+      "hash": "2916b44415c95421",
+      "source": "Send excerpts"
+    },
     "Send feedback to the Ditto team?": {
       "hash": "02f199ae5182d3cb",
       "source": "Send feedback to the Ditto team?"
@@ -42330,6 +42334,10 @@
       "hash": "a86860180207aee9",
       "source": "Chat results"
     },
+    "Chat right away with your local CLIs, environment API keys, or $1 of free Bittensor inference. Chats are saved on this computer, and a cloud engine receives the messages you send it.": {
+      "hash": "c310c913e189596f",
+      "source": "Chat right away with your local CLIs, environment API keys, or $1 of free Bittensor inference. Chats are saved on this computer, and a cloud engine receives the messages you send it."
+    },
     "Clearer notice when file content can’t load": {
       "hash": "487a8c06fef7204e",
       "source": "Clearer notice when file content can’t load"
@@ -49573,6 +49581,10 @@
     "Ditto will follow up here and send a notification when it finishes.": {
       "hash": "fff5e78586cdcb41",
       "source": "Ditto will follow up here and send a notification when it finishes."
+    },
+    "Ditto will look for passages related to your message in your local memories, indexed folders, and past Codex and Cursor chats, and send a few of them with it. They leave this computer. You can turn this off at any time.": {
+      "hash": "2b385096075397da",
+      "source": "Ditto will look for passages related to your message in your local memories, indexed folders, and past Codex and Cursor chats, and send a few of them with it. They leave this computer. You can turn this off at any time."
     },
     "Follow workflow requests in chat": {
       "hash": "0665fe463c0dbde5",
@@ -65278,6 +65290,18 @@
       "source": "Local Ditto Desktop Chrome session",
       "hash": "dfffee09e8bcf997"
     },
+    "Local excerpts": {
+      "hash": "ce44ddab5b0be069",
+      "source": "Local excerpts"
+    },
+    "Local excerpts: off": {
+      "hash": "9abf993418fc5207",
+      "source": "Local excerpts: off"
+    },
+    "Local excerpts: on": {
+      "hash": "dfa9b6d5c23ea627",
+      "source": "Local excerpts: on"
+    },
     "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": {
       "source": "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.",
       "hash": "de14e3765a9a031a"
@@ -73958,6 +73982,10 @@
       "hash": "0970f843ae17a147",
       "source": "Send Instagram posts with Ditto"
     },
+    "Send local excerpts to {{engine}}?": {
+      "hash": "76796dbc6e2ce706",
+      "source": "Send local excerpts to {{engine}}?"
+    },
     "Send messages with a clear review step": {
       "hash": "5eeb0a479111e502",
       "source": "Send messages with a clear review step"
@@ -76770,6 +76798,10 @@
       "hash": "21eda9032b290507",
       "source": "Where to run it"
     },
+    "Whether this engine receives excerpts from your indexed folders and past Codex and Cursor chats": {
+      "hash": "01da06cdae551e0f",
+      "source": "Whether this engine receives excerpts from your indexed folders and past Codex and Cursor chats"
+    },
     "Who pays": {
       "hash": "c64a8d67fdd97a32",
       "source": "Who pays"
@@ -78221,6 +78253,14 @@
     "Indexing": {
       "source": "Indexing",
       "hash": "cc24d96ee6385623"
+    },
+    "Indexing a folder also indexes the Codex and Cursor chats on this computer.": {
+      "hash": "279c78fce47f0a18",
+      "source": "Indexing a folder also indexes the Codex and Cursor chats on this computer."
+    },
+    "Indexing this folder and your Codex and Cursor chats. The index stays on this computer.": {
+      "hash": "f4a2aae131e71cb9",
+      "source": "Indexing this folder and your Codex and Cursor chats. The index stays on this computer."
     },
     "Intended sender": {
       "source": "Intended sender",
