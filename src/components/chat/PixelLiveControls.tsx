@@ -10,6 +10,7 @@ import {
 import { LiveCameraPreview, LiveCameraToggle } from "@/components/VideoPreview"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { msg, useT } from "@/i18n"
+import { returnFocusAfterLiveEnd } from "@/lib/liveEndFocus"
 import "./PixelLiveControls.css"
 
 /**
@@ -165,7 +166,10 @@ export function PixelLiveControls(props: {
       <button
         type="button"
         class="pixel-live-button pixel-live-end"
-        onClick={() => live.stopLiveMode()}
+        onClick={(event) => {
+          returnFocusAfterLiveEnd(event)
+          live.stopLiveMode()
+        }}
         aria-label={t(msg("End live mode"))}
       >
         <PhoneOff class="h-5 w-5" aria-hidden="true" />

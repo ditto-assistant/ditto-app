@@ -1382,6 +1382,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     summary: "A visual knowledge graph of your memories and how they connect.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/map",
     exampleQueries: [
       "show me my memory map",
       "visualize my knowledge graph",
@@ -1397,6 +1398,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Browse, edit, and manage the subjects/topics Ditto has learned about you.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/subjects",
     exampleQueries: ["browse my memory subjects", "edit what Ditto knows"],
     howTo: ["Open the Memories surface → Subjects"],
     keywords: ["topics", "subjects"],
@@ -1408,6 +1410,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "AI-generated insights about your memories — themes, distinctive topics, and activity patterns.",
     category: "memory",
     kind: "screen",
+    deepLink: "/memories/insights",
     exampleQueries: [
       "show me insights about my memories",
       "what are my themes",
@@ -1587,19 +1590,28 @@ export const curatedCapabilities: AuthoredCapability[] = [
     // asserts "artifacts" only appears when the artifacts tool is enabled. The
     // word is fine in the summary/keywords (those aren't in the prompt index).
     id: "action.artifacts",
-    title: "Files & documents",
+    title: "Library",
     summary:
       "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
     category: "files",
     kind: "screen",
+    deepLink: "/files",
     exampleQueries: [
       "where are my files",
       "show my artifacts",
       "share a file",
       "edit the code Ditto wrote",
     ],
-    howTo: ["Open the Files/Artifacts surface to browse and manage files"],
-    keywords: ["files", "artifacts", "code", "download", "share"],
+    howTo: ["Open Library from the sidebar to browse and manage files"],
+    keywords: [
+      "library",
+      "documents",
+      "files",
+      "artifacts",
+      "code",
+      "download",
+      "share",
+    ],
   },
   {
     id: "action.threads",
@@ -1892,6 +1904,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Publish a file Ditto made as a private, friend-shared, or public link — under your own Ditto handle.",
     category: "files",
     kind: "action",
+    deepLink: "/files",
     exampleQueries: [
       "share a file",
       "make this public",
@@ -1950,6 +1963,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Queue, watch, and review Ditto Code jobs — live progress, event logs, and approval cards all in one place.",
     category: "code",
     kind: "screen",
+    deepLink: "/files/tasks",
     exampleQueries: [
       "show my tasks",
       "check on my coding job",

@@ -31,7 +31,7 @@ import {
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
-import { isPunctuationOnlyCatalogQuery } from "@/components/apps/catalogPresentation"
+import { isUnmatchableCatalogQuery } from "@/components/apps/catalogPresentation"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
@@ -110,7 +110,7 @@ export function useComposioApps(
       enabled:
         !!userId &&
         current.enabled !== false &&
-        !isPunctuationOnlyCatalogQuery(queryText),
+        !isUnmatchableCatalogQuery(queryText),
       // The catalog is persisted, so a reload restores it with its original
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.

@@ -7,6 +7,7 @@ import { z } from "zod"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
+import { updateCachedTurn } from "@/lib/cachedChatTurn"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { cn } from "@/lib/utils"
 import { msg, useAppLocale } from "@/i18n"
@@ -114,7 +115,17 @@ export default function AwayActions(props: {
         }
       }
       setLocal(next)
-      void client.invalidateQueries({ queryKey: ["conversations", owner] })
+      updateCachedTurn(client, owner, pair, (turn) => ({
+        ...turn,
+        metadata: {
+          ...turn.metadata,
+          awayDigest: {
+            ...(turn.metadata?.awayDigest as object | undefined),
+            actions: next.actions,
+            dismissed: next.dismissed,
+          },
+        },
+      }))
       if (choice === "open" && item) {
         if (item.kind === "job")
           requestAgentTask({ userId: owner, kgID: "", jobId: item.id })

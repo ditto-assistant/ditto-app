@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
@@ -964,6 +970,31 @@ describe("simulator preview hook", () => {
     render(() => <LiveModeDock />)
     expect(typeof window.__dittoLiveDockPreview).toBe("function")
   })
+
+  it.each(["End live mode", "Mute microphone"])(
+    "moves focus to the start button when Alt+L ends a call from %s",
+    async (name) => {
+      mocks.stopLiveMode.mockImplementationOnce(() => setActive(false))
+      setActive(true)
+      flush()
+      render(() => (
+        <>
+          <LiveModeDock />
+          <LiveModeHeaderButton />
+        </>
+      ))
+      const control = screen.getByRole("button", { name })
+      control.focus()
+      fireEvent.keyDown(control, { key: "l", code: "KeyL", altKey: true })
+      flush()
+      expect(control).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Start live mode" })
+        ).toHaveFocus()
+      )
+    }
+  )
 
   it("keeps Alt+L off the real session while a preview is shown", () => {
     vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")

@@ -680,12 +680,13 @@
     },
     {
       "id": "action.artifacts",
-      "title": "Files & documents",
+      "title": "Library",
       "summary": "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
       "availability": "shipped",
       "constraints": [],
       "category": "files",
       "kind": "screen",
+      "deepLink": "/files",
       "exampleQueries": [
         "where are my files",
         "show my artifacts",
@@ -693,9 +694,11 @@
         "edit the code Ditto wrote"
       ],
       "howTo": [
-        "Open the Files/Artifacts surface to browse and manage files"
+        "Open Library from the sidebar to browse and manage files"
       ],
       "keywords": [
+        "library",
+        "documents",
         "files",
         "artifacts",
         "code",
@@ -1121,6 +1124,7 @@
       "constraints": [],
       "category": "files",
       "kind": "action",
+      "deepLink": "/files",
       "exampleQueries": [
         "share a file",
         "make this public",
@@ -1798,6 +1802,7 @@
       "constraints": [],
       "category": "code",
       "kind": "screen",
+      "deepLink": "/files/tasks",
       "exampleQueries": [
         "show my tasks",
         "check on my coding job",
@@ -2246,6 +2251,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/map",
       "exampleQueries": [
         "show me my memory map",
         "visualize my knowledge graph",
@@ -2307,6 +2313,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/insights",
       "exampleQueries": [
         "show me insights about my memories",
         "what are my themes"
@@ -2403,6 +2410,7 @@
       "constraints": [],
       "category": "memory",
       "kind": "screen",
+      "deepLink": "/memories/subjects",
       "exampleQueries": [
         "browse my memory subjects",
         "edit what Ditto knows"

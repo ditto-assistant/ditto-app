@@ -11666,9 +11666,16 @@ html.dark .mobile-sidebar-wave {
   border-radius: inherit;
 }
 
-.settings-row-open:focus-visible {
-  outline: 2px solid var(--app-ink);
-  outline-offset: -3px;
+/* Drawn inside the row, because its card clips anything outside. Settings
+   replaces every button's outline with an outer ring, also !important, so
+   this has to outrank that rule or the row shows no focus at all. */
+.settings-row-open:focus-visible,
+.settings-panel-system
+  .settings-surface-scroll
+  .settings-row-open.settings-row-open:focus-visible {
+  outline: 2px solid var(--app-ink) !important;
+  outline-offset: -3px !important;
+  box-shadow: none !important;
 }
 
 .settings-row-open:disabled {
@@ -11886,7 +11893,8 @@ html.dark .mobile-sidebar-wave {
 
 @media (max-width: 1023px) {
   .settings-surface .settings-surface-scroll {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+    --settings-scroll-end-space: calc(96px + env(safe-area-inset-bottom));
+    padding-bottom: var(--settings-scroll-end-space) !important;
   }
 
   .settings-panel-system
@@ -21725,6 +21733,18 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 }
 .top-drawer-backdrop {
   background: rgb(0 0 0 / 0.12);
+}
+/* A form at 200% zoom, or above a phone's keyboard: use the composer's room, and
+   leave most of the height to the fields. */
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root][aria-modal="true"] {
+  max-height: var(--drawer-form-height) !important;
+}
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root]
+  .agent-editor
+  > [data-slot="dialog-footer"] {
+  padding-block: 8px !important;
 }
 /* Adapt to the measured drawer width, including the space taken by sidebars. */
 #v2-top-drawer-root[data-layout="wide"]

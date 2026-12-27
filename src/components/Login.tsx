@@ -494,6 +494,12 @@ const LoginForm = (props: LoginFormProps) => {
   // invites, device claims) keep their destination and are asked for the terms
   // there if needed.
   const redirectTo = (): string => postLoginDestination
+  /** Every completed sign-in leaves through here, so the saved destination is
+   * used once and can't send the next account to it. */
+  const enterApp = () => {
+    clearPendingRedirect()
+    navigate(redirectTo())
+  }
   // An ad visitor's campaign tags ride inside the destination; analytics
   // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
   // including whether auth ran in X's in-app WebView. Ids only.
@@ -1043,7 +1049,7 @@ const LoginForm = (props: LoginFormProps) => {
     // No Terms pop-up here: the welcome modal in the app asks for them.
     if (linkInProgress) return
     await connectChatGPT()
-    navigate(redirectTo())
+    enterApp()
   }
 
   const dropChatGPTLink = () => {
@@ -1334,7 +1340,7 @@ const LoginForm = (props: LoginFormProps) => {
         setPendingLink(null)
         setMicrosoftLinkUser(null)
         toast.success(t(msg("Sign-in method linked.")))
-        navigate(redirectTo())
+        enterApp()
       } catch (error) {
         // An expired or unusable credential can still be linked with a fresh
         // popup after a click. Never claim it succeeded on an error.
@@ -1381,7 +1387,7 @@ const LoginForm = (props: LoginFormProps) => {
       toast.success(t(msg("Sign-in method linked.")))
       setPendingLink(null)
       setMicrosoftLinkUser(null)
-      navigate(redirectTo())
+      enterApp()
     } catch (error) {
       console.error("Error linking sign-in method:", error)
       toast.error(
@@ -2939,7 +2945,7 @@ const LoginForm = (props: LoginFormProps) => {
                     onClick={() => {
                       setMicrosoftLinkUser(null)
                       setPendingLink(null)
-                      navigate(redirectTo())
+                      enterApp()
                     }}
                   >
                     <T>Continue without linking</T>

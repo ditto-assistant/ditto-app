@@ -69,6 +69,13 @@ describe("searchCapabilities", () => {
     expect(searchCapabilities("   ")).toEqual([])
   })
 
+  // DITTO-4471: the page people see as Library was only listed as "Files".
+  it("finds the Library page first by its name", () => {
+    const [first] = searchCapabilities("library")
+    expect(first?.title).toBe("Library")
+    expect(first?.deepLink).toBe("/files")
+  })
+
   it("finds export via the Passport keyword", () => {
     const ids = searchCapabilities("export").map((c) => c.id)
     expect(ids).toContain("settings.passport")
@@ -215,6 +222,13 @@ describe("parseCapabilityDeepLink", () => {
     ["/chat/archive", "archived"],
   ])("preserves navigation intent for %s", (path, tab) => {
     expect(parseCapabilityDeepLink(path)).toEqual({ type: "settings-tab", tab })
+  })
+
+  it("maps Library and memory pages to a view", () => {
+    for (const path of ["/files", "/files/tasks", "/memories/map"]) {
+      expect(parseCapabilityDeepLink(path)).toEqual({ type: "view", path })
+    }
+    expect(parseCapabilityDeepLink("/filesystem")?.type).toBe("unknown")
   })
 
   it("returns unknown for other paths", () => {

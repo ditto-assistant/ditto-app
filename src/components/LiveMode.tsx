@@ -4,6 +4,7 @@ import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { T } from "@/i18n"
+import { returnFocusAfterLiveEnd } from "@/lib/liveEndFocus"
 
 function formatMeetingTime(elapsedSeconds: number): string {
   const hours = Math.floor(elapsedSeconds / 3600)
@@ -208,7 +209,10 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
           <Button
             variant="destructive"
             size="lg"
-            onClick={props.liveMode.stopLiveMode}
+            onClick={(event) => {
+              returnFocusAfterLiveEnd(event)
+              props.liveMode.stopLiveMode()
+            }}
             aria-label="End meeting"
             class="min-h-12 rounded-full px-6"
           >
