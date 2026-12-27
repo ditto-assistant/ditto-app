@@ -323,6 +323,8 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   legacyHtmlFrameSandbox,
+  safeBrowserURL,
+  safeExternalURL,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -5076,8 +5078,9 @@ export const ArtifactsWorkspace: Component<{
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
     // Repo placeholder artifacts open GitHub in a new tab
     const meta = artifact.metadata as Record<string, unknown> | undefined
-    if (meta?.isRepoPlaceholder && meta?.repoUrl) {
-      window.open(meta.repoUrl as string, "_blank", "noopener,noreferrer")
+    const repoURL = safeExternalURL(meta?.repoUrl)
+    if (meta?.isRepoPlaceholder && repoURL) {
+      window.open(repoURL, "_blank", "noopener,noreferrer")
       return
     }
 
@@ -7840,7 +7843,7 @@ ${instruction}`
   )
 
   const openDownload = (artifact: AgentArtifact) => {
-    const url = getArtifactOpenURL(artifact)
+    const url = safeBrowserURL(getArtifactOpenURL(artifact))
     if (!url) return
     window.open(url, "_blank", "noopener,noreferrer")
     track("artifacts", {
@@ -8718,7 +8721,7 @@ ${instruction}`
                           when={
                             (!isAudioArtifact(artifact) ||
                               effectiveCanDownloadAudio()) &&
-                            getArtifactOpenURL(artifact)
+                            safeBrowserURL(getArtifactOpenURL(artifact))
                           }
                         >
                           <Button
@@ -12119,6 +12122,7 @@ export const ArtifactBody: Component<{
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
+  const openFileURL = () => safeBrowserURL(openURL())
   const filename = () =>
     props.artifact.originalFilename ||
     props.artifact.title ||
@@ -12656,7 +12660,9 @@ export const ArtifactBody: Component<{
         </div>
       </Match>
       <Match
-        when={openURL() && (displayKind() !== "audio" || canDownloadAudio())}
+        when={
+          openFileURL() && (displayKind() !== "audio" || canDownloadAudio())
+        }
       >
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
           {(() => {
@@ -12690,7 +12696,7 @@ export const ArtifactBody: Component<{
             <Button
               variant="outline"
               onClick={() =>
-                window.open(openURL(), "_blank", "noopener,noreferrer")
+                window.open(openFileURL(), "_blank", "noopener,noreferrer")
               }
             >
               <ExternalLink class="h-4 w-4" />
