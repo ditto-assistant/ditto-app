@@ -695,7 +695,7 @@ class LocalBrowserDriver {
       "Page.javascriptDialogOpening",
       (params, eventSessionId) => {
         if (eventSessionId !== sessionId) return;
-        this.openDialogs.set(sessionId, params || {});
+        this.openDialogs.set(sessionId, { ...params });
         if (this._activeDriveCount > 0 && !this.humanControlActive) {
           void this._answerDialog(sessionId);
         }
@@ -707,16 +707,30 @@ class LocalBrowserDriver {
         if (eventSessionId === sessionId) this.openDialogs.delete(sessionId);
       },
     );
+    // The person can close a tab too, so the driver's own close is not enough.
+    const forget = () => {
+      if (this.sessions.get(targetId) === sessionId) this.sessions.delete(targetId);
+      this._unwatchDialogs(targetId);
+    };
+    const offDestroyed = this.runtime.onCdpEvent("Target.targetDestroyed", (params) => {
+      if (params?.targetId === targetId) forget();
+    });
+    const offDetached = this.runtime.onCdpEvent("Target.detachedFromTarget", (params) => {
+      if (params?.sessionId === sessionId) forget();
+    });
     this.dialogUnsubs.set(targetId, () => {
       offOpen();
       offClosed();
+      offDestroyed();
+      offDetached();
       this.openDialogs.delete(sessionId);
     });
   }
 
   _unwatchDialogs(targetId) {
-    this.dialogUnsubs.get(targetId)?.();
+    const unwatch = this.dialogUnsubs.get(targetId);
     this.dialogUnsubs.delete(targetId);
+    unwatch?.();
   }
 
   /**
@@ -726,16 +740,19 @@ class LocalBrowserDriver {
    */
   async _answerDialog(sessionId) {
     const dialog = this.openDialogs.get(sessionId);
-    if (!dialog) return;
-    this.openDialogs.delete(sessionId);
+    if (!dialog || dialog.answering) return;
+    dialog.answering = true;
     const type = typeof dialog.type === "string" ? dialog.type : "alert";
     const accept = type === "alert" || (type === "beforeunload" && this._activeDriveCount > 0);
     try {
       await this.runtime.sendCdp("Page.handleJavaScriptDialog", { accept }, { sessionId });
     } catch (err) {
       this.logError("Failed to answer a page dialog", err);
+      // Still open as far as we know, so the next call tries again.
+      dialog.answering = false;
       return;
     }
+    if (this.openDialogs.get(sessionId) === dialog) this.openDialogs.delete(sessionId);
     this.answeredDialogs.push({
       type,
       message: String(dialog.message || "").slice(0, 300),
@@ -1156,8 +1173,9 @@ class LocalBrowserDriver {
         ? pages[tabIndex]
         : pages.find((p) => p.targetId === this.activeTargetId) || pages[0];
     const sessionId = await this._ensureSession(target.targetId);
-    // A dialog that opened between calls would block every probe below.
-    if (!this.humanControlActive) await this._answerDialog(sessionId);
+    // A dialog that opened between calls would block every probe below. During a
+    // call the listener answers, and a probe must never be what leaves a page.
+    if (!this.humanControlActive && this._activeDriveCount === 0) await this._answerDialog(sessionId);
 
     // Read real target URL & origin strictly from CDP (never from page JS or model args).
     const cdpInfo = await this._readCdpTargetInfo(target);
