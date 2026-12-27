@@ -88653,6 +88653,18 @@
     "When you rename a chat from filtered search results, focus now returns to the search field so you can keep browsing your results.": {
       "hash": "962475b29fb4693f",
       "source": "When you rename a chat from filtered search results, focus now returns to the search field so you can keep browsing your results."
+    },
+    "Keep searching chat history": {
+      "hash": "6c45d4072611fb72",
+      "source": "Keep searching chat history"
+    },
+    "Return to search after loading older messages": {
+      "hash": "aa899661ca768dab",
+      "source": "Return to search after loading older messages"
+    },
+    "When you load the last page of older messages with the keyboard, focus now stays in the search field so you can continue browsing your results.": {
+      "hash": "1bcd811d87374654",
+      "source": "When you load the last page of older messages with the keyboard, focus now stays in the search field so you can continue browsing your results."
     }
   }
 }
