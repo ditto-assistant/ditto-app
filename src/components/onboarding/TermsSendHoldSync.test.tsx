@@ -129,6 +129,22 @@ describe("TermsSendHoldSync", () => {
     expect(refetch).toHaveBeenCalledTimes(6)
   })
 
+  it("re-reads as soon as the browser reconnects, then only until answered", () => {
+    vi.useFakeTimers()
+    render(() => <TermsSendHoldSync />)
+    setReadError("offline")
+    flush()
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    const before = refetch.mock.calls.length
+    window.dispatchEvent(new Event("online"))
+    expect(refetch).toHaveBeenCalledTimes(before + 2)
+    setReadError(null)
+    setStatus({ has_accepted: true, tos_version: "2.0" })
+    flush()
+    window.dispatchEvent(new Event("online"))
+    expect(refetch).toHaveBeenCalledTimes(before + 2)
+  })
+
   it("stays `error` while a failed read is re-read", () => {
     vi.useFakeTimers()
     let terms: () => string = () => ""

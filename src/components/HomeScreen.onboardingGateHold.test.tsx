@@ -640,4 +640,60 @@ describe("HomeScreen onboarding consent gate hold", () => {
     expect(await screen.findByTestId("terms-read-hint")).toBeVisible()
     expect(screen.queryByTestId("composer-usage-limit-card")).toBeNull()
   })
+
+  it("offers no composer offline to an account not known to have agreed", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    try {
+      setUid("unknown-offline")
+      flush()
+      const net = createNetworkRouter()
+      mountApp()
+      await waitFor(() => {
+        expect(net.has("/api/v2/users/unknown-offline/tos-status")).toBe(true)
+      })
+      net.reject(
+        "/api/v2/users/unknown-offline/tos-status",
+        new Error("Failed to fetch")
+      )
+      expect((await screen.findByTestId("offline-hint")).textContent).toBe(
+        "You're offline"
+      )
+      expect(screen.queryByTestId("composer-usage-limit-card")).toBeNull()
+    } finally {
+      onLine.mockRestore()
+    }
+  })
+
+  it("keeps the composer for a returning account opened offline, and blames the connection", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+    try {
+      writeTermsConsentSnapshot("returning-offline", "consented", "2.0")
+      setUid("returning-offline")
+      flush()
+      const net = createNetworkRouter()
+      mountApp()
+      await waitFor(() => {
+        expect(net.has("/api/v2/users/returning-offline/tos-status")).toBe(true)
+      })
+      net.reject(
+        "/api/v2/users/returning-offline/tos-status",
+        new Error("Failed to fetch")
+      )
+
+      expect(await screen.findByTestId("offline-hint")).toBeVisible()
+      const composer = screen.getByTestId("composer-usage-limit-card")
+      expect(screen.queryByTestId("terms-read-hint")).toBeNull()
+      expect(screen.getByTestId("composer-usage-limit-card")).toBe(composer)
+
+      // Back online, the hint shows the read has failed: the same composer stays.
+      onLine.mockReturnValue(true)
+      window.dispatchEvent(new Event("online"))
+      flush()
+      expect(await screen.findByTestId("terms-read-hint")).toBeVisible()
+      expect(screen.queryByTestId("offline-hint")).toBeNull()
+      expect(screen.getByTestId("composer-usage-limit-card")).toBe(composer)
+    } finally {
+      onLine.mockRestore()
+    }
+  })
 })

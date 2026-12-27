@@ -29206,6 +29206,10 @@
       "hash": "050be7950a638d06",
       "source": "You're offline"
     },
+    "You're offline. You can keep typing and send when you reconnect.": {
+      "hash": "85948e937063ae4a",
+      "source": "You're offline. You can keep typing and send when you reconnect."
+    },
     "You're out of credits": {
       "hash": "2f858fb3e2e2d20a",
       "source": "You're out of credits"
