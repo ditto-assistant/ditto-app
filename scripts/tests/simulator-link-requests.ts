@@ -1,12 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Showing a reply with links and an outside image makes no outside connections.
+ * Showing a reply or a document makes no outside connections before a tap.
  *
  * SIMULATOR_URL=http://127.0.0.1:5173/ node --experimental-strip-types \
  *   scripts/tests/simulator-link-requests.ts
  *
  * Every outside host resolves to a local listener, and any connection to it
  * while the "show me link previews" reply streams and settles is a failure.
+ * The same holds for a document in both editors, read-only or not, and for a
+ * PDF export without consent. That part imports the app's own modules, so it
+ * needs the dev server.
  * The listener counts, not Playwright: Playwright hides /favicon.ico requests,
  * and aborts them itself while a route is set.
  */
@@ -58,8 +61,100 @@ try {
   await page.waitForTimeout(1500)
   if (connections === before + whileShown)
     throw new Error("a click on the image did not load it")
+
+  const quiet = async (what: string, run: () => Promise<unknown>) => {
+    await page.waitForTimeout(500)
+    const start = connections
+    await run()
+    await page.waitForTimeout(1500)
+    if (connections > start)
+      throw new Error(`${what} made ${connections - start} connections`)
+  }
+  const markdown = [
+    "# Notes",
+    "![Outside](https://img-a.example/a.png?d=1)",
+    "Text ![inline](https://img-b.example/b.png) text",
+    "![Path](//img-c.example/c.png)",
+    '<img src="https://img-d.example/d.png">',
+    '<div style="background-image:url(https://img-e.example/e.png)">Box</div>',
+    '<video poster="https://img-f.example/f.png" src="https://img-f.example/f"></video>',
+    "> # Quote\n> ![Quoted](https://img-g.example/g.png)",
+    "Hard  \nbreak ![Broken](https://img-h.example/h.png)",
+    "- item ![Listed](https://img-i.example/i.png)",
+    "&#60;img src=https://img-j.example/j.png&#62;",
+  ]
+  const show = (kind: "document" | "text", editable: boolean) =>
+    page.evaluate(
+      async ({ kind, editable, markdown }) => {
+        const load = (path: string) => import(/* @vite-ignore */ path)
+        const host = document.createElement("div")
+        host.id = `external-${kind}-${editable}`
+        host.style.cssText =
+          "position:fixed;inset:0;z-index:9999;background:white;overflow:auto"
+        document.body.append(host)
+        let shown = 0
+        for (const text of [...markdown, markdown.join("\n\n")]) {
+          const element = document.createElement("div")
+          host.append(element)
+          if (kind === "text") {
+            const { markdownToEditableHtml } = await load(
+              "/src/components/artifacts/MarkdownWysiwygEditor.tsx"
+            )
+            element.innerHTML = markdownToEditableHtml(text)
+            shown++
+            continue
+          }
+          const { createDocumentEditor } = await load(
+            "/src/components/artifacts/documentEditorEngine.ts"
+          )
+          try {
+            createDocumentEditor({
+              element,
+              markdown: text,
+              editable,
+              onUpdate() {},
+              onSelectionUpdate() {},
+              onSave() {},
+            })
+            shown++
+          } catch {
+            // Not every text fits this editor; those open as plain text.
+          }
+        }
+        return shown
+      },
+      { kind, editable, markdown }
+    )
+  // Load the modules first: only what the documents load is counted.
+  await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path)
+    await load("/src/components/artifacts/documentEditorEngine.ts")
+    await load("/src/lib/artifactDownloads.ts")
+  })
+  for (const editable of [true, false])
+    await quiet(`the document editor (editable: ${editable})`, async () => {
+      const shown = await show("document", editable)
+      if (shown < 4) throw new Error(`only ${shown} documents opened`)
+    })
+  await quiet("the text editor", () => show("text", true))
+  await quiet("a PDF export", () =>
+    page.evaluate(async (text) => {
+      const load = (path: string) => import(/* @vite-ignore */ path)
+      const { markdownToPdfBlob } = await load("/src/lib/artifactDownloads.ts")
+      await markdownToPdfBlob(text, "Export")
+    }, markdown.join("\n\n"))
+  )
+  const beforeTap = connections
+  await page
+    .locator("#external-document-false [data-external-image-gate] button")
+    .first()
+    .evaluate((button: HTMLElement) => button.click())
+  await page.waitForTimeout(1500)
+  if (connections === beforeTap)
+    throw new Error("a click on a document's image did not load it")
+
   console.log(
-    `ok: ${links} links and an image shown, no connections until a click`
+    `ok: ${links} links, an image, documents and a PDF: no connections until a click`
   )
 } finally {
   await browser.close()

@@ -168,6 +168,28 @@
   opacity: 0.65;
 }
 
+.link-preview-show-btn {
+  flex: 0 0 auto;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.link-preview-show-btn:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.link-preview-show-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .link-preview-copy-btn {
   flex: 0 0 auto;
   display: inline-flex;

@@ -20,9 +20,15 @@ import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
 import {
+  externalImageLabel,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
+import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
   editableElementToMarkdown,
+  externalImageGateSelector,
+  loadExternalEditorImage,
   markdownToEditableHtml,
 } from "./MarkdownWysiwygEditor"
 import { needsRichFormatting } from "./markdownEditorFormatting"
@@ -505,7 +511,9 @@ function documentEditorHTMLFromInput(
   )
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
-  for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
+  for (const caption of root.querySelectorAll(
+    `[data-artifact-image-fallback],${externalImageGateSelector}`
+  ))
     caption.remove()
   for (const anchor of root.querySelectorAll("a")) {
     anchor.removeAttribute("contenteditable")
@@ -868,10 +876,29 @@ const documentImage = (options: DocumentEditorOptions) =>
         image.dataset.markdownSrc = node.attrs.src
         image.alt = node.attrs.alt ?? ""
         if (node.attrs.title) image.title = node.attrs.title
-        if (parseDittoLink(node.attrs.src)) image.hidden = true
+        const isArtifact = !!parseDittoLink(node.attrs.src)
+        const isGated =
+          !isArtifact && !isFirstPartyAutoLoadImageSrc(node.attrs.src)
+        if (isArtifact || isGated) image.hidden = true
         else image.src = node.attrs.src
         figure.append(image)
-        if (parseDittoLink(node.attrs.src)) {
+        if (isGated) {
+          // An outside image loads only when the person asks, as in chat.
+          const gate = document.createElement("div")
+          gate.dataset.externalImageGate = "true"
+          const button = document.createElement("button")
+          button.type = "button"
+          button.className = "document-external-image-button"
+          button.textContent = externalImageLabel(node.attrs.src, image.alt)
+          button.addEventListener("click", (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            loadExternalEditorImage(gate)
+          })
+          gate.append(button)
+          figure.append(gate)
+        }
+        if (isArtifact) {
           const caption = document.createElement("figcaption")
           caption.dataset.artifactImageFallback = "true"
           caption.textContent = "Loading image artifact"
@@ -1016,6 +1043,17 @@ export function documentEditorMarkdown(editor: Editor): string {
   const original = originalDocuments.get(editor)
   if (original && editor.state.doc.eq(original.doc)) return original.markdown
   return serializeDocumentEditorNode(editor.state.doc)
+}
+
+/** The document as HTML, built where images do not load. */
+const inertHTML = (doc: ProseMirrorNode): string => {
+  const root = container("")
+  root.append(
+    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
+  return root.innerHTML
 }
 
 /** Serialize an immutable candidate with the exact same rules as live editing. */
@@ -1279,7 +1317,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     onTransaction: ({ editor: updated }) => options.onSelectionUpdate(updated),
   })
   // Reject unsupported input before it can become an edited/saved draft.
-  if (contentSignature(html) !== contentSignature(editor.getHTML())) {
+  // Not editor.getHTML(): it builds the images in the page, which loads them.
+  if (
+    contentSignature(html) !== contentSignature(inertHTML(editor.state.doc))
+  ) {
     editor.destroy()
     throw new DocumentEditorCompatibilityError()
   }
@@ -1317,13 +1358,7 @@ export function parseDocumentEditorContent(
     container(html),
     { preserveWhitespace: true }
   )
-  const output = inertDocument.createElement("div")
-  output.append(
-    DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content, {
-      document: inertDocument,
-    })
-  )
-  if (contentSignature(html) !== contentSignature(output.innerHTML))
+  if (contentSignature(html) !== contentSignature(inertHTML(doc)))
     throw new DocumentEditorCompatibilityError()
   doc.check()
   doc.descendants((node) => {

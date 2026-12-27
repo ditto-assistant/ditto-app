@@ -1132,6 +1132,43 @@ it("validates image candidates without creating live-document image elements", (
     liveCreation.mockRestore()
   }
 })
+it.each([true, false])(
+  "loads an outside image only after its button is pressed (editable: %s)",
+  (editable) => {
+    const source =
+      '![Outside](https://img.example/a.png?d=1 "Title")\n\n![Own](https://cdn.heyditto.ai/b.png)'
+    const liveCreation = vi.spyOn(document, "createElement")
+    const editor = mount(source, { editable })
+    const sources = liveCreation.mock.results
+      .map((result) => result.value as HTMLElement)
+      .filter((element) => element instanceof HTMLImageElement)
+      .map((image) => image.getAttribute("src"))
+    liveCreation.mockRestore()
+    expect(sources).toContain("https://cdn.heyditto.ai/b.png")
+    expect(sources.join()).not.toContain("img.example")
+
+    const dom = editor.view.dom
+    const buttons = dom.querySelectorAll<HTMLButtonElement>(
+      "[data-external-image-gate] button"
+    )
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].textContent).toBe(
+      'Load external image "Outside" (img.example)'
+    )
+    const image = dom.querySelector<HTMLImageElement>("img[alt=Outside]")!
+    expect(image.hidden).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+
+    buttons[0].click()
+    expect(image.getAttribute("src")).toBe("https://img.example/a.png?d=1")
+    expect(image.referrerPolicy).toBe("no-referrer")
+    expect(image.hidden).toBe(false)
+    expect(dom.querySelector("[data-external-image-gate]")).toBeNull()
+    expect(serializeDocumentEditorNode(editor.state.doc)).toContain(
+      '![Outside](https://img.example/a.png?d=1 "Title")'
+    )
+  }
+)
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },

@@ -305,6 +305,7 @@ import {
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { useExternalImageConsent } from "@/hooks/useExternalImageConsent"
 import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
@@ -3074,11 +3075,14 @@ export const HippiusBucketArtifactViewer: Component<{
     })
   }
 
+  const askForExternalImages = useExternalImageConsent()
   const downloadPdf = async (artifact: AgentArtifact) => {
     try {
+      const content = draftContent()
       const blob = await markdownToPdfBlob(
-        draftContent(),
-        artifact.title || artifact.path
+        content,
+        artifact.title || artifact.path,
+        { includeExternalImages: await askForExternalImages(content) }
       )
       downloadBlob(
         blob,
@@ -5869,12 +5873,17 @@ export const ArtifactsWorkspace: Component<{
     }
   }
 
+  const askForExternalImages = useExternalImageConsent()
   const handleDownloadPdf = async (artifact: AgentArtifact) => {
     try {
+      const content = await exportSourceContent(artifact)
       const blob = await markdownToPdfBlob(
-        await exportSourceContent(artifact),
+        content,
         artifact.title || artifact.path,
-        { resolveImageURL: loadArtifactImageURL }
+        {
+          resolveImageURL: loadArtifactImageURL,
+          includeExternalImages: await askForExternalImages(content),
+        }
       )
       downloadBlob(
         blob,

@@ -257,3 +257,23 @@ describe("Markdown formatting toolbar", () => {
     expect(toolbar.scrollLeft).toBe(42)
   })
 })
+
+it("loads an outside image only after its button is pressed", () => {
+  const source = "![Outside](https://img.example/a.png?d=1)"
+  const { editor, content } = mount(true, source)
+  const image = editor.querySelector("img")!
+  expect(image.hasAttribute("src")).toBe(false)
+  // Typing elsewhere saves the document as it was, without the button.
+  fireEvent.input(editor)
+  expect(content().trim()).toBe(source)
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: 'Load external image "Outside" (img.example)',
+    })
+  )
+  expect(image.getAttribute("src")).toBe("https://img.example/a.png?d=1")
+  expect(image.referrerPolicy).toBe("no-referrer")
+  fireEvent.input(editor)
+  expect(content().trim()).toBe(source)
+})

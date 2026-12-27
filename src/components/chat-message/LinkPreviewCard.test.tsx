@@ -56,6 +56,10 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { placeInlineLinkPreview } from "./InlineLinkPreviewPopover"
 import { LinkPreviewCard } from "./LinkPreviewCard"
 
+/** Previews load only after the person presses this button. */
+const showPreview = async () =>
+  fireEvent.click(await screen.findByTestId("link-preview-show"))
+
 describe("chat link preview cards", () => {
   beforeEach(() => {
     clearLinkPreviewCache()
@@ -90,6 +94,12 @@ describe("chat link preview cards", () => {
       >{`Check this out:\n\n${bareUrl}`}</MarkdownRenderer>
     ))
 
+    // Shown as a plain card: nothing has been fetched or loaded.
+    await screen.findByTestId("link-preview-show")
+    expect(fetchDittoAPIMock).not.toHaveBeenCalled()
+    expect(container.querySelector("img")).toBeNull()
+    await showPreview()
+
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-card")).toBeInTheDocument()
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
@@ -121,6 +131,7 @@ describe("chat link preview cards", () => {
       </MarkdownRenderer>
     ))
 
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-card")).toHaveAttribute(
         "data-preview-state",
@@ -161,6 +172,7 @@ describe("chat link preview cards", () => {
       >{`Ready to post:\n\n${intentUrl}`}</MarkdownRenderer>
     ))
 
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
         "Link Preview Cards in Ditto Chat"
@@ -191,6 +203,7 @@ describe("chat link preview cards", () => {
       <MarkdownRenderer linkPreviews>{failingUrl}</MarkdownRenderer>
     ))
 
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-card")).toHaveAttribute(
         "data-preview-state",
@@ -223,6 +236,7 @@ describe("chat link preview cards", () => {
 
     const { container } = render(() => <LinkPreviewCard url={fullUrl} />)
 
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
         "Example Post"
@@ -271,6 +285,7 @@ describe("chat link preview cards", () => {
       >{`${prefix()}\n\n${url}`}</MarkdownRenderer>
     ))
 
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
         "Cached Article"
@@ -327,6 +342,7 @@ describe("chat link preview cards", () => {
     })
 
     const { container } = render(() => <LinkPreviewCard url={url} />)
+    await showPreview()
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
         "Touch Card"
@@ -399,6 +415,7 @@ describe("chat link preview cards", () => {
     setText(`Intro\n\n${url}\n\nand more streamed words`)
     setStreaming(false)
 
+    await showPreview()
     await waitFor(() => {
       const card = container.querySelector('[data-testid="link-preview-card"]')
       expect(card).toBeInTheDocument()
@@ -484,10 +501,40 @@ describe("chat link preview cards", () => {
         expect(screen.getAllByTestId("link-preview-card")).toHaveLength(8)
       })
       expect(slots[7]).toContainElement(lastCard)
-      expect(fetchDittoAPIMock).toHaveBeenCalledTimes(8)
+      expect(fetchDittoAPIMock).not.toHaveBeenCalled()
     } finally {
       globalThis.IntersectionObserver = origIO
     }
+  })
+})
+
+describe("link preview card", () => {
+  beforeEach(() => {
+    clearLinkPreviewCache()
+    fetchDittoAPIMock.mockReset()
+  })
+
+  it("asks again when the card gets another address", async () => {
+    fetchDittoAPIMock.mockImplementation(() =>
+      Promise.resolve({
+        ok: { url: "u", domain: "example.com", title: "First", fetched: true },
+      })
+    )
+    const [url, setUrl] = createSignal("https://example.com/one")
+    render(() => <LinkPreviewCard url={url()} />)
+    await showPreview()
+    await waitFor(() =>
+      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+        "First"
+      )
+    )
+    expect(screen.queryByTestId("link-preview-show")).not.toBeInTheDocument()
+    setUrl("https://example.com/two")
+    await screen.findByTestId("link-preview-show")
+    expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
+      "example.com/two"
+    )
+    expect(fetchDittoAPIMock).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -642,11 +689,18 @@ describe("inline chat links", () => {
     expect(screen.queryByTestId("inline-link-preview")).not.toBeInTheDocument()
     expect(fetchDittoAPIMock).not.toHaveBeenCalled()
 
-    // Resting on it opens the card, which fetches only now.
+    // Resting on it opens the card, which fetches only when asked.
     fireEvent.pointerOver(link, { pointerType: "mouse" })
     await vi.advanceTimersByTimeAsync(400)
     vi.useRealTimers()
     const popover = await screen.findByTestId("inline-link-preview")
+    expect(fetchDittoAPIMock).not.toHaveBeenCalled()
+    const show = screen.getByTestId("link-preview-show")
+    show.focus()
+    fireEvent.click(show)
+    expect(document.activeElement).toBe(
+      popover.querySelector("a.link-preview-card")
+    )
     await waitFor(() => {
       expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
         "Setup guide"
