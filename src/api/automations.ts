@@ -35,7 +35,8 @@ export const AutomationSchema = z.object({
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
   // Health (backend automations.attention). `attention` says why the workflow
-  // needs its owner: the system paused it ("paused_failures", "paused_budget")
+  // needs its owner: the system paused it ("paused_failures", "paused_budget",
+  // or "paused_funds" / "paused_spend_limit" until the account can pay again)
   // or it is still scheduled but every fire is refused ("insufficient_balance").
   // A plain string, not an enum: an older client must not reject a reason a
   // newer backend adds.

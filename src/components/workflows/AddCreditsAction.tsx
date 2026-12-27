@@ -11,3 +11,13 @@ export const AddCreditsAction: Component<{ primary?: boolean }> = (props) => (
     <T>Add credits</T>
   </LinkAction>
 )
+
+/**
+ * "Spending limits": opens Plans & usage, which links each organization's
+ * limits where this build may show them.
+ */
+export const SpendingLimitsAction: Component = () => (
+  <LinkAction href="/settings/usage" data-spending-limits>
+    <T>Spending limits</T>
+  </LinkAction>
+)

@@ -21601,5 +21601,16 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Workflows paused": "Workflows pausiert",
+  "Workflows paused, by email": "Workflows pausiert, per E-Mail",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "Wenn deine Workflows und Ereignisauslöser pausieren, weil das Guthaben aufgebraucht oder ein Ausgabenlimit erreicht ist.",
+  "An email with the steps to get your workflows running again.": "Eine E-Mail mit den Schritten, um deine Workflows wieder zu starten.",
+  "paused · out of credits": "pausiert · Guthaben aufgebraucht",
+  "paused · spending limit": "pausiert · Ausgabenlimit",
+  "can't run · low credits": "kann nicht ausgeführt werden · zu wenig Guthaben",
+  "Spending limits": "Ausgabenlimits",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "Pausiert, weil das Guthaben, über das er bezahlt wird, aufgebraucht ist. Er wird automatisch wieder aktiviert, meist wenige Minuten nach dem Hinzufügen von Guthaben.",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "Pausiert, weil ein Ausgabenlimit der Organisation erreicht wurde. Er wird automatisch wieder aktiviert, sobald der Inhaber das Limit erhöht oder es zurückgesetzt wird.",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "Ausführungen werden übersprungen, weil dein Guthaben für diesen Workflow nicht ausreicht. Der Zeitplan bleibt bestehen, und sobald du Guthaben hinzufügst, wird der Workflow automatisch wieder ausgeführt."
 }

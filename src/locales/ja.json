@@ -21601,5 +21601,16 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Workflows paused": "ワークフローの一時停止",
+  "Workflows paused, by email": "ワークフローの一時停止(メール)",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "クレジット不足または支出上限への到達により、ワークフローとイベントトリガーが一時停止したとき。",
+  "An email with the steps to get your workflows running again.": "ワークフローを再開する手順をメールでお知らせします。",
+  "paused · out of credits": "一時停止中 · クレジット不足",
+  "paused · spending limit": "一時停止中 · 支出上限",
+  "can't run · low credits": "実行できません · クレジット不足",
+  "Spending limits": "支出上限",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "支払いに使うクレジットがなくなったため、一時停止しました。クレジットを追加すると、通常は数分以内に自動的に再開します。",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "組織の支出上限に達したため、一時停止しました。オーナーが上限を引き上げるか、上限がリセットされると自動的に再開します。",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "クレジットがこのワークフローの費用に足りないため、実行がスキップされています。スケジュールは維持され、クレジットを追加すると自動的に再び実行されます。"
 }

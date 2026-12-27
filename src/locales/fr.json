@@ -21601,5 +21601,16 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Workflows paused": "Workflows en pause",
+  "Workflows paused, by email": "Workflows en pause, par e-mail",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "Lorsque vos workflows et déclencheurs d’événements sont mis en pause parce que les crédits sont épuisés ou qu’une limite de dépenses est atteinte.",
+  "An email with the steps to get your workflows running again.": "Un e-mail indiquant les étapes pour relancer vos workflows.",
+  "paused · out of credits": "en pause · crédits épuisés",
+  "paused · spending limit": "en pause · limite de dépenses",
+  "can't run · low credits": "ne peut pas s’exécuter · crédits insuffisants",
+  "Spending limits": "Limites de dépenses",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "En pause, car les crédits qui le financent sont épuisés. Il se réactive automatiquement, généralement quelques minutes après l’ajout de crédits.",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "En pause, car une limite de dépenses de l’organisation a été atteinte. Il se réactive automatiquement lorsque le propriétaire augmente la limite ou qu’elle est réinitialisée.",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "Les exécutions sont ignorées, car vos crédits ne couvrent pas ce workflow. Il reste planifié et s’exécutera à nouveau automatiquement une fois des crédits ajoutés."
 }

@@ -21601,5 +21601,16 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Workflows paused": "工作流已暂停",
+  "Workflows paused, by email": "工作流已暂停（邮件）",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "当额度用尽或达到支出限额，导致你的工作流和事件触发器暂停时。",
+  "An email with the steps to get your workflows running again.": "一封说明如何恢复工作流运行的邮件。",
+  "paused · out of credits": "已暂停 · 额度用尽",
+  "paused · spending limit": "已暂停 · 支出限额",
+  "can't run · low credits": "无法运行 · 额度不足",
+  "Spending limits": "支出限额",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "用于支付的额度已用尽，因此已暂停。添加额度后通常会在几分钟内自动恢复。",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "已达到组织支出限额，因此已暂停。所有者提高限额或限额重置后会自动恢复。",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "你的额度不足以支付此工作流，运行将被跳过。它仍会按计划执行，添加额度后会自动再次运行。"
 }
