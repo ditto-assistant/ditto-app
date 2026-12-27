@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use less memory while replies play",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Free memory after the Memory Orb finishes",
+          "description": "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply."
+        }
+      ]
+    }
+  ]
+}

@@ -87525,6 +87525,30 @@
     "Refresh recipients when you change your search": {
       "hash": "1ff01ef486aac12f",
       "source": "Refresh recipients when you change your search"
+    },
+    "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings.": {
+      "source": "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings.",
+      "hash": "f58f98c7509a079e"
+    },
+    "Backfill up to 90 days of Slack history": {
+      "source": "Backfill up to 90 days of Slack history",
+      "hash": "bfcb3ed78d99080c"
+    },
+    "Import recent Slack messages": {
+      "source": "Import recent Slack messages",
+      "hash": "900d13ebfaadd6de"
+    },
+    "Free memory after the Memory Orb finishes": {
+      "hash": "2a1dec2ed8c92272",
+      "source": "Free memory after the Memory Orb finishes"
+    },
+    "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply.": {
+      "hash": "626c0795c3a74005",
+      "source": "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply."
+    },
+    "Use less memory while replies play": {
+      "hash": "7eae72db013a4ce2",
+      "source": "Use less memory while replies play"
     }
   }
 }
