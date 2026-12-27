@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Discord messaging",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send messages while another chat uploads",
+          "description": "Sending a Discord message in one conversation no longer has to wait for an upload in another. Ditto also explains connection errors more clearly and signs you out only when Discord refuses your account."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Manage workflows and agents more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save workflows that send results to your inbox",
+          "description": "Workflows that deliver their output to your inbox can now be saved successfully."
+        },
+        {
+          "type": "improved",
+          "title": "Understand agent search in merge dialogs",
+          "description": "When you merge agents, Ditto now distinguishes an empty Space from search results that are unavailable, and keeps existing merge targets available while search is down."
+        }
+      ]
+    },
+    {
+      "title": "Make settings and connections clearer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid saving blank instructions",
+          "description": "Clearing an instruction or topic no longer saves an empty instruction."
+        },
+        {
+          "type": "improved",
+          "title": "Remove an account label when you no longer need it",
+          "description": "You can now clear a label from a connected account."
+        },
+        {
+          "type": "improved",
+          "title": "See clearer attachment names",
+          "description": "Attachments now use descriptive names for more file types, making it easier to recognize what you added to a message."
+        }
+      ]
+    }
+  ]
+}

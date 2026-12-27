@@ -87641,6 +87641,250 @@
     "Refresh recipients when you change your search": {
       "hash": "1ff01ef486aac12f",
       "source": "Refresh recipients when you change your search"
+    },
+    "After signing in, Ditto now takes you back to the link you were trying to open.": {
+      "source": "After signing in, Ditto now takes you back to the link you were trying to open.",
+      "hash": "dda7ce03c37717ba"
+    },
+    "Bring in up to 90 days of Slack history": {
+      "source": "Bring in up to 90 days of Slack history",
+      "hash": "ab0cc8e5bf993f95"
+    },
+    "Ditto checks every character of a handle you paste, and profile descriptions now preserve Unicode characters instead of losing part of what you entered.": {
+      "source": "Ditto checks every character of a handle you paste, and profile descriptions now preserve Unicode characters instead of losing part of what you entered.",
+      "hash": "3b905f02e23f6e64"
+    },
+    "Ditto clears previous friend matches while your new search loads, so you can select from results that match your current search.": {
+      "source": "Ditto clears previous friend matches while your new search loads, so you can select from results that match your current search.",
+      "hash": "343664733ab73f1d"
+    },
+    "Ending a Live Mode call now returns keyboard focus to the conversation, including when you end the call with a shortcut.": {
+      "source": "Ending a Live Mode call now returns keyboard focus to the conversation, including when you end the call with a shortcut.",
+      "hash": "57a01fc3c3eb713a"
+    },
+    "File details now open web addresses as links, without treating other kinds of content as web pages.": {
+      "source": "File details now open web addresses as links, without treating other kinds of content as web pages.",
+      "hash": "e24e7dbed8f00882"
+    },
+    "Find connected apps faster": {
+      "source": "Find connected apps faster",
+      "hash": "7b5d11ed9859e2b7"
+    },
+    "Free memory after the Memory Orb finishes": {
+      "source": "Free memory after the Memory Orb finishes",
+      "hash": "2a1dec2ed8c92272"
+    },
+    "Get clearer connection and phone-number feedback": {
+      "source": "Get clearer connection and phone-number feedback",
+      "hash": "f4ca0e3e52789629"
+    },
+    "If you connected Slack before history import was available, you can now opt in from the Slack settings dialog to import your recent 90 days of messages.": {
+      "source": "If you connected Slack before history import was available, you can now opt in from the Slack settings dialog to import your recent 90 days of messages.",
+      "hash": "31e6570b212c5fe6"
+    },
+    "Import older Slack messages": {
+      "source": "Import older Slack messages",
+      "hash": "9c61171b0a60dd09"
+    },
+    "Incomplete phone numbers now trigger a helpful message explaining why Ditto cannot accept them.": {
+      "source": "Incomplete phone numbers now trigger a helpful message explaining why Ditto cannot accept them.",
+      "hash": "d3c10c8dade8d946"
+    },
+    "Keep chat and usage details reachable when zoomed in": {
+      "source": "Keep chat and usage details reachable when zoomed in",
+      "hash": "b56011f398a79cad"
+    },
+    "Keep pasted handles and profile descriptions intact": {
+      "source": "Keep pasted handles and profile descriptions intact",
+      "hash": "179be7de423d9473"
+    },
+    "Keep profile details and friend searches up to date": {
+      "source": "Keep profile details and friend searches up to date",
+      "hash": "d17cddc2c0592b56"
+    },
+    "Keep your chat open while catching up": {
+      "source": "Keep your chat open while catching up",
+      "hash": "c61c293f8a315349"
+    },
+    "Make connections and sign-in clearer": {
+      "source": "Make connections and sign-in clearer",
+      "hash": "9d48f8a698a470cd"
+    },
+    "Make your profile and files easier to use": {
+      "source": "Make your profile and files easier to use",
+      "hash": "3de985ab2527db8c"
+    },
+    "Manage your profile and friends more easily": {
+      "source": "Manage your profile and friends more easily",
+      "hash": "9c95fcaf4ed1576d"
+    },
+    "Match receipt totals to your filters": {
+      "source": "Match receipt totals to your filters",
+      "hash": "2082120a3da1be56"
+    },
+    "More reliable Discord messaging": {
+      "source": "More reliable Discord messaging",
+      "hash": "7ad4ec165aaf6156"
+    },
+    "Navigate and review activity more smoothly": {
+      "source": "Navigate and review activity more smoothly",
+      "hash": "8fab0b2a8b6824f0"
+    },
+    "Open web addresses from file details": {
+      "source": "Open web addresses from file details",
+      "hash": "ae40b9f726a9ba49"
+    },
+    "Organization Spaces now ask for student billing information only when it applies, and resource limits name the agent email row.": {
+      "source": "Organization Spaces now ask for student billing information only when it applies, and resource limits name the agent email row.",
+      "hash": "4f873e82519c65b0"
+    },
+    "Quick Search can now find apps you have connected. Search results take you to the relevant app or feature, and changing searches no longer leaves details open for a different app.": {
+      "source": "Quick Search can now find apps you have connected. Search results take you to the relevant app or feature, and changing searches no longer leaves details open for a different app.",
+      "hash": "7497cf0dd0c5735a"
+    },
+    "Receipt totals now reflect the rows shown by your filters, and saving older rows no longer unexpectedly reopens receipts.": {
+      "source": "Receipt totals now reflect the rows shown by your filters, and saving older rows no longer unexpectedly reopens receipts.",
+      "hash": "8be6156d2d82e499"
+    },
+    "Return to the link you opened after signing in": {
+      "source": "Return to the link you opened after signing in",
+      "hash": "722bd85aa5ec24d4"
+    },
+    "Return to your place after a call": {
+      "source": "Return to your place after a call",
+      "hash": "b0e480be9ca58b06"
+    },
+    "Review calls and receipts with confidence": {
+      "source": "Review calls and receipts with confidence",
+      "hash": "fd03299c9305e632"
+    },
+    "Review skills and organization settings": {
+      "source": "Review skills and organization settings",
+      "hash": "a6c7eb73ec962e80"
+    },
+    "Search for connected apps": {
+      "source": "Search for connected apps",
+      "hash": "2ee49259fff5f482"
+    },
+    "See file sizes in the Library": {
+      "source": "See file sizes in the Library",
+      "hash": "84d3da0af3fc8391"
+    },
+    "See organization billing options in the right place": {
+      "source": "See organization billing options in the right place",
+      "hash": "7d9a7bd8d56a2841"
+    },
+    "See results from your latest friend search": {
+      "source": "See results from your latest friend search",
+      "hash": "57178706ea905c6d"
+    },
+    "Send messages while another chat uploads": {
+      "source": "Send messages while another chat uploads",
+      "hash": "ba6cdf067f84f979"
+    },
+    "Sending a Discord message in one conversation no longer has to wait for an upload in another. Ditto also explains connection errors more clearly and signs you out only when Discord refuses your account.": {
+      "source": "Sending a Discord message in one conversation no longer has to wait for an upload in another. Ditto also explains connection errors more clearly and signs you out only when Discord refuses your account.",
+      "hash": "e07c8a8efb746945"
+    },
+    "Skill review now explains which parts it skipped without showing internal notes.": {
+      "source": "Skill review now explains which parts it skipped without showing internal notes.",
+      "hash": "32e752926edd7110"
+    },
+    "Switching workspaces works again, and the shortcuts list now shows only actions you can use. Keyboard focus is easier to see and reaches the sidebar in a more predictable order.": {
+      "source": "Switching workspaces works again, and the shortcuts list now shows only actions you can use. Keyboard focus is easier to see and reaches the sidebar in a more predictable order.",
+      "hash": "877fa3d0ee10e40c"
+    },
+    "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply.": {
+      "source": "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply.",
+      "hash": "626c0795c3a74005"
+    },
+    "The chat and usage panel remain easier to reach at high zoom, and the settings layout leaves more room for fields on smaller screens.": {
+      "source": "The chat and usage panel remain easier to reach at high zoom, and the settings layout leaves more room for fields on smaller screens.",
+      "hash": "537dc90b7bb5528a"
+    },
+    "The Library shows file sizes when you sort by size, and screen readers can announce them too.": {
+      "source": "The Library shows file sizes when you sort by size, and screen readers can announce them too.",
+      "hash": "4fc63e7c3eed889b"
+    },
+    "Understand what a skill review leaves out": {
+      "source": "Understand what a skill review leaves out",
+      "hash": "5ba258bb8023e883"
+    },
+    "Use less memory while replies play": {
+      "source": "Use less memory while replies play",
+      "hash": "7eae72db013a4ce2"
+    },
+    "Use workspace switching and keyboard shortcuts reliably": {
+      "source": "Use workspace switching and keyboard shortcuts reliably",
+      "hash": "a92d7e76c8a436a5"
+    },
+    "When you return to a chat with a “While you were away” update, it stays open as the update appears and you respond to it.": {
+      "source": "When you return to a chat with a “While you were away” update, it stays open as the update appears and you respond to it.",
+      "hash": "dbc4e9a33cb39c99"
+    },
+    "Your saved name and photo now appear on My Card.": {
+      "source": "Your saved name and photo now appear on My Card.",
+      "hash": "5f50519c81031543"
+    },
+    "Attachments now use descriptive names for more file types, making it easier to recognize what you added to a message.": {
+      "hash": "792cb3521aaed218",
+      "source": "Attachments now use descriptive names for more file types, making it easier to recognize what you added to a message."
+    },
+    "Avoid saving blank instructions": {
+      "hash": "991d2aec38daebd3",
+      "source": "Avoid saving blank instructions"
+    },
+    "Clearing an instruction or topic no longer saves an empty instruction.": {
+      "hash": "d4451365f2149176",
+      "source": "Clearing an instruction or topic no longer saves an empty instruction."
+    },
+    "Desktop subscription sessions are now launched from Code, making them easier to find when you want to manage your subscription.": {
+      "hash": "826cd36597a7e8aa",
+      "source": "Desktop subscription sessions are now launched from Code, making them easier to find when you want to manage your subscription."
+    },
+    "Find desktop subscriptions in Code": {
+      "hash": "e134356e10c45a6a",
+      "source": "Find desktop subscriptions in Code"
+    },
+    "Make settings and connections clearer": {
+      "hash": "3c7d5b08b4b7b9b5",
+      "source": "Make settings and connections clearer"
+    },
+    "Manage workflows and agents more easily": {
+      "hash": "2862a63a49116f54",
+      "source": "Manage workflows and agents more easily"
+    },
+    "Open subscription sessions from Code": {
+      "hash": "4554ff03f7253e55",
+      "source": "Open subscription sessions from Code"
+    },
+    "Remove an account label when you no longer need it": {
+      "hash": "829b5ab8b48905f5",
+      "source": "Remove an account label when you no longer need it"
+    },
+    "Save workflows that send results to your inbox": {
+      "hash": "cfd8992d03fa840a",
+      "source": "Save workflows that send results to your inbox"
+    },
+    "See clearer attachment names": {
+      "hash": "ba3be7ba98ddd036",
+      "source": "See clearer attachment names"
+    },
+    "Understand agent search in merge dialogs": {
+      "hash": "87999a71c23ebfdb",
+      "source": "Understand agent search in merge dialogs"
+    },
+    "When you merge agents, Ditto now distinguishes an empty Space from search results that are unavailable, and keeps existing merge targets available while search is down.": {
+      "hash": "34e7daaa87520018",
+      "source": "When you merge agents, Ditto now distinguishes an empty Space from search results that are unavailable, and keeps existing merge targets available while search is down."
+    },
+    "Workflows that deliver their output to your inbox can now be saved successfully.": {
+      "hash": "e33a4ac294ef4529",
+      "source": "Workflows that deliver their output to your inbox can now be saved successfully."
+    },
+    "You can now clear a label from a connected account.": {
+      "hash": "e640c9929ea99e15",
+      "source": "You can now clear a label from a connected account."
     }
   }
 }

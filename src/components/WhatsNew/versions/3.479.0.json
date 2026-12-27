@@ -1,0 +1,99 @@
+{
+  "sections": [
+    {
+      "title": "Find connected apps faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search for connected apps",
+          "description": "Quick Search can now find apps you have connected. Search results take you to the relevant app or feature, and changing searches no longer leaves details open for a different app."
+        }
+      ]
+    },
+    {
+      "title": "Make connections and sign-in clearer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get clearer connection and phone-number feedback",
+          "description": "Incomplete phone numbers now trigger a helpful message explaining why Ditto cannot accept them."
+        },
+        {
+          "type": "improved",
+          "title": "Return to the link you opened after signing in",
+          "description": "After signing in, Ditto now takes you back to the link you were trying to open."
+        }
+      ]
+    },
+    {
+      "title": "Make your profile and files easier to use",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep profile details and friend searches up to date",
+          "description": "Your saved name and photo now appear on My Card."
+        },
+        {
+          "type": "improved",
+          "title": "See file sizes in the Library",
+          "description": "The Library shows file sizes when you sort by size, and screen readers can announce them too."
+        },
+        {
+          "type": "fixed",
+          "title": "Open web addresses from file details",
+          "description": "File details now open web addresses as links, without treating other kinds of content as web pages."
+        }
+      ]
+    },
+    {
+      "title": "Navigate and review activity more smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use workspace switching and keyboard shortcuts reliably",
+          "description": "Switching workspaces works again, and the shortcuts list now shows only actions you can use. Keyboard focus is easier to see and reaches the sidebar in a more predictable order."
+        },
+        {
+          "type": "improved",
+          "title": "Keep your chat open while catching up",
+          "description": "When you return to a chat with a “While you were away” update, it stays open as the update appears and you respond to it."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep chat and usage details reachable when zoomed in",
+          "description": "The chat and usage panel remain easier to reach at high zoom, and the settings layout leaves more room for fields on smaller screens."
+        }
+      ]
+    },
+    {
+      "title": "Review calls and receipts with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to your place after a call",
+          "description": "Ending a Live Mode call now returns keyboard focus to the conversation, including when you end the call with a shortcut."
+        },
+        {
+          "type": "fixed",
+          "title": "Match receipt totals to your filters",
+          "description": "Receipt totals now reflect the rows shown by your filters, and saving older rows no longer unexpectedly reopens receipts."
+        }
+      ]
+    },
+    {
+      "title": "Review skills and organization settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand what a skill review leaves out",
+          "description": "Skill review now explains which parts it skipped without showing internal notes."
+        },
+        {
+          "type": "improved",
+          "title": "See organization billing options in the right place",
+          "description": "Organization Spaces now ask for student billing information only when it applies, and resource limits name the agent email row."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find desktop subscriptions in Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open subscription sessions from Code",
+          "description": "Desktop subscription sessions are now launched from Code, making them easier to find when you want to manage your subscription."
+        }
+      ]
+    }
+  ]
+}
