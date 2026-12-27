@@ -36,21 +36,29 @@ function clearStreamExpiryTimer(threadId: string, streamId: string): void {
   }
 }
 
+type GroupChatStreams = Record<string, Record<string, GroupChatActiveStream>>
+
+function withoutStream(
+  prev: GroupChatStreams,
+  threadId: string,
+  streamId: string
+): GroupChatStreams {
+  const threadStreams = prev[threadId]
+  if (!threadStreams || !threadStreams[streamId]) return prev
+  const remaining = { ...threadStreams }
+  delete remaining[streamId]
+  const next = { ...prev }
+  if (Object.keys(remaining).length === 0) {
+    delete next[threadId]
+  } else {
+    next[threadId] = remaining
+  }
+  return next
+}
+
 function removeGroupChatStream(threadId: string, streamId: string): void {
   clearStreamExpiryTimer(threadId, streamId)
-  setGroupChatStreams((prev) => {
-    const threadStreams = prev[threadId]
-    if (!threadStreams || !threadStreams[streamId]) return prev
-    const remaining = { ...threadStreams }
-    delete remaining[streamId]
-    const next = { ...prev }
-    if (Object.keys(remaining).length === 0) {
-      delete next[threadId]
-    } else {
-      next[threadId] = remaining
-    }
-    return next
-  })
+  setGroupChatStreams((prev) => withoutStream(prev, threadId, streamId))
 }
 
 function scheduleStreamExpiry(threadId: string, streamId: string): void {
@@ -67,9 +75,9 @@ const [activeGroupChatId, setActiveGroupChatIdSignal] = createSignal<
   string | null
 >(null)
 
-const [groupChatStreams, setGroupChatStreams] = createSignal<
-  Record<string, Record<string, GroupChatActiveStream>>
->({})
+const [groupChatStreams, setGroupChatStreams] = createSignal<GroupChatStreams>(
+  {}
+)
 
 export { activeGroupChatId }
 
@@ -245,14 +253,20 @@ export function applyGroupChatRealtimeEvent(
     ) {
       const msg = parsed.data
       appendMessageToCache(queryClient, msg)
-      // Remove the live stream this durable message replaces.
+      // Remove the live stream this durable message replaces. It is chosen
+      // from the updater's state: a replay can deliver a stream and its
+      // message in one drain, before the stream's writes are committed.
       if (msg.authorType === "agent") {
-        const streamId = streamReplacedBy(
-          groupChatStreams()[msg.threadId],
-          msg,
-          event.streamID || ""
-        )
-        if (streamId) removeGroupChatStream(msg.threadId, streamId)
+        setGroupChatStreams((prev) => {
+          const streamId = streamReplacedBy(
+            prev[msg.threadId],
+            msg,
+            event.streamID || ""
+          )
+          if (!streamId) return prev
+          clearStreamExpiryTimer(msg.threadId, streamId)
+          return withoutStream(prev, msg.threadId, streamId)
+        })
       }
       if (!updateGroupChatPreviewInCache(queryClient, msg)) {
         void queryClient.invalidateQueries({

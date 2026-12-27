@@ -734,6 +734,29 @@ describe("GroupChatSurface", () => {
       expect(openStreams()).toEqual([])
     })
 
+    it("clears a stream that started in the same socket drain", () => {
+      const queryClient = new QueryClient()
+      // Replay can deliver a whole turn before Solid commits any of it.
+      applyGroupChatRealtimeEvent(
+        writerDelta("turn-a", "Replayed"),
+        queryClient
+      )
+      applyGroupChatRealtimeEvent(writerMessage("Replayed"), queryClient)
+      applyGroupChatRealtimeEvent(
+        writerDelta("turn-b", "Also replayed"),
+        queryClient
+      )
+      applyGroupChatRealtimeEvent(
+        {
+          ...(writerMessage("Also replayed") as object),
+          streamID: "turn-b",
+        } as never,
+        queryClient
+      )
+      flush()
+      expect(openStreams()).toEqual([])
+    })
+
     it("leaves other agents' streams alone", () => {
       const queryClient = new QueryClient()
       applyGroupChatRealtimeEvent(writerDelta("turn-a", "Writing"), queryClient)
