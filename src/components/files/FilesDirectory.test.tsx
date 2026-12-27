@@ -146,7 +146,10 @@ vi.mock("@/hooks/useLibraryItems", () => ({
       return mocks.libraryError
     },
     refetch: mocks.refetchLibrary,
-    driveSource: () => undefined,
+    driveSource: () =>
+      mocks.driveItems.length
+        ? { enabled: true, itemCount: mocks.driveItems.length }
+        : undefined,
     setFavorite: async () => {},
     setHidden: mocks.hideDriveItem,
     setSourceEnabled: async () => {},
@@ -1388,6 +1391,34 @@ describe("FilesDirectory", () => {
         vi.useRealTimers()
       }
     })
+
+    it.each([false, true])(
+      "restores dropped focus after opening the Drive folder (focus moved: %s)",
+      async (moved) => {
+        mocks.driveItems = [
+          LibraryItemSchema.parse({
+            id: "drive-1",
+            provider: "google_drive",
+            externalId: "example",
+            name: "Drive report",
+            fileType: "document",
+            firstActivityAt: artifact.createdAt,
+            lastActivityAt: artifact.updatedAt,
+          }),
+        ]
+        const directory = setup()
+        directory.selectCategory("folders")
+        flush()
+        pressKey(
+          screen.getByRole("button", { name: "Open Google Drive folder" })
+        )
+        if (moved) field().focus()
+        await new Promise(requestAnimationFrame)
+        const all = screen.getByRole("tab", { name: "All", selected: true })
+        expect(directory.sourceFilter()).toBe("google-drive")
+        expect(moved ? field() : all).toHaveFocus()
+      }
+    )
 
     it("does not count or page Ditto files in a Drive-only listing", () => {
       mocks.driveItems = [
