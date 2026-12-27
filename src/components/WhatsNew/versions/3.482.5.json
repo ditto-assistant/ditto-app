@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while renaming chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to search after renaming a chat",
+          "description": "When you rename a chat from filtered search results, focus now returns to the search field so you can keep browsing your results."
+        }
+      ]
+    }
+  ]
+}

@@ -88613,6 +88613,42 @@
     "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard.": {
       "hash": "f90c77c628c1a377",
       "source": "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard."
+    },
+    "Avoid opening Ditto settings from chat menus": {
+      "source": "Avoid opening Ditto settings from chat menus",
+      "hash": "b2d113a16d1437ea"
+    },
+    "Manage connected chats more easily": {
+      "source": "Manage connected chats more easily",
+      "hash": "b7176e98f50d4397"
+    },
+    "The Rename option is no longer shown for connected chats, preventing it from opening Ditto's edit screen when you meant to manage a chat.": {
+      "source": "The Rename option is no longer shown for connected chats, preventing it from opening Ditto's edit screen when you meant to manage a chat.",
+      "hash": "182b156bda42a0e4"
+    },
+    "Choose which repository memories to share": {
+      "hash": "ffc547be8e629ead",
+      "source": "Choose which repository memories to share"
+    },
+    "Keep your place while renaming chats": {
+      "hash": "acd4ca85cf10e4a0",
+      "source": "Keep your place while renaming chats"
+    },
+    "Return to search after renaming a chat": {
+      "hash": "54f5b7aa192f2b90",
+      "source": "Return to search after renaming a chat"
+    },
+    "Share memories by repository": {
+      "hash": "e8de686d465544e8",
+      "source": "Share memories by repository"
+    },
+    "Space admins can select repositories on the Decisions page and share links to memories tagged with those repositories. Each memory is shared individually; memories that may contain a secret can’t be selected, and memories with files start unchecked.": {
+      "hash": "4607baf3c0fa4950",
+      "source": "Space admins can select repositories on the Decisions page and share links to memories tagged with those repositories. Each memory is shared individually; memories that may contain a secret can’t be selected, and memories with files start unchecked."
+    },
+    "When you rename a chat from filtered search results, focus now returns to the search field so you can keep browsing your results.": {
+      "hash": "962475b29fb4693f",
+      "source": "When you rename a chat from filtered search results, focus now returns to the search field so you can keep browsing your results."
     }
   }
 }
