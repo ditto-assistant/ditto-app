@@ -487,6 +487,7 @@
 }
 .mobile-home-search__everything {
   display: flex;
+  flex: none;
   min-height: 52px;
   align-items: center;
   gap: 12px;
@@ -498,6 +499,14 @@
   color: var(--app-ink);
   font-size: 15px;
   text-align: left;
+}
+.mobile-home-search__everything > span {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .mobile-home-search__everything svg {
   width: 18px;

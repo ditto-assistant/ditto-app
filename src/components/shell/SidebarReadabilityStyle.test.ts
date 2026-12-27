@@ -79,6 +79,17 @@ it("keeps a pinned agent name visible beside a long translated approval label", 
   expect(badge).toContain("height: auto")
 })
 
+it("keeps long queries inside the mobile search action", () => {
+  const mobileHome = read("src/components/shell/MobileHome.css")
+  const label = ruleBody(mobileHome, ".mobile-home-search__everything > span")
+  expect(label).toContain("min-width: 0")
+  expect(label).toContain("overflow-wrap: anywhere")
+  expect(label).toContain("overflow: hidden")
+  expect(label).toContain("display: -webkit-box")
+  expect(label).toContain("-webkit-box-orient: vertical")
+  expect(label).toContain("-webkit-line-clamp: 3")
+})
+
 // WCAG 2.x relative luminance from oklch() or #rrggbb.
 const linearRgb = (value: string): number[] => {
   const hex = value.trim().match(/^#([0-9a-f]{6})$/i)?.[1]
