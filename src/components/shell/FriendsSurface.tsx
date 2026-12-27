@@ -238,15 +238,22 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
     }
     return [...groups.entries()]
   })
-  const myName = createMemo(() =>
-    identityDisplayName(
+  // The same sources, in the same order, as the account menu, so one person
+  // is not named two ways on one screen (DITTO-4114).
+  const myName = createMemo(() => {
+    const saved =
+      profile.isPending || profile.isLoading ? undefined : queryData(profile)
+    return identityDisplayName(
       {
         displayName: user()?.displayName,
+        firstName: saved?.firstName,
+        lastName: saved?.lastName,
+        username: saved?.handle || saved?.username,
         email: user()?.email,
       },
       "Your profile"
     )
-  )
+  })
   const myAvatarURL = createMemo(() => {
     if (profile.isPending || profile.isLoading)
       return userAvatarSrc(user()?.photoURL) || ""

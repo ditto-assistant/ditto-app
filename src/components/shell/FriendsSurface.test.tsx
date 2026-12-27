@@ -10,6 +10,12 @@ const tokens = readFileSync(resolve("src/components/shell/tokens.css"), "utf8")
 
 const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
+  myAuthName: "Alan Gothard" as string | null,
+  myProfileName: {} as {
+    firstName?: string
+    lastName?: string
+    handle?: string
+  },
   isDesktop: false,
   friendshipSelection: null as null | (() => number | null),
   requestsPending: false,
@@ -65,7 +71,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({
-      displayName: "Alan Gothard",
+      displayName: mocks.myAuthName,
       email: "alan@example.com",
       photoURL: mocks.myAuthPhotoURL,
     }),
@@ -74,7 +80,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: { avatarURL: mocks.myProfileAvatarURL },
+    data: { avatarURL: mocks.myProfileAvatarURL, ...mocks.myProfileName },
     isLoading: false,
     isPending: false,
     isSuccess: true,
@@ -147,6 +153,8 @@ vi.mock("@/hooks/useFriends", () => ({
 describe("FriendsSurface", () => {
   afterEach(() => {
     mocks.selectedFriendshipId = null
+    mocks.myAuthName = "Alan Gothard"
+    mocks.myProfileName = {}
     mocks.isDesktop = false
     mocks.friendshipSelection = null
     mocks.requestsPending = false
@@ -178,6 +186,23 @@ describe("FriendsSurface", () => {
     expect(mine).toHaveTextContent("AG")
     expect(friend?.querySelector("img")).toBeNull()
     expect(friend).toHaveTextContent("MR")
+  })
+
+  // DITTO-4114: an account made with an email and password has no name on its
+  // sign-in, so the card showed the first half of the email address.
+  it("shows the saved profile name, then the handle, on My Card", () => {
+    mocks.myAuthName = null
+    mocks.myProfileName = { firstName: "Bug", lastName: "Hunter" }
+    const first = render(() => <FriendsSurface />)
+    const card = screen.getByRole("button", { name: "Open Bug Hunter profile" })
+    expect(card).toHaveTextContent("Bug Hunter")
+    first.unmount()
+
+    mocks.myProfileName = { handle: "bughunter_test" }
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: "Open bughunter_test profile" })
+    ).toBeInTheDocument()
   })
 
   it("uses a real auth photo when a stale profile image points to Ditto's face", () => {
