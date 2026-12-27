@@ -88097,6 +88097,38 @@
     "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes.": {
       "hash": "c2b42558b2208f39",
       "source": "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes."
+    },
+    "Clearer MCP server labels": {
+      "source": "Clearer MCP server labels",
+      "hash": "258c296da670a165"
+    },
+    "Ditto now does less work before showing the first screen when you open the app, making startup quicker.": {
+      "source": "Ditto now does less work before showing the first screen when you open the app, making startup quicker.",
+      "hash": "34195e1ca5352c62"
+    },
+    "Get to your first screen sooner": {
+      "source": "Get to your first screen sooner",
+      "hash": "b53e94908e10bc5a"
+    },
+    "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings.": {
+      "source": "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings.",
+      "hash": "5b9995fef6ebc1b5"
+    },
+    "Performance": {
+      "source": "Performance",
+      "hash": "442aded87a55aa8c"
+    },
+    "Keep your place in connected chats": {
+      "hash": "7752efdd738f965f",
+      "source": "Keep your place in connected chats"
+    },
+    "Return to the message you were reading": {
+      "hash": "b220a8d1fb90ebfe",
+      "source": "Return to the message you were reading"
+    },
+    "When you switch away from a connected chat and come back, Ditto restores the message you were reading so you can continue where you left off.": {
+      "hash": "b9e6bd1adcd77057",
+      "source": "When you switch away from a connected chat and come back, Ditto restores the message you were reading so you can continue where you left off."
     }
   }
 }

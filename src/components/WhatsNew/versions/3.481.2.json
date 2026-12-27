@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer MCP server labels",
+          "description": "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings."
+        }
+      ]
+    }
+  ]
+}
