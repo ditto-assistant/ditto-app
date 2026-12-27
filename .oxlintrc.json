@@ -149,6 +149,12 @@
       }
     },
     {
+      "files": ["src/lib/t3code/**"],
+      "rules": {
+        "no-control-regex": "off"
+      }
+    },
+    {
       "files": ["desktop/runtime/**/*.cjs", "scripts/**/*.cjs"],
       "rules": {
         "import/no-commonjs": "off"
