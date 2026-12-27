@@ -65,7 +65,9 @@ export function stepToolNames(step: {
 }): string[] {
   return [
     ...new Set([
-      ...(step.allowedTools ?? []).filter((tool) => tool !== NO_TOOLS),
+      ...(step.allowedTools?.includes(NO_TOOLS)
+        ? []
+        : (step.allowedTools ?? [])),
       ...(step.autoApproveTools ?? []),
       ...(step.script ? scriptToolCalls(step.script) : []),
     ]),

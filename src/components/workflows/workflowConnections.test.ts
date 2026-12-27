@@ -11,6 +11,8 @@ describe("the apps a workflow needs", () => {
       })
     ).toEqual(["search_web", "read_links", "github__list_pull_requests"])
     expect(stepToolNames({})).toEqual([])
+    // "none" turns the list off, so a name beside it needs no app connected.
+    expect(stepToolNames({ allowedTools: ["none", "gmail_send"] })).toEqual([])
   })
 
   it("names an app with nothing in the catalog, with how to connect it", () => {
