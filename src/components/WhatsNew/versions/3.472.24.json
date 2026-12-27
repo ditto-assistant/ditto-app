@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when loading context again",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore keyboard focus after retrying context",
+          "description": "If loading context for a new thread fails, retrying now returns keyboard focus to where you were working, so you can continue without refocusing the dialog."
+        }
+      ]
+    }
+  ]
+}

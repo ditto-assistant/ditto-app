@@ -505,6 +505,7 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:01:00.000Z",
+    browserCdp: true,
     allowAutonomousLocalSocialWrites: true,
     autonomousSocialOrigins: [
       "https://www.instagram.com",
@@ -520,6 +521,7 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:01:00.000Z",
+    browserCdp: true,
     allowAutonomousLocalSocialWrites: true,
     autonomousSocialOrigins: ["https://www.instagram.com", "https://x.com"],
   });
@@ -530,6 +532,7 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:02:00.000Z",
+    browserCdp: false,
     allowAutonomousLocalSocialWrites: true,
     autonomousSocialOrigins: [],
   });
@@ -539,6 +542,7 @@ test("DesktopDevices reports computerUse permission capabilities on hello and li
     accessibility: true,
     screenRecording: true,
     checkedAt: "2026-12-03T05:02:00.000Z",
+    browserCdp: false,
   });
 });
 

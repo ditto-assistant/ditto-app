@@ -163,6 +163,7 @@ export function buildPixelSvgMarkup(vals, { shape = "round", rimColor = DEFAULT_
     </defs>
     <g class="pxbob" style="animation-delay:${esc(vals.animDelay)}">
       <g class="pxflick">
+        ${head.extras ? `<path d="${head.extras}" fill="url(#${fillId})"/>` : ""}
         <path d="${head.outer}" fill="url(#${fillId})"/>
         <path clip-path="url(#${uid}-clip)" d="${esc(vals.gridBack)}" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="0.7" fill="none"/>
         <path clip-path="url(#${uid}-clip)" d="${esc(vals.gridFront)}" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="0.8" fill="none"/>

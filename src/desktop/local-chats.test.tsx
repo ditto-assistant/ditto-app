@@ -1476,6 +1476,54 @@ describe("Local Discord organized directory UI", () => {
       desktop.googleMessages = original
     }
   })
+  it("offers to open a paired window that can't be read and says when it connects", async () => {
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      supportsWebPairing: true,
+    }
+    const announced = Promise.withResolvers<unknown>()
+    const success = vi.spyOn(toast, "success").mockImplementation((text) => {
+      announced.resolve(text)
+      return ""
+    })
+    try {
+      channelStatus.mockResolvedValue({
+        connected: false,
+        configured: true,
+        pairingMethod: "web",
+        unreadable: true,
+        detail: "Google Messages is still paired. Open it to continue.",
+      })
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      expect(await surface.findByText(/is still paired/)).toBeTruthy()
+      expect(
+        surface.queryByRole("button", { name: "Pair with Google" })
+      ).toBeNull()
+      channelLogin.mockResolvedValueOnce({ connected: false })
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        pairingMethod: "web",
+        user: { id: "gm-web-123", displayName: "Google Messages" },
+      })
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Open Google Messages" })
+      )
+      expect(await announced.promise).toContain("running in the background")
+    } finally {
+      success.mockRestore()
+      desktop.googleMessages = original
+    }
+  })
   it("can disconnect an expired Web profile before switching pairing methods", async () => {
     channelStatus.mockResolvedValue({
       connected: false,

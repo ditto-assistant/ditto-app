@@ -284,7 +284,7 @@ function LocalComputersCard() {
     const label = host.displayName || host.name
     const ok = await confirm.requestConfirmation({
       title: t(msg("Revoke {{name}}?"), { name: label }),
-      content: (
+      content: () => (
         <T>
           This computer is disconnected immediately if online, refused if
           offline, and its device key is permanently invalidated. You will need

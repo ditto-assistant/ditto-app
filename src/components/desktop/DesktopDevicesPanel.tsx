@@ -193,7 +193,7 @@ export default function DesktopDevicesPanel() {
     if (!api || !uidStatus?.linked) return
     const ok = await confirm.requestConfirmation({
       title: t(msg("Unlink this computer?")),
-      content: (
+      content: () => (
         <T>
           This computer forgets its Ditto device key and its pairings, and stops
           Remote Control and the device network. You stay signed in.
@@ -215,7 +215,7 @@ export default function DesktopDevicesPanel() {
     if (!api) return
     const ok = await confirm.requestConfirmation({
       title: t(msg("Share this computer on your tailnet?")),
-      content: (
+      content: () => (
         <T>
           Tailscale will publish a private Ditto endpoint for this computer to
           the other devices on your tailnet. Only computers you pair with a

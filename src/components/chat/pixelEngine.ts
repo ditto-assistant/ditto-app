@@ -104,7 +104,7 @@ export interface PixelRenderVals {
 
 export const COMPANION_HEAD_SHAPES = RAW_HEAD_SHAPES as Record<
   PixelShape,
-  { outer: string; inner: string }
+  { outer: string; inner: string; extras?: string }
 >
 
 export function liveMoodForState(state: string): ChatEmoteMood {

@@ -209,6 +209,8 @@ export interface LocalStatus {
   downloading?: boolean
   loginPending?: boolean
   reconnectRequired?: boolean
+  /** Google Messages is still paired, but its page can't be read right now. */
+  unreadable?: boolean
   /** Machine mode: the computer holds a session this account is not granted. */
   grantRequired?: boolean
   reconnectReason?: string

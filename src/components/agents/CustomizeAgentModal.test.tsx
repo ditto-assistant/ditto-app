@@ -116,7 +116,7 @@ describe("CustomizeAgentModal", () => {
     }
   }
 
-  it("renders all 7 Pixel shapes and 8 colors and lets the user rename and customize Main Ditto", async () => {
+  it("renders every Pixel shape and 8 colors and lets the user rename and customize Main Ditto", async () => {
     mocks.updateChatAgent.mockResolvedValue({
       ok: {
         ...mainAgent,
