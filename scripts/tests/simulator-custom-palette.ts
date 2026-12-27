@@ -4,13 +4,15 @@
  * Run with the app simulator on port 3001 (or SIMULATOR_URL).
  *
  * 1. The left sidebar paints with the custom palette, not the brand palette.
- * 2. Editing one colour picker changes only that token; every other picker and
- *    the rest of the UI keep their colours, including under rapid input.
+ * 2. Editing one colour picker changes only that token; every colour already
+ *    picked keeps its value, including under rapid input. Colours nobody picked
+ *    show the defaults of the palette's side, light or dark (DITTO-33).
  * 3. Empty or invalid stored values fall back to the defaults instead of
  *    blanking the UI.
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Page } from "playwright"
+import { PALETTE_DEFAULTS } from "../../src/lib/appearance"
 import { openReadySimulator } from "./simulator-mobile-ready"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
@@ -165,7 +167,17 @@ try {
 
     // Edit each picker in turn through real input events, with the native
     // picker's drag cadence (many events, one per task).
-    const expected = { ...before }
+    check(
+      JSON.stringify(Object.values(before)) ===
+        JSON.stringify(Object.values(PALETTE_DEFAULTS.light)),
+      "unpicked colours start as the light defaults",
+      before
+    )
+    // The first edit is a dark Background, so the unpicked colours follow it to
+    // the dark side; after that nothing may move but the colour being edited.
+    const expected = Object.fromEntries(
+      labels.map((label, i) => [label, Object.values(PALETTE_DEFAULTS.dark)[i]])
+    )
     const edits: [string, string][] = [
       ["Background", "#203a4c"],
       ["Text", "#fafafa"],

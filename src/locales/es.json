@@ -17971,6 +17971,7 @@
   "Text size · {{percent}}%": "Tamaño del texto · {{percent}}%",
   "Text spacing": "Espaciado de texto",
   "Text spacing change ready": "Cambio de espaciado de texto listo",
+  "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": "El texto sería difícil de leer con estos colores, así que Ditto no los usa tal como los elegiste: {{colors}}",
   "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.": "El texto que escribes en una tarjeta de chat ahora permanece allí cuando termina la respuesta actual, para que puedas seguir escribiendo.",
   "Thanks for the thumbs down!": "¡Gracias por el pulgar hacia abajo!",
   "Thanks for the thumbs up!": "¡Gracias por el pulgar hacia arriba!",

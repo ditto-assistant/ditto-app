@@ -545,6 +545,20 @@
             dataTheme = THEMES[theme].data
             metaColor = THEMES[theme].meta
           }
+          // What the app last painted for this palette: whether it is a light
+          // or a dark one, and its colours with unreadable picks swapped (see
+          // readablePalette in src/lib/appearance.ts).
+          var painted = null
+          if (theme === "custom" && a.customPalette) {
+            try {
+              painted = JSON.parse(
+                localStorage.getItem("ditto-appearance-painted")
+              )
+            } catch (e) {}
+            if (painted && painted.palette !== JSON.stringify(a.customPalette))
+              painted = null
+            if (painted && painted.base === "dark") base = "dark"
+          }
 
           root.classList.remove("light", "dark")
           root.classList.add(base)
@@ -636,8 +650,9 @@
                 ? v
                 : null
             }
+            var colors = (painted && painted.colors) || a.customPalette
             for (var k of paletteKeys) {
-              var value = paletteColor(a.customPalette[k])
+              var value = paletteColor(colors[k])
               if (value) {
                 root.style.setProperty(k, value)
                 root.style.setProperty(

@@ -2,15 +2,22 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
+  APPEARANCE_PAINTED_STORAGE_KEY,
   appearanceMetaColor,
   applyAppearance,
+  CUSTOM_PALETTE_KEYS,
   DEFAULT_APPEARANCE,
   manifestHrefFor,
   normalizeAppearance,
   normalizePaletteColor,
+  PALETTE_DEFAULTS,
+  paletteContrast,
   paletteHexValue,
+  readablePalette,
+  resolveBase,
   type Theme,
   THEMES,
+  writeStoredAppearance,
 } from "./appearance"
 
 describe("appearanceMetaColor", () => {
@@ -222,7 +229,7 @@ describe("brand-kit theme persistence", () => {
       {
         ...DEFAULT_APPEARANCE,
         theme: "custom",
-        customPalette: { "--background": "not-a-color", "--card": "#304050" },
+        customPalette: { "--background": "not-a-color", "--card": "#d0e0f0" },
       },
       false
     )
@@ -230,7 +237,7 @@ describe("brand-kit theme persistence", () => {
     expect(root.style.getPropertyValue("--appearance-custom-background")).toBe(
       ""
     )
-    expect(root.style.getPropertyValue("--card")).toBe("#304050")
+    expect(root.style.getPropertyValue("--card")).toBe("#d0e0f0")
   })
 
   it("keeps colour functions from older saved palettes", () => {
@@ -291,5 +298,107 @@ describe("brand-kit theme persistence", () => {
     expect(
       root.style.getPropertyValue("--appearance-preview-custom-primary")
     ).toBe("")
+  })
+})
+
+describe("readablePalette", () => {
+  const surfaces = [
+    "--background",
+    "--card",
+    "--secondary",
+    "--muted",
+    "--accent",
+  ] as const
+
+  it("keeps text readable whatever is picked, in any order", () => {
+    // Every shade on every subset would be huge; a fixed walk covers light,
+    // dark, mid and saturated picks in full and partial palettes.
+    let seed = 33
+    const next = () => (seed = (seed * 48271) % 2147483647)
+    for (let run = 0; run < 3000; run++) {
+      const picks: Record<string, string> = {}
+      for (const key of CUSTOM_PALETTE_KEYS) {
+        if (next() % 3 === 0) continue
+        picks[key] = `#${(next() % 0x1000000).toString(16).padStart(6, "0")}`
+      }
+      const { base, colors } = readablePalette(picks)
+      const painted = { ...PALETTE_DEFAULTS[base], ...colors }
+      for (const surface of surfaces) {
+        const ratio = paletteContrast(painted["--foreground"], painted[surface])
+        if (ratio < 3)
+          expect.fail(`${surface} ${ratio} for ${JSON.stringify(picks)}`)
+      }
+      const button = paletteContrast(
+        painted["--primary-foreground"],
+        painted["--primary"]
+      )
+      if (button < 3)
+        expect.fail(`primary ${button} for ${JSON.stringify(picks)}`)
+    }
+  })
+
+  it("takes its light or dark side from the picks", () => {
+    const base = (palette: Record<string, string> | null) =>
+      resolveBase("custom", false, palette)
+    expect(base(null)).toBe("light")
+    expect(base({ "--background": "#fff4e0" })).toBe("light")
+    expect(base({ "--background": "#1d2233" })).toBe("dark")
+    expect(base({ "--foreground": "#f2f2f2" })).toBe("dark")
+    expect(base({ "--background": "#777777", "--foreground": "#ffffff" })).toBe(
+      "dark"
+    )
+  })
+
+  it("leaves a readable palette exactly as picked", () => {
+    const picks = {
+      "--background": "#101820",
+      "--foreground": "#f2f2f2",
+      "--card": "#18222c",
+      "--primary": "#f2aa4c",
+      "--primary-foreground": "#101820",
+    }
+    expect(readablePalette(picks)).toEqual({
+      base: "dark",
+      colors: picks,
+      swapped: [],
+    })
+  })
+
+  it("swaps white text on white, and names what it swapped", () => {
+    const { colors, swapped } = readablePalette({
+      "--background": "#ffffff",
+      "--foreground": "#ffffff",
+      "--card": "#000000",
+    })
+    expect(swapped).toEqual(["--foreground", "--card"])
+    expect(colors["--background"]).toBe("#ffffff")
+    expect(paletteContrast(colors["--foreground"]!, "#ffffff")).toBeGreaterThan(
+      7
+    )
+    expect(colors["--card"]).toBe("#ffffff")
+  })
+
+  it("stores the picks untouched beside what the next page load paints", () => {
+    const customPalette = {
+      "--background": "#ffffff",
+      "--foreground": "#ffffff",
+    }
+    writeStoredAppearance({
+      ...DEFAULT_APPEARANCE,
+      theme: "custom",
+      customPalette,
+    })
+    expect(
+      JSON.parse(localStorage.getItem("ditto-appearance")!).customPalette
+    ).toEqual(customPalette)
+    const painted = JSON.parse(
+      localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)!
+    )
+    expect(painted.palette).toBe(JSON.stringify(customPalette))
+    expect(painted.base).toBe("light")
+    expect(painted.colors["--foreground"]).not.toBe("#ffffff")
+
+    writeStoredAppearance(DEFAULT_APPEARANCE)
+    expect(localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)).toBeNull()
   })
 })

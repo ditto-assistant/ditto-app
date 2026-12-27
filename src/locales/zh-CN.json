@@ -17971,6 +17971,7 @@
   "Text size · {{percent}}%": "文本大小 · {{percent}}%",
   "Text spacing": "文本间距",
   "Text spacing change ready": "文本间距更改就绪",
+  "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": "使用这些颜色时文字会难以阅读，因此 Ditto 没有按所选颜色显示：{{colors}}",
   "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.": "你在聊天卡片中输入的文本现在会在当前回复完成后保留，这样你可以继续输入。",
   "Thanks for the thumbs down!": "感谢您的踩！",
   "Thanks for the thumbs up!": "感谢您的赞！",
