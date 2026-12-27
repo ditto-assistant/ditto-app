@@ -10,11 +10,13 @@ import {
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
@@ -90,6 +92,7 @@ export default function MobileHomeSearch(props: {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const navigation = useShellNavigation()
+  const activeGraph = useActiveGraphState()
   const pane = useAgentPaneDirectory()
   const { directory } = pane
   const [query, setQuery] = createSignal("")
@@ -124,8 +127,13 @@ export default function MobileHomeSearch(props: {
   })
 
   const rows = createMemo<MobileHomeSearchResult[]>(() => {
-    const main = pane.primary()
-    const agents: AgentResult[] = [main, ...pane.others()]
+    const others = pane.others()
+    // Match the student sidebar before applying any search or chip filters.
+    const main =
+      !activeGraphIsStudent(activeGraph()) || others.length === 0
+        ? pane.primary()
+        : undefined
+    const agents: AgentResult[] = [main, ...others]
       .filter((agent): agent is ChatAgent => !!agent)
       .map((agent) => ({
         kind: "agent",
