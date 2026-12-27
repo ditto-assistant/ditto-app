@@ -138,6 +138,43 @@ describe("modal-accessibility", () => {
     release()
   })
 
+  it("ignores a stale return when the same child trap resumes before cleanup runs", async () => {
+    const outer = document.createElement("div")
+    outer.dataset.modalRoot = "true"
+    const trigger = document.createElement("button")
+    outer.append(trigger)
+    const child = document.createElement("div")
+    child.dataset.modalRoot = "true"
+    const input = document.createElement("input")
+    child.append(input)
+    document.body.append(outer, child)
+    for (const element of [outer, trigger, child, input])
+      setVisibleRect(element)
+
+    const activate = () =>
+      activateModalFocusTrap({
+        modalElement: child,
+        initialFocusTarget: input,
+        returnFocusTo: trigger,
+        onClose: vi.fn(),
+      })
+    trigger.focus()
+    const suspend = activate()
+    await Promise.resolve()
+    suspend()
+    const close = activate()
+    await Promise.resolve()
+    try {
+      vi.runAllTimers()
+      expect(document.activeElement).toBe(input)
+    } finally {
+      close()
+      child.remove()
+      vi.runAllTimers()
+    }
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it("restores focus to the explicit return target after teardown", async () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"
