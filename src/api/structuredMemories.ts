@@ -92,3 +92,68 @@ export function updateMemoryLabels(
     { method: "PATCH", body: patch }
   )
 }
+
+/** What sharing would do, or did, with one memory. */
+export const SHARE_STATUSES = [
+  "ready",
+  "shared",
+  "blocked",
+  "unavailable",
+] as const
+
+const ShareOutcomeSchema = z.object({
+  // A status this build does not know can't be approved.
+  status: z.enum(SHARE_STATUSES).catch("unavailable"),
+  url: z.string().default(""),
+  /** What was found or is missing, in English. Never the memory's text. */
+  reasons: z
+    .array(z.string())
+    .nullish()
+    .transform((reasons) => reasons ?? []),
+})
+export type ShareOutcome = z.infer<typeof ShareOutcomeSchema>
+
+const ShareCandidateSchema = StructuredMemorySchema.extend(
+  ShareOutcomeSchema.shape
+).extend({
+  /** Attached files the link would show too. */
+  files: z.number().default(0),
+})
+export type ShareCandidate = z.infer<typeof ShareCandidateSchema>
+
+export const SharePreviewSchema = z.object({
+  /** Set when the space is encrypted, so sharing keeps a readable copy. */
+  notice: z.string().default(""),
+  memories: z.array(ShareCandidateSchema).default([]),
+  total: z.number().default(0),
+  partial: z.boolean().default(false),
+})
+
+const ShareResultsSchema = z.object({
+  results: z.array(ShareOutcomeSchema.extend({ id: z.string() })).default([]),
+})
+
+/** The server previews and shares this many memories at a time. */
+export const SHARE_PAGE = 50
+
+const SHARE_PATH = "/api/v5/structured-memories/share"
+
+export function sharePreviewUrl(kgId: string, repos: string[], offset: number) {
+  const params = new URLSearchParams({ graph: kgId })
+  for (const repo of repos) params.append("repo", repo)
+  if (offset) params.set("offset", String(offset))
+  return `${SHARE_PATH}?${params}`
+}
+
+/** Gives the approved memories public links. The server checks each again. */
+export function shareMemories(
+  kgId: string,
+  repos: string[],
+  memoryIds: string[]
+) {
+  return fetchDittoAPIOrThrow(
+    `${SHARE_PATH}?${new URLSearchParams({ graph: kgId })}`,
+    ShareResultsSchema,
+    { method: "POST", body: { repos, memoryIds } }
+  )
+}

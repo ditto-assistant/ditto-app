@@ -77,6 +77,24 @@ const memories = [
   },
 ]
 
+/** Links made in this session, and one memory the secret scan stops. */
+const links = new Map<string, string>()
+const SECRET = "sim-outcome-landing"
+
+const shareOutcome = (id: string) =>
+  links.has(id)
+    ? { status: "shared", url: links.get(id) }
+    : id === SECRET
+      ? { status: "blocked", reasons: ["content contains possible api key"] }
+      : { status: "ready" }
+
+const aboutOnly = (repos: string[]) =>
+  memories.filter(
+    (memory) =>
+      memory.repos.length > 0 &&
+      memory.repos.every((repo) => repos.includes(repo))
+  )
+
 const countBy = (values: string[]) => {
   const counts = new Map<string, number>()
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
@@ -84,6 +102,34 @@ const countBy = (values: string[]) => {
 }
 
 export const structuredMemoryRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/structured-memories/share", ({ query }) => {
+    const found = aboutOnly(query.getAll("repo"))
+    return {
+      memories: found.map((memory) => ({
+        ...memory,
+        ...shareOutcome(memory.id),
+        files: memory.id === "sim-plan-search" ? 2 : 0,
+      })),
+      total: found.length,
+      partial: false,
+    }
+  }),
+  route("POST", "/api/v5/structured-memories/share", ({ body }) => {
+    const { repos, memoryIds } = body as {
+      repos: string[]
+      memoryIds: string[]
+    }
+    const found = aboutOnly(repos)
+    return {
+      results: memoryIds.map((id) => {
+        if (!found.some((memory) => memory.id === id))
+          return { id, status: "unavailable" }
+        if (shareOutcome(id).status === "ready")
+          links.set(id, `https://example.com/share/${id}`)
+        return { id, ...shareOutcome(id) }
+      }),
+    }
+  }),
   route("GET", "/api/v5/structured-memories", ({ query }) => {
     const kinds = query.getAll("kind")
     const repo = query.get("repo")

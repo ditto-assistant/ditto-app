@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "{{repo}}만 표시",
   "Standing rule": "상시 규칙",
   "{{person}} with {{agent}}": "{{person}}({{agent}} 사용)",
-  "What this space decided, and why it must stay that way": "이 스페이스에서 결정한 내용과 그대로 유지해야 하는 이유"
+  "What this space decided, and why it must stay that way": "이 스페이스에서 결정한 내용과 그대로 유지해야 하는 이유",
+  "Share by repository": "리포지토리별로 공유",
+  "Open public link": "공개 링크 열기",
+  "Can't be shared.": "공유할 수 없습니다.",
+  "Couldn't share the memories": "기억을 공유하지 못했습니다",
+  "Couldn't check what can be shared": "공유할 수 있는 항목을 확인하지 못했습니다",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "리포지토리를 선택하면 해당 리포지토리만 태그된 기억이 표시됩니다. 승인하기 전에는 아무것도 공유되지 않습니다.",
+  "No memories are about only these repositories.": "이 리포지토리에만 관한 기억이 없습니다.",
+  "{{from}} to {{to}} of {{total}}": "{{total}}개 중 {{from}}~{{to}}",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "이 스페이스에는 한 번에 확인할 수 있는 것보다 많은 라벨이 지정된 기억이 있어 일부가 누락될 수 있습니다.",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "공유한 기억은 인터넷의 누구나 읽을 수 있습니다. 기억에서 링크를 끌 수 있습니다.",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "이 스페이스는 암호화되어 있습니다. 공유하면 링크를 끌 때까지 기억과 파일의 읽을 수 있는 사본이 암호화되지 않은 상태로 보관됩니다.",
+  "Share publicly ({{count}})": "공개로 공유({{count}})",
+  "Not shared, because it may contain a secret.": "비밀 정보가 포함되어 있을 수 있어 공유되지 않습니다.",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "첨부 파일: {{count}}. 이미지와 기타 텍스트가 아닌 파일은 비밀 정보 검사를 하지 않으므로 먼저 확인하세요."
 }

@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "仅显示 {{repo}}",
   "Standing rule": "长期规则",
   "{{person}} with {{agent}}": "{{person}}（使用 {{agent}}）",
-  "What this space decided, and why it must stay that way": "此空间的决策，以及必须保持不变的原因"
+  "What this space decided, and why it must stay that way": "此空间的决策，以及必须保持不变的原因",
+  "Share by repository": "按存储库分享",
+  "Open public link": "打开公开链接",
+  "Can't be shared.": "无法分享。",
+  "Couldn't share the memories": "无法分享记忆",
+  "Couldn't check what can be shared": "无法检查哪些内容可以分享",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "选择存储库，查看仅标记了这些存储库的记忆。在您批准之前，不会分享任何内容。",
+  "No memories are about only these repositories.": "没有仅与这些存储库相关的记忆。",
+  "{{from}} to {{to}} of {{total}}": "第 {{from}} 至 {{to}} 项，共 {{total}} 项",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "此空间中带标签的记忆超出单次可检查的数量，因此可能有部分未显示。",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "互联网上的任何人都可以阅读已分享的记忆。您可以在该记忆中关闭链接。",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "此空间已加密。分享后，该记忆及其文件的可读副本会保存在加密范围之外，直到链接被关闭。",
+  "Share publicly ({{count}})": "公开分享（{{count}}）",
+  "Not shared, because it may contain a secret.": "未分享，因为其中可能包含机密信息。",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "附件：{{count}}。请先查看附件，因为系统不会检查图片和其他非文本文件中是否有机密信息。"
 }

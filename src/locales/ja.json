@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "{{repo}}のみ表示",
   "Standing rule": "継続ルール",
   "{{person}} with {{agent}}": "{{person}}（{{agent}}を使用）",
-  "What this space decided, and why it must stay that way": "このスペースで決めたことと、変えてはいけない理由"
+  "What this space decided, and why it must stay that way": "このスペースで決めたことと、変えてはいけない理由",
+  "Share by repository": "リポジトリごとに共有",
+  "Open public link": "公開リンクを開く",
+  "Can't be shared.": "共有できません。",
+  "Couldn't share the memories": "記憶を共有できませんでした",
+  "Couldn't check what can be shared": "共有できる内容を確認できませんでした",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "リポジトリを選ぶと、それだけがタグ付けされた記憶が表示されます。承認するまで何も共有されません。",
+  "No memories are about only these repositories.": "これらのリポジトリだけに関する記憶はありません。",
+  "{{from}} to {{to}} of {{total}}": "{{total}}件中{{from}}～{{to}}件",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "このスペースには一度に確認できる数を超えるラベル付きの記憶があるため、一部が表示されていない可能性があります。",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "共有した記憶は、インターネット上の誰でも読めます。リンクは記憶の画面から無効にできます。",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "このスペースは暗号化されています。共有すると、リンクを無効にするまで、記憶とそのファイルの読み取り可能なコピーが暗号化の対象外で保存されます。",
+  "Share publicly ({{count}})": "公開で共有（{{count}}）",
+  "Not shared, because it may contain a secret.": "シークレットが含まれている可能性があるため、共有されません。",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "添付ファイル：{{count}}。画像などテキスト以外のファイルはシークレットの有無を確認しないため、先に内容をご確認ください。"
 }

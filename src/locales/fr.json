@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "Afficher uniquement {{repo}}",
   "Standing rule": "Règle permanente",
   "{{person}} with {{agent}}": "{{person}} avec {{agent}}",
-  "What this space decided, and why it must stay that way": "Ce que cet espace a décidé, et pourquoi cela doit rester ainsi"
+  "What this space decided, and why it must stay that way": "Ce que cet espace a décidé, et pourquoi cela doit rester ainsi",
+  "Share by repository": "Partager par dépôt",
+  "Open public link": "Ouvrir le lien public",
+  "Can't be shared.": "Partage impossible.",
+  "Couldn't share the memories": "Impossible de partager les souvenirs",
+  "Couldn't check what can be shared": "Impossible de vérifier ce qui peut être partagé",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "Choisissez des dépôts pour voir les souvenirs associés uniquement à ceux-ci. Rien n'est partagé sans votre accord.",
+  "No memories are about only these repositories.": "Aucun souvenir ne concerne uniquement ces dépôts.",
+  "{{from}} to {{to}} of {{total}}": "{{from}} à {{to}} sur {{total}}",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "Cet espace contient plus de souvenirs étiquetés qu'il n'est possible d'en vérifier à la fois. Il peut donc en manquer.",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "Tout le monde sur Internet peut lire un souvenir partagé. Vous pouvez désactiver son lien depuis le souvenir.",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "Cet espace est chiffré. Le partage conserve une copie lisible du souvenir et de ses fichiers hors chiffrement jusqu'à la désactivation du lien.",
+  "Share publicly ({{count}})": "Partager publiquement ({{count}})",
+  "Not shared, because it may contain a secret.": "Non partagé, car il peut contenir un secret.",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Fichiers joints : {{count}}. Consultez-les d'abord, car les images et autres fichiers non textuels ne sont pas analysés à la recherche de secrets."
 }

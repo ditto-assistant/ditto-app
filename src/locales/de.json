@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "Nur {{repo}} anzeigen",
   "Standing rule": "Dauerhafte Regel",
   "{{person}} with {{agent}}": "{{person}} mit {{agent}}",
-  "What this space decided, and why it must stay that way": "Was dieser Space entschieden hat und warum es so bleiben muss"
+  "What this space decided, and why it must stay that way": "Was dieser Space entschieden hat und warum es so bleiben muss",
+  "Share by repository": "Nach Repository teilen",
+  "Open public link": "Öffentlichen Link öffnen",
+  "Can't be shared.": "Kann nicht geteilt werden.",
+  "Couldn't share the memories": "Erinnerungen konnten nicht geteilt werden",
+  "Couldn't check what can be shared": "Es konnte nicht geprüft werden, was geteilt werden kann",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "Wähle Repositorys aus, um die Erinnerungen zu sehen, die nur mit diesen markiert sind. Nichts wird geteilt, bevor du es freigibst.",
+  "No memories are about only these repositories.": "Keine Erinnerung betrifft nur diese Repositorys.",
+  "{{from}} to {{to}} of {{total}}": "{{from}} bis {{to}} von {{total}}",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "Dieser Space hat mehr markierte Erinnerungen, als auf einmal geprüft werden können. Einige fehlen deshalb möglicherweise.",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "Eine geteilte Erinnerung kann jeder im Internet lesen. Du kannst den Link in der Erinnerung deaktivieren.",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "Dieser Space ist verschlüsselt. Beim Teilen wird eine lesbare Kopie der Erinnerung und ihrer Dateien außerhalb der Verschlüsselung gespeichert, bis der Link deaktiviert wird.",
+  "Share publicly ({{count}})": "Öffentlich teilen ({{count}})",
+  "Not shared, because it may contain a secret.": "Nicht geteilt, weil möglicherweise ein Geheimnis enthalten ist.",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Angehängte Dateien: {{count}}. Sieh sie dir zuerst an, denn Bilder und andere Nicht-Textdateien werden nicht auf Geheimnisse geprüft."
 }

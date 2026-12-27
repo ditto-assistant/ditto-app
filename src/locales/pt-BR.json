@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "Mostrar apenas {{repo}}",
   "Standing rule": "Regra permanente",
   "{{person}} with {{agent}}": "{{person}} com {{agent}}",
-  "What this space decided, and why it must stay that way": "O que este espaço decidiu e por que deve continuar assim"
+  "What this space decided, and why it must stay that way": "O que este espaço decidiu e por que deve continuar assim",
+  "Share by repository": "Compartilhar por repositório",
+  "Open public link": "Abrir link público",
+  "Can't be shared.": "Não pode ser compartilhada.",
+  "Couldn't share the memories": "Não foi possível compartilhar as memórias",
+  "Couldn't check what can be shared": "Não foi possível verificar o que pode ser compartilhado",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "Escolha repositórios para ver as memórias marcadas apenas com eles. Nada é compartilhado até você aprovar.",
+  "No memories are about only these repositories.": "Nenhuma memória trata apenas desses repositórios.",
+  "{{from}} to {{to}} of {{total}}": "{{from}} a {{to}} de {{total}}",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "Este espaço tem mais memórias rotuladas do que é possível verificar de uma vez, então algumas podem estar faltando.",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "Qualquer pessoa na internet pode ler uma memória compartilhada. Você pode desativar o link na própria memória.",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "Este espaço é criptografado. Ao compartilhar, uma cópia legível da memória e de seus arquivos fica fora da criptografia até o link ser desativado.",
+  "Share publicly ({{count}})": "Compartilhar publicamente ({{count}})",
+  "Not shared, because it may contain a secret.": "Não compartilhada, porque pode conter um segredo.",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Arquivos anexados: {{count}}. Veja-os primeiro, porque imagens e outros arquivos que não são de texto não são verificados em busca de segredos."
 }

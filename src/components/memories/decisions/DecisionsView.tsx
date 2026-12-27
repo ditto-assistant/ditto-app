@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Pencil } from "lucide-solid"
+import { Globe, Pencil } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import {
   MEMORY_KINDS,
@@ -25,6 +25,7 @@ import { track } from "@/lib/analytics"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { notifyError } from "@/lib/errors"
 import { latestQueryData } from "@/lib/queryData"
+import ShareByRepositoryDialog from "./ShareByRepositoryDialog"
 import "./DecisionsView.css"
 
 const KIND_LABELS: Record<MemoryKind, string> = {
@@ -42,7 +43,7 @@ const IMPORTANT_FROM = 8
 const IMPORTANCE_LEVELS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 
 /** "owner/name" is shown as "name": a space's repositories share an owner. */
-const repoName = (repo: string) => repo.slice(repo.indexOf("/") + 1)
+export const repoName = (repo: string) => repo.slice(repo.indexOf("/") + 1)
 
 /** "Ada", "Ada with Claude Code", or just the agent for a deleted account. */
 function authorLabel(t: TranslateFn, memory: StructuredMemory): string {
@@ -70,14 +71,20 @@ export default function DecisionsView() {
       {/* Another space has other people and repositories, so its filters and
       open editor start over. */}
       <Show when={kgId()} keyed fallback={<SurfaceSkeleton />}>
-        {(id) => <SpaceDecisions kgId={id} />}
+        {(id) => (
+          <SpaceDecisions
+            kgId={id}
+            canShare={!!graph().canAdminister && graph().canWrite}
+          />
+        )}
       </Show>
     </Show>
   )
 }
 
-function SpaceDecisions(props: { kgId: string }) {
+function SpaceDecisions(props: { kgId: string; canShare: boolean }) {
   const t = useT()
+  const [sharing, setSharing] = createSignal(false)
   const [kind, setKind] = createSignal<MemoryKind | typeof ANY>(ANY)
   const [repo, setRepo] = createSignal(ANY)
   const [author, setAuthor] = createSignal(ANY)
@@ -190,6 +197,27 @@ function SpaceDecisions(props: { kgId: string }) {
           />
         </div>
       </div>
+      <Show when={props.canShare && !!list()?.repos.length}>
+        <div class="decisions__share">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSharing(true)
+              track("memories", { action: "open_share_by_repository" })
+            }}
+          >
+            <Globe size={16} aria-hidden="true" />
+            {t(msg("Share by repository"))}
+          </Button>
+        </div>
+      </Show>
+      <Show when={sharing()}>
+        <ShareByRepositoryDialog
+          kgId={props.kgId}
+          initialRepo={repo()}
+          onClose={() => setSharing(false)}
+        />
+      </Show>
       <Switch fallback={<SurfaceSkeleton />}>
         <Match when={query.isError && !list()}>
           <ErrorState

@@ -1,5 +1,7 @@
 import type { Accessor } from "solid-js"
 import {
+  SharePreviewSchema,
+  sharePreviewUrl,
   structuredMemoriesUrl,
   type StructuredMemoryFilter,
   StructuredMemoryListSchema,
@@ -28,5 +30,29 @@ export function useStructuredMemories(
     enabled: () => kgId() !== undefined,
     retry: false,
     staleTime: 30_000,
+  })
+}
+
+/** The memories about only these repositories, and whether each can be shared. */
+export function useSharePreview(
+  kgId: Accessor<string>,
+  repos: Accessor<string[]>,
+  offset: Accessor<number>
+) {
+  return useDittoQuery({
+    queryKey: () => [
+      STRUCTURED_MEMORIES_KEY,
+      "share",
+      kgId(),
+      offset(),
+      ...repos(),
+    ],
+    url: () => sharePreviewUrl(kgId(), repos(), offset()),
+    schema: SharePreviewSchema,
+    enabled: () => repos().length > 0,
+    retry: false,
+    staleTime: 0,
+    // Coming back to the tab must not change the list being approved.
+    refetchOnWindowFocus: false,
   })
 }

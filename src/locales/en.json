@@ -22118,5 +22118,19 @@
   "Show only {{repo}}": "Show only {{repo}}",
   "Standing rule": "Standing rule",
   "{{person}} with {{agent}}": "{{person}} with {{agent}}",
-  "What this space decided, and why it must stay that way": "What this space decided, and why it must stay that way"
+  "What this space decided, and why it must stay that way": "What this space decided, and why it must stay that way",
+  "Share by repository": "Share by repository",
+  "Open public link": "Open public link",
+  "Can't be shared.": "Can't be shared.",
+  "Couldn't share the memories": "Couldn't share the memories",
+  "Couldn't check what can be shared": "Couldn't check what can be shared",
+  "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.",
+  "No memories are about only these repositories.": "No memories are about only these repositories.",
+  "{{from}} to {{to}} of {{total}}": "{{from}} to {{to}} of {{total}}",
+  "This space has more labeled memories than can be checked at once, so some may be missing.": "This space has more labeled memories than can be checked at once, so some may be missing.",
+  "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": "Anyone on the internet can read a shared memory. You can turn its link off from the memory.",
+  "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.",
+  "Share publicly ({{count}})": "Share publicly ({{count}})",
+  "Not shared, because it may contain a secret.": "Not shared, because it may contain a secret.",
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets."
 }
