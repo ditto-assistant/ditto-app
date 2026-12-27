@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import { mainSurface, requestSettings } from "@/hooks/useHomeScreen"
+import { settingsHeld } from "@/lib/settingsHold"
 import { afterPendingSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   openSignInPopup,
@@ -65,6 +66,12 @@ export function openMCPReconnect(
   const serverId = mcpReconnectServerId(href)
   if (!serverId) return false
   clearMCPReconnect()
+  // Setup keeps Settings shut: asking says why, and there is nothing to open a
+  // window for yet.
+  if (settingsHeld() && mainSurface() !== "settings") {
+    requestSettings("mcp")
+    return true
+  }
   const request: ReconnectRequest = {
     serverId,
     popup: openSignInPopup("width=600,height=720", options),

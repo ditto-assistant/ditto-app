@@ -8,6 +8,7 @@ import {
   openMCPReconnect,
   pendingReconnect,
 } from "./mcpReconnect"
+import { answerHeldSettingsRequests, setSettingsHeld } from "./settingsHold"
 import { registerSurfaceLeaveGuard } from "./surfaceLeaveGuard"
 
 vi.mock("@/lib/chat/scrollController", () => ({
@@ -37,6 +38,32 @@ describe("mcpReconnectServerId", () => {
       mcpReconnectServerId("https://elsewhere.example/settings/mcp?reconnect=x")
     ).toBeUndefined()
   })
+})
+
+it("opens no window and leaves the notice alone while setup holds Settings", () => {
+  const open = vi.fn()
+  const onLeave = vi.fn()
+  const told = vi.fn()
+  vi.stubGlobal("open", open)
+  const stop = answerHeldSettingsRequests(told)
+  home.setMainSurface("chat")
+  setSettingsHeld(true)
+  flush()
+  try {
+    expect(
+      openMCPReconnect("/connections/mcp?reconnect=srv-1", undefined, onLeave)
+    ).toBe(true)
+    flush()
+    expect(told).toHaveBeenCalledExactlyOnceWith("mcp")
+    expect(open).not.toHaveBeenCalled()
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(pendingReconnect()).toBeNull()
+  } finally {
+    setSettingsHeld(false)
+    stop()
+    flush()
+    vi.unstubAllGlobals()
+  }
 })
 
 describe("openMCPReconnect with unsaved changes open", () => {
